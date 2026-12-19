@@ -83,6 +83,13 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         _prediction, diagnostic = step(model, reader, 42, records)
         self.assertEqual(diagnostic["top1_lhs"], 42)
 
+    def test_raw_identity_reader_selects_matching_heldout_lhs(self):
+        model = build_model(8675309).eval()
+        reader = AddressReader(32, "fixed_identity_raw_encoder", 8675309).eval()
+        records = [(10, 6, 60), (42, 6, 61), (11, 6, 62)]
+        _prediction, diagnostic = step(model, reader, 42, records)
+        self.assertEqual(diagnostic["top1_lhs"], 42)
+
     def test_symmetric_encoder_reader_is_frozen_and_heldout_rows_remain_frozen(self):
         schedule, _ = build_schedule(2718, 2)
         (_model, reader), evidence, _ = train_one(
