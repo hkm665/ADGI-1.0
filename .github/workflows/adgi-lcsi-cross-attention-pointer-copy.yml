@@ -1,0 +1,43 @@
+name: ADGI LCSI cross-attention pointer-copy integration
+
+on:
+  pull_request:
+    branches:
+      - chatgpt/alpha89-sdist-cli-audit-20261219
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-lcsi-cross-attention-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lcsi-cross-attention-factorial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pytest
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile ADGI model and LCSI cross-attention experiment
+        run: python -m compileall -q adgi scripts/context_lcsi_cross_attention_pointer_copy.py tests/test_context_lcsi_cross_attention_pointer_copy.py
+      - name: Verify actual cross-attention and pointer-copy contracts
+        run: python -m unittest tests.test_context_lcsi_cross_attention_pointer_copy -v
+      - name: Run five-seed real LCSI cross-attention pointer-copy factorial
+        run: |
+          mkdir -p artifacts
+          python -m scripts.context_lcsi_cross_attention_pointer_copy --steps 600 --output artifacts/context_lcsi_cross_attention_pointer_copy.json
+      - name: Upload per-seed LCSI cross-attention evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-cross-attention-pointer-copy
+          path: artifacts/context_lcsi_cross_attention_pointer_copy.json
+          if-no-files-found: error
+          retention-days: 14
