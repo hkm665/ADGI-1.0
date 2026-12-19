@@ -18,6 +18,18 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Bundle complete repository for isolated cloud root-cause analysis
+        run: |
+          tar --exclude=.git --exclude=.venv --exclude=__pycache__ -czf adgi-complete-source.tar.gz .
+          echo "files=$(find . -type f | wc -l)"
+          sha256sum adgi-complete-source.tar.gz
+      - name: Upload complete source bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-complete-source-bundle
+          path: adgi-complete-source.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
