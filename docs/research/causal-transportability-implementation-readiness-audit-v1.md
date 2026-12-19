@@ -410,3 +410,16 @@ A second four-scenario estimator-comparison experiment has been added on branch 
 Findings: moderate-shift criteria passed for all three estimators; severe-shift ESS gate abstained in 70%; severe-shift/small-source abstained in 100%; measurement error left ESS apparently healthy while producing bias and undercoverage. This adds P0/P1 implementation requirements: independently validate measurement mappings/calibration; treat overlap and measurement validity as separate gates; preserve ESS/weight tails/interval width; calibrate use-tier-specific abstention; improve cross-fitting and heavy-tail variance estimation.
 
 **Reproducibility caveat:** the local execution copy SHA-256 differs from the fetched repository runner SHA-256. The estimator equations match, but byte-for-byte source-to-run binding has not been verified. This is an open P0 reproducibility defect requiring exact-checkout rerun before implementation freeze. The audit remains **NOT READY FOR IMPLEMENTATION FREEZE**. No production or CI claim is made.
+
+
+## Experimental implementation update — CT-EXP-003
+
+CT-EXP-003 adds a formal comparison of untruncated inverse-odds weights and caps 10/25/50 in three known-truth scenarios (200 replicates each). Results report bias, RMSE, nominal interval coverage, interval width, raw/capped ESS and maximum weight. Cap=10 improved severe-shift RMSE but introduced bias. In the small-source scenario cap=10 made median capped ESS exceed 100 while raw ESS stayed at 26.4; raw-ESS abstention remained 100%. This establishes a critical invariant: **the overlap gate is evaluated on raw weights before mitigation; capped ESS cannot clear the gate.**
+
+- Protocol: `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP003.md`.
+- Runner: `experiments/causal_transportability/run_weight_policy_exp003.py`.
+- Runner commit: `5d543593452ddd8f20e0b9720fc6a27a6c6fb571`.
+- Exact source binding: verified; local git blob hash and fetched GitHub blob SHA both equal `5b675cd234b2f980270fb5d2ba7a4aff6c7dbd51`.
+- Local py_compile passed; focused unittest 2 passed; GitHub Actions was not run.
+
+This does not resolve the earlier CT-EXP-002 source binding discrepancy; that experiment remains explicitly caveated until rerun from an exact fetched checkout. Overall readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
