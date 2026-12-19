@@ -302,13 +302,32 @@ def _score_candidate_chain(program, trace, termination):
         and len(trace) == len(path)
         and int(trace[-1]["predicted_next"]) != target
     )
+    detailed_trace = []
+    for hop, row in enumerate(trace):
+        if hop >= len(path):
+            break
+        expected_query = int(path[hop])
+        gold_next = int(path[hop + 1]) if hop + 1 < len(path) else target
+        detailed_trace.append({
+            "hop": hop + 1,
+            "query": int(row["query"]),
+            "top1_lhs": int(row["top1_lhs"]),
+            "predicted_rhs": int(row["predicted_next"]),
+            "gold_rhs": gold_next,
+            "query_identity_correct": int(row["query"]) == expected_query,
+            "lhs_retrieval_correct": int(row["query"]) == expected_query
+                and int(row["top1_lhs"]) == expected_query,
+            "next_token_correct": int(row["predicted_next"]) == gold_next,
+        })
     return {
         "exact_chain_success": exact,
         "early_constant_termination": early_constant,
         "incorrect_constant_termination": incorrect_constant,
         "invalid_address_termination": termination == "invalid_address",
         "cycle_termination": termination == "cycle",
+        "termination": termination,
         "per_hop": per_hop,
+        "detailed_trace": detailed_trace,
     }
 
 
@@ -341,6 +360,14 @@ def _candidate_trace_metrics(programs, traces, terminations):
         "invalid_address_termination_rate": statistics.mean(x["invalid_address_termination"] for x in scored),
         "cycle_termination_rate": statistics.mean(x["cycle_termination"] for x in scored),
         "per_hop": per_hop,
+        "per_program_traces": [
+            {
+                "exact_chain_success": row["exact_chain_success"],
+                "termination": row["termination"],
+                "detailed_trace": row["detailed_trace"],
+            }
+            for row in scored
+        ],
     }
 
 
