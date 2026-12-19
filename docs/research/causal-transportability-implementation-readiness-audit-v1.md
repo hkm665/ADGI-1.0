@@ -257,6 +257,8 @@ Do not start at step 7 before the evidence and policy objects it enforces have s
 
 ## 16. Additional P0 dependency: independent trust recovery
 
+The follow-on [Recovery Quorum, Collusion Resistance and Witness Intersection Contract v1](causal-transportability-recovery-quorum-collusion-witness-intersection-v1.md) further identifies unresolved P0 decisions: the assumed Byzantine/collusion bound, RA and witness thresholds, independence/failure-domain graph, external constitutional authority, witness gossip connectivity and split-view detection SLO. A numeric quorum must not be selected until the owner defines these assumptions.
+
 The subsequent [Independent Trust Recovery and Root Compromise Protocol v1](causal-transportability-independent-trust-recovery-root-compromise-v1.md) adds an unresolved P0 dependency: independent Recovery Authority custody and bootstrap, routine-versus-emergency root rotation, witness quorum/split-view detection, and historical evidence adjudication. This expands the owner-decision set; it does not change the audit disposition.
 
 ---
