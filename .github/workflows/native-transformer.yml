@@ -242,6 +242,23 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_iterative_kv_variable_binding.py
+      - name: Iterative KV memory-reliance ablation
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_iterative_kv_memory_ablation.py --output artifacts/context_iterative_kv_memory_ablation.json
+      - name: Upload iterative KV memory-reliance evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-iterative-kv-memory-ablation
+          path: artifacts/context_iterative_kv_memory_ablation.json
+          if-no-files-found: warn
+      - name: Iterative KV memory-reliance regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_iterative_kv_memory_ablation.py
       - name: Held-out variable-symbol iterative KV generalization experiment
         if: always()
         env:
