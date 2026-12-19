@@ -36,7 +36,7 @@ The table denotes the full 4 × 3 factorial (12 arms). All arms for a seed use t
 
 ## Training and leakage audit
 
-Each optimizer step trains only on the 96 train keys. Query keys, record-address keys, and target keys are explicitly checked against the train inventory before the forward pass. Every step stores a schedule hash covering query order, candidate order, and train inventory; every step also stores a train-only audit hash. Held-out keys appear only in evaluation candidate inventory and evaluation queries.
+Each optimizer step trains only on the 96 train keys. Query keys, record-address keys, and target keys are explicitly checked against the train inventory before the forward pass. The artifact persists each step's full query-order and candidate-order index arrays, the schedule hash covering those orders and train inventory, and a separate train-only audit hash. Held-out keys appear only in evaluation candidate inventory and evaluation queries.
 
 The label/query-record shuffle negative control uses an independently seeded complete derangement of the 96 training targets. Evaluation gold remains the original held-out (A,B,slot) mapping.
 
