@@ -340,6 +340,7 @@ def _schedule_audit(data: dict) -> dict:
         "all_factor_values_seen_in_training": pair_values_seen,
         "query_record_token_namespaces_disjoint": query_tokens.isdisjoint(record_tokens),
         "semantic_entity_ids_absent_from_actual_prompts": semantic_ids.isdisjoint(query_tokens | record_tokens),
+        "rhs_value_ids_absent_from_address_prompts": set(RHS_VALUE_IDS).isdisjoint(query_tokens | record_tokens),
         "same_lhs_different_rhs_distractors_present": same_lhs_distractors,
         "record_to_value_mapping_is_bijective": len(set(data["rhs_map"].values())) == len(ALL_KEYS),
         "candidate_inventory_covers_seen_and_heldout": set(data["all_keys"]) == set(TRAIN_KEYS) | set(HELDOUT_KEYS),
