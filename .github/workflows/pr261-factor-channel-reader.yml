@@ -1,4 +1,4 @@
-name: PR261 factor-channel reader diagnostic
+name: PR261 five-seed factor-channel reader experiment
 concurrency:
   group: pr261-factor-channel-reader-${{ github.ref }}
   cancel-in-progress: true
@@ -28,11 +28,11 @@ jobs:
           python -m pip install torch numpy --index-url https://download.pytorch.org/whl/cpu
       - name: Compile factor-channel experiment
         run: python -m compileall -q scripts/context_pr261_factor_channel_reader_v1.py scripts/context_pr261_balanced_injective_kv_control.py
-      - name: Run targeted factor-channel reader experiment
-        run: python scripts/context_pr261_factor_channel_reader_v1.py --seed 42424 --steps 600 --programs-per-seed 96
+      - name: Run five-seed factor-channel reader matrix
+        run: python scripts/context_pr261_factor_channel_reader_v1.py --steps 600 --programs-per-seed 96
       - name: Upload factor-channel evidence
         uses: actions/upload-artifact@v4
         with:
           name: pr261-factor-channel-reader-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/pr261_factor_channel_reader_v1.json
+          path: artifacts/pr261_factor_channel_reader_v2.json
           if-no-files-found: error
