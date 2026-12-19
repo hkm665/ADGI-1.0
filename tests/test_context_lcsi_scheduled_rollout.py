@@ -52,6 +52,21 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
         self.assertGreaterEqual(coverage["max_hop_exhaustions"], 0)
         self.assertGreaterEqual(coverage["invalid_address_rate"], 0.0)
         self.assertLessEqual(coverage["invalid_address_rate"], 1.0)
+        self.assertEqual(
+            coverage["teacher_forced_transitions"] + coverage["self_conditioned_transitions"],
+            coverage["predicted_hops"],
+        )
+        self.assertEqual(
+            sum(row["examples"] for row in coverage["by_depth"].values()),
+            coverage["examples"],
+        )
+        self.assertEqual(
+            coverage["completed_at_expected_depth"] + coverage["early_constant_terminations"],
+            coverage["constant_terminations"],
+        )
+        for row in coverage["by_depth"].values():
+            self.assertGreaterEqual(row["completion_rate"], 0.0)
+            self.assertLessEqual(row["completion_rate"], 1.0)
         self.assertTrue(model.training is False)
         self.assertTrue(reader.training is False)
 
