@@ -99,5 +99,25 @@ class TemporalAttributionTests(unittest.TestCase):
         self.assertGreater(f.marginals()["execution_mode"]["failed_noop"], 0.99)
 
 
+    def test_mechanism_can_switch_between_observation_events(self):
+        f = build_filter()
+        f.initial_mechanism_prior = {"A": 1.0, "B": 0.0}
+        f.mechanism_switch = {"A": {"A": 0.9, "B": 0.1},
+                              "B": {"A": 0.0, "B": 1.0}}
+        f.initial_belief = {
+            (m, s, e, q): f.initial_mechanism_prior[m] * f.initial_state_prior[s]
+                         * f.execution_prior[e] * f.sensor_prior[q]
+            for m in f.models for s in f.states
+            for e in f.execution_modes for q in f.sensor_modes
+        }
+        f.belief = f._normalize(f.initial_belief)
+        f.add_feedback(event_id="before-switch", event_time=1, commanded_action="probe",
+                       observation="red", execution_report="executed")
+        self.assertGreater(f.marginals()["mechanism"]["A"], 0.99)
+        f.add_feedback(event_id="after-switch", event_time=2, commanded_action="probe",
+                       observation="yellow", execution_report="executed")
+        self.assertGreater(f.marginals()["mechanism"]["B"], 0.99)
+
+
 if __name__ == "__main__":
     unittest.main()
