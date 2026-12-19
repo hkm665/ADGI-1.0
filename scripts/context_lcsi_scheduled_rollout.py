@@ -73,9 +73,12 @@ def train_rollout_arm(seed, schedule):
         "predicted_invalid_addresses": 0,
         "constant_terminations": 0,
         "cycle_terminations": 0,
-        "max_hop_exhaustions": 0,
         "examples_with_invalid_address": 0,
-        "max_hop_exhaustions": 0,
+        "teacher_forced_transitions": 0,
+        "self_conditioned_transitions": 0,
+        "early_constant_terminations": 0,
+        "completed_at_expected_depth": 0,
+        "by_depth": {},
     }
 
     for step, programs in enumerate(schedule):
@@ -87,8 +90,19 @@ def train_rollout_arm(seed, schedule):
         current = [int(p["query_variable"]) for p in programs]
         active = [True] * len(programs)
         visited = [{address} for address in current]
-        per_example = [{"supervised": 0, "invalid": False, "terminated": False} for _ in programs]
+        per_example = [
+            {"depth": int(p["depth"]), "supervised": 0, "invalid": False,
+             "terminated": False, "cycle": False}
+            for p in programs
+        ]
         rollout_coverage["examples"] += len(programs)
+        for row in per_example:
+            bucket = rollout_coverage["by_depth"].setdefault(str(row["depth"]), {
+                "examples": 0, "supervised_hops": 0, "completed": 0,
+                "invalid_address": 0, "cycle": 0, "early_constant": 0,
+                "max_hop_exhaustion": 0,
+            })
+            bucket["examples"] += 1
         probability = teacher_forcing_probability(step, len(schedule))
         teacher_forcing_rates.append(probability)
         hop_losses = []
@@ -123,20 +137,34 @@ def train_rollout_arm(seed, schedule):
                 gold_next = int(targets[local_index])
                 per_example[program_index]["supervised"] += 1
                 rollout_coverage["supervised_hops"] += 1
-                next_address = (
-                    gold_next if rng.random() < probability else int(predicted[local_index])
-                )
+                rollout_coverage["by_depth"][str(per_example[program_index]["depth"])]["supervised_hops"] += 1
+                use_teacher = rng.random() < probability
+                next_address = gold_next if use_teacher else int(predicted[local_index])
+                if use_teacher:
+                    rollout_coverage["teacher_forced_transitions"] += 1
+                else:
+                    rollout_coverage["self_conditioned_transitions"] += 1
                 rollout_coverage["predicted_hops"] += 1
                 if next_address in CONSTANT_IDS:
                     rollout_coverage["constant_terminations"] += 1
                     per_example[program_index]["terminated"] = True
+                    bucket = rollout_coverage["by_depth"][str(per_example[program_index]["depth"])]
+                    if per_example[program_index]["supervised"] == per_example[program_index]["depth"]:
+                        rollout_coverage["completed_at_expected_depth"] += 1
+                        bucket["completed"] += 1
+                    else:
+                        rollout_coverage["early_constant_terminations"] += 1
+                        bucket["early_constant"] += 1
                     active[program_index] = False
                 elif _target_for_address(programs[program_index], next_address) is None:
                     rollout_coverage["predicted_invalid_addresses"] += 1
                     per_example[program_index]["invalid"] = True
+                    rollout_coverage["by_depth"][str(per_example[program_index]["depth"])]["invalid_address"] += 1
                     active[program_index] = False
                 elif next_address in visited[program_index]:
                     rollout_coverage["cycle_terminations"] += 1
+                    per_example[program_index]["cycle"] = True
+                    rollout_coverage["by_depth"][str(per_example[program_index]["depth"])]["cycle"] += 1
                     active[program_index] = False
                 else:
                     visited[program_index].add(next_address)
@@ -153,10 +181,12 @@ def train_rollout_arm(seed, schedule):
         optimizer.step()
         losses.append(float(loss.detach()))
         for row in per_example:
+            bucket = rollout_coverage["by_depth"][str(row["depth"])]
             if row["invalid"]:
                 rollout_coverage["examples_with_invalid_address"] += 1
-            if row["supervised"] >= MAX_HOPS and not row["terminated"] and not row["invalid"]:
+            if row["supervised"] >= MAX_HOPS and not row["terminated"] and not row["invalid"] and not row["cycle"]:
                 rollout_coverage["max_hop_exhaustions"] += 1
+                bucket["max_hop_exhaustion"] += 1
 
     changed_model = sum(
         not torch.equal(initial_model[name], parameter.detach())
@@ -166,6 +196,17 @@ def train_rollout_arm(seed, schedule):
         not torch.equal(initial_reader[name], parameter.detach())
         for name, parameter in reader.named_parameters()
     )
+    rollout_coverage["by_depth"] = {
+        depth: {
+            **values,
+            "completion_rate": values["completed"] / values["examples"] if values["examples"] else 0.0,
+            "invalid_address_rate": values["invalid_address"] / values["examples"] if values["examples"] else 0.0,
+            "cycle_rate": values["cycle"] / values["examples"] if values["examples"] else 0.0,
+            "early_constant_rate": values["early_constant"] / values["examples"] if values["examples"] else 0.0,
+            "mean_supervised_hops": values["supervised_hops"] / values["examples"] if values["examples"] else 0.0,
+        }
+        for depth, values in sorted(rollout_coverage["by_depth"].items(), key=lambda item: int(item[0]))
+    }
     rollout_coverage["supervised_hops_per_example"] = (
         rollout_coverage["supervised_hops"] / rollout_coverage["examples"]
         if rollout_coverage["examples"] else 0.0
