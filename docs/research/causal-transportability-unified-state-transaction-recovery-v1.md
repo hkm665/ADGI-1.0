@@ -323,7 +323,7 @@ Do not invent implementation defaults. Assign owners and resolve before implemen
 - audit record privacy, retention and deletion obligations;
 - behavior during compromise of an epoch authority or snapshot coordinator.
 
-The recommended ownership split, default partition topology, deny-overrides scope algebra, staged multi-authority revocation, provider contract minimum and future acceptance criteria are specified in `causal-transportability-p0-authority-scope-revocation-contract-v1.md`. These are research defaults for owner review, not approved implementation decisions. The readiness gate remains NOT READY until named owners accept the relevant trade-offs.
+The recommended ownership split, default partition topology, deny-overrides scope algebra, staged multi-authority revocation, provider contract minimum and future acceptance criteria are specified in `causal-transportability-p0-authority-scope-revocation-contract-v1.md`. The source-event impact classes, PREPARE → EFA FENCE COMMIT → SOURCE ACTIVATE protocol, mandatory pending-directive read barrier and typed supersession/invalidation/revocation semantics are specified in `causal-transportability-typed-authority-event-enforcement-v1.md`. A source authority must not activate a blocking mutation before its EFA barrier is committed; relevant reads during preparation return UNKNOWN if they cannot prove whether a pending directive applies. These are research defaults for owner review, not approved implementation decisions. The readiness gate remains NOT READY until named owners accept the relevant trade-offs and implementation proves the read barriers.
 
 ## 12. Research basis and limitations
 
