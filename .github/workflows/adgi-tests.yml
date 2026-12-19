@@ -9,7 +9,8 @@ on:
   pull_request:
     branches: [main, 'chatgpt/**']
   push:
-    branches: [main, 'chatgpt/**']
+    # Feature branches are validated by pull_request; avoid duplicate full runs.
+    branches: [main]
   workflow_dispatch:
 
 permissions:

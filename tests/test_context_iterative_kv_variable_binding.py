@@ -8,7 +8,8 @@ from scripts.context_multihop_variable_binding_experiment import (
 )
 from scripts.context_iterative_kv_variable_binding import (
     IterativeKeyValueReader, acceptance_exit_code, build_pair, make_schedule,
-    _paired_predictions, _paired_record_orders, predict_candidate, train_arm,
+    _address_hidden, _candidate_trace_metrics, _paired_predictions,
+    _paired_record_orders, predict_candidate, train_arm,
 )
 
 
@@ -93,6 +94,51 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         )
         self.assertEqual(len(result["predictions"]), 2 * len(programs))
         self.assertEqual(len(result["record_order_schedule_sha256"]), 64)
+
+
+    def test_query_and_record_addresses_share_the_same_encoder(self):
+        (model, _reader), _ = build_pair(SEEDS[0])
+        ids = torch.tensor([[10, 11, 12], [13, 14, 15]], dtype=torch.long)
+        encoded = _address_hidden(model, ids)
+        self.assertEqual(tuple(encoded.shape), (2, 3, model.config.d_model))
+        flat = _address_hidden(model, ids.reshape(-1)).reshape_as(encoded)
+        self.assertTrue(torch.equal(encoded, flat))
+
+    def test_exact_chain_metric_rejects_correct_final_answer_after_early_constant(self):
+        program = {
+            "query_variable": 10, "path": [10, 11, 12], "target": 30,
+            "records": [(10, 6, 11), (11, 6, 12), (12, 6, 30)],
+        }
+        # The final token happens to be correct, but the model emitted it at hop 1.
+        metrics = _candidate_trace_metrics(
+            [program], [[{"query": 10, "top1_lhs": 10, "predicted_next": 30}]],
+            ["terminal_constant"],
+        )
+        self.assertEqual(metrics["exact_chain_success_rate"], 0.0)
+        self.assertEqual(metrics["early_constant_termination_rate"], 1.0)
+        self.assertEqual(metrics["per_hop"][0]["next_token_accuracy"], 0.0)
+        self.assertEqual(metrics["per_hop"][1]["hop_execution_rate"], 0.0)
+
+    def test_exact_chain_metric_accepts_only_complete_correct_trace(self):
+        program = {
+            "query_variable": 10, "path": [10, 11, 12], "target": 30,
+            "records": [(10, 6, 11), (11, 6, 12), (12, 6, 30)],
+        }
+        trace = [
+            {"query": 10, "top1_lhs": 10, "predicted_next": 11},
+            {"query": 11, "top1_lhs": 11, "predicted_next": 12},
+            {"query": 12, "top1_lhs": 12, "predicted_next": 30},
+        ]
+        metrics = _candidate_trace_metrics([program], [trace], ["terminal_constant"])
+        self.assertEqual(metrics["exact_chain_success_rate"], 1.0)
+        self.assertTrue(all(h["hop_execution_rate"] == 1.0 for h in metrics["per_hop"]))
+        trace_rows = metrics["per_program_traces"][0]["detailed_trace"]
+        self.assertEqual(
+            [(row["query"], row["top1_lhs"], row["predicted_rhs"], row["gold_rhs"])
+             for row in trace_rows],
+            [(10, 10, 11, 11), (11, 11, 12, 12), (12, 12, 30, 30)],
+        )
+        self.assertTrue(all(row["next_token_correct"] for row in trace_rows))
 
     def test_scientific_gate_exit_code_fails_closed(self):
         self.assertEqual(acceptance_exit_code({"failed_acceptance_gates": []}), 0)

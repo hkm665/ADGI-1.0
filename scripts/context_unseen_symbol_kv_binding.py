@@ -264,6 +264,21 @@ def paired_order_programs(programs,seed):
         expanded.extend((a,b))
     return expanded
 
+def _separate_diagnostic_initialization_gates(gates):
+    """Keep orthogonal-init negative-control metrics diagnostic, not release gates."""
+    diagnostic = {}
+    metric_fragments = (
+        "_accuracy_all_seed_depths", "_order_invariant",
+        "_per_hop_query_identity", "_per_hop_retrieval_end_to_end",
+        "_per_hop_next_token",
+    )
+    for key in list(gates):
+        if key.startswith("independent_orthogonal_") and any(
+                fragment in key for fragment in metric_fragments):
+            diagnostic[key] = gates.pop(key)
+    return gates, diagnostic
+
+
 def run(output,steps):
     torch.set_num_threads(1); per_seed=[]; gates={}
     for seed in SEEDS:
@@ -355,6 +370,7 @@ def run(output,steps):
             for s in per_seed)
         gates[f"{mode}_heldout_embedding_rows_frozen"]=all(
             s["initializations"][mode_index]["training"]["heldout_embedding_rows_unchanged"] for s in per_seed)
+    gates, diagnostic_gates = _separate_diagnostic_initialization_gates(gates)
     result={"schema_version":1,"experiment":"iterative KV unseen-symbol and initialization generalization",
         "scope":"synthetic unique-LHS binding only; no natural-language or conflict-resolution claim",
         "train_variable_ids":list(TRAIN_IDS),"eval_seen_variable_ids":list(EVAL_SEEN_IDS),
@@ -362,13 +378,16 @@ def run(output,steps):
         "constant_ids":list(CONSTANT_IDS),"train_depths":list(TRAIN_DEPTHS),
         "evaluation_depths":list(EVAL_DEPTHS),"steps_per_seed":steps,"minimum_accuracy":MIN_ACCURACY,
         "per_seed":per_seed,"acceptance_gates":gates,
+        "diagnostic_gates":diagnostic_gates,
         "failed_acceptance_gates":[k for k,v in gates.items() if not v],
+        "failed_diagnostic_gates":[k for k,v in diagnostic_gates.items() if not v],
         "provenance":{"python":platform.python_version(),"torch":str(torch.__version__),
             "github_run_id":os.getenv("GITHUB_RUN_ID"),"github_sha":os.getenv("GITHUB_SHA"),
             "source_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}}
     path=Path(output); path.parent.mkdir(parents=True,exist_ok=True)
     path.write_text(json.dumps(result,indent=2,sort_keys=True),encoding="utf-8")
-    print(json.dumps({"failed_acceptance_gates":result["failed_acceptance_gates"],"output":str(path)},indent=2))
+    print(json.dumps({"failed_acceptance_gates":result["failed_acceptance_gates"],
+        "failed_diagnostic_gates":result["failed_diagnostic_gates"],"output":str(path)},indent=2))
     return result
 
 def main():

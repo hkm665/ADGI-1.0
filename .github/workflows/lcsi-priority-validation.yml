@@ -1,0 +1,104 @@
+name: ADGI LCSI Priority Validation
+
+# Independent concurrency group: do not wait behind the broad Native Transformer workflow.
+concurrency:
+  group: lcsi-priority-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lcsi-priority-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pytest for LCSI validation
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile LCSI implementation and regression tests
+        run: python -m compileall -q adgi scripts/context_iterative_kv_variable_binding.py scripts/context_lcsi_scheduled_rollout.py scripts/context_unseen_symbol_kv_binding.py tests
+      - name: Iterative learned key-value variable binding experiment
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: python scripts/context_iterative_kv_variable_binding.py
+      - name: Upload iterative KV hop-trace evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-priority-iterative-kv
+          path: artifacts/context_iterative_kv_variable_binding.json
+          if-no-files-found: warn
+      - name: Iterative key-value variable binding regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_iterative_kv_variable_binding.py
+      - name: LCSI scheduled self-rollout versus teacher-forced training
+        if: always()
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: python scripts/context_lcsi_scheduled_rollout.py --output artifacts/context_lcsi_scheduled_rollout.json
+      - name: Upload scheduled-rollout hop-trace evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-priority-scheduled-rollout
+          path: artifacts/context_lcsi_scheduled_rollout.json
+          if-no-files-found: warn
+      - name: LCSI scheduled rollout regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_lcsi_scheduled_rollout.py
+      - name: Held-out variable-symbol iterative KV generalization experiment
+        if: always()
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: python scripts/context_unseen_symbol_kv_binding.py
+      - name: Upload held-out-symbol hop-trace evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-priority-heldout-symbol
+          path: artifacts/context_unseen_symbol_kv_binding.json
+          if-no-files-found: warn
+      - name: Held-out variable-symbol KV regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_unseen_symbol_kv_binding.py
+      - name: Shared-metric held-out-symbol addressing experiment
+        if: always()
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: python scripts/context_shared_metric_unseen_symbol.py
+      - name: Upload shared-metric held-out-symbol evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-priority-shared-metric
+          path: artifacts/context_shared_metric_unseen_symbol.json
+          if-no-files-found: warn
+      - name: Shared-metric held-out-symbol regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_shared_metric_unseen_symbol.py
