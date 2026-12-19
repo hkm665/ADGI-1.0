@@ -202,3 +202,8 @@ E_T[τ_S(X)+δ_L(X)] ≤ ATE_T ≤ E_T[τ_S(X)+δ_U(X)]
 ADGI-CT-EXP-001 tested a T1 target interface: the estimator received source (X,A,Y) and target X only; an independently generated target randomized oracle was held out from the estimator and used only to score the simulation. Under observed effect modification and conditional effect invariance, standardization met the preregistered bias/RMSE/coverage criteria. Under a hidden effect modifier U with source/target prevalence shift, the X-only point estimate failed severely; an explicit assumption-bounded sensitivity interval recovered the known target effect. Exact structural support failure produced no point estimate.
 
 See [experiment protocol](../../experiments/causal_transportability/EXPERIMENT_PROTOCOL.md) and [results](causal-transportability-experiment-001-results-v1.md). This experiment does not justify generalizing T1 point transport beyond the tested assumptions.
+
+
+## Experimental evidence update — continuous T1 modifier and overlap/measurement gates
+
+CT-EXP-002 compared standardization, inverse-odds weighting and doubly robust estimation with target covariate-only input. It found severe weight instability under strong source/target shift and a separate measurement-error failure where ESS remained high despite biased estimates and undercoverage. This supports treating target support/overlap, measurement validity, model assumptions and sampling uncertainty as distinct evidence dimensions. See [CT-EXP-002 results](causal-transportability-experiment-002-results-v1.md) and [protocol](../../experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP002.md). The ESS threshold used in this experiment is benchmark-specific and must not be copied as a universal production cutoff.
