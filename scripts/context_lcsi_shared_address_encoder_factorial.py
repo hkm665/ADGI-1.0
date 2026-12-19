@@ -480,8 +480,9 @@ def _evaluate_controls(model, reader, data: dict, arm: str, unseen: dict) -> dic
             "copy_reads_deranged_sidecar": actual_deranged_rhs == expected_deranged_rhs,
             "all_selected_values_changed": all(a != b for a, b in zip(original_predicted_rhs, actual_deranged_rhs)),
             "copy_accuracy_against_original_gold": value_reordered["copy_value_top1_accuracy"],
-            "end_to_end_accuracy_against_original_gold": value_reordered["address_top1_accuracy"] if value_reordered["copy_value_top1_accuracy"] == 0.0 else statistics.mean(
-                row["address_top1_correct"] and row["copy_value_top1_correct"] for row in value_reordered["rows"]
+            "end_to_end_accuracy_against_original_gold": statistics.mean(
+                row["address_top1_correct"] and row["copy_value_top1_correct"]
+                for row in value_reordered["rows"]
             ),
             "passed": (
                 torch.equal(base_scores, value_scores)
