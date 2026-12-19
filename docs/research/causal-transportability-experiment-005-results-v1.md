@@ -1,8 +1,8 @@
 # ADGI-CT-EXP-005 — Cross-fitting and uncertainty calibration under transport weight tails
 
-**Corrected cloud run:** GitHub Actions run 50542206975 — SUCCESS.  
+**Corrected final cloud run:** GitHub Actions run 50542225399 — SUCCESS.  
 **Branch:** `chatgpt/causal-transportability-exp005-20261220`.  
-**Executed commit:** `d32e6bec1638c31970662cfc146b473099b2afeb`.  
+**Executed commit:** `f23699651c8b854b0e27711e47f4ced849081cfe`.  
 **Runner blob:** `830802c205b5b96e8010d9b512d334f1f6f53d9d`; exact checked-out blob verification passed.  
 **Runtime:** Python 3.12.16 / NumPy 2.5.5 / Linux x86_64.  
 **Formal run:** 100 outer replicates × 3 scenarios; 60 stratified bootstrap resamples per replicate; seed 20261226.  
@@ -63,6 +63,6 @@ Target ATE truths: 0.268289 (moderate) and 0.277508 (severe scenarios).
 
 ## 6. Cloud artifact
 
-Run 50542206975 artifact ID 17331597744 (30-day retention) contains the corrected replicate-level summary and provenance. The first defective run 50542040960 is retained separately but its bootstrap metrics are invalidated.
+Final run 50542225399 artifact ID 17331342740 (30-day retention) contains the corrected replicate-level summary and provenance. An intermediate corrected run 50542206975 independently reproduced the same metrics. The first defective run 50542040960 is retained separately but its bootstrap metrics are invalidated.
 
 This experiment is synthetic and uses oracle density ratios. It is not production readiness or real-world validation.
