@@ -68,7 +68,11 @@ def add_distractors(program, *, count, seed, near_first=True, near_only=False):
         selected = neighbors[:count]
     elif near_first:
         near_count = min(len(neighbors), max(1, count // 2))
-        selected = neighbors[:near_count] + universe[:count - near_count]
+        far_count = count - near_count
+        selected = neighbors[:near_count] + universe[:far_count]
+        if len(selected) < count:
+            remaining = count - len(selected)
+            selected.extend(neighbors[near_count:near_count + remaining])
     else:
         selected = universe[:count]
     if len(selected) != count:
