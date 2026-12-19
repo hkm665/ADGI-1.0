@@ -1,0 +1,51 @@
+name: ADGI LCSI deterministic repeatability audit
+
+on:
+  push:
+    branches:
+      - chatgpt/lcsi-determinism-audit-20261219
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-lcsi-determinism-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  repeatability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONPATH: .
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install pytest
+      - name: Compile audit and source tests
+        run: |
+          python -m py_compile scripts/context_44_symbol_lcsi_record_gradient_ablation.py scripts/context_44_symbol_lcsi_determinism_audit.py tests/test_context_44_symbol_lcsi_determinism_audit.py
+      - name: Audit repeat signatures
+        run: |
+          python -m pytest -q tests/test_context_44_symbol_lcsi_determinism_audit.py
+      - name: Repeat five-seed three-arm LCSI experiment twice
+        run: |
+          mkdir -p artifacts/lcsi-determinism-audit
+          python scripts/context_44_symbol_lcsi_determinism_audit.py --repeats 2 --steps 600 --output artifacts/lcsi-determinism-audit/lcsi_determinism_audit.json
+      - name: Upload repeatability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-determinism-audit-evidence
+          path: artifacts/lcsi-determinism-audit/
+          if-no-files-found: warn
