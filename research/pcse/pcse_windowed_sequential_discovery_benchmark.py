@@ -63,10 +63,14 @@ def evaluate(seed, noise, pattern, threshold):
     bdelay = next((t-switch for t in range(switch, 90) if bp[t]["B"] >= .8), 60)
     fdelay = next((t-switch for t in range(switch, 90) if fp[t]["B"] >= .8), 60)
     returned = [d["assignments"].get(f"{seed}-{pattern}-{t}") for t in range(90, 150)]
+    regime_count = len([x for x in d["regimes"] if x["state"] == "s0"])
+    recurrence_rate = sum(x == 0 for x in returned)/len(returned)
     return {"seed": seed, "detection_delay": max(0, delay),
+            "detected_new_regime": regime_count >= 2,
             "bocpd_detection_delay": bdelay, "fixed_forgetting_detection_delay": fdelay,
-            "A_recurrence_rate": sum(x == 0 for x in returned)/len(returned),
-            "regime_count": len([x for x in d["regimes"] if x["state"] == "s0"])}
+            "A_recurrence_rate": recurrence_rate,
+            "A_recurrence_success": regime_count >= 2 and recurrence_rate >= 0.80,
+            "regime_count": regime_count}
 
 
 def main():
@@ -91,6 +95,8 @@ def main():
                 "bocpd_false_alarm_rate": mean(x["bocpd_false_alarm"] for x in stable),
                 "fixed_forgetting_false_alarm_rate": mean(x["fixed_forgetting_false_alarm"] for x in stable)},
             "evaluation_A_B_A": {
+                "sequential_detection_rate": mean(x["detected_new_regime"] for x in shifted),
+                "sequential_recurrence_success_rate": mean(x["A_recurrence_success"] for x in shifted),
                 "sequential_mean_detection_delay": mean(x["detection_delay"] for x in shifted),
                 "bocpd_mean_detection_delay": mean(x["bocpd_detection_delay"] for x in shifted),
                 "fixed_forgetting_mean_detection_delay": mean(x["fixed_forgetting_detection_delay"] for x in shifted),
