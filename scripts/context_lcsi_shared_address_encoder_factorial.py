@@ -152,7 +152,11 @@ def _encode(model, keys, side: str, data: dict, encoder: str) -> torch.Tensor:
         if side != "record":
             raise ValueError("the legacy LCSI encoder is defined only for record keys")
         record_ids = prompts.unsqueeze(0)
-        record_types = torch.zeros_like(record_ids)
+        # Reproduce typed LCSI records: each prompt position has its own
+        # context channel, while query tokens use the normal token-only path.
+        record_types = torch.arange(
+            prompts.shape[1], device=prompts.device, dtype=torch.long,
+        ).view(1, 1, -1).expand_as(record_ids)
         record_mask = torch.ones_like(record_ids)
         vectors, valid = model.encode_cognitive_state_records(
             record_ids, record_types, record_mask,
@@ -724,7 +728,7 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             "encoder_paths": list(ENCODER_PATHS),
             "projection_modes": list(PROJECTIONS),
             "arms": list(arms),
-            "legacy_lcsi_encoder_contract": "model.encode_cognitive_state_records(input_ids,type_ids,attention_mask) with all-zero context type IDs; RHS values are not passed into the encoder",
+            "legacy_lcsi_encoder_contract": "model.encode_cognitive_state_records(input_ids,type_ids,attention_mask) with positional field types 0..5; RHS values are not passed into the encoder",
             "matched_control_arms": list(matched_control_arms),
             "negative_control_arms": list(NEGATIVE_CONTROL_ARMS),
             "negative_control_familywise_alpha": 0.05,
