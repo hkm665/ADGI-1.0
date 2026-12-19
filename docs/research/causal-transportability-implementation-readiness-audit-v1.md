@@ -448,10 +448,10 @@ The same cloud workflow fetched the historical EXP-002 branch at commit `b9afb1a
 ## Cloud experiment update — CT-EXP-005 (2026-12-20)
 
 - Branch: `chatgpt/causal-transportability-exp005-20261220`.
-- Runner: `experiments/causal_transportability/run_crossfit_inference_exp005.py`; exact runner blob `830802c205b5b96e8010d9b512d334f1f6f53d9d` verified by cloud runner.
+- Runner: `experiments/causal_transportability/run_crossfit_inference_exp005.py`; exact runner blob `830802c205b5b96e8010d9b512d334f1f6f53d9d` verified by cloud runner; executed commit `f23699651c8b854b0e27711e47f4ced849081cfe`.
 - Protocol: `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP005.md`.
-- Corrected cloud run: 50542206975, SUCCESS; artifact 17331597744; 100 replicates × 3 scenarios, 60 bootstrap resamples each; Python 3.12.16 / NumPy 2.5.5.
-- Corrected-run py_compile and three focused tests passed. A fourth explicit duplicate-unit fold-invariant test was added in the subsequent test revision; its cloud execution is tracked separately.
+- Corrected final cloud run: 50542225399, SUCCESS; artifact 17331342740; 100 replicates × 3 scenarios, 60 bootstrap resamples each; Python 3.12.16 / NumPy 2.5.5.
+- Corrected final-run py_compile and all four focused tests passed, including the duplicate-unit fold-invariant test.
 - Moderate shift: cross-fit normal IF and corrected bootstrap coverage 94% each.
 - Severe shift: cross-fit normal IF coverage 68%, corrected bootstrap coverage 95%, bootstrap mean interval width 6.26.
 - Severe small-source: cross-fit normal IF coverage 45%, corrected bootstrap coverage 97%, bootstrap mean interval width 14.89.
