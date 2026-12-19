@@ -234,3 +234,8 @@ These sources provide design patterns and threat-model examples only. They do no
 
 ---
 **Freeze:** Research-only protocol. No code, tests, CI, merge or deployment changes.
+
+
+## 18. Long-term proof and archive continuity
+
+The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) complements root compromise recovery with algorithm-suite migration, archive timestamp/witness renewal, schema/canonicalization preservation and privacy-aware deletion. A new trust generation may revalidate historical evidence but must not inherit retired authority; a later timestamp cannot independently repair a compromised prior trust chain.
