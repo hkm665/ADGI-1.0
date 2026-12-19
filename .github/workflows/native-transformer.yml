@@ -9,7 +9,7 @@ concurrency:
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, chatgpt/developer-source-bundle-20261219]
 jobs:
   native-transformer-cpu:
     runs-on: ubuntu-latest
