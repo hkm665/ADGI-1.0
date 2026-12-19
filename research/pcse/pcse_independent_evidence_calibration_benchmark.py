@@ -99,7 +99,8 @@ def main():
     assert rows[2]["posterior"]["sample_count"] == 200
     assert rows[0]["dynamics_posterior"]["sample_count"] == 200
     assert all(r["posterior"]["sample_count"] == 0 for r in rows[3:])
-    assert all(r["dynamics_posterior"]["sample_count"] == 0 for r in rows[3:])
+    assert rows[3]["dynamics_posterior"]["sample_count"] == 200
+    assert all(r["dynamics_posterior"]["sample_count"] == 0 for r in rows[4:])
     assert rows[0]["effective_intervention"]["decision_eligible"]
     assert not rows[3]["effective_intervention"]["decision_eligible"]
     assert result["negative_controls"]["validation_leakage"]
