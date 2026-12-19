@@ -162,7 +162,7 @@ def main():
     args = parser.parse_args()
     result = run(args.steps)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({"passed": result["passed"], "gates": result["gates"]}, sort_keys=True))
     if not result["passed"]:
         raise SystemExit(1)
