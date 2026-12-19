@@ -43,7 +43,11 @@ class ExecutionAttributionTests(unittest.TestCase):
         f=build_filter()
         f.report_likelihoods={"normal":{"executed":0.5,"not_executed":0.5},
                               "failed_noop":{"executed":0.5,"not_executed":0.5}}
-        r=f.update("probe","start","executed")
+        # Make the observation uninformative about the next latent state too.
+        for model in f.models.values():
+            model.emissions["s0"]={"common":1.0}
+            model.emissions["s1"]={"common":1.0}
+        r=f.update("probe","common","executed")
         self.assertEqual(r["diagnosis"],"cause_ambiguous")
     def test_duplicate_trial_is_rejected(self):
         p=UnknownResponseProposer()
