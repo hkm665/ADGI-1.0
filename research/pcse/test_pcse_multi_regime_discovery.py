@@ -58,6 +58,21 @@ class MultiRegimeDiscoveryTests(unittest.TestCase):
                       if x["state"] == "s0" and x["action"] == "move"]
             self.assertEqual(len(models), 1, f"false discovery at seed {seed}")
 
+    def test_bounded_gap_candidate_detects_noisy_persistent_shift(self):
+        import random
+        detected = 0
+        for seed in range(40):
+            rng = random.Random(1000 + seed)
+            m = self.make()
+            self.warm(m)
+            for i in range(60):
+                outcome = "s2" if rng.random() < 0.75 else "s1"
+                self.add(m, f"shift-{seed}-{i}", 20+i, outcome)
+            models = [x for x in m.diagnostics()["regimes"]
+                      if x["state"] == "s0" and x["action"] == "move"]
+            detected += len(models) == 2
+        self.assertGreaterEqual(detected, 32)
+
     def test_distinct_state_action_signatures_are_separate(self):
         m = self.make()
         self.warm(m, 0, "s0", "move", "s1")
