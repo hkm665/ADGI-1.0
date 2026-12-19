@@ -8,7 +8,7 @@ from scripts.context_shared_metric_unseen_symbol import (
     AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
     _record_batch, _paired_address_equivariance, _digest, _tensor_bytes, _module_digest,
     _classify_hop_error, _symmetric_address_state, step, evaluate,
-    _meets_execution_coverage,
+    _meets_execution_coverage, _query_representation_audit,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
@@ -53,6 +53,30 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         self.assertEqual(rows[0]["per_hop_error_type"][1:], [
             "early_termination", "early_termination",
         ])
+
+    def test_query_representation_audit_exposes_exact_per_symbol_decomposition(self):
+        model = build_model(1729).eval()
+        audit = _query_representation_audit(model)
+        ids = torch.tensor(HELDOUT_IDS, dtype=torch.long)
+        embedding = model.token_embedding(ids)
+        prompt = torch.stack((torch.ones_like(ids), torch.full_like(ids, 2),
+                              ids, torch.full_like(ids, 3)), dim=1)
+        hidden = model.forward_layer_range(
+            model.token_embedding(prompt), layer_start=0, layer_end=1
+        )["hidden_states"][:, 3]
+        contextual = 0.1 * hidden
+        combined = embedding + contextual
+        self.assertEqual(audit["heldout_symbol_ids"], HELDOUT_IDS)
+        self.assertEqual(len(audit["context_to_combined_norm_ratio_by_symbol"]), len(HELDOUT_IDS))
+        self.assertTrue(torch.allclose(
+            torch.tensor(audit["context_to_combined_norm_ratio_by_symbol"]),
+            contextual.norm(dim=-1) / combined.norm(dim=-1).clamp_min(1e-12),
+        ))
+        self.assertTrue(torch.allclose(
+            torch.tensor(audit["embedding_context_cosine_by_symbol"]),
+            torch.nn.functional.cosine_similarity(embedding, contextual, dim=-1),
+        ))
+
 
     def test_unmeasured_and_low_execution_coverage_fail_closed(self):
         self.assertFalse(_meets_execution_coverage(None))
