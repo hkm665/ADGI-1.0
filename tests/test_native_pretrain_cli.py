@@ -1,4 +1,9 @@
 from argparse import Namespace
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
 try:
@@ -6,7 +11,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("native pretraining CLI contracts require PyTorch")
 
-from adgi.native_pretrain import _build_model_config, _training_identity, build_parser
+from adgi.native_pretrain import _build_model_config, _training_identity, build_parser, main
 from adgi.native_transformer import NativeTransformerConfig
 
 
@@ -30,6 +35,57 @@ def _args(profile, **overrides):
 
 
 class NativePretrainCliTests(unittest.TestCase):
+    def test_max_steps_writes_explicit_partial_inference_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "corpus"
+            corpus.mkdir()
+            (corpus / "train.txt").write_text(
+                "A small training document with enough text for several blocks.\n",
+                encoding="utf-8",
+            )
+            (corpus / "validation.txt").write_text(
+                "A separate validation document with different content.\n",
+                encoding="utf-8",
+            )
+            checkpoint = root / "partial.pt"
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                exit_code = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--profile", "smoke",
+                    "--max-seq-len", "32",
+                    "--batch-size", "1",
+                    "--max-steps", "1",
+                    "--epochs", "2",
+                    "--d-model", "16",
+                    "--layers", "1",
+                    "--heads", "2",
+                    "--kv-heads", "1",
+                    "--d-ff", "32",
+                    "--tokenizer-vocab-size", "300",
+                    "--tokenizer-sample-bytes", "256",
+                ])
+
+            report = json.loads(output.getvalue())
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(report["status"], "stopped_at_max_steps")
+            self.assertTrue(report["checkpoint_written"])
+            self.assertEqual(report["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertFalse(report["resume_supported"])
+            self.assertTrue(checkpoint.is_file())
+
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            state = payload["training_state"]
+            self.assertEqual(state["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertTrue(state["partial_epoch"])
+            self.assertFalse(state["resume_supported"])
+            self.assertEqual(state["resume_policy"], "inference_only")
+            self.assertEqual(state["global_step"], 1)
+            self.assertEqual(state["completed_epochs"], 0)
+            self.assertIsNone(payload["optimizer_state"])
+
     def test_native_pretrain_cli_exposes_opt_in_safe_packing(self):
         args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt", "--packing"])
         self.assertTrue(args.packing)
