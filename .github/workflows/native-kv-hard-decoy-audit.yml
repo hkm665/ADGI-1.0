@@ -1,0 +1,55 @@
+name: Native KV hard-decoy address audit
+
+on:
+  push:
+    branches:
+      - chatgpt/kv-hard-decoy-address-audit-20261219
+    paths:
+      - "scripts/context_native_kv_hard_decoy_address_audit.py"
+      - "tests/test_context_native_kv_hard_decoy_address_audit.py"
+      - ".github/workflows/native-kv-hard-decoy-audit.yml"
+  pull_request:
+    branches:
+      - chatgpt/adversarial-kv-address-interference-20261219
+    paths:
+      - "scripts/context_native_kv_hard_decoy_address_audit.py"
+      - "tests/test_context_native_kv_hard_decoy_address_audit.py"
+      - ".github/workflows/native-kv-hard-decoy-audit.yml"
+
+concurrency:
+  group: native-kv-hard-decoy-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hard-decoy-native-kv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pytest
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile experiment and dependencies
+        run: python -m compileall -q adgi scripts/context_factorized_disjoint_namespace_native_kv.py scripts/context_native_kv_hard_decoy_address_audit.py tests/test_context_native_kv_hard_decoy_address_audit.py
+      - name: Hard-decoy construction and evaluation contracts
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_native_kv_hard_decoy_address_audit.py
+      - name: Native KV hard-decoy and one-sided mismatch experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_native_kv_hard_decoy_address_audit.py --output artifacts/native_kv_hard_decoy_address_audit.json
+      - name: Upload hard-decoy audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-kv-hard-decoy-address-audit
+          path: artifacts/native_kv_hard_decoy_address_audit.json
+          if-no-files-found: warn
