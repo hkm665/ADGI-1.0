@@ -348,10 +348,6 @@ def _evaluate(model, reader, data: dict, query_keys, candidate_keys, arm: str,
         predicted_rhs = rhs_ids[prediction_index]
         target_rhs = value_map[query_key]
         pointer_distribution = weights[row_index]
-        soft_copy_distribution = {
-            int(rhs_ids[index]): float(pointer_distribution[index].item())
-            for index in range(len(ordered_candidates))
-        }
         row = {
             "query_key": list(query_key),
             "pointer_top1_record_index": global_index[predicted_key],
