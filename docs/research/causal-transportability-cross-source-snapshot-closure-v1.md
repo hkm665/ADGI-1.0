@@ -261,3 +261,210 @@ ACL withdrawal remains a governance/operational event, not evidence that the sci
 
 ---
 Freeze: research specification only. No code, tests, CI, PR, merge, or deployment changes are included in this work.
+
+
+## 13. SCC assurance: evidence classes, attestation, and trust boundaries
+
+A valid signature proves that a key associated with an identity signed particular bytes under a particular cryptographic scheme. It does not prove that the signer had scientific competence, that the signer was authorized for this claim/scope, that the validator was correct, or that the causal assumptions are true.
+
+SCC assurance must therefore keep four propositions separate:
+
+1. **Integrity:** the exact manifest, certificate, validator outputs, and referenced artifacts have not changed.
+2. **Authenticity:** the attestation was produced by the identity/key claimed.
+3. **Authority:** that identity was authorized, at signing time, for the relevant tenant/domain, claim scope, attestation type, and decision class.
+4. **Epistemic adequacy:** the evidence and assumptions actually warrant the scientific conclusion.
+
+Cryptography can strongly support (1) and (2), and policy can constrain (3). Neither cryptography nor role authorization alone establishes (4).
+
+### 13.1 Three evidence classes
+
+Every SCC predicate must be classified before a validator result is considered.
+
+**MACHINE_VERIFIABLE**
+Examples:
+- content digest matches the retrieved immutable artifact;
+- manifest dependency closure has no unresolved required node;
+- signature verifies against a pinned trust root;
+- validator binary/container digest and schema version match the declared policy;
+- a dataset export carries a valid source-native snapshot identifier;
+- a source offset is within a declared range and the upstream offset relation is mechanically checkable;
+- formula AST parses and passes deterministic type/shape checks;
+- the certificate references the exact ClaimIdentity, RevisionManifest, FormulaAST, graph, and dependency versions.
+
+A PASS means only that the specified predicate was checked by the specified verifier over the specified inputs. It does not establish that the predicate is scientifically sufficient.
+
+**ATTESTED_DECLARATION**
+Examples:
+- a domain expert asserts that two concept mappings are semantically equivalent;
+- a researcher declares a selection diagram to be a plausible model;
+- a study owner attests that a treatment protocol was followed as described;
+- a governance authority declares a particular use to be permitted;
+- a subject-matter expert accepts a temporal invariance assumption.
+
+These require signer identity, role, scope, rationale, evidence references, effective interval, expiry/review date, and an explicit statement of what is being attested. They must never be rendered as machine-verified facts. An automated policy may check that a required authorized declaration exists, but that only verifies the declaration's presence and authorization—not its truth.
+
+**UNVERIFIABLE_OR_OPEN**
+Examples:
+- absence of unrecorded confounding;
+- truth of a causal graph in the real world;
+- no unobserved selection mechanism;
+- semantic equivalence where no calibration/validation evidence exists;
+- no hidden data leakage outside observable lineage;
+- validity of an expert's substantive judgment;
+- absence of undisclosed source-side manipulation.
+
+These remain explicit assumptions, limitations, or unknowns. A model-generated explanation, confidence score, or signature cannot promote them into verified predicates.
+
+Each predicate therefore stores at least:
+`evidence_class`, `predicate_id/version`, `result`, `inputs_digest`, `validator_or_attestor`, `authority_policy_version`, `rationale/evidence_refs`, `validity_interval`, and `limitations`.
+
+### 13.2 Proof-carrying attestation envelope
+
+The certificate payload should be canonicalized and content-addressed. The signed envelope binds:
+- SCC schema and canonicalization version;
+- claim_id and ClaimIdentityV1 digest;
+- revision_id and RevisionManifest hash;
+- exact graph-set, FormulaAST, AssumptionSet, mapping, protocol, estimator, and source snapshot digests;
+- all predicate results and their input digests;
+- validator identity, immutable build/container digest, configuration digest, and policy version;
+- attestor identity, issuer, role, authorized scope, and attestation type;
+- issuance time, validity interval, certificate sequence, and prior/superseded certificate reference;
+- signature algorithm/key ID and transparency-log inclusion evidence, where used.
+
+The design follows the useful separation found in attestation formats such as in-toto: predicate content, statement binding to subjects, authentication envelope, and bundle are distinct layers. ADGI must define its own causal-evidence predicate schema; adopting an envelope format does not import scientific semantics.
+
+The signature must cover the canonical payload or its cryptographic digest, not a mutable URL or an unpinned storage pointer. Any change in a dependency, predicate, validator, assumption, or authorization scope requires a new certificate/revision or an explicit superseding attestation. Do not edit a signed certificate in place.
+
+### 13.3 Trust roots and role separation
+
+Define a versioned trust policy with distinct roles, not one universal signing key:
+
+- **Root authority:** approves trust-root changes and role/key delegation.
+- **Source attestor:** attests source-native snapshot provenance and extraction metadata; cannot approve causal identification.
+- **Validator builder/operator:** identifies the validator build and execution; cannot self-approve the scientific assumptions it evaluates.
+- **Scientific reviewer:** approves specified expert declarations and graph/assumption review within an explicit domain/scope.
+- **Governance authority:** approves purpose, tenant/domain, sensitivity, and permitted use; cannot certify causal truth.
+- **Revision publisher:** activates a revision only after all required independent gates pass; cannot rewrite upstream attestations.
+
+High-impact transitions (trust-root rotation, scientific approval for consequential automated decisions, revocation of a root or validator family) should support threshold approval by independent roles. The policy must prohibit one principal from satisfying multiple nominally independent roles where the threat model requires separation of duties.
+
+Trust-root metadata itself must be versioned, signed, and protected against rollback/freeze. Borrow the relevant security pattern from TUF—role delegation, threshold signatures, metadata version monotonicity, expiration, and a snapshot metadata object that binds a coherent set of metadata versions—without confusing TUF's repository consistency with causal snapshot consistency.
+
+### 13.4 Validator trust and the limits of reproducibility
+
+For each validator execution, retain:
+- validator source/build digest and dependency lock;
+- runtime/container image digest and execution environment;
+- policy/configuration digest;
+- input artifact digests;
+- deterministic seed and external service responses, if relevant;
+- output digest, structured result, and execution log reference;
+- identity of the runner and its workload identity;
+- whether execution is deterministic, replayable, or merely auditable.
+
+A reproducible validator can reproduce a decision under the same inputs and environment. It does not prove that its algorithm is conceptually correct. A validator can be buggy, malicious, trained on leaked outcomes, or faithfully execute an invalid rule.
+
+For high-impact predicates, require independent validation paths or human review, and define disagreement behavior. Two validators that share the same library, model, data, or operator are not necessarily independent. Independence must be evidenced through distinct failure domains and disclosed common dependencies, not inferred from different names.
+
+A validator update does not silently rewrite old results. It creates a new attestation. If a defect is found in validator version V, an impact analysis identifies every certificate depending on V and marks them REVIEW_REQUIRED or INVALIDATED according to defect scope and severity.
+
+### 13.5 Revocation is a new signed event, not deletion
+
+The signed SCC is immutable historical evidence. Revocation and supersession are separate, append-only governance events that reference the exact certificate digest.
+
+A revocation record must include:
+- certificate digest and affected claim/revision/scope;
+- monotonically increasing revocation sequence;
+- event type: KEY_COMPROMISE, AUTHORITY_WITHDRAWN, VALIDATOR_COMPROMISE, VALIDATOR_DEFECT, SOURCE_PROVENANCE_RETRACTED, SCIENTIFIC_ASSUMPTION_REJECTED, or POLICY_CHANGE;
+- effective time or bounded compromise interval, recorded separately from discovery time;
+- issuing authority, reason, supporting evidence references, and signature;
+- whether revocation is prospective, retroactive, or requires review;
+- replacement trust-root/policy/validator version, if applicable.
+
+Do not conflate:
+- **key compromise:** authenticity of signatures from a key may be uncertain for a bounded or unknown interval;
+- **attestor authority withdrawal:** the signer may no longer issue new approvals, while earlier valid approvals are not automatically scientifically false;
+- **validator defect:** outputs from a specific validator build need impact analysis and rerun;
+- **scientific retraction:** an assumption, graph, source, or measurement claim has been withdrawn;
+- **policy change:** future use may be forbidden even if historical scientific evidence remains unchanged.
+
+Revocation must not erase the original signed record. Readers evaluate the certificate together with the latest applicable revocation/status stream and policy. If current status cannot be obtained within the configured freshness bound, consequential use fails closed; historical audit may display the last known state with an explicit stale-status marker.
+
+### 13.6 Rollback, replay, freeze, and equivocation defenses
+
+The verifier must defend against at least these attacks:
+
+- **Rollback:** presenting an older but once-valid SCC, trust root, validator policy, or revocation state. Persist the highest accepted monotonic sequence/version per trust scope and reject lower versions.
+- **Freeze:** withholding newer revocation or trust metadata so that an old certificate appears current. Use short-lived status metadata, explicit expiry, trusted time, and freshness limits. Expiry means status is no longer current—not that the historical signature was invalid at creation.
+- **Replay across scope:** copying a valid certificate to another tenant, domain, purpose, claim, target population, or revision. Bind all scope and identity fields into the signed subject and verify exact request-context equality.
+- **Replay across validator policy:** reusing an old PASS after the validator, graph, formula, assumption, or policy version changed. Bind those versions and all input digests; require a new attestation.
+- **Equivocation:** issuing two conflicting certificates with the same sequence or same revision identity but different payloads. Enforce unique (scope, sequence) registration in the authoritative registry and publish append-only transparency evidence; conflicting payloads quarantine the scope.
+- **Clock manipulation:** relying on signer-local wall-clock time alone. Use trusted timestamp evidence where required, preserve clock source/uncertainty, and distinguish signing time, observed time, effective time, and discovery time.
+- **Trust-root substitution:** accepting a new root merely because it is self-signed. Require authorization under the previously trusted root and the new root according to a threshold-rotation protocol.
+
+Transparency logs improve detectability and auditability; they do not prove the correctness of logged statements. Monitoring is required to detect unexpected signer activity, and log inclusion/checkpoint verification must be part of the trust policy.
+
+### 13.7 Verification decision and use gating
+
+The verifier returns a structured multi-axis result, never a single `trusted=true`:
+
+- `integrity_status`: VALID / INVALID / UNKNOWN;
+- `authenticity_status`: VALID / INVALID / UNKNOWN;
+- `authority_status`: AUTHORIZED / UNAUTHORIZED / EXPIRED / REVOKED / UNKNOWN;
+- `validator_assurance`: APPROVED_BUILD / REVIEW_REQUIRED / COMPROMISED / UNKNOWN;
+- `scientific_review_status`: REVIEWED_WITHIN_SCOPE / NOT_REVIEWED / REJECTED / UNKNOWN;
+- `revocation_status`: CLEAR_AS_OF(sequence, time) / REVOKED / STALE / UNAVAILABLE;
+- `scope_match`: EXACT / APPROVED_MAPPING / MISMATCH;
+- `use_class`: HISTORICAL_AUDIT / RESEARCH_DIAGNOSTIC / EXPLANATORY / ADVISORY / AUTOMATED_DECISION.
+
+A valid signature with an unknown scientific assumption may be usable as an explicitly labelled research artifact, but not as a verified causal fact. Automated decisions require stricter policy: exact scope match, complete SCC, current revocation status, approved validator build, required independent scientific and governance approvals, and no unresolved critical assumptions. The policy must define the false-acceptance loss and require a fail-closed response when any mandatory check is UNKNOWN.
+
+### 13.8 Certificate lifecycle
+
+Use an append-only lifecycle:
+`DRAFT -> SEALED -> ATTESTED -> VERIFIED -> PUBLISHED`
+with side events:
+`REVIEW_REQUIRED`, `SUSPENDED`, `REVOKED`, `SUPERSEDED`, `EXPIRED_FOR_CURRENT_USE`.
+
+These are not interchangeable:
+- EXPIRED_FOR_CURRENT_USE means fresh authorization/status is required; it does not rewrite historical truth.
+- SUPERSEDED means a later certificate/revision is preferred; it does not imply the old one was false.
+- REVOKED means a named authority has withdrawn a specific attestation or trust basis.
+- INVALID scientific evidence is a separate scientific lifecycle judgment and must cite the retracted dependency/assumption.
+
+The certificate registry must enforce idempotent publication, unique sequence numbers, immutable payload hashes, and append-only status events. The latest status is a projection; the signed history remains authoritative.
+
+### 13.9 Mandatory threat-model acceptance cases
+
+1. A validly signed SCC contains a false expert assertion: signature passes, declaration remains ATTESTED_DECLARATION, and scientific review does not auto-pass.
+2. A validator image digest differs by one byte: validator assurance fails even if the human-readable version string is unchanged.
+3. A compromised source-attestor key is revoked with a bounded compromise interval: affected certificates are identified; unrelated roles remain valid.
+4. An old SCC is replayed after a newer revocation sequence: rollback/freshness check rejects consequential use.
+5. Revocation service is unavailable: research audit may show stale status; advisory/automated use follows explicit fail-closed policy.
+6. Two different payloads claim the same scope and sequence: quarantine as equivocation; do not choose last-write-wins.
+7. A valid certificate is copied across tenant or purpose: exact scope binding rejects it.
+8. A new validator build changes results: old certificate remains immutable; new attestation is created and disagreement triggers review.
+9. Transparency log inclusion is valid but the signer is outside its authorized role: authenticity passes, authority fails.
+10. A trusted timestamp proves when a certificate was signed, but not when the underlying source data was collected: signing time and source event time remain separate.
+11. A reviewer approves a graph but not the resulting automated decision: role/scope mismatch blocks publication for that use class.
+12. A certificate expires while historical audit is requested: historical record remains viewable with status annotation; current operational use is blocked pending refresh.
+
+## 14. Research conclusions and unresolved questions
+
+1. SCC assurance is a chain of distinct claims: integrity, authenticity, authority, and epistemic adequacy. No single signature or trust score can replace them.
+2. Each predicate must declare whether it is machine-verifiable, an authorized human declaration, or unverifiable/open. Automated checks may validate declaration presence and signer authority, not the underlying truth.
+3. The certificate should be immutable and content-addressed; revocation, supersession, validator defects, and policy changes are append-only status events.
+4. Trust roots and validator identities require role separation, scoped authorization, monotonic versioning, expiry/freshness, and a documented compromise response.
+5. Transparency logs make signing activity auditable and detect equivocation/unauthorized use when monitored; they do not establish causal correctness.
+6. Current revocation/status unavailability must not silently be treated as “not revoked”.
+7. High-impact automated use requires stricter independent review than historical research or explanatory use.
+8. This remains a proposed specification. No cryptographic signing service, trust registry, revocation service, verifier, or SCC enforcement is claimed to exist in ADGI.
+
+### 14.1 References
+
+- in-toto Attestation Framework v1.2: separates predicate, statement binding to subject, envelope authentication/serialization, and bundle. This is a useful attestation architecture pattern; it does not define causal-evidence validity. https://github.com/in-toto/attestation
+- Sigstore Security Model: identity-bound short-lived certificates, trust roots, and transparency logs improve artifact authenticity and auditability; its own documentation also identifies residual identity-provider and monitoring risks. https://docs.sigstore.dev/about/security/
+- The Update Framework (TUF) Specification v1.0.37: role delegation, threshold signatures, version monotonicity, expiry, and consistent metadata snapshots address rollback/freeze and mixed-metadata attacks in software update systems. These controls are adapted here as trust-management patterns, not as proof of causal snapshot consistency. https://theupdateframework.github.io/specification/latest/
+
+---
+Freeze: this assurance extension is research specification only. No signing infrastructure, trust registry, revocation endpoint, verifier, code, tests, CI, PR, merge, or deployment is included.
