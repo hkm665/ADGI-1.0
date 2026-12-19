@@ -216,7 +216,11 @@ All values remain research recommendations pending named-owner approval. Overall
 
 The existence of a separate Recovery Authority, Governance Authority and Witness Set does not prove that they are independent. Threshold mathematics, failure-domain graph analysis, signer role separation, witness quorum intersection, client-pinned witness policy and the impossibility boundary under total external-anchor capture are specified in [Recovery Quorum, Collusion Resistance and Witness Intersection Contract v1](causal-transportability-recovery-quorum-collusion-witness-intersection-v1.md). Recovery must not be considered authorized merely because a threshold signature verifies; the quorum-policy version and independence evidence are part of the recovery manifest.
 
-## 14. Research references and limits
+## 14. Common dependency compromise
+
+Recovery Authority independence also depends on transitive identity, build, time, network and storage dependencies. The IdP, verifier build, trusted-time and common-mode compromise contract is specified in [Common-Dependency Compromise: Identity, Build and Time Trust Contract v1](causal-transportability-common-dependency-identity-build-time-compromise-v1.md). If any of these planes is compromised, re-rooting must pause or remain scoped until affected signer identity, validator artifacts, chronology and witness state are independently re-established.
+
+## 15. Research references and limits
 
 - TUF root update protocol: sequential root metadata updates; each new root is checked against thresholds from both the currently trusted root and candidate root; version progression prevents rollback. This is a routine continuity protocol, not sufficient when the old root quorum itself is compromised. https://github.com/theupdateframework/specification/blob/master/tuf-spec.md
 - Sigstore security and threat models: distributed root keyholders, TUF-based root distribution, transparency logging/monitoring, and explicit limits when the root of trust itself is compromised. Sigstore's threat model notes administrators cannot recover if control of the root of trust is lost; this motivates a genuinely independent pre-established recovery anchor rather than circular self-recovery. https://docs.sigstore.dev/about/security/ https://docs.sigstore.dev/about/threat-model/
