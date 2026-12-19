@@ -244,3 +244,8 @@ The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1
 ## 23. Remote-attestation trust-domain application
 
 The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) applies independent recovery boundaries to hardware/attestation roots, measurement agents, Endorsers, Reference Value Providers, Appraisal Policy owners, RATS Verifiers and Relying Parties. Compromise impact is typed and claim-specific; a valid signature does not establish measurement completeness or current authority.
+
+
+## Related research update — evidence-chain incident recovery
+
+See [Evidence Chain Incident Containment, Reconstruction and Historical Re-Appraisal](causal-transportability-evidence-chain-incident-containment-reconstruction-and-historical-reappraisal-v1.md). Existing independent recovery-root and out-of-band bootstrap rules govern legitimacy of the clean recovery environment. If all operational and recovery anchors are compromised, maintain quarantine and require external bootstrap; a new account/region/vendor is not proof of independence.
