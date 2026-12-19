@@ -5,7 +5,8 @@ on:
     branches:
       - main
       - chatgpt/lcsi-canonical-clean-integration-20261215
-      - chatgpt/release-candidate-alpha89-integration-20261217\n      - chatgpt/alpha89-sdist-cli-audit-20261219
+      - chatgpt/release-candidate-alpha89-integration-20261217
+      - chatgpt/alpha89-sdist-cli-audit-20261219
   workflow_dispatch:
 
 permissions:
