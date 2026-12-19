@@ -323,6 +323,8 @@ Do not invent implementation defaults. Assign owners and resolve before implemen
 - audit record privacy, retention and deletion obligations;
 - behavior during compromise of an epoch authority or snapshot coordinator.
 
+The recommended ownership split, default partition topology, deny-overrides scope algebra, staged multi-authority revocation, provider contract minimum and future acceptance criteria are specified in `causal-transportability-p0-authority-scope-revocation-contract-v1.md`. These are research defaults for owner review, not approved implementation decisions. The readiness gate remains NOT READY until named owners accept the relevant trade-offs.
+
 ## 12. Research basis and limitations
 
 This consolidation draws on the already documented research references:
