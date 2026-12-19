@@ -374,10 +374,14 @@ def evaluate(model,reader,programs):
                 total_attention_mass.append(None)
                 same_rhs_distractor_count.append(None)
         first_record_error=next((h+1 for h in range(len(p["path"]))
-            if h>=len(trace) or not query_identity[h] or not correct_lhs[h]),None)
+            if h<len(trace) and (not query_identity[h] or not correct_lhs[h])),None)
         first_error=next((h+1 for h in range(len(p["path"]))
             if h>=len(trace) or not query_identity[h] or not hop_token[h]),None)
-        first_error_type=(per_hop_error_type[first_error-1] if first_error is not None else None)
+        first_error_type=(
+            "early_termination" if first_error is not None and first_error>len(trace)
+            else per_hop_error_type[first_error-1] if first_error is not None
+            else None
+        )
         rows.append({"gold":p["target"],"prediction":pred,"correct":pred==p["target"],
             "order_trace":trace,"per_hop_query_identity":query_identity,
             "per_hop_lhs_hit":correct_lhs,
