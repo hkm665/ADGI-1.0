@@ -229,3 +229,9 @@ No implementation should begin until owners decide:
 ---
 
 **Freeze:** Research-only architecture decision record. No code, tests, CI, PR, merge, or deployment changes.
+
+
+
+## Related research update — response orchestration, EFA degradation and Provider ambiguity
+
+See [Continuous Assurance Incident Response, Orchestration and Degraded-Mode Control Contract v1](causal-transportability-continuous-assurance-incident-response-orchestration-and-degraded-mode-control-v1.md). RDM/HCR actions must serialize through the same authority/EFA ordering domain as Admission and Dispatch; automation cannot bypass controlled egress. Per-partition EFA outcomes must expose partial/unknown/unreachable states, and cross-partition atomicity cannot be simulated by sequential best effort. SEND_UNKNOWN requires Provider status reconciliation and no blind retry; accepted external requests cannot be recalled by a later fence. Lease expiry alone does not fence paused stale workers.
