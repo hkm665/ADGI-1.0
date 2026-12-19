@@ -10,7 +10,7 @@ class CausalTransportabilityExperimentTests(unittest.TestCase):
         summary = result["scenarios"]["observed_effect_modifier"]
         self.assertLess(abs(summary["transport_bias"]), 0.015)
         self.assertLess(summary["transport_rmse"], 0.055)
-        self.assertGreaterEqual(summary["transport_ci95_coverage"], 0.85)
+        self.assertGreaterEqual(summary["transport_ci95_coverage"], 0.90)
         self.assertGreater(abs(summary["naive_source_ate_bias"]), 0.10)
         self.assertLess(abs(summary["target_oracle_bias"]), 0.02)
 
