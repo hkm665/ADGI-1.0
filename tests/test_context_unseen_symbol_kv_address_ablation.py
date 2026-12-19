@@ -5,7 +5,7 @@ import torch
 from scripts.context_unseen_symbol_kv_address_ablation import (
     TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CopyKVReader, build_schedule,
     make_program, gold_record_indices_for_queries, train, evaluate,
-    _classify_hop_error,
+    _classify_hop_error, _meets_execution_coverage,
 )
 
 class AddressSupervisionAblationTests(unittest.TestCase):
@@ -75,7 +75,16 @@ class AddressSupervisionAblationTests(unittest.TestCase):
             rows = evaluate(None, None, [program])
         self.assertIsNotNone(rows[0]["per_hop_gold_record_attention_mass"][0])
         self.assertIsNone(rows[0]["per_hop_gold_record_attention_mass"][1])
+        self.assertTrue(rows[0]["per_hop_lhs_hit"][1])
+        self.assertIsNone(rows[0]["per_hop_retrieval_given_correct_query"][1])
         self.assertEqual(rows[0]["per_hop_error_type"][1], "query_propagation_error")
+
+    def test_execution_coverage_gate_fails_closed_below_95_percent(self):
+        self.assertFalse(_meets_execution_coverage(None))
+        self.assertFalse(_meets_execution_coverage(0.0))
+        self.assertFalse(_meets_execution_coverage(0.949))
+        self.assertTrue(_meets_execution_coverage(0.95))
+        self.assertTrue(_meets_execution_coverage(1.0))
 
     def test_unreached_hops_are_none_and_excluded_from_aggregation(self):
         from unittest import mock
