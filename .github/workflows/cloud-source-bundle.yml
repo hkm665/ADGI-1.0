@@ -12,15 +12,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
-      - name: Create complete source archive
+          fetch-depth: 0
+      - name: Fetch every branch and create a full Git mirror
+        shell: bash
         run: |
-          tar --exclude=.git --exclude=.venv --exclude=__pycache__ -czf adgi-source.tar.gz .
-          sha256sum adgi-source.tar.gz
-          find . -type f | wc -l
+          set -euo pipefail
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          git clone --mirror "$GITHUB_WORKSPACE/.git" "$RUNNER_TEMP/ADGI-1.0.git"
+          git -C "$RUNNER_TEMP/ADGI-1.0.git" show-ref | wc -l
+          git -C "$RUNNER_TEMP/ADGI-1.0.git" count-objects -v
+      - name: Archive outside the checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/adgi-full-mirror.tar.gz" -C "$RUNNER_TEMP" ADGI-1.0.git
+          sha256sum "$RUNNER_TEMP/adgi-full-mirror.tar.gz"
+          du -h "$RUNNER_TEMP/adgi-full-mirror.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
-          name: adgi-source-bundle
-          path: adgi-source.tar.gz
+          name: adgi-full-git-mirror
+          path: ${{ runner.temp }}/adgi-full-mirror.tar.gz
           if-no-files-found: error
           retention-days: 7
