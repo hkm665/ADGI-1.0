@@ -12,8 +12,9 @@ on:
     branches: [main, 'chatgpt/iterative-kv-memory-ablation-20261219']
   workflow_dispatch:
 jobs:
+  # PR261 has a dedicated exact-head KV workflow; avoid replaying the historical research matrix.
   native-transformer-cpu:
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'chatgpt/add-hop-coverage-audit-20261219d') && github.head_ref != 'chatgpt/adversarial-kv-address-interference-20261219' && github.head_ref != 'chatgpt/kv-hard-decoy-address-audit-20261219' }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'chatgpt/add-hop-coverage-audit-20261219d') && github.head_ref != 'chatgpt/adversarial-kv-address-interference-20261219' && github.head_ref != 'chatgpt/kv-hard-decoy-address-audit-20261219' && github.head_ref != 'chatgpt/kv-balanced-injective-negative-control-v2-20261219' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
