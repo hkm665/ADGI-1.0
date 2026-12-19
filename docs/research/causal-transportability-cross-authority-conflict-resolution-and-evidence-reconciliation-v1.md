@@ -287,3 +287,8 @@ These references motivate component-level constraints only. They do not determin
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## 16. Verifiable completeness and anti-manipulation evidence
+
+The [Conflict Verifiability and Anti-Manipulation Proof Contract v1](causal-transportability-conflict-verifiability-and-anti-manipulation-proof-contract-v1.md) defines the evidence package required before claiming that conflict intake, event enumeration, scope partitioning, precedence registry, reviewer process and Conflict Ledger history are complete and resistant to specified manipulation. Its central boundary is explicit: proofs establish properties only within an authenticated declared inventory/query boundary; they do not prove that the declared universe contains every real-world source. CREP proof vectors do not replace this contract's conflict semantics or current PA/TED/ICP/EFA enforcement.
