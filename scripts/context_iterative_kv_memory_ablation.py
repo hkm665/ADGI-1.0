@@ -81,12 +81,11 @@ def derange_lhs(program, *, seed):
 
 
 @torch.no_grad()
-def predict_without_memory(model):
-    """Run the learned output head with a null read; no record tensor is read."""
-    query_ids = torch.tensor([0], dtype=torch.long)
-    q = iterative._query_hidden(model, query_ids)
-    read = torch.zeros_like(q)
-    logits = model.lm_head(model.final_norm(read))
+def predict_without_memory(model, program):
+    """Query-only readout: preserve query information but expose no records."""
+    query_ids = torch.tensor([int(program["query_variable"])], dtype=torch.long)
+    query_state = iterative._query_hidden(model, query_ids)
+    logits = model.lm_head(model.final_norm(query_state))
     return int(logits.argmax(dim=-1).item())
 
 
@@ -99,7 +98,7 @@ def predict_memory_condition(model, reader, program, *, condition, seed=0):
     elif condition == "lhs_deranged":
         active, _ = derange_lhs(program, seed=seed)
     elif condition == "no_memory":
-        return predict_without_memory(model)
+        return predict_without_memory(model, program)
     else:
         raise ValueError(f"unknown memory condition: {condition}")
 
