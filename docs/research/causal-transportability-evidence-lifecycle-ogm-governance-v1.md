@@ -437,3 +437,7 @@ revision_id 必须由 claim_id 与规范化RevisionManifest摘要确定，或由
 4. 新revision不得自动继承旧revision的ACTIVE状态；必须重新通过该revision所需的识别、估计、精度、迁移和治理闸门。
 5. memory handle必须固定为claim/memory identity + revision version pin；禁止不带version pin的“latest”句柄进入可审计推理链。
 6. 全局唯一只保证实体去重，不代表跨Agent共享上下文、跨tenant可读或免除每次ACL检查。
+
+## 15. Cross-generation lineage and late corrections
+
+Claim/Revision immutability and typed dependency invalidation extend across trust generations. The [Cross-Generation Revocation, Late Evidence and Lineage Continuity Contract v1](causal-transportability-cross-generation-revocation-late-evidence-lineage-v1.md) distinguishes scientific correction, trust/authority revocation, privacy erasure, route revocation and revision supersession. A late event creates an impact assessment and, where needed, a new immutable Claim Revision; it never rewrites historical provenance. Deletion obligations traverse replicas/indexes/backups and must be replayed before restored content becomes active. Deletion propagation is not interchangeable with scientific dependency invalidation.
