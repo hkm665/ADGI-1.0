@@ -93,8 +93,8 @@ separately from serialized storage.
 A separate PyTorch interface now provides:
 
 - A sparse dictionary-code embedding table addressed by the stable 32-bit codes.
-- Factorized Unicode fallback embeddings: the scalar is split into high and low
-  codepoint components rather than allocating 1.1 million full-width rows.
+- Factorized Unicode fallback embeddings: the scalar is split into 5/8/8-bit
+  high, middle and low components rather than allocating 1.1 million full-width rows.
 - A factorized output head with separate special-code, dictionary-code, and
   Unicode-fallback branches.
 - A training loss for the code-family selector and the corresponding subheads,
@@ -111,3 +111,11 @@ Local isolated verification now covers 15 tests across the codec and model
 interface, including backpropagation through dictionary and Unicode output
 branches. This is interface-level evidence, not an end-to-end language-model
 training result.
+
+
+The 5/8/8 Unicode decomposition uses 529 learned component rows (17 + 256 + 256)
+instead of 4,352 rows for a two-part high/low decomposition. At d_model=256,
+that is about an 8.7x reduction in the Unicode component embedding rows and
+output projections. This is a parameter-count comparison only; it does not
+measure quality or throughput, and the factorized components make an
+approximation to the full Unicode categorical distribution.
