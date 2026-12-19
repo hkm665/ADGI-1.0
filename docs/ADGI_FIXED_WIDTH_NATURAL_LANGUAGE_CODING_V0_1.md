@@ -1,0 +1,68 @@
+# ADGI fixed-width natural-language information-unit coding — prototype v0.1
+
+## Scope
+
+This prototype encodes the original Unicode text itself. It does **not** accept
+ordinary tokenizer IDs as input, and it does not convert those IDs into a new
+numbering scheme. Its pipeline is:
+
+`raw natural-language text -> multi-granularity information-unit matching -> fixed-width ADGI codes`.
+
+Approved dictionary entries may represent characters, words, compound words,
+phrases, idioms, or fixed expressions. Unmatched text falls back to one code
+per Unicode scalar value. Matching is lossless and preserves exact source
+surface forms; no normalization or automatic semantic merging is performed.
+
+## Fixed-width wire format
+
+Every emitted code unit is an unsigned 32-bit integer serialized big-endian
+(4 bytes). Reserved ranges are:
+
+- `0`, `1`, `2`: PAD, BOS, EOS.
+- `0x00110000 .. 0x0021FFFF`: direct Unicode-scalar fallback.
+- `0x00400000 .. 0xFFFFFFFF`: stable, explicitly assigned dictionary codes.
+
+A codebook is immutable for a given version. Existing codes must never be
+renumbered; extensions append new code assignments and produce a new version.
+Metadata includes a SHA-256 digest so a model checkpoint can bind to the exact
+codebook used during training.
+
+## Multilingual handling
+
+Each surface form has its own stable code and language tag. Different-language
+forms may carry the same reviewed `concept_id` as a cross-language relation,
+but this prototype deliberately does not collapse them to one code: doing so
+would make exact source-language reconstruction ambiguous without extra
+language/surface side information. Whether the final model should consume
+surface codes, shared concept codes, or both is a model-interface research
+question, not an automatic tokenizer decision.
+
+## Compression claims and measurements
+
+The codec reports two independent measures:
+
+1. Sequence-length ratio against Unicode scalar count.
+2. Actual fixed-width byte ratio against the original UTF-8 byte length.
+
+A shorter model sequence does not imply smaller storage: each code occupies
+four bytes. For some text, especially English or text with few approved
+multi-character entries, this representation can be larger than UTF-8. No
+compression claim is accepted until measured on held-out, source-manifested
+multilingual/code corpora and compared with byte-BPE and HALC under identical
+data splits.
+
+The prototype currently establishes only the codec contract: direct raw-text
+matching, fixed-width packing, exact round-trip, offsets, versioned codebook
+integrity, and separate sequence/storage metrics. It is not yet wired into
+Transformer training. The next model work must define a sparse/factorized
+embedding lookup for 32-bit codes and an output head capable of generating
+dictionary codes and arbitrary Unicode fallback without allocating a dense
+embedding/output matrix for all Unicode scalar values.
+
+## Local verification
+
+`python -m unittest tests.test_natural_language_codec -v`
+
+The tests cover Chinese and English entries, unknown Unicode, emoji, control
+characters, exact round-trip, stable metadata, fixed-width byte packing, and
+separate storage/sequence measurements.
