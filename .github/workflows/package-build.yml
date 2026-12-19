@@ -72,10 +72,16 @@ jobs:
           for module in causal_memory_runtime checkpoint_roundtrip_worker full_context_compute inter_chunk_exchange long_context_benchmark long_context_causal native_pretrain; do
             /tmp/adgi-sdist-install/bin/python -m "adgi.${module}" --help >/dev/null
           done
+          for module in checkpoint_roundtrip_worker long_context_benchmark native_pretrain; do
+            /tmp/adgi-sdist-install/bin/python -m "adgi.${module}" -h >/dev/null
+          done
           /tmp/adgi-sdist-install/bin/python - <<'PY'
           import adgi
           from adgi._version import __version__
+          from importlib.metadata import version
+          from packaging.version import Version
           assert adgi.__version__ == __version__
+          assert Version(version("adgi")) == Version(__version__)
           print("sdist clean install and base CLI help passed")
           PY
       - name: Create isolated installation environment
