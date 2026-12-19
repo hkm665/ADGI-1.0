@@ -3,10 +3,10 @@
 Train on variable IDs 10..41. Evaluate matched seen IDs 10..21 and disjoint,
 never-trained IDs 42..53. Held-out embedding rows are gradient-masked and
 checked bitwise. A copy distribution over RHS symbols permits unseen IDs to
-be emitted without training their LM-head rows. The identity-reader arm is the
-required reference path; independent orthogonal Q/K is a diagnostic stress arm
-whose held-out failure is reported but is not a required capability gate.
-Synthetic mechanism evidence.
+be emitted without training their LM-head rows. Both reader initializations
+belong to this legacy asymmetric contextual-query/raw-key study and are
+diagnostic only; the paired shared-metric study owns the current supported
+symmetric-address capability gates. Synthetic mechanism evidence.
 """
 from __future__ import annotations
 import argparse, copy, hashlib, json, math, os, platform, random, statistics
