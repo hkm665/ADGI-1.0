@@ -40,3 +40,11 @@ Accuracy、平均预测 log-loss、切换后新机制后验首次达到 0.8 的�
 The companion `pcse_forecast_ledger.py` prototype pins each forecast to an immutable state/context snapshot and a monotonically increasing state version. Feedback is scored against that original forecast before any posterior update. Forecast IDs are single-use; an out-of-order forecast from an older state version is rejected explicitly rather than silently updating the wrong state. Unconfirmed action execution does not update the dynamics posterior. An observation unsupported by all candidate mechanisms is marked unexplained and does not fabricate a new mechanism.
 
 Focused contracts: `python -m unittest -v test_pcse_forecast_ledger test_pcse_regime_shift` (10 tests).
+
+
+## Action-aware multi-state extension (v0.3)
+`pcse_action_diagnostics.py` adds finite multi-state transitions and chooses a probe by expected information gain over the current candidate-mechanism posterior. It distinguishes informative probes from actions whose outcomes are identical under all candidates. Feedback has explicit branches for unconfirmed execution and observations unsupported by every candidate.
+
+Focused validation: `python -m unittest -v test_pcse_action_diagnostics` — 6 tests passed. The test suite exposed and fixed an edge case where a zero-posterior candidate with an undefined transition was still evaluated during prediction; zero-mass candidates are now skipped by predictive distribution construction.
+
+Still not implemented: probabilistic latent-state estimation, execution-fault inference, unknown-mechanism expansion, stochastic transition learning, and real-world environment validation.
