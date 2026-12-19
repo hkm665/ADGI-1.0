@@ -33,7 +33,6 @@ def trace_candidate(model, reader, program, *, top_k=5):
     rhs_ids = torch.tensor([[row[2] for row in records]], dtype=torch.long)
     record_mask = torch.ones_like(lhs_ids, dtype=torch.bool)
     lhs_embeddings = iterative._address_hidden(model, lhs_ids)
-    rhs_embeddings = model.token_embedding(rhs_ids)
 
     # Oracle path is strictly annotation-only. It is not read by the execution loop.
     oracle_path = [int(x) for x in program.get("path", [])]
@@ -44,16 +43,8 @@ def trace_candidate(model, reader, program, *, top_k=5):
     for hop_index in range(iterative.MAX_HOPS):
         query_ids = torch.tensor([current], dtype=torch.long)
         query_state = iterative._query_hidden(model, query_ids)
-        projected_query = F.normalize(reader.address(query_state), dim=-1)
-        projected_keys = F.normalize(reader.address(lhs_embeddings), dim=-1)
-        raw_scores = torch.einsum("bd,brd->br", projected_query, projected_keys)
-        scores = raw_scores * reader.log_temperature.exp().clamp(max=100.0)
-        scores = scores.masked_fill(~record_mask, torch.finfo(scores.dtype).min)
-        attention = torch.softmax(scores, dim=-1)
-        projected_values = reader.value(rhs_embeddings)
-        read_state = torch.einsum("br,brd->bd", attention, projected_values)
-        logits = model.lm_head(model.final_norm(read_state))
-        probabilities = torch.softmax(logits, dim=-1)
+        logits, attention = reader(query_state, lhs_embeddings, rhs_ids, record_mask)
+        probabilities = logits.exp()
         prediction = int(logits.argmax(dim=-1).item())
 
         matching_indices = [i for i, row in enumerate(records) if row[0] == current]
@@ -100,8 +91,7 @@ def trace_candidate(model, reader, program, *, top_k=5):
             "attention_argmax_rhs": selected_record[2],
             "attention_argmax_is_matching_lhs": selected_record[0] == current,
             "top_address_reads": top_records,
-            "retrieved_value_state_norm": float(read_state.norm()),
-            "retrieved_value_state": [round(float(x), 7) for x in read_state[0].tolist()],
+            "rhs_copy_distribution_topk": top_predictions,
             "top_token_predictions": top_predictions,
             "predicted_token_id": prediction,
             "oracle_next_token_id_annotation": expected_next,
