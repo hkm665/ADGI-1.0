@@ -161,3 +161,29 @@ The benchmark uses separate synthetic calibration and held-out validation groups
 
 
 Leakage-group enforcement is symmetric and arrival-order invariant: if calibration and validation records for the same target/regime share a group ID, both sides are retroactively quarantined. A validation record can therefore never become training evidence merely because it arrived first.
+
+
+## Joint action reliability under correlated failures (v1.3 research prototype)
+
+`pcse_joint_action_reliability.py` estimates the paired probability
+`P(execution_success AND dynamics_valid)` directly with a four-cell
+Dirichlet-multinomial model: (1,1), (1,0), (0,1), and (0,0). It does not
+factor this probability into two marginal estimates. It reports the marginal
+product only as a diagnostic comparator, alongside the posterior dependence
+delta/correlation and Fréchet bounds.
+
+Paired outcomes may be statistically dependent, which is the phenomenon under
+study. Their *measurement provenance* must still be independently verified:
+the two labels require distinct allowlisted sources and distinct evidence
+failure domains, each separated from the diagnosed failure domain. Shared
+measurement sources/domains are quarantined. Calibration/validation group
+overlap is quarantined in either arrival order; validation pairs are scored but
+never update the posterior. Regime changes reset the active evidence epoch.
+
+The synthetic benchmark contrasts near-independent, positively correlated
+common-cause, and negatively correlated/trade-off outcomes. It also checks
+shared-source/domain quarantine, held-out non-update, and regime reset.
+This is a finite paired categorical prototype, not proof that real telemetry
+can establish provenance or that all common causes have been discovered.
+The action-constraint probability remains unavailable until the minimum number
+of independently verified paired records is reached.
