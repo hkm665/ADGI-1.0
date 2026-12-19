@@ -184,7 +184,7 @@ def _summarize(rows, depth):
     }
 
 
-def run(*, steps=600, seeds=None, depths=DEPTHS, programs_per_depth=24):
+def run(*, steps=600, seeds=None, depths=DEPTHS, programs_per_depth=96):
     if isinstance(steps, bool) or not isinstance(steps, int) or steps <= 0:
         raise ValueError("steps must be a positive integer")
     seeds = tuple(base.SEEDS if seeds is None else seeds)
