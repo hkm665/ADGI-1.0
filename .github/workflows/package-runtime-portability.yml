@@ -53,6 +53,7 @@ jobs:
               model_config=NativeTransformerConfig(
                   vocab_size=260, d_model=32, n_layers=1, n_heads=4,
                   n_kv_heads=2, d_ff=64, max_seq_len=128, dropout=0.0,
+                  enable_lcsi=True,
               ),
           )
           assert report["checkpoint_round_trip_status"] == "passed", report
