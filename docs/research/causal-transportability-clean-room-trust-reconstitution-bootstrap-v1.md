@@ -353,3 +353,14 @@ These references motivate design constraints; they do not certify ADGI's propose
 
 ---
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+## 14. Evidence migration and quarantine closure
+
+The RCM and contamination-closure protocol establish the recovery campaign, but they do not fully specify how historical data, policy, identity, software and causal-evidence objects cross into the replacement environment without inheriting authority. The [Evidence Lineage, Migration Quarantine and Closure Proof Contract v1](causal-transportability-evidence-lineage-migration-quarantine-closure-v1.md) is the normative specialization for export manifests, inventory-of-inventories, bounded closure assurance, quarantine-only import, typed taint propagation, claim-specific revalidation/re-derivation and signed scoped activation.
+
+Key precedence:
+- A clean destination, matching digest or valid signature never upgrades source authority or epistemic validity.
+- Imported objects enter quarantine; old grants, approvals, ALLOW caches, role assignments and freshness claims are historical only.
+- Closure is bounded to authenticated inventories and declared query semantics. Missing inventories or partitions remain OPEN/PARTIAL, not zero omissions.
+- A claim revalidated under the new trust basis receives a new immutable revision; old provenance is never overwritten.
+- Migration completion does not satisfy SCC, Decision Policy, Admission, Dispatch or EFA requirements.
