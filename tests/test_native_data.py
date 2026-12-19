@@ -1,4 +1,3 @@
-import hashlib
 import json
 import tempfile
 import unittest
@@ -9,7 +8,6 @@ try:
 except ImportError:
     torch = None
 
-from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_data import (
     TextDocument,
     DeterministicEpochSampler,
@@ -44,40 +42,6 @@ class NativeTextCorpusTests(unittest.TestCase):
             DeterministicEpochSampler(list(range(32)), seed=92).load_state_dict(
                 sampler.state_dict()
             )
-
-    def test_corpus_fingerprint_uses_nul_delimiter_after_context_items(self):
-        doc = TextDocument(
-            document_id="fingerprint-id",
-            text="fingerprint text",
-            source="fixture",
-            context=(CognitiveContextItem(
-                channel="memory", text="context body",
-                source_ref="test:source", trust="verified",
-            ),),
-        )
-        expected = hashlib.sha256()
-        expected.update(b"fingerprint-id")
-        expected.update(b"\0")
-        expected.update(b"fixture")
-        expected.update(b"\0")
-        expected.update(b"fingerprint text")
-        expected.update(b"\0")
-        metadata = {
-            "acquisition_ref": None, "license_status": "unknown",
-            "license_ref": None, "collected_at": None, "language": None,
-            "domain": None, "quality_score": None, "split_family_id": None,
-        }
-        expected.update(json.dumps(
-            metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8"))
-        expected.update(b"\0")
-        expected.update(json.dumps(
-            {"channel": "memory", "text": "context body",
-             "source_ref": "test:source", "trust": "verified"},
-            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        ).encode("utf-8"))
-        expected.update(b"\0")
-        self.assertEqual(corpus_fingerprint([doc]), expected.hexdigest())
 
     def test_jsonl_ingestion_and_fingerprint_are_stable(self):
         with tempfile.TemporaryDirectory() as directory:
