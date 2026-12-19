@@ -398,3 +398,8 @@ Before implementation freeze, define and independently review:
 17. End-to-end integration with PRAP, MTP/MCR/MPR/MIR, ICP, TED, ASC, Admission, Dispatch, Claim/Revision and Provider receipts.
 
 **Readiness decision:** NOT READY FOR IMPLEMENTATION FREEZE. This document is a research contract only. It does not assert implementation, tests, CI validation, production operation or security certification.
+
+
+## Related research update — exercise integrity, fault injection and replayable validation
+
+See [Continuous Assurance Exercise Integrity, Fault Injection and Replayable Validation Contract v1](causal-transportability-continuous-assurance-exercise-integrity-fault-injection-and-replayable-validation-v1.md). Incident response exercises now have explicit EPM/SPM/TGM/ICR/OVR/RPR/EDR/ESR/ECR/AERX records; exercise and production identity/authority are disjoint; stop commands require per-target cessation receipts; rollback is not time reversal; and Provider ambiguity remains subject to status reconciliation. Exercise class, target inventory closure, safety envelope, denominator rules and late evidence are part of the evidence package. Synthetic, injected and replayed records cannot silently become production events or scientific Claims. Sixty adversarial scenarios and 18 readiness gates are specified. Research-only; no drill controller or replay engine is claimed implemented.
