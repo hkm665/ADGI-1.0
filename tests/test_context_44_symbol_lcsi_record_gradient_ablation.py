@@ -53,21 +53,6 @@ class LCSIMemoryRecordEncoderTests(unittest.TestCase):
         self.assertEqual(len(set(experiment.SEEDS)), 5)
         self.assertTrue(set(experiment.SEEDS).isdisjoint(old))
 
-    def test_top1_ties_use_canonical_record_key_not_candidate_row_order(self):
-        torch = experiment.torch
-        keys = [(2, 0, 0), (0, 0, 0), (1, 0, 0)]
-        scores = torch.tensor([1.0, 1.0, 0.5])
-        index = experiment._stable_top1_index(scores, keys)
-        self.assertEqual(keys[index], (0, 0, 0))
-
-        order = [2, 0, 1]
-        permuted_keys = [keys[i] for i in order]
-        permuted_scores = scores[order]
-        permuted_index = experiment._stable_top1_index(
-            permuted_scores, permuted_keys
-        )
-        self.assertEqual(permuted_keys[permuted_index], (0, 0, 0))
-
     def test_candidate_row_permutation_gate_ignores_numeric_diagnostics(self):
         checks = {
             "canonical_address_scores_invariant": True,
@@ -157,6 +142,55 @@ class LCSIMemoryRecordEncoderTests(unittest.TestCase):
         self.assertTrue(experiment.torch.allclose(joint.detach(), stopped))
         self.assertTrue(joint.requires_grad)
         self.assertFalse(stopped.requires_grad)
+
+    def test_stable_argmax_uses_semantic_key_for_exact_ties(self):
+        torch = experiment.torch
+        keys = [(1, 0, 0), (0, 1, 0), (2, 0, 0)]
+        scores = torch.tensor([0.75, 0.75, 0.10])
+        first_index = experiment._stable_argmax_by_key(scores, keys)
+        self.assertEqual(keys[first_index], (0, 1, 0))
+
+        order = [1, 2, 0]
+        permuted_keys = [keys[index] for index in order]
+        permuted_scores = scores[order]
+        second_index = experiment._stable_argmax_by_key(
+            permuted_scores, permuted_keys
+        )
+        self.assertEqual(permuted_keys[second_index], (0, 1, 0))
+        self.assertEqual(keys[first_index], permuted_keys[second_index])
+
+    def test_stable_argmax_preserves_unique_maximum(self):
+        scores = experiment.torch.tensor([0.1, 0.9, 0.3])
+        keys = [(0, 0, 0), (2, 0, 0), (1, 0, 0)]
+        index = experiment._stable_argmax_by_key(scores, keys)
+        self.assertEqual(index, 1)
+
+    def test_soft_copy_ties_follow_the_pointer_record_key_tie_break(self):
+        torch = experiment.torch
+        keys = [(2, 0, 0), (0, 0, 0), (1, 0, 0)]
+        rhs_ids = [10, 99, 50]
+        weights = torch.tensor([0.5, 0.5, 0.1])
+        pointer_index = experiment._stable_argmax_by_key(weights, keys)
+        soft_copy_rhs = experiment._stable_soft_copy_top1(
+            weights, keys, rhs_ids
+        )
+        self.assertEqual(keys[pointer_index], (0, 0, 0))
+        self.assertEqual(soft_copy_rhs, rhs_ids[pointer_index])
+
+        order = [2, 0, 1]
+        permuted_keys = [keys[i] for i in order]
+        permuted_rhs = [rhs_ids[i] for i in order]
+        permuted_weights = weights[order]
+        permuted_index = experiment._stable_argmax_by_key(
+            permuted_weights, permuted_keys
+        )
+        permuted_soft_copy = experiment._stable_soft_copy_top1(
+            permuted_weights, permuted_keys, permuted_rhs
+        )
+        self.assertEqual(permuted_keys[permuted_index], (0, 0, 0))
+        self.assertEqual(
+            permuted_soft_copy, permuted_rhs[permuted_index]
+        )
 
 
 if __name__ == "__main__":
