@@ -1,0 +1,20 @@
+{
+  "experiment": "ADGI-CT-EXP-002 exact-checkout cloud replay",
+  "source_branch": "chatgpt/causal-transportability-exp002-20261220",
+  "source_commit": "b9afb1a7e0995dd233c7ce04c2feedf0b7422f89",
+  "runner_blob_sha1": "083b1bd67f897b8484ba1848cf2cf16bd53b679e",
+  "expected_runner_blob_sha1": "083b1bd67f897b8484ba1848cf2cf16bd53b679e",
+  "exact_blob_match": true,
+  "source_sha256": "bf2beaa1c07d13e69e4a1f2237d4bcca9910b5b1fc7474630466c770c8a27021",
+  "runtime": {
+    "python": "3.12.16",
+    "numpy": "2.5.5"
+  },
+  "formal_replay": {
+    "replicates_per_scenario": 200,
+    "seed": 20261223
+  },
+  "conclusion": "Exact historical runner executed from the fetched Git checkout. Aggregate metrics reproduced the previously published EXP-002 summary to floating-point precision. The previous local-copy/source-byte provenance defect is closed for EXP-002.",
+  "workflow_run_id": 50541483424,
+  "artifact_id": 17331326533
+}
