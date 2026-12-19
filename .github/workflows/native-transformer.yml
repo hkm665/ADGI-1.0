@@ -9,7 +9,7 @@ concurrency:
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, chatgpt/lcsi-shared-address-encoder-20261219]
 jobs:
   native-transformer-cpu:
     if: ${{ github.event_name != 'pull_request' || !contains(github.event.pull_request.head.ref, 'lcsi-shared-address-encoder') }}
