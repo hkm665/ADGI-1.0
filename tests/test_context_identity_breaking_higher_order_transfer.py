@@ -20,9 +20,10 @@ def test_three_factor_query_and_record_namespaces_are_disjoint():
 
 def test_three_factor_holdout_seals_compositions_but_not_individual_values():
     assert set(TRAIN_TUPLES).isdisjoint(HELDOUT_TUPLES)
-    assert len(TRAIN_TUPLES) == 60
-    assert len(HELDOUT_TUPLES) == 4
-    for factor in range(4):
+    assert len(TRAIN_TUPLES) == 144
+    assert len(HELDOUT_TUPLES) == 72
+    assert any(len(set(value)) > 1 for value in HELDOUT_TUPLES)
+    for factor in range(6):
         assert any(factor in value for value in TRAIN_TUPLES)
 
 
@@ -39,6 +40,7 @@ def test_three_factor_training_evaluator_reports_permutation_control():
     result = evaluate(model)
     assert training["steps"] == 5
     assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["attribute_permutation_accuracy"] <= 1.0
-    assert len(result["heldout_predictions"]) == 4
-    assert len(result["heldout_targets"]) == 4
+    assert 0.0 <= result["record_attribute_corruption_original_identity_accuracy"] <= 1.0
+    assert 0.0 <= result["record_relabeling_equivariance_accuracy"] <= 1.0
+    assert len(result["heldout_predictions"]) == 72
+    assert len(result["heldout_targets"]) == 72
