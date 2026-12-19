@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 try:
     import torch
 except ImportError:
@@ -17,9 +18,21 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         ids = torch.arange(start, start + length, dtype=torch.long)
         return {"input_ids": ids, "attention_mask": torch.ones(length, dtype=torch.long), "labels": ids.clone()}
 
+    def test_tensor_fingerprint_does_not_require_numpy(self):
+        buffer = ApprovedReplayBuffer()
+        with mock.patch.object(
+            torch.Tensor, "numpy",
+            side_effect=AssertionError("replay fingerprint must not require NumPy"),
+        ):
+            result = buffer.add(
+                self.example(),
+                provenance=self.provenance(source="no-numpy-fingerprint"),
+            )
+        self.assertTrue(result["accepted"])
+
     def test_requires_explicit_approval_and_train_split(self):
         buffer = ApprovedReplayBuffer()
-        with self.assertRaisesRegex(ValueError, "training-eligible"):
+        with self.assertRaisesRegex(ValueError, "explicitly approved"):
             buffer.add(self.example(), provenance=self.provenance(training_eligible=False))
         with self.assertRaisesRegex(ValueError, "training-split"):
             buffer.add(self.example(), provenance=self.provenance(source_split="sealed_test"))
@@ -41,7 +54,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         buffer.add(self.example(12, 4), provenance=self.provenance(source="3"))
         self.assertEqual(len(buffer), 2)
         self.assertEqual(buffer.token_count, 8)
-        self.assertEqual([x["provenance"]["source_id"] for x in buffer.sample(2)], ["2", "3"])
+        self.assertEqual({x["provenance"]["source_id"] for x in buffer.sample(2)}, {"2", "3"})
 
     def test_task_balanced_sampling_is_deterministic(self):
         buffer = ApprovedReplayBuffer()
@@ -50,8 +63,32 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         buffer.add(self.example(12), provenance=self.provenance(task="code", source="c1"))
         one, two = buffer.sample(3, seed=13), buffer.sample(3, seed=13)
         self.assertEqual([x["provenance"] for x in one], [x["provenance"] for x in two])
-        self.assertEqual(one[0]["provenance"]["task_family"], "code")
-        self.assertEqual(one[1]["provenance"]["task_family"], "dialogue")
+        counts = {
+            family: sum(item["provenance"]["task_family"] == family for item in one)
+            for family in ("code", "dialogue")
+        }
+        self.assertEqual(counts, {"code": 1, "dialogue": 2})
+
+    def test_small_replay_budget_rotates_across_all_task_families(self):
+        buffer = ApprovedReplayBuffer()
+        families = ("code", "dialogue", "math", "planning", "structured-data")
+        for index, family in enumerate(families):
+            self.assertTrue(buffer.add(
+                self.example(4 + index * 10),
+                provenance=self.provenance(task=family, source=f"family-{index}"),
+            )["accepted"])
+        selected = {
+            buffer.sample(1, seed=seed)[0]["provenance"]["task_family"]
+            for seed in range(128)
+        }
+        self.assertSetEqual(selected, set(families))
+        for seed in range(16):
+            first = buffer.sample(2, seed=seed)
+            second = buffer.sample(2, seed=seed)
+            self.assertEqual(
+                [item["provenance"]["task_family"] for item in first],
+                [item["provenance"]["task_family"] for item in second],
+            )
 
     def test_restore_rejects_aggregate_over_capacity_without_truncating(self):
         buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=4)
@@ -115,7 +152,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
 
 
     def test_failed_restore_is_atomic_and_oversized_state_rejected(self):
-        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=16)
+        buffer = ApprovedReplayBuffer(max_examples=1, max_tokens=16)
         buffer.add(self.example(4), provenance=self.provenance(source="kept"))
         state = buffer.state_dict()
         bad = buffer.state_dict()
@@ -193,7 +230,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(results[0]["detail"], "example_exceeds_token_budget")
 
     def test_add_batch_rejects_internal_capacity_overflow_without_partial_commit(self):
-        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=8)
+        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=3)
         batch = {
             "input_ids": torch.tensor([[1, 2, 0, 0, 0], [3, 4, 0, 0, 0]]),
             "attention_mask": torch.tensor([[1, 1, 0, 0, 0], [1, 1, 0, 0, 0]]),

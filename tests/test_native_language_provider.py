@@ -33,6 +33,7 @@ class FakeNativeModel:
         return self
 
     def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+        self.last_input_length = int(input_ids.shape[1])
         output = self.tokenizer.encode(
             json.dumps(self.response, ensure_ascii=False, separators=(",", ":")),
             add_bos=False,
@@ -121,6 +122,46 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(model.generation_state["cognitive_state_mode"], "cross_attention")
         self.assertIn("cognitive_state_vectors", model.generation_state)
         self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
+
+    def test_lcsi_provider_injects_authorized_cmr_materialization_as_memory_channel(self):
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=4096)
+        provider = NativeTransformerLanguageProvider(
+            model, cognitive_state_mode="cross_attention",
+        )
+        memory_item = {
+            "memory_id": "memory-1", "version": 2,
+            "entity_type": "FACT", "content": "员工 E-100 属于销售部",
+            "status": "ACTIVE", "confidence": 0.91, "reliability": 0.88,
+            "recorded_at": "2026-12-16T00:00:00+00:00",
+            "valid_from": None, "valid_to": None,
+            "source_refs": ["conversation:c1", "turn:t1"],
+            "source_hash": "sha256-source",
+            "metadata": {"epistemic_status": "SUPPORTED"},
+            "priority": 0.9, "query_relevance": 1.0,
+            "semantic_relevance": 0.0, "score_components": {"confidence": 0.1},
+            "causal_relations": [],
+        }
+        context = {
+            "retrieved_memory": {
+                "status": "loaded",
+                "items": [memory_item],
+                "handles": [{"memory_id": "memory-1", "version": 2}],
+            },
+        }
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-cmr-memory", text="员工 E-100 属于哪个部门？",
+            context=context,
+        ))
+        self.assertEqual(result.raw_response["cognitive_state"]["memory"]["selected_records"], 1)
+        self.assertEqual(
+            result.raw_response["cognitive_state"]["memory"]["provenance"][0]["handle"],
+            {"memory_id": "memory-1", "version": 2},
+        )
+        self.assertIn("cognitive_state_vectors", model.generation_state)
+        ids, types, mask = model.encoded_state
+        self.assertEqual(tuple(ids.shape[:2]), (1, 1))
+        self.assertTrue(mask.bool().all().item())
+        self.assertEqual(int(types[0, 0, 0].item()), 3)
 
     def test_lcsi_budget_fairly_preserves_user_interpretation_and_update_channels(self):
         model = FakeLCSINativeModel(valid_frame(), max_seq_len=50000)
@@ -228,6 +269,22 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(result.model_version, "test-checkpoint-v1")
         self.assertEqual(result.intent_draft["arguments"]["employee_id"], "E-100")
         self.assertTrue(result.raw_response["output_validated"])
+        self.assertGreater(result.raw_response["prompt_token_count"], 0)
+        self.assertEqual(
+            result.raw_response["prompt_token_count"],
+            provider.model.last_input_length,
+        )
+        self.assertEqual(
+            result.raw_response["active_context_window_tokens"],
+            provider.model.config.max_seq_len,
+        )
+        self.assertEqual(
+            result.raw_response["prompt_token_count"]
+            + result.raw_response["output_reserve_tokens"]
+            + result.raw_response["remaining_context_tokens"],
+            result.raw_response["active_context_window_tokens"],
+        )
+        self.assertGreaterEqual(result.raw_response["remaining_context_tokens"], 0)
 
     def test_short_context_checkpoint_reserves_dynamic_output_budget(self):
         model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=256)

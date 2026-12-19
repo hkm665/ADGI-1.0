@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 
@@ -11,14 +12,18 @@ from .native_data import (
     build_text_dataloaders,
     load_text_documents,
     split_text_documents,
+    round_source_corpus_fingerprint,
 )
 from .native_tokenizer import ByteBPETokenizer
+from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
+from .native_training import _validated_multi_round_metadata
 from .native_training import (
     CHECKPOINT_SCHEMA,
     NativeTrainingConfig,
     train_native_transformer,
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from .native_fingerprints import build_base_fingerprint_manifest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,22 +31,28 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
     parser.add_argument("--output", required=True, help="checkpoint destination")
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
+    parser.add_argument("--round-manifest", help="JSON MRKE round identity manifest")
+    parser.add_argument("--allow-multi-round-transition", action="store_true", help="explicitly authorize loading the exact parent-round checkpoint")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--max-seq-len", type=int, default=768)
+    parser.add_argument("--profile", choices=("smoke", "adgi_48l", "experimental_80l"), default="smoke", help="explicit model scale; smoke is non-canonical")
+    parser.add_argument("--max-seq-len", type=int)
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
+    parser.add_argument("--packing", action="store_true", help="enable opt-in boundary-safe length-aware segment packing; incompatible with cognitive prefix context")
+    parser.add_argument("--activation-checkpointing", action="store_true", help="opt in to dense SwiGLU activation checkpointing during training; increases compute and is incompatible with MoE")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--d-model", type=int, default=128)
-    parser.add_argument("--layers", type=int, default=4)
-    parser.add_argument("--heads", type=int, default=4)
-    parser.add_argument("--kv-heads", type=int, default=2)
-    parser.add_argument("--d-ff", type=int, default=352)
+    parser.add_argument("--d-model", type=int)
+    parser.add_argument("--layers", type=int)
+    parser.add_argument("--heads", type=int)
+    parser.add_argument("--kv-heads", type=int)
+    parser.add_argument("--d-ff", type=int)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+    parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
     parser.add_argument("--device", default="cpu")
     return parser
 
@@ -70,11 +81,154 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
     return samples
 
 
+
+def _canonical_json_sha256(value) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
+    """Resolve an explicit profile without allowing smoke defaults to leak into 48L."""
+    if args.profile == "smoke":
+        defaults = {
+            "d_model": 128, "n_layers": 4, "n_heads": 4,
+            "n_kv_heads": 2, "d_ff": 352, "max_seq_len": 768,
+        }
+        factory = NativeTransformerConfig
+    elif args.profile == "adgi_48l":
+        defaults = {"max_seq_len": 4096}
+        factory = NativeTransformerConfig.adgi_48l_profile
+    else:
+        defaults = {"max_seq_len": 4096}
+        factory = NativeTransformerConfig.adgi_80l_profile
+
+    values = {"vocab_size": vocab_size, "activation_checkpointing": bool(getattr(args, "activation_checkpointing", False))}
+    for arg_name, config_name in (
+        ("d_model", "d_model"), ("layers", "n_layers"),
+        ("heads", "n_heads"), ("kv_heads", "n_kv_heads"), ("d_ff", "d_ff"),
+    ):
+        supplied = getattr(args, arg_name)
+        if supplied is not None:
+            values[config_name] = supplied
+    values["max_seq_len"] = args.max_seq_len if args.max_seq_len is not None else defaults["max_seq_len"]
+    if args.profile == "smoke":
+        for key in ("d_model", "n_layers", "n_heads", "n_kv_heads", "d_ff"):
+            values.setdefault(key, defaults[key])
+    if args.profile in ("adgi_48l", "experimental_80l") and "n_layers" in values:
+        expected_layers = 48 if args.profile == "adgi_48l" else 80
+        if values["n_layers"] != expected_layers:
+            raise ValueError(f"{args.profile} fixes n_layers={expected_layers}; use smoke or a dedicated experimental profile for other depths")
+    if args.use_cognitive_context:
+        values["max_seq_len"] += args.max_context_tokens
+
+    config = factory(**values)
+    config.validate()
+    return config
+
+
+def _training_identity(profile_id, model_config, tokenizer_metadata, manifest):
+    tokenizer_fingerprint = _canonical_json_sha256({
+        key: value for key, value in tokenizer_metadata.items()
+        if key not in ("corpus", "adgi_training_identity")
+    })
+    return {
+        "profile_id": profile_id,
+        "model_config_sha256": _canonical_json_sha256(model_config.to_dict()),
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "data_manifest_sha256": _canonical_json_sha256(manifest),
+        "training_objective_id": "causal_next_token_cross_entropy_v1",
+    }
+
+def _load_round_manifest(path):
+    if path is None:
+        return None
+    with open(path, "r", encoding="utf-8") as handle:
+        return _validated_multi_round_metadata(json.load(handle))
+
+
+def _validate_round_context(documents, round_metadata):
+    if round_metadata is None:
+        return
+    actual_digest = round_source_corpus_fingerprint(documents)
+    if actual_digest != round_metadata["source_digest"]:
+        raise ValueError("loaded source corpus/evidence digest does not match round manifest source_digest")
+    if {doc.source_corpus_id for doc in documents} != {round_metadata["source_corpus_id"]}:
+        raise ValueError("loaded source_corpus_id values do not match round manifest source_corpus_id")
+    for document in documents:
+        by_channel = {}
+        for item in document.context:
+            by_channel.setdefault(item.channel, []).append(item)
+        task_matches = []
+        for item in by_channel.get("task", []):
+            if item.trust != "candidate":
+                continue
+            try:
+                payload = json.loads(item.text)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            identity = payload.get("round") if isinstance(payload, dict) else None
+            if not isinstance(identity, dict):
+                identity = payload if isinstance(payload, dict) else {}
+            if (
+                identity.get("round_id") == round_metadata["round_id"]
+                and identity.get("round_index") == round_metadata["round_index"]
+                and identity.get("round_objective") == round_metadata["round_objective"]
+            ):
+                task_matches.append(item)
+        if not task_matches:
+            raise ValueError(f"document {document.document_id!r} lacks exact candidate-trust MRKE task identity")
+        evidence = by_channel.get("evidence", [])
+        if not any(item.trust == "untrusted" and item.source_ref for item in evidence):
+            raise ValueError(f"document {document.document_id!r} lacks untrusted source evidence context")
+        if round_metadata["round_index"] > 1:
+            matched = False
+            for item in by_channel.get("memory", []):
+                if item.trust != "candidate" or item.source_ref != round_metadata.get("prior_extractions_ref"):
+                    continue
+                try:
+                    payload = json.loads(item.text)
+                    if not isinstance(payload, dict) or payload.get("schema") != LEDGER_SCHEMA:
+                        continue
+                    entries = payload.get("entries")
+                    if not isinstance(entries, list):
+                        continue
+                    actual_ledger = ledger_digest(entries)
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if (
+                    payload.get("parent_round_id") == round_metadata.get("parent_round_id")
+                    and payload.get("prior_ledger_digest") == actual_ledger
+                    and actual_ledger == round_metadata.get("prior_ledger_digest")
+                    and payload.get("parent_checkpoint_sha256") == round_metadata.get("parent_checkpoint_sha256")
+                ):
+                    matched = True
+                    break
+            if not matched:
+                raise ValueError(f"document {document.document_id!r} lacks candidate prior-ledger memory pinned to round identity")
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.max_seq_len is None:
+        args.max_seq_len = 768 if args.profile == "smoke" else 4096
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     documents = load_text_documents(args.data)
+    round_metadata = _load_round_manifest(args.round_manifest)
+    if args.allow_multi_round_transition and (
+        round_metadata is None or round_metadata.get("round_index", 1) <= 1
+    ):
+        raise ValueError("--allow-multi-round-transition requires a later-round manifest")
+    if round_metadata is not None and round_metadata["round_index"] > 1 and not args.resume:
+        raise ValueError("later MRKE rounds require --resume with the declared parent checkpoint")
+    if round_metadata is not None and not args.use_cognitive_context:
+        raise ValueError("--round-manifest requires --use-cognitive-context")
+    _validate_round_context(documents, round_metadata)
+    if args.require_provenance:
+        missing = [doc.document_id for doc in documents if doc.license_status == "unknown" or not doc.license_ref]
+        if missing:
+            preview = ", ".join(missing[:10])
+            raise PermissionError(f"training corpus is missing license evidence for {len(missing)} document(s): {preview}")
     train_documents, _ = split_text_documents(
         documents,
         validation_fraction=args.validation_fraction,
@@ -112,35 +266,41 @@ def main(argv=None) -> int:
         tokenizer=tokenizer,
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
+        packing=args.packing,
     )
     if resume_payload is not None:
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
         model_config = NativeTransformerConfig(**resume_payload["model_config"])
+        if bool(args.activation_checkpointing) != model_config.activation_checkpointing:
+            raise ValueError("resume activation-checkpointing setting does not match checkpoint; pass --activation-checkpointing to resume an enabled run")
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
-        if model_config.max_seq_len != args.max_seq_len + (
-            args.max_context_tokens if args.use_cognitive_context else 0
-        ):
+        expected_seq_len = args.max_seq_len or (768 if args.profile == "smoke" else 4096)
+        expected_seq_len += args.max_context_tokens if args.use_cognitive_context else 0
+        if model_config.max_seq_len != expected_seq_len:
             raise ValueError("resume sequence/context configuration does not match checkpoint")
+        saved_identity = saved_metadata.get("adgi_training_identity")
+        if not isinstance(saved_identity, dict):
+            raise ValueError("resume checkpoint is missing ADGI training identity; legacy checkpoint cannot be promoted")
+        expected_identity = _training_identity(args.profile, model_config, saved_metadata, manifest)
+        if saved_identity != expected_identity:
+            raise ValueError("resume profile/model/tokenizer/data/objective identity does not match checkpoint")
+        tokenizer_metadata = dict(saved_metadata)
     else:
+        model_config = _build_model_config(args, vocab_size=tokenizer.vocab_size)
         tokenizer_metadata = {
             **tokenizer.to_metadata(),
             "corpus": manifest,
         }
-        model_config = NativeTransformerConfig(
-            vocab_size=tokenizer.vocab_size,
-            d_model=args.d_model,
-            n_layers=args.layers,
-            n_heads=args.heads,
-            n_kv_heads=args.kv_heads,
-            d_ff=args.d_ff,
-            max_seq_len=args.max_seq_len + (
-                args.max_context_tokens if args.use_cognitive_context else 0
-            ),
+        tokenizer_metadata["adgi_training_identity"] = _training_identity(
+            args.profile, model_config, tokenizer_metadata, manifest
         )
     model = build_model(model_config)
+    base_fingerprint_manifest = build_base_fingerprint_manifest(
+        model_config, model=model, tokenizer_metadata=tokenizer_metadata,
+    )
     result = train_native_transformer(
         model,
         train_loader,
@@ -149,12 +309,16 @@ def main(argv=None) -> int:
             learning_rate=args.learning_rate,
             max_steps=args.max_steps,
             seed=args.seed,
+            activation_checkpointing=args.activation_checkpointing,
         ),
         validation_batches=validation_loader,
         checkpoint_path=args.output,
         resume_from=args.resume,
         tokenizer_metadata=tokenizer_metadata,
+        base_fingerprint_manifest=base_fingerprint_manifest,
         device=args.device,
+        multi_round_metadata=round_metadata,
+        allow_multi_round_transition=args.allow_multi_round_transition,
     )
     report = {
         "status": "training_completed",
@@ -164,6 +328,10 @@ def main(argv=None) -> int:
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
         "model_config": model_config.to_dict(),
+        "profile_id": args.profile,
+        "training_identity": tokenizer_metadata.get("adgi_training_identity"),
+        "multi_round": result.get("multi_round", {"round_aware": False}),
+        "run_classification": "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke" else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l" else "CANONICAL_48L_PROFILE"),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }

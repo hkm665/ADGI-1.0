@@ -6,7 +6,7 @@ import hashlib
 import math
 import os
 import tempfile
-from itertools import chain
+from itertools import chain, islice
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
@@ -32,6 +32,7 @@ class NativeTrainingConfig:
     max_steps: Optional[int] = None
     seed: int = 17
     cognitive_state_mode: str = "pooled"
+    activation_checkpointing: bool = False
 
     def validate(self) -> None:
         if self.epochs <= 0:
@@ -48,6 +49,8 @@ class NativeTrainingConfig:
             raise ValueError("max_steps must be positive when supplied")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+        if not isinstance(self.activation_checkpointing, bool):
+            raise ValueError("activation_checkpointing must be a boolean")
 
 
 def _require_torch() -> None:
@@ -85,7 +88,7 @@ def _named_tensor_sha256(items: Mapping[str, Any]) -> str:
         digest.update(name.encode("utf-8"))
         digest.update(str(value.dtype).encode("ascii"))
         digest.update(str(tuple(value.shape)).encode("ascii"))
-        digest.update(tensor.view(torch.uint8).numpy().tobytes())
+        digest.update(bytes(tensor.view(torch.uint8).untyped_storage()))
     return digest.hexdigest()
 
 
@@ -121,6 +124,8 @@ def _is_lcsi_state_name(name: str) -> bool:
         _is_native_layer_lcsi_reader_name(name)
         or name.startswith("lcsi.reader.")
         or name.startswith("lcsi.encoder.")
+        or name.startswith("cognitive_state_record_mlp.")
+        or name.startswith("cognitive_state_record_norm.")
     )
 
 
@@ -132,7 +137,11 @@ def native_lcsi_parameter_manifest(model: Any) -> dict[str, list[str]]:
     reader_names = sorted(name for name in named_parameters if _is_lcsi_reader_name(name))
     private_encoder_names = sorted(
         name for name in named_parameters
-        if name.startswith("lcsi.encoder.")
+        if (
+            name.startswith("lcsi.encoder.")
+            or name.startswith("cognitive_state_record_mlp.")
+            or name.startswith("cognitive_state_record_norm.")
+        )
     )
     shared_embedding_names = sorted(
         name for name in named_parameters
@@ -207,6 +216,49 @@ def _validated_replay_buffer_state(value: Optional[Mapping[str, Any]]) -> Option
     return candidate.state_dict()
 
 
+def _validated_multi_round_metadata(value: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """Normalize MRKE v1 identity; legacy training remains explicitly round-unaware."""
+    if value is None:
+        return {"round_aware": False}
+    if not isinstance(value, Mapping):
+        raise TypeError("multi_round_metadata must be a mapping")
+    clean = dict(value)
+    if clean.get("schema") != "adgi-mrke-round-v1":
+        raise ValueError("multi-round metadata schema is unsupported")
+    required = {
+        "schema", "round_id", "round_index", "round_objective",
+        "source_corpus_id", "source_digest", "round_policy_version",
+    }
+    missing = required - set(clean)
+    if missing:
+        raise ValueError(f"multi-round metadata is missing fields: {sorted(missing)}")
+    for key in ("round_id", "round_objective", "source_corpus_id", "round_policy_version"):
+        if not isinstance(clean.get(key), str) or not clean[key].strip():
+            raise ValueError(f"multi-round metadata {key} must be a non-empty string")
+    index = clean.get("round_index")
+    if isinstance(index, bool) or not isinstance(index, int) or index < 1:
+        raise ValueError("multi-round metadata round_index must be a positive integer")
+    for key in ("source_digest", "prior_ledger_digest", "output_ledger_digest", "parent_checkpoint_sha256"):
+        digest = clean.get(key)
+        if digest is not None and (
+            not isinstance(digest, str) or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest)
+        ):
+            raise ValueError(f"multi-round metadata {key} must be a lowercase SHA-256 digest")
+    if index > 1 and (
+        not isinstance(clean.get("parent_round_id"), str) or not clean["parent_round_id"].strip()
+        or not isinstance(clean.get("prior_extractions_ref"), str) or not clean["prior_extractions_ref"].strip()
+        or not isinstance(clean.get("prior_ledger_digest"), str)
+        or not isinstance(clean.get("parent_checkpoint_sha256"), str)
+    ):
+        raise ValueError(
+            "later multi-round runs require parent_round_id, prior_extractions_ref, prior_ledger_digest and parent_checkpoint_sha256"
+        )
+    clean["round_aware"] = True
+    _safe_metadata(clean, "multi_round_metadata")
+    return clean
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -214,6 +266,7 @@ def save_native_checkpoint(
     optimizer: Any = None,
     training_state: Optional[Mapping[str, Any]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
@@ -221,6 +274,16 @@ def save_native_checkpoint(
     _require_torch()
     state = dict(training_state or {})
     tokenizer = dict(tokenizer_metadata or {})
+    base_manifest = None
+    if base_fingerprint_manifest is not None:
+        if not isinstance(base_fingerprint_manifest, Mapping):
+            raise TypeError("base_fingerprint_manifest must be a mapping")
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        base_manifest = dict(base_fingerprint_manifest)
+        validate_base_fingerprint_manifest(
+            base_manifest, model.config, model=model, tokenizer_metadata=tokenizer,
+        )
+        _safe_metadata(base_manifest, "base_fingerprint_manifest")
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
     _safe_metadata(state, "training_state")
@@ -232,6 +295,7 @@ def save_native_checkpoint(
         "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
         "training_state": state,
         "tokenizer_metadata": tokenizer,
+        "base_fingerprint_manifest": base_manifest,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
     }
@@ -262,12 +326,35 @@ def load_native_checkpoint(
     expected_cognitive_state_mode: Optional[str] = None,
     allow_legacy_pooled_mode: bool = False,
     expected_replay_config: Optional[Mapping[str, Any]] = None,
+    expected_sampler_config: Optional[Mapping[str, Any]] = None,
     replay_buffer: Any = None,
     require_replay_state: bool = False,
+    expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
+    allow_multi_round_transition: bool = False,
+    expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
-    payload = torch.load(path, map_location=map_location, weights_only=True)
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
+    with open(path, "rb") as checkpoint_handle:
+        before = os.fstat(checkpoint_handle.fileno())
+        checkpoint_digest = hashlib.sha256()
+        while True:
+            chunk = checkpoint_handle.read(1024 * 1024)
+            if not chunk:
+                break
+            checkpoint_digest.update(chunk)
+        after_digest = os.fstat(checkpoint_handle.fileno())
+        stable_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        if any(getattr(before, field) != getattr(after_digest, field) for field in stable_fields):
+            raise ValueError("checkpoint changed while computing its parent identity digest")
+        checkpoint_file_sha256 = checkpoint_digest.hexdigest()
+        checkpoint_handle.seek(0)
+        payload = torch.load(checkpoint_handle, map_location=map_location, weights_only=True)
+        after_load = os.fstat(checkpoint_handle.fileno())
+        if any(getattr(before, field) != getattr(after_load, field) for field in stable_fields):
+            raise ValueError("checkpoint changed while loading its parent identity")
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
     expected_config = model.config.to_dict()
@@ -277,6 +364,35 @@ def load_native_checkpoint(
         raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
+    saved_base_manifest = payload.get("base_fingerprint_manifest")
+    if expected_base_fingerprint_manifest is not None and not isinstance(saved_base_manifest, Mapping):
+        raise ValueError("checkpoint is missing the frozen base fingerprint manifest")
+    if saved_base_manifest is not None:
+        if not isinstance(saved_base_manifest, Mapping):
+            raise ValueError("checkpoint base fingerprint manifest must be a mapping")
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        checkpoint_tokenizer_metadata = payload.get("tokenizer_metadata", {})
+        if not isinstance(checkpoint_tokenizer_metadata, Mapping):
+            raise ValueError("checkpoint tokenizer metadata must be a mapping")
+        validate_base_fingerprint_manifest(
+            saved_base_manifest, model.config, model=model,
+            tokenizer_metadata=checkpoint_tokenizer_metadata,
+        )
+    if expected_base_fingerprint_manifest is not None:
+        if not isinstance(expected_base_fingerprint_manifest, Mapping):
+            raise TypeError("expected_base_fingerprint_manifest must be a mapping")
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        try:
+            validate_base_fingerprint_manifest(
+                expected_base_fingerprint_manifest, model.config, model=model,
+                tokenizer_metadata=payload.get("tokenizer_metadata", {}),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "checkpoint frozen base fingerprint does not match the requested identity"
+            ) from exc
+        if dict(saved_base_manifest) != dict(expected_base_fingerprint_manifest):
+            raise ValueError("checkpoint frozen base fingerprint does not match the requested identity")
     # Older checkpoints predate the optional LCSI and MoE config fields.
     # Infer architecture only from stable state-dict namespaces; fill numeric
     # MoE defaults only after identifying the dense-vs-MoE FFN family.
@@ -295,29 +411,115 @@ def load_native_checkpoint(
         }
     for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
         saved_config.setdefault(key, defaults[key])
-    if saved_config != expected_config:
+    # max_position_embeddings is a non-parametric RoPE capacity. Old configs
+    # did not store it, so infer their historical capacity from max_seq_len.
+    saved_config.setdefault(
+        "max_position_embeddings",
+        saved_config.get("max_seq_len", defaults["max_position_embeddings"]),
+    )
+    saved_position_capacity = (
+        saved_config["max_position_embeddings"] or saved_config["max_seq_len"]
+    )
+    expected_position_capacity = (
+        expected_config["max_position_embeddings"] or expected_config["max_seq_len"]
+    )
+    saved_architecture = {
+        key: value for key, value in saved_config.items()
+        if key not in ("max_position_embeddings", "activation_checkpointing")
+    }
+    expected_architecture = {
+        key: value for key, value in expected_config.items()
+        if key not in ("max_position_embeddings", "activation_checkpointing")
+    }
+    if (
+        saved_architecture != expected_architecture
+        or expected_position_capacity < saved_position_capacity
+    ):
         raise ValueError("checkpoint model configuration does not match target model")
     expected_state = model.state_dict()
     expected_keys = set(expected_state)
     saved_keys = set(model_state)
     missing_keys = expected_keys - saved_keys
     unexpected_keys = saved_keys - expected_keys
-    # A pre-LCSI checkpoint may load into an explicitly LCSI-enabled model only
-    # when the entire LCSI parameter set is absent; partial payloads are invalid.
+    # A pre-LCSI checkpoint may omit the entire LCSI set. Older LCSI
+    # checkpoints may also predate the newly introduced identity-initialized
+    # root typed-record encoder; allow exactly that complete new-key set to be
+    # absent, but continue rejecting arbitrary partial LCSI payloads.
     lcsi_keys = set(native_lcsi_parameter_manifest(model)["lcsi_state_dict_keys"])
-    legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
+    typed_record_encoder_keys = {
+        key for key in lcsi_keys
+        if key.startswith("cognitive_state_record_mlp.")
+        or key.startswith("cognitive_state_record_norm.")
+    }
+    legacy_lcsi_checkpoint = bool(lcsi_keys) and (
+        missing_keys == lcsi_keys
+        or (bool(typed_record_encoder_keys) and missing_keys == typed_record_encoder_keys)
+    )
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
         raise ValueError(
             "checkpoint model parameters do not match target model "
             f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
         )
     if legacy_lcsi_checkpoint:
-        model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
+        model_state = {
+            **model_state,
+            **{key: expected_state[key] for key in missing_keys},
+        }
     continual_state = _validated_ewc_checkpoint_state(payload.get("continual_learning_state"))
     replay_state = _validated_replay_buffer_state(payload.get("replay_buffer_state"))
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    saved_multi_round = training_metadata.get("multi_round", {"round_aware": False})
+    if not isinstance(saved_multi_round, Mapping):
+        raise ValueError("checkpoint multi_round metadata must be a mapping")
+    expected_multi_round = _validated_multi_round_metadata(expected_multi_round_metadata)
+    if saved_multi_round.get("round_aware") is True or "schema" in saved_multi_round:
+        normalized_saved_multi_round = _validated_multi_round_metadata(saved_multi_round)
+    elif set(saved_multi_round).issubset({"round_aware"}) and saved_multi_round.get("round_aware", False) is False:
+        normalized_saved_multi_round = {"round_aware": False}
+    else:
+        raise ValueError("checkpoint multi_round metadata is malformed or missing its MRKE schema")
+    if normalized_saved_multi_round != expected_multi_round:
+        if not allow_multi_round_transition:
+            raise ValueError("checkpoint multi-round identity does not match the requested run")
+        if not normalized_saved_multi_round.get("round_aware") or not expected_multi_round.get("round_aware"):
+            raise ValueError("cross-round transition requires round-aware parent and child metadata")
+        parent_index = normalized_saved_multi_round["round_index"]
+        child_index = expected_multi_round["round_index"]
+        if child_index != parent_index + 1:
+            raise ValueError("cross-round transition must advance exactly one round")
+        if expected_multi_round["round_id"] == normalized_saved_multi_round["round_id"]:
+            raise ValueError("child round_id must differ from the parent round_id")
+        if expected_multi_round.get("parent_round_id") != normalized_saved_multi_round["round_id"]:
+            raise ValueError("child parent_round_id does not match checkpoint round_id")
+        if expected_multi_round.get("parent_checkpoint_sha256") != checkpoint_file_sha256:
+            raise ValueError("parent checkpoint SHA-256 does not match the supplied checkpoint")
+        expected_ledger = expected_multi_round.get("prior_ledger_digest")
+        parent_output_ledger = normalized_saved_multi_round.get("output_ledger_digest")
+        if not expected_ledger or not parent_output_ledger or expected_ledger != parent_output_ledger:
+            raise ValueError("child prior_ledger_digest does not match parent output ledger digest")
+    if expected_sampler_config is not None:
+        if not isinstance(expected_sampler_config, Mapping):
+            raise TypeError("expected_sampler_config must be a mapping")
+        saved_sampler = training_metadata.get("sampler")
+        if not isinstance(saved_sampler, Mapping):
+            raise ValueError("checkpoint is missing deterministic data sampler state")
+        for key, expected_value in expected_sampler_config.items():
+            if saved_sampler.get(key) != expected_value:
+                raise ValueError(f"checkpoint sampler {key} does not match requested data loader")
+        completed_epochs = training_metadata.get("completed_epochs")
+        saved_epoch = saved_sampler.get("epoch")
+        if (isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int)
+                or completed_epochs <= 0 or saved_epoch != completed_epochs - 1):
+            raise ValueError("checkpoint sampler epoch does not match completed training epochs")
+    # Partial snapshots are valid for inference/evaluation, but must never be
+    # mistaken for resumable training state. Reject before mutating model or
+    # optimizer objects supplied by the caller.
+    if optimizer is not None and training_metadata.get("resume_supported") is False:
+        raise ValueError(
+            "checkpoint is an inference-only partial snapshot and cannot resume training"
+        )
     if not isinstance(require_ewc_state, bool):
         raise TypeError("require_ewc_state must be a boolean")
     if expected_cognitive_state_mode is not None:
@@ -438,6 +640,7 @@ def load_native_checkpoint(
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
+        "base_fingerprint_manifest": saved_base_manifest,
         "schema": payload["schema"],
         "optimizer_state_restored": optimizer_state_restored,
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
@@ -451,7 +654,7 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
         raise TypeError("each training batch must be a mapping containing input_ids")
     prepared = {}
     allowed = {
-        "input_ids", "attention_mask", "labels",
+        "input_ids", "attention_mask", "labels", "segment_ids", "position_ids",
         "context_input_ids", "context_type_ids", "context_attention_mask",
         "cognitive_state_vectors", "cognitive_state_mask",
         "cognitive_state_input_ids", "cognitive_state_type_ids",
@@ -498,10 +701,10 @@ def configure_native_lcsi_trainability(
     train_lora_adapters: bool = False,
     train_moe_parameters: bool = False,
 ) -> dict[str, Any]:
-    """Freeze the Native backbone and expose the canonical in-block LCSI readers.
+    """Freeze the Native backbone and expose LCSI readers plus typed-record encoder.
 
-    The typed record encoder has no private parameters: it uses the shared token
-    and context-type embeddings. Those embeddings stay frozen in adapter-only
+    The learned record-level encoder is private LCSI state. Token and context-type
+    embeddings remain shared with the backbone and stay frozen in adapter-only
     mode unless train_shared_state_embeddings=True is explicitly requested.
     """
     _require_torch()
@@ -576,6 +779,43 @@ def configure_native_lcsi_trainability(
         "shared_state_embeddings_trainable": int(train_shared_state_embeddings),
     }
 
+def _count_valid_next_token_targets(prepared: Mapping[str, Any]) -> int:
+    """Count exactly the labels scored by ADGINativeTransformer.forward()."""
+    labels = prepared["labels"]
+    attention_mask = prepared.get("attention_mask")
+    context_ids = prepared.get("context_input_ids")
+    if context_ids is not None:
+        context_labels = torch.full(
+            context_ids.shape, -100, device=labels.device, dtype=labels.dtype,
+        )
+        labels = torch.cat((context_labels, labels), dim=1)
+        context_mask = prepared.get("context_attention_mask")
+        if context_mask is None:
+            context_mask = torch.ones(
+                context_ids.shape, device=labels.device,
+                dtype=(attention_mask.dtype if attention_mask is not None else torch.long),
+            )
+        if attention_mask is not None:
+            attention_mask = torch.cat(
+                (context_mask.to(attention_mask.dtype), attention_mask), dim=1,
+            )
+        elif prepared.get("context_attention_mask") is not None:
+            attention_mask = torch.cat((
+                context_mask.to(torch.long),
+                torch.ones(
+                    prepared["input_ids"].shape,
+                    device=labels.device, dtype=torch.long,
+                ),
+            ), dim=1)
+    if attention_mask is not None:
+        if attention_mask.shape != labels.shape:
+            raise ValueError("effective attention mask must match labels when counting targets")
+        labels = labels.masked_fill(~attention_mask.bool(), -100)
+    if labels.ndim != 2 or labels.shape[1] < 2:
+        raise ValueError("labels must contain at least two sequence positions")
+    return int((labels[:, 1:] != -100).sum().item())
+
+
 def evaluate_native_transformer(
     model: Any,
     batches: Iterable[Mapping[str, Any]],
@@ -583,7 +823,7 @@ def evaluate_native_transformer(
     device: Any = None,
     cognitive_state_mode: Optional[str] = None,
 ) -> dict[str, float | int]:
-    """Evaluate mean next-token loss without changing the caller's train/eval mode."""
+    """Evaluate token-weighted LM NLL and separately averaged batch-level MoE loss."""
     _require_torch()
     if device is None:
         device = next(model.parameters()).device
@@ -591,8 +831,10 @@ def evaluate_native_transformer(
         raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
     was_training = model.training
     model.eval()
-    total_loss = 0.0
-    count = 0
+    total_lm_loss = 0.0
+    total_target_tokens = 0
+    total_moe_aux_loss = 0.0
+    batch_count = 0
     try:
         with torch.no_grad():
             for batch in batches:
@@ -605,18 +847,34 @@ def evaluate_native_transformer(
                     if batch_mode != cognitive_state_mode:
                         raise ValueError("evaluation batch LCSI mode does not match requested mode")
                     prepared["cognitive_state_mode"] = cognitive_state_mode
+                target_count = _count_valid_next_token_targets(prepared)
+                if target_count <= 0:
+                    raise ValueError("evaluation batch must contain at least one valid next-token target")
                 output = model(**prepared)
-                loss = output.get("loss")
-                if loss is None or not torch.isfinite(loss).item():
-                    raise FloatingPointError("evaluation produced a missing or non-finite loss")
-                total_loss += float(loss.item())
-                count += 1
+                lm_loss = output.get("language_model_loss")
+                if lm_loss is None or not torch.isfinite(lm_loss).item():
+                    raise FloatingPointError("evaluation produced a missing or non-finite language-model loss")
+                moe_loss = output.get("moe_aux_loss")
+                if moe_loss is not None:
+                    if not torch.isfinite(moe_loss).item():
+                        raise FloatingPointError("evaluation produced a non-finite MoE auxiliary loss")
+                    total_moe_aux_loss += float(moe_loss.item())
+                total_lm_loss += float(lm_loss.item()) * target_count
+                total_target_tokens += target_count
+                batch_count += 1
     finally:
         model.train(was_training)
-    if count == 0:
+    if batch_count == 0 or total_target_tokens == 0:
         raise ValueError("evaluation batches must not be empty")
-    return {"loss": total_loss / count, "batch_count": count}
-
+    lm_mean = total_lm_loss / total_target_tokens
+    moe_mean = total_moe_aux_loss / batch_count
+    return {
+        "loss": lm_mean + moe_mean,
+        "language_model_loss": lm_mean,
+        "moe_aux_loss": moe_mean,
+        "target_tokens": total_target_tokens,
+        "batch_count": batch_count,
+    }
 
 def train_native_transformer(
     model: Any,
@@ -628,12 +886,15 @@ def train_native_transformer(
     checkpoint_path: Optional[str | os.PathLike[str]] = None,
     resume_from: Optional[str | os.PathLike[str]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
     device: Any = None,
     ewc_state: Optional[Mapping[str, Any]] = None,
     ewc_strength: float = 0.0,
     replay_buffer: Any = None,
     replay_count: int = 0,
     replay_seed: int = 0,
+    multi_round_metadata: Optional[Mapping[str, Any]] = None,
+    allow_multi_round_transition: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -642,6 +903,15 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
+    if bool(getattr(model.config, "activation_checkpointing", False)) != config.activation_checkpointing:
+        raise ValueError("model activation_checkpointing must match NativeTrainingConfig")
+    validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
+    if validated_multi_round.get("round_index", 1) > 1 and resume_from is None:
+        raise ValueError("later MRKE rounds require resuming from the declared parent checkpoint")
+    if allow_multi_round_transition and resume_from is None:
+        raise ValueError("multi-round transition authorization requires a parent checkpoint")
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
@@ -669,9 +939,21 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
+    sampler = getattr(train_batches, "sampler", None)
+    sampler_state_dict = getattr(sampler, "state_dict", None)
+    sampler_load_state_dict = getattr(sampler, "load_state_dict", None)
+    sampler_set_epoch = getattr(sampler, "set_epoch", None)
     if resume_from is not None:
+        expected_sampler_config = None
+        if callable(sampler_state_dict):
+            current_sampler_state = sampler_state_dict()
+            expected_sampler_config = {
+                "schema": current_sampler_state.get("schema"),
+                "seed": current_sampler_state.get("seed"),
+            }
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
+            expected_sampler_config=expected_sampler_config,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
             require_ewc_state=ewc_strength > 0,
             expected_ewc_strength=ewc_strength,
@@ -680,10 +962,20 @@ def train_native_transformer(
             expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
+            expected_multi_round_metadata=multi_round_metadata,
+            allow_multi_round_transition=allow_multi_round_transition,
+            expected_base_fingerprint_manifest=base_fingerprint_manifest,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        saved_sampler_state = prior_state.get("sampler")
+        if callable(sampler_load_state_dict):
+            if not isinstance(saved_sampler_state, Mapping):
+                raise ValueError("checkpoint is missing deterministic data sampler state; exact resume is not possible")
+            sampler_load_state_dict(dict(saved_sampler_state))
+        elif saved_sampler_state is not None:
+            raise ValueError("checkpoint requires a deterministic sampler but the current loader does not provide one")
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
         if not isinstance(prior_cl, Mapping) or prior_cl.get("method", "disabled") != expected_method:
@@ -699,6 +991,8 @@ def train_native_transformer(
         if isinstance(saved_config, Mapping) and saved_config:
             if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
                 raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+            if saved_config.get("activation_checkpointing", False) != config.activation_checkpointing:
+                raise ValueError("checkpoint activation_checkpointing does not match requested training execution policy")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -715,12 +1009,16 @@ def train_native_transformer(
     model.train()
     stop = False
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
+        if config.max_steps is not None and global_step >= config.max_steps:
+            stop = True
+            break
+        if callable(sampler_set_epoch):
+            sampler_set_epoch(epoch_index)
         optimizer.zero_grad(set_to_none=True)
-        pending = 0
-        epoch_loss = 0.0
-        epoch_language_model_loss = 0.0
-        epoch_moe_aux_loss = 0.0
-        epoch_ewc_penalty = 0.0
+        epoch_language_model_loss_numerator = 0.0
+        epoch_target_tokens = 0
+        epoch_moe_aux_loss_sum = 0.0
+        epoch_ewc_penalty_sum = 0.0
         batch_count = 0
         current_batch_count = 0
         replay_batches = []
@@ -734,60 +1032,80 @@ def train_native_transformer(
                     for key, value in sample["example"].items()
                 })
         replay_batch_count = 0
-        for is_replay_batch, batch in chain(
+        optimizer_update_count = 0
+        batch_stream = iter(chain(
             ((False, item) for item in train_batches),
             ((True, item) for item in replay_batches),
-        ):
-            prepared = _prepare_batch(batch, device)
-            has_state = any(key in prepared for key in (
-                "cognitive_state_vectors", "cognitive_state_input_ids",
-            ))
-            if has_state:
-                batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
-                if batch_mode != config.cognitive_state_mode:
-                    raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
-                prepared["cognitive_state_mode"] = config.cognitive_state_mode
-            output = model(**prepared)
-            loss = output.get("loss")
-            if loss is None or not torch.isfinite(loss).item():
-                raise FloatingPointError("training produced a missing or non-finite loss")
-            language_model_loss = output.get("language_model_loss", loss)
-            moe_aux_loss = output.get("moe_aux_loss")
-            penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
+        ))
+        while True:
+            raw_group = list(islice(batch_stream, config.gradient_accumulation_steps))
+            if not raw_group:
+                break
+            prepared_group = []
+            target_counts = []
+            for is_replay_batch, batch in raw_group:
+                prepared = _prepare_batch(batch, device)
+                has_state = any(key in prepared for key in (
+                    "cognitive_state_vectors", "cognitive_state_input_ids",
+                ))
+                if has_state:
+                    batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
+                    if batch_mode != config.cognitive_state_mode:
+                        raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
+                    prepared["cognitive_state_mode"] = config.cognitive_state_mode
+                target_count = _count_valid_next_token_targets(prepared)
+                if target_count <= 0:
+                    raise ValueError("training batch must contain at least one valid next-token target")
+                prepared_group.append((is_replay_batch, prepared))
+                target_counts.append(target_count)
+            group_target_tokens = sum(target_counts)
+            if group_target_tokens <= 0:
+                raise RuntimeError("gradient accumulation group has no valid next-token targets")
+
+            for (is_replay_batch, prepared), target_count in zip(prepared_group, target_counts):
+                output = model(**prepared)
+                language_model_loss = output.get("language_model_loss")
+                if language_model_loss is None or not torch.isfinite(language_model_loss).item():
+                    raise FloatingPointError("training produced a missing or non-finite language-model loss")
+                moe_aux_loss = output.get("moe_aux_loss")
+                objective = language_model_loss * (target_count / group_target_tokens)
+                if moe_aux_loss is not None:
+                    if not torch.isfinite(moe_aux_loss).item():
+                        raise FloatingPointError("training produced a non-finite MoE auxiliary loss")
+                    # Router balance is a batch-level objective, not a per-target
+                    # token loss. Average it over microbatches in this update.
+                    objective = objective + moe_aux_loss / len(prepared_group)
+                    epoch_moe_aux_loss_sum += float(moe_aux_loss.detach().item())
+                if not torch.isfinite(objective).item():
+                    raise FloatingPointError("training produced a non-finite accumulation objective")
+                objective.backward()
+                batch_count += 1
+                if is_replay_batch:
+                    replay_batch_count += 1
+                else:
+                    current_batch_count += 1
+                epoch_language_model_loss_numerator += (
+                    float(language_model_loss.detach().item()) * target_count
+                )
+                epoch_target_tokens += target_count
+
+            penalty = torch.zeros((), device=device, dtype=torch.float32)
             if ewc_strength > 0:
                 from .native_continual_learning import ewc_penalty
                 penalty = ewc_penalty(model, ewc_state, strength=ewc_strength)
-                loss = loss + penalty
-            (loss / config.gradient_accumulation_steps).backward()
-            pending += 1
-            batch_count += 1
-            if is_replay_batch:
-                replay_batch_count += 1
-            else:
-                current_batch_count += 1
-            epoch_loss += float(loss.detach().item())
-            epoch_language_model_loss += float(language_model_loss.detach().item())
-            if moe_aux_loss is not None:
-                epoch_moe_aux_loss += float(moe_aux_loss.detach().item())
-            epoch_ewc_penalty += float(penalty.detach().item())
-            if pending == config.gradient_accumulation_steps:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
-                optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
-                global_step += 1
-                pending = 0
-                if config.max_steps is not None and global_step >= config.max_steps:
-                    stop = True
-                    break
-        if pending:
-            correction = config.gradient_accumulation_steps / pending
-            for parameter in model.parameters():
-                if parameter.grad is not None:
-                    parameter.grad.mul_(correction)
+                if not torch.isfinite(penalty).item():
+                    raise FloatingPointError("training produced a non-finite EWC penalty")
+                # EWC is defined once per optimizer update, not once per microbatch.
+                penalty.backward()
+            epoch_ewc_penalty_sum += float(penalty.detach().item())
             torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
+            optimizer_update_count += 1
+            if config.max_steps is not None and global_step >= config.max_steps:
+                stop = True
+                break
         if batch_count == 0:
             raise ValueError("training batches must not be empty")
         # A max_steps stop can interrupt the epoch and replay stream. Do not
@@ -795,13 +1113,18 @@ def train_native_transformer(
         # falsely claim the partial epoch was completed.
         if stop:
             break
+        language_model_mean = epoch_language_model_loss_numerator / epoch_target_tokens
+        moe_aux_mean = epoch_moe_aux_loss_sum / batch_count
+        ewc_penalty_mean = epoch_ewc_penalty_sum / optimizer_update_count
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
-            "train_loss": epoch_loss / batch_count,
-            "language_model_loss": epoch_language_model_loss / batch_count,
-            "moe_aux_loss": epoch_moe_aux_loss / batch_count,
-            "ewc_penalty": epoch_ewc_penalty / batch_count,
+            "train_loss": language_model_mean + moe_aux_mean + ewc_penalty_mean,
+            "language_model_loss": language_model_mean,
+            "moe_aux_loss": moe_aux_mean,
+            "ewc_penalty": ewc_penalty_mean,
+            "target_tokens": epoch_target_tokens,
             "batch_count": batch_count,
+            "optimizer_update_count": optimizer_update_count,
             "current_batch_count": current_batch_count,
             "replay_batch_count": replay_batch_count,
             "global_step": global_step,
@@ -820,6 +1143,7 @@ def train_native_transformer(
                 optimizer=optimizer,
                 training_state={
                     "completed_epochs": epoch_index + 1,
+                    "multi_round": validated_multi_round,
                     "global_step": global_step,
                     "history": history,
                     "training_config": asdict(config),
@@ -828,6 +1152,7 @@ def train_native_transformer(
                         "strength": float(ewc_strength),
                         "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
                     },
+                    "sampler": sampler_state_dict() if callable(sampler_state_dict) else None,
                     "replay": {
                         "samples_per_epoch": replay_count,
                         "seed": replay_seed,
@@ -835,6 +1160,7 @@ def train_native_transformer(
                     },
                 },
                 tokenizer_metadata=tokenizer_metadata,
+                base_fingerprint_manifest=base_fingerprint_manifest,
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
                 replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
             )
@@ -843,6 +1169,7 @@ def train_native_transformer(
     return {
         "global_step": global_step,
         "completed_epochs": len(history),
+        "multi_round": validated_multi_round,
         "history": history,
         "model": model,
         "optimizer": optimizer,

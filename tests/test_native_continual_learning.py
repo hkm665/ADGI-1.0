@@ -59,7 +59,8 @@ class NativeContinualLearningTests(unittest.TestCase):
                 super().__init__()
                 self.proj = torch.nn.Linear(8, 8, bias=False).to(dtype=torch.bfloat16)
 
-            def forward(self, input_ids):
+            def forward(self, input_ids, labels=None):
+                del labels  # _prepare_batch supplies next-token labels to every model.
                 inputs = torch.nn.functional.one_hot(input_ids % 8, num_classes=8).to(torch.bfloat16)
                 logits = self.proj(inputs)
                 loss = logits.float().square().mean()

@@ -11,7 +11,7 @@ try:
 except ImportError:
     torch = None
 
-from adgi.native_training import save_native_checkpoint, load_native_checkpoint
+from adgi.native_training import NativeTrainingConfig, save_native_checkpoint, train_native_transformer, load_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -85,6 +85,7 @@ class NativeRetrievalTrainingCliTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(base_path.read_bytes()).hexdigest(), base_digest)
             report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(report["training"]["global_step"], 1)
+            self.assertFalse(report["training"]["resume_supported"])
             self.assertTrue(report["manifest"]["training_authorized_by_caller"])
             self.assertGreater(report["sealed_test"]["batch_count"], 0)
             restored = build_model(NativeTransformerConfig(
@@ -93,6 +94,37 @@ class NativeRetrievalTrainingCliTests(unittest.TestCase):
             ))
             metadata = load_native_checkpoint(output_path, restored)
             self.assertIn("retrieval_sft", metadata["tokenizer_metadata"])
+            training_state = metadata["training_state"]
+            self.assertEqual(training_state["completed_epochs"], 0)
+            self.assertEqual(training_state["global_step"], 1)
+            self.assertTrue(training_state["partial_epoch"])
+            self.assertEqual(
+                training_state["resume_policy"],
+                "inference_only",
+            )
+            self.assertFalse(training_state["resume_supported"])
+            self.assertEqual(training_state["checkpoint_kind"], "partial_inference_snapshot")
+            payload = torch.load(output_path, map_location="cpu", weights_only=True)
+            self.assertIsNone(payload["optimizer_state"])
+            resume_model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=2048, dropout=0.0,
+            ))
+            before_resume = {
+                name: value.detach().clone()
+                for name, value in resume_model.state_dict().items()
+            }
+            with self.assertRaisesRegex(ValueError, "inference-only partial snapshot"):
+                train_native_transformer(
+                    resume_model,
+                    [],
+                    config=NativeTrainingConfig(epochs=1),
+                    resume_from=output_path,
+                )
+            self.assertTrue(all(
+                torch.equal(value, resume_model.state_dict()[name])
+                for name, value in before_resume.items()
+            ))
 
 
 if __name__ == "__main__":

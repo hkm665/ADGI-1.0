@@ -84,10 +84,14 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "adgi.knowledge_assimilation", "adgi.native_data",
         "adgi.native_evidence", "adgi.native_semantic_retrieval",
         "adgi.foundation_retrieval", "adgi.native_retrieval",
-        "adgi.native_evidence_answerer", "adgi.native_evidence_sft_data",
+        "adgi.native_evidence_sft_data",
         "adgi.retrieval_evaluation",
         "adgi.evidence_use_evaluation", "adgi.native_parameter_efficient",
-        "adgi.native_moe",
+        "adgi.native_moe", "adgi.causal_memory_runtime",
+        "adgi.context_intake", "adgi.context_retrieval",
+        "adgi.full_context_compute", "adgi.inter_chunk_exchange",
+        "adgi.long_context_benchmark", "adgi.long_context_causal",
+        "adgi.checkpoint_roundtrip_worker",
     ) if name in known]
     unreachable = sorted(known - reachable)
     classified_unreachable = set(legacy_entrypoints) | set(low_level_library_modules) | set(standalone_research_modules)
@@ -121,19 +125,34 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.language_world_state": "历史手写正则事件框架基线；已从默认 CLI/runtime 和包级导出中隔离，仅供回归对照。"
         },
         "standalone_research_modules": standalone_research_modules,
+        "integrated_public_api_modules": [
+            name for name in ("adgi.native_rag", "adgi.native_evidence_answerer", "adgi.long_context_runtime") if name in reachable
+        ],
+        "integrated_public_api_module_notes": {
+            "adgi.native_rag": "Public retrieval-to-Native-answer composition API; loads the Native answer checkpoint, requires one identical host ACL callback at both stages, and returns unverified candidates without external dispatch.",
+            "adgi.native_evidence_answerer": "Checkpoint-backed evidence-conditioned Native generation used by NativeEvidenceRAGPipeline; output still requires independent claim verification.",
+            "adgi.long_context_runtime": "Public bounded-window source-processing runtime consumed by NativeEvidenceRAGPipeline.answer_from_long_source through an exact source-ID and SHA-256 bound retriever; this is long-source RAG, not dense global attention.",
+        },
         "standalone_research_module_notes": {
             "adgi.knowledge_assimilation": "Reviewed-data classification and routing library; training authorization remains a separate explicit gate.",
             "adgi.native_data": "Guarded native training dataset construction used by training workflows, not a Runtime capability handler.",
             "adgi.native_evidence": "Evidence normalization and context adapter used by native retrieval/generation workflows.",
-            "adgi.native_semantic_retrieval": "Trainable dense retrieval head and provider used by explicit retrieval workflows, not a default Runtime handler.",
-            "adgi.foundation_retrieval": "Validated lexical corpus provider used by explicit evidence retrieval workflows, not a default Runtime handler.",
+            "adgi.native_semantic_retrieval": "Trainable dense retrieval provider supplied to NativeEvidenceRAGPipeline by the trusted host; not automatically instantiated by the default Runtime handler.",
+            "adgi.foundation_retrieval": "Validated lexical corpus provider supplied to NativeEvidenceRAGPipeline by the trusted host; every read still requires the host ACL callback.",
             "adgi.native_retrieval": "Native retrieval planning, evidence retrieval orchestration and SFT utilities used by explicit research workflows.",
-            "adgi.native_evidence_answerer": "Native Transformer free-form evidence-conditioned generation adapter used by explicit evaluation workflows.",
             "adgi.native_evidence_sft_data": "Reviewed evidence-conditioned answer SFT dataset and context-prefix encoding used by explicit Native training workflows.",
             "adgi.retrieval_evaluation": "Sealed-label ranking evaluator used by retrieval research workflows, not a Runtime capability handler.",
             "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
             "adgi.native_parameter_efficient": "Opt-in Native LoRA adapter injection and artifact lifecycle research primitive; not a default Runtime handler.",
             "adgi.native_moe": "Opt-in sparse MoE feed-forward selected by NativeTransformerConfig.ffn_type='moe'; dense SwiGLU remains the default, and MoE is not a default Runtime handler.",
+            "adgi.causal_memory_runtime": "Differentiable request-local causal memory primitive used by the long-context causal trainer; state is explicit and not persisted across requests.",
+            "adgi.context_intake": "Lossless request-local UTF-8 manifest and byte-offset integrity library used by explicit long-context workflows.",
+            "adgi.context_retrieval": "Exact source-span retrieval adapter for request-local context manifests; not a default Runtime capability.",
+            "adgi.full_context_compute": "Opt-in full-token chunked Transformer computation and latent fusion path for long-context research.",
+            "adgi.inter_chunk_exchange": "Request-local latent exchange primitive used by the opt-in periodic full-context path.",
+            "adgi.long_context_benchmark": "Explicit long-context training/benchmark CLI and evaluation harness; not imported by the default runtime.",
+            "adgi.long_context_causal": "Causal long-context trainer and checkpoint lifecycle for explicit model-training workflows.",
+            "adgi.checkpoint_roundtrip_worker": "Fresh-process checkpoint restoration worker invoked by the benchmark; not a runtime entrypoint.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {

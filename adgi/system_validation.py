@@ -1612,7 +1612,7 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
     ]
     passed = sum(c["status"] == "passed" for c in cases)
     return {
-        "suite": "ADGI 1.0-alpha.88 integrated validation matrix",
+        "suite": "ADGI 1.0-alpha.89 integrated validation matrix",
         "status": "passed" if passed == len(cases) else "failed",
         "case_count": len(cases), "passed_count": passed, "failed_count": len(cases) - passed,
         "cases": cases,
@@ -1623,7 +1623,7 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run ADGI integrated validation matrix")
     parser.add_argument("--project-root", default=".")
-    parser.add_argument("--output", default="artifacts/alpha88_validation_matrix.json")
+    parser.add_argument("--output", default="artifacts/alpha89_validation_matrix.json")
     args = parser.parse_args()
     result = run_validation_suite(args.project_root)
     output = Path(args.output)

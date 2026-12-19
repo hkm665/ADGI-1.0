@@ -44,6 +44,40 @@ class ByteBPETokenizerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             ByteBPETokenizer.from_metadata(metadata)
 
+    def test_heap_encoder_matches_reference_merge_order(self):
+        import random
+
+        rng = random.Random(20261217)
+        corpus = [
+            "人工智能系统需要理解上下文和因果关系。" * 3,
+            "The quick brown fox jumps over the lazy dog." * 2,
+            'def f(x): return {"value": x + 1}',
+            "空格  保留\\t制表符\\n换行符；数字1234567890。",
+        ] * 5
+        tokenizer = ByteBPETokenizer.train(corpus, vocab_size=420)
+
+        def reference(text):
+            tokens = [byte + 4 for byte in text.encode("utf-8")]
+            for rank, (left, right) in enumerate(tokenizer.merges):
+                merged = []
+                index = 0
+                while index < len(tokens):
+                    if index + 1 < len(tokens) and tokens[index] == left and tokens[index + 1] == right:
+                        merged.append(tokenizer.BASE_VOCAB_SIZE + rank)
+                        index += 2
+                    else:
+                        merged.append(tokens[index])
+                        index += 1
+                tokens = merged
+            return [tokenizer.BOS] + tokens + [tokenizer.EOS]
+
+        cases = corpus + [
+            "".join(rng.choice("abc中文{}[] 012") for _ in range(500))
+            for _ in range(20)
+        ]
+        for text in cases:
+            self.assertEqual(tokenizer.encode(text, add_eos=True), reference(text))
+
     def test_checkpoint_loader_restores_matching_bpe_tokenizer(self):
         tokenizer = ByteBPETokenizer.train(
             ["查询员工部门", "查询员工历史部门"] * 4,

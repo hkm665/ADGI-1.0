@@ -1,7 +1,7 @@
 """Sweep full-context chunk batching and model depth on the current machine.
 
 Example:
-  python benchmarks/benchmark_full_context_compute.py --device cuda --tokens 614400
+  python benchmarks/benchmark_full_context_compute.py --device cuda --tokens 262144
 """
 from __future__ import annotations
 

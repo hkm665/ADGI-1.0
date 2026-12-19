@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
 try:
     import torch
-    from torch.utils.data import DataLoader, Dataset
+    from torch.utils.data import DataLoader, Dataset, Sampler
 except ImportError as exc:
     torch = None
     DataLoader = Dataset = None
@@ -27,6 +29,15 @@ class TextDocument:
     text: str
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
+    acquisition_ref: str | None = None
+    license_status: str = "unknown"
+    license_ref: str | None = None
+    collected_at: str | None = None
+    language: str | None = None
+    domain: str | None = None
+    quality_score: float | None = None
+    split_family_id: str | None = None
+    source_corpus_id: str | None = None
 
 
 def _require_torch() -> None:
@@ -52,7 +63,8 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
     seen_ids: set[str] = set()
     for path in files:
         relative = str(path.relative_to(root)) if root.is_dir() else path.name
-        raw = path.read_text(encoding="utf-8")
+        # Preserve source bytes exactly; Path.read_text() performs universal newline conversion.
+        raw = path.read_bytes().decode("utf-8", errors="strict")
         if path.suffix.lower() == ".jsonl":
             for line_number, line in enumerate(raw.splitlines(), start=1):
                 if not line.strip():
@@ -63,8 +75,8 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     raise ValueError(f"invalid JSONL at {relative}:{line_number}") from exc
                 if not isinstance(record, dict) or not isinstance(record.get("text"), str):
                     raise ValueError(f"JSONL record at {relative}:{line_number} requires string field 'text'")
-                text_value = record["text"].strip()
-                if not text_value:
+                text_value = record["text"]
+                if not text_value.strip():
                     raise ValueError(f"empty document at {relative}:{line_number}")
                 document_id = record.get("id", f"{relative}:{line_number}")
                 if not isinstance(document_id, str) or not document_id.strip():
@@ -87,10 +99,54 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     except (TypeError, ValueError) as exc:
                         raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
                     context_items.append(context_item)
-                documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
+                def optional_metadata_text(field: str) -> str | None:
+                    value = record.get(field)
+                    if value is None:
+                        return None
+                    if not isinstance(value, str) or not value.strip():
+                        raise ValueError(f"{field} at {relative}:{line_number} must be a non-empty string")
+                    return value.strip()
+
+                license_status = record.get("license_status", "unknown")
+                allowed_license_statuses = {
+                    "unknown", "public_domain", "cc0", "cc_by", "cc_by_sa",
+                    "cc_by_nc", "cc_by_nc_sa", "cc_by_nd", "cc_by_nc_nd",
+                    "licensed", "permission_granted", "internal_owned", "other",
+                }
+                if not isinstance(license_status, str) or license_status.strip() not in allowed_license_statuses:
+                    raise ValueError(f"unsupported license_status at {relative}:{line_number}")
+                collected_at = optional_metadata_text("collected_at")
+                if collected_at is not None:
+                    try:
+                        datetime.fromisoformat(collected_at.replace("Z", "+00:00"))
+                    except ValueError as exc:
+                        raise ValueError(f"collected_at at {relative}:{line_number} must be ISO-8601") from exc
+                quality_score = record.get("quality_score")
+                if quality_score is not None:
+                    if (isinstance(quality_score, bool)
+                            or not isinstance(quality_score, (int, float))
+                            or not math.isfinite(float(quality_score))
+                            or not 0.0 <= float(quality_score) <= 1.0):
+                        raise ValueError(f"quality_score at {relative}:{line_number} must be finite in [0, 1]")
+                    quality_score = float(quality_score)
+                documents.append(TextDocument(
+                    document_id=document_id.strip(), text=text_value, source=relative,
+                    context=tuple(context_items),
+                    acquisition_ref=optional_metadata_text("acquisition_ref"),
+                    license_status=license_status.strip(),
+                    license_ref=optional_metadata_text("license_ref"),
+                    collected_at=collected_at,
+                    language=optional_metadata_text("language"),
+                    domain=optional_metadata_text("domain"),
+                    quality_score=quality_score,
+                    split_family_id=optional_metadata_text("split_family_id"),
+                    source_corpus_id=optional_metadata_text("source_corpus_id"),
+                ))
         else:
-            text_value = raw.strip()
-            if text_value:
+            # Plain-text documents remain contiguous byte streams: preserve leading/trailing
+            # whitespace and CRLF/LF exactly; reject only whitespace-only files.
+            text_value = raw
+            if text_value.strip():
                 documents.append(TextDocument(relative, text_value, relative))
     if not documents:
         raise ValueError("corpus contains no non-empty text documents")
@@ -106,7 +162,7 @@ def split_text_documents(
     validation_fraction: float = 0.1,
     seed: int = 17,
 ) -> tuple[list[TextDocument], list[TextDocument]]:
-    """Deterministic content-group split; exact normalized duplicates stay together."""
+    """Deterministic split; exact duplicates and declared source families stay together."""
     if len(documents) < 2:
         raise ValueError("at least two documents are required for a train/validation split")
     if not 0.0 < validation_fraction < 1.0:
@@ -114,27 +170,49 @@ def split_text_documents(
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
-    def content_group(document: TextDocument) -> str:
-        # Exact duplicates and whitespace/case-only variants stay in one partition.
+    parent = list(range(len(documents)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    owners: dict[str, int] = {}
+    for index, document in enumerate(documents):
         normalized = " ".join(document.text.split()).casefold()
-        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        keys = ["content:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()]
+        if document.split_family_id:
+            keys.append("family:" + document.split_family_id)
+        for key in keys:
+            if key in owners:
+                union(index, owners[key])
+            else:
+                owners[key] = index
 
-    groups: dict[str, list[TextDocument]] = {}
-    for document in documents:
-        groups.setdefault(content_group(document), []).append(document)
-    if len(groups) < 2:
-        raise ValueError("at least two unique content groups are required for a train/validation split")
+    grouped: dict[int, list[TextDocument]] = {}
+    for index, document in enumerate(documents):
+        grouped.setdefault(find(index), []).append(document)
+    if len(grouped) < 2:
+        raise ValueError("at least two unique content groups or source-family groups are required for a train/validation split")
 
+    group_keys = {
+        root: hashlib.sha256("\0".join(sorted(doc.document_id for doc in group)).encode("utf-8")).hexdigest()
+        for root, group in grouped.items()
+    }
     ranked_group_ids = sorted(
-        groups,
+        group_keys.values(),
         key=lambda group_id: hashlib.sha256(f"{seed}\0{group_id}".encode("utf-8")).digest(),
     )
-    validation_group_count = max(
-        1, min(len(groups) - 1, round(len(groups) * validation_fraction))
-    )
-    validation_group_ids = set(ranked_group_ids[:validation_group_count])
-    train = [doc for doc in documents if content_group(doc) not in validation_group_ids]
-    validation = [doc for doc in documents if content_group(doc) in validation_group_ids]
+    validation_group_ids = set(ranked_group_ids[:max(1, min(len(grouped) - 1, round(len(grouped) * validation_fraction)))])
+    validation_roots = {root for root, key in group_keys.items() if key in validation_group_ids}
+    train = [doc for index, doc in enumerate(documents) if find(index) not in validation_roots]
+    validation = [doc for index, doc in enumerate(documents) if find(index) in validation_roots]
     return train, validation
 
 
@@ -143,7 +221,21 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
     for doc in sorted(documents, key=lambda item: item.document_id):
         digest.update(doc.document_id.encode("utf-8"))
         digest.update(b"\0")
+        digest.update(doc.source.encode("utf-8"))
+        digest.update(b"\0")
         digest.update(doc.text.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(json.dumps({
+            "acquisition_ref": doc.acquisition_ref,
+            "license_status": doc.license_status,
+            "license_ref": doc.license_ref,
+            "collected_at": doc.collected_at,
+            "language": doc.language,
+            "domain": doc.domain,
+            "quality_score": doc.quality_score,
+            "split_family_id": doc.split_family_id,
+            **({"source_corpus_id": doc.source_corpus_id} if doc.source_corpus_id is not None else {}),
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
         digest.update(b"\0")
         for item in doc.context:
             digest.update(json.dumps({"channel": item.channel, "text": item.text, "source_ref": item.source_ref, "trust": item.trust}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
@@ -151,7 +243,94 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
     return digest.hexdigest()
 
 
+def round_source_corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
+    """Digest an MRKE round's exact source corpus and untrusted evidence bindings."""
+    rows = []
+    seen_ids = set()
+    corpus_ids = set()
+    for doc in documents:
+        if not isinstance(doc, TextDocument):
+            raise TypeError("round source corpus must contain TextDocument records")
+        if not doc.document_id or doc.document_id in seen_ids:
+            raise ValueError("round source corpus requires unique non-empty document IDs")
+        seen_ids.add(doc.document_id)
+        if not isinstance(doc.source_corpus_id, str) or not doc.source_corpus_id.strip():
+            raise ValueError(f"document {doc.document_id!r} lacks source_corpus_id")
+        corpus_ids.add(doc.source_corpus_id.strip())
+        evidence = []
+        for item in doc.context:
+            if item.channel != "evidence":
+                continue
+            if item.trust != "untrusted" or not item.source_ref:
+                raise ValueError(f"document {doc.document_id!r} has invalid source evidence binding")
+            evidence.append({
+                "source_ref": item.source_ref,
+                "text_sha256": hashlib.sha256(item.text.encode("utf-8")).hexdigest(),
+                "trust": item.trust,
+            })
+        if not evidence:
+            raise ValueError(f"document {doc.document_id!r} lacks source evidence")
+        evidence.sort(key=lambda item: (item["source_ref"], item["text_sha256"], item["trust"]))
+        rows.append({
+            "document_id": doc.document_id,
+            "source": doc.source,
+            "source_group_id": doc.split_family_id,
+            "source_corpus_id": doc.source_corpus_id.strip(),
+            "text_sha256": hashlib.sha256(doc.text.encode("utf-8")).hexdigest(),
+            "evidence": evidence,
+        })
+    if not rows:
+        raise ValueError("round source corpus cannot be empty")
+    if len(corpus_ids) != 1:
+        raise ValueError("round source documents must share one source_corpus_id")
+    payload = {
+        "schema": "adgi-mrke-source-corpus-v1",
+        "source_corpus_id": next(iter(corpus_ids)),
+        "documents": sorted(rows, key=lambda row: row["document_id"]),
+    }
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 if torch is not None:
+    class DeterministicEpochSampler(Sampler):
+        """Epoch-indexed random permutation that can be reconstructed after resume."""
+
+        SCHEMA = "adgi-deterministic-epoch-sampler-v1"
+
+        def __init__(self, data_source, *, seed: int = 17):
+            if isinstance(seed, bool) or not isinstance(seed, int):
+                raise TypeError("sampler seed must be an integer")
+            self.data_source = data_source
+            self.seed = seed
+            self.epoch = 0
+
+        def __iter__(self):
+            generator = torch.Generator()
+            # Use a private generator so sampling never consumes model/dropout RNG.
+            generator.manual_seed((self.seed + self.epoch) % (2**63 - 1))
+            return iter(torch.randperm(len(self.data_source), generator=generator).tolist())
+
+        def __len__(self):
+            return len(self.data_source)
+
+        def set_epoch(self, epoch: int):
+            if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+                raise ValueError("sampler epoch must be a non-negative integer")
+            self.epoch = epoch
+
+        def state_dict(self):
+            return {"schema": self.SCHEMA, "seed": self.seed, "epoch": self.epoch}
+
+        def load_state_dict(self, state):
+            if not isinstance(state, dict) or state.get("schema") != self.SCHEMA:
+                raise ValueError("unsupported deterministic sampler state")
+            if state.get("seed") != self.seed:
+                raise ValueError("checkpoint sampler seed does not match data loader seed")
+            self.set_epoch(state.get("epoch"))
+
+
     class TokenBlockDataset(Dataset):
         """Overlapping token blocks; one-token overlap preserves boundary targets."""
 
@@ -202,6 +381,92 @@ if torch is not None:
             attention_mask[row, :length] = 1
         return {"input_ids": input_ids, "labels": labels, "attention_mask": attention_mask}
 
+
+
+    class PackedTokenBlockDataset(Dataset):
+        """Greedily pack independent causal segments without cross-document leakage.
+
+        Long documents are split with one-token overlap, matching TokenBlockDataset.
+        Every packed segment receives a fresh segment ID and reset position IDs.
+        The first label in each segment is ignored, preventing a preceding segment's
+        final logit from predicting the next segment's first token.
+        """
+
+        def __init__(self, documents, *, tokenizer, max_seq_len):
+            if max_seq_len < 2:
+                raise ValueError("max_seq_len must be at least two")
+            segments = []
+            for document in documents:
+                token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                start = 0
+                while start < len(token_ids) - 1:
+                    segment = token_ids[start:start + max_seq_len]
+                    if len(segment) >= 2:
+                        segments.append((document.document_id, segment))
+                    start += max_seq_len - 1
+            if not segments:
+                raise ValueError("documents produced no next-token training segments")
+
+            self.samples = []
+            self.document_ids = []
+            row_tokens, row_labels, row_segments, row_positions = [], [], [], []
+            row_docs = []
+            next_segment_id = 0
+
+            def flush():
+                if not row_tokens:
+                    return
+                valid = len(row_tokens)
+                pad = max_seq_len - valid
+                self.samples.append({
+                    "input_ids": row_tokens + [ByteTokenizer.PAD] * pad,
+                    "labels": row_labels + [-100] * pad,
+                    "attention_mask": [1] * valid + [0] * pad,
+                    "segment_ids": row_segments + [-1] * pad,
+                    "position_ids": row_positions + [0] * pad,
+                })
+                self.document_ids.append(tuple(row_docs))
+
+            for document_id, segment in segments:
+                if row_tokens and len(row_tokens) + len(segment) > max_seq_len:
+                    flush()
+                    row_tokens, row_labels, row_segments, row_positions = [], [], [], []
+                    row_docs = []
+                    next_segment_id = 0
+                row_tokens.extend(segment)
+                labels = list(segment)
+                labels[0] = -100
+                row_labels.extend(labels)
+                row_segments.extend([next_segment_id] * len(segment))
+                row_positions.extend(range(len(segment)))
+                row_docs.append(document_id)
+                next_segment_id += 1
+            flush()
+            if not self.samples:
+                raise ValueError("packing produced no training samples")
+
+        def __len__(self):
+            return len(self.samples)
+
+        def __getitem__(self, index):
+            return {
+                key: torch.tensor(value, dtype=torch.long)
+                for key, value in self.samples[index].items()
+            }
+
+
+    def collate_packed_token_blocks(samples):
+        """Stack fixed-width packed samples, preserving segment and reset-position maps."""
+        if not samples:
+            raise ValueError("cannot collate an empty packed batch")
+        required = {"input_ids", "labels", "attention_mask", "segment_ids", "position_ids"}
+        for sample in samples:
+            if not isinstance(sample, dict) or set(sample) != required:
+                raise ValueError("packed samples must contain exactly the five packed tensor fields")
+            lengths = {int(value.numel()) for value in sample.values()}
+            if len(lengths) != 1:
+                raise ValueError("packed sample tensors must have equal sequence lengths")
+        return {key: torch.stack([sample[key] for sample in samples]) for key in sorted(required)}
 
 
     class CognitiveTokenBlockDataset(Dataset):
@@ -291,6 +556,7 @@ if torch is not None:
         tokenizer: ByteTokenizer | None = None,
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
+        packing: bool = False,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -301,6 +567,8 @@ if torch is not None:
             documents, validation_fraction=validation_fraction, seed=seed
         )
         tokenizer = tokenizer or ByteTokenizer()
+        if packing and include_cognitive_context:
+            raise ValueError("packing with cognitive context is disabled until per-segment context isolation is implemented")
         if include_cognitive_context:
             train_dataset = CognitiveTokenBlockDataset(
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
@@ -311,19 +579,24 @@ if torch is not None:
                 max_context_tokens=max_context_tokens,
             )
             collator = collate_cognitive_token_blocks
+        elif packing:
+            train_dataset = PackedTokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
+            validation_dataset = PackedTokenBlockDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
+            )
+            collator = collate_packed_token_blocks
         else:
             train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
             validation_dataset = TokenBlockDataset(
                 validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
             )
             collator = collate_token_blocks
-        generator = torch.Generator()
-        generator.manual_seed(seed)
+        train_sampler = DeterministicEpochSampler(train_dataset, seed=seed)
         train_loader = DataLoader(
             train_dataset,
             batch_size=batch_size,
-            shuffle=True,
-            generator=generator,
+            sampler=train_sampler,
+            shuffle=False,
             collate_fn=collator,
             num_workers=0,
         )
@@ -335,7 +608,7 @@ if torch is not None:
             num_workers=0,
         )
         manifest = {
-            "schema": "adgi-text-corpus-manifest-v1",
+            "schema": "adgi-text-corpus-manifest-v2",
             "corpus_fingerprint": corpus_fingerprint(documents),
             "document_count": len(documents),
             "train_document_count": len(train_docs),
@@ -346,12 +619,37 @@ if torch is not None:
             "vocab_size": tokenizer.vocab_size,
             "max_seq_len": max_seq_len,
             "seed": seed,
+            "sampler_algorithm": DeterministicEpochSampler.SCHEMA,
             "validation_fraction": validation_fraction,
             "cognitive_context_enabled": include_cognitive_context,
+            "packing_enabled": packing,
+            "packing_attention_contract": "segment_isolated_causal_v1" if packing else "none",
             "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
             "context_document_count": sum(bool(doc.context) for doc in documents),
             "context_item_count": sum(len(doc.context) for doc in documents),
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
+            "provenance_complete": all(doc.license_status != "unknown" and bool(doc.license_ref) for doc in documents),
+            "missing_license_evidence_document_ids": sorted(
+                doc.document_id for doc in documents
+                if doc.license_status == "unknown" or not doc.license_ref
+            ),
+            "document_provenance": [
+                {
+                    "document_id": doc.document_id,
+                    "source": doc.source,
+                    "acquisition_ref": doc.acquisition_ref,
+                    "content_sha256": hashlib.sha256(doc.text.encode("utf-8")).hexdigest(),
+                    "license_status": doc.license_status,
+                    "license_ref": doc.license_ref,
+                    "collected_at": doc.collected_at,
+                    "language": doc.language,
+                    "domain": doc.domain,
+                    "quality_score": doc.quality_score,
+                    "split_family_id": doc.split_family_id,
+                    **({"source_corpus_id": doc.source_corpus_id} if doc.source_corpus_id is not None else {}),
+                }
+                for doc in sorted(documents, key=lambda item: item.document_id)
+            ],
         }
         return train_loader, validation_loader, manifest
 
@@ -446,19 +744,22 @@ if torch is not None:
                     max_context_tokens=max_context_tokens)
             else:
                 datasets[name] = TokenBlockDataset(docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
-        generator = torch.Generator()
-        generator.manual_seed(seed)
         loaders = {
-            name: DataLoader(ds, batch_size=batch_size, shuffle=(name == "train"),
-                generator=generator if name == "train" else None,
+            name: DataLoader(
+                ds,
+                batch_size=batch_size,
+                sampler=DeterministicEpochSampler(ds, seed=seed) if name == "train" else None,
+                shuffle=False,
                 collate_fn=collate_cognitive_token_blocks if include_cognitive_context else collate_token_blocks,
-                num_workers=0)
+                num_workers=0,
+            )
             for name, ds in datasets.items()
         }
         manifest = {
             "schema": "adgi-reviewed-knowledge-dataset-v1",
             "policy_version": POLICY_VERSION, "tokenizer": getattr(tokenizer, "tokenizer_id", "byte-utf8-v1"),
             "vocab_size": tokenizer.vocab_size, "seed": seed, "max_seq_len": max_seq_len,
+            "sampler_algorithm": DeterministicEpochSampler.SCHEMA,
             "atom_count": len(accepted),
             "train_atom_ids": sorted(a.atom_id for a in partitions["train"]),
             "validation_atom_ids": sorted(a.atom_id for a in partitions["validation"]),
@@ -475,6 +776,10 @@ if torch is not None:
         return loaders["train"], loaders["validation"], loaders["test"], manifest
 
 else:
+    class DeterministicEpochSampler:
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
     class TokenBlockDataset:
         def __init__(self, *args, **kwargs):
             _require_torch()

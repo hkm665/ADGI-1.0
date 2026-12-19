@@ -1,3 +1,12 @@
+## 1.0-alpha.89 — Native Transformer and cognitive-runtime integration candidate (Draft; not released)
+
+- Integrates the canonical 48-layer Native Transformer implementation, tokenizer and native training/checkpoint paths with LCSI typed cognitive-state inputs.
+- Integrates bounded long-context window execution, token-based request budgeting, causal-memory runtime paths, and explicit source/evidence lineage. These are software/runtime integration capabilities; they do not by themselves qualify long-range semantic understanding.
+- Adds immutable model-version packaging and registry lifecycle components, plus multi-round knowledge extraction/pretraining lineage checks.
+- Context targets are expressed in tokens: 128K is the first stable end-to-end acceptance milestone and 256K is the first-generation design target. Neither is claimed as qualified until demonstrated with a real checkpoint, production tokenizer and held-out long-range evaluation.
+- The Alpha.89 wheel and sdist were built and clean-installed on the earlier code-bearing candidate snapshot. A newer documentation/evidence snapshot is undergoing its own exact-HEAD CI checks.
+- No production-quality trained model checkpoint is included; the model remains NOT_TRAINED for release qualification. PR #133 remains Draft, with no formal GitHub Release or PyPI publication.
+
 ## 1.0-alpha.88（第三轮）— 归因三态与全量跨进程复算
 
 - `attrib88`：归因由两态改为三态 `ATTRIBUTED / NOT_ATTRIBUTED / UNRESOLVED`。缺对照、对照 `se > 0.10`、单位不足 → `UNRESOLVED`；安慰剂显著偏零、台账不符、执行失败 → `NOT_ATTRIBUTED`。`UNRESOLVED` 不得升级为已归因，也不得计为反证，且必须计数而非删除。
