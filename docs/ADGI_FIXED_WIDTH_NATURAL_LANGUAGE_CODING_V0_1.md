@@ -61,7 +61,7 @@ embedding/output matrix for all Unicode scalar values.
 
 ## Local verification
 
-`python -m unittest tests.test_natural_language_codec -v`
+`python -m unittest discover -s tests -p 'test_natural_language_codec.py' -v`
 
 The tests cover Chinese and English entries, unknown Unicode, emoji, control
 characters, exact round-trip, stable metadata, fixed-width byte packing, and
