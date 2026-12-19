@@ -229,6 +229,35 @@ def _paired_address_equivariance(rows):
     return statistics.mean(pair_results), max_delta
 
 
+def _meets_accuracy(value):
+    return value is not None and value >= MIN_ACCURACY
+
+
+def _meets_execution_coverage(value):
+    return value is not None and value >= MIN_ACCURACY
+
+
+@torch.no_grad()
+def _query_representation_audit(model):
+    ids = torch.tensor(HELDOUT_IDS, dtype=torch.long)
+    embedding = model.token_embedding(ids)
+    prompt = torch.stack((torch.ones_like(ids), torch.full_like(ids, 2),
+                          ids, torch.full_like(ids, 3)), dim=1)
+    hidden = model.forward_layer_range(
+        model.token_embedding(prompt), layer_start=0, layer_end=1
+    )["hidden_states"][:, 3]
+    contextual = 0.1 * hidden
+    combined = embedding + contextual
+    ratio = contextual.norm(dim=-1) / combined.norm(dim=-1).clamp_min(1e-12)
+    cosine = F.cosine_similarity(embedding, contextual, dim=-1)
+    return {
+        "mean_embedding_norm": float(embedding.norm(dim=-1).mean().item()),
+        "mean_scaled_context_norm": float(contextual.norm(dim=-1).mean().item()),
+        "mean_context_component_to_combined_norm_ratio": float(ratio.mean().item()),
+        "mean_embedding_context_cosine": float(cosine.mean().item()),
+    }
+
+
 def train_one(seed, schedule, mode):
     torch.manual_seed(seed)
     model = build_model(seed)
@@ -237,6 +266,7 @@ def train_one(seed, schedule, mode):
     initial_reader = copy.deepcopy(reader).eval()
     initial_model_sha = _module_digest(model)
     initial_reader_sha = _module_digest(reader)
+    initial_query_representation_audit = _query_representation_audit(initial_model)
     post_construction_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     torch.manual_seed(seed + 500003)
     training_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
@@ -301,6 +331,8 @@ def train_one(seed, schedule, mode):
         "post_construction_rng_state_sha256": post_construction_rng_state_sha256,
         "loss_first_20": statistics.mean(losses[:20]),
         "loss_last_20": statistics.mean(losses[-20:]),
+        "query_representation_initial_audit": initial_query_representation_audit,
+        "query_representation_trained_audit": _query_representation_audit(model),
     }
     return (model, reader), evidence, (initial_model, initial_reader)
 
@@ -391,17 +423,17 @@ def run(output, steps):
                 d["address_distribution_equivariance"] == 1.0 and
                 d["max_address_probability_delta"] <= 1e-6
                 for seed_rows in depth_rows for d in seed_rows)
+            gates[f"{mode}_{split}_per_hop_execution_coverage"] = all(
+                _meets_execution_coverage(h["hop_execution_rate"])
+                for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_query_identity"] = all(
-                h["query_identity_accuracy"] is None or
-                h["query_identity_accuracy"] >= MIN_ACCURACY
+                _meets_accuracy(h["query_identity_accuracy"])
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_lhs_retrieval"] = all(
-                h["retrieval_end_to_end_accuracy"] is None or
-                h["retrieval_end_to_end_accuracy"] >= MIN_ACCURACY
+                _meets_accuracy(h["retrieval_end_to_end_accuracy"])
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_next_token"] = all(
-                h["next_hop_token_accuracy"] is None or
-                h["next_hop_token_accuracy"] >= MIN_ACCURACY
+                _meets_accuracy(h["next_hop_token_accuracy"])
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
         gates[f"{mode}_model_updates"] = all(
             s["modes"][mi]["training"]["changed_parameter_count"] > 0 for s in per_seed)
