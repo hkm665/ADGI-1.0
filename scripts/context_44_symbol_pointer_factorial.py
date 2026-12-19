@@ -185,8 +185,11 @@ def build_model_for_seed(seed: int):
 
 
 def _tensor_digest(tensor):
-    raw = tensor.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes()
-    return hashlib.sha256(raw).hexdigest()
+    raw = tensor.detach().to(device="cpu").contiguous().view(torch.uint8).clone()
+    payload = bytes(raw.untyped_storage())
+    if len(payload) != raw.numel():
+        raise RuntimeError("tensor byte payload length does not match uint8 view")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def _module_digest(module):
@@ -345,6 +348,7 @@ def evaluate(model, reader, query_keys, record_address_keys, record_rhs_ids,
         "positive_same_lhs_margin_count": sum(r["same_lhs_slot_margin"] > 0 for r in rows),
         "same_lhs_margin_denominator": len(rows),
         "minimum_same_lhs_slot_margin": min(r["same_lhs_slot_margin"] for r in rows),
+        "address_score_matrix_sha256": _tensor_digest(scores),
         "soft_copy_distribution_sum_min": min(r["soft_copy_distribution_sum"] for r in rows),
         "soft_copy_distribution_sum_max": max(r["soft_copy_distribution_sum"] for r in rows),
         "rows": rows,
@@ -413,9 +417,13 @@ def _controls(model, reader, data, arm, seed):
         model, reader, HELDOUT_KEYS, permuted_addresses, original_rhs,
         data["rhs_map"], data, arm,
     )
-    score_invariance = all(
-        abs(a["global_margin"] - b["global_margin"]) <= 1e-7
-        for a, b in zip(baseline["rows"], value_deranged["rows"])
+    score_invariance = (
+        baseline["address_score_matrix_sha256"] == value_deranged["address_score_matrix_sha256"]
+        and all(
+            abs(a["global_margin"] - b["global_margin"]) <= 1e-7
+            and abs(a["same_lhs_slot_margin"] - b["same_lhs_slot_margin"]) <= 1e-7
+            for a, b in zip(baseline["rows"], value_deranged["rows"])
+        )
     )
     return {
         "record_value_derangement": {
@@ -571,6 +579,12 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
         })
         gate_rows.append({
             "inventory": all(audit.values()),
+            "all_arms_share_initial_model": len({
+                row["training"]["initial_model_sha256"] for row in arm_rows
+            }) == 1,
+            "all_arms_share_schedule": len({
+                _sha(row["training"]["schedule_step_sha256"]) for row in arm_rows
+            }) == 1,
             "all_arms": all(not row["failed_acceptance_gates"] for row in arm_rows),
             "label_shuffle": (
                 negative is None or (
@@ -581,6 +595,10 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
         })
     gates = {
         "all_seed_inventory_audits": all(row["inventory"] for row in gate_rows),
+        "all_arms_share_paired_initial_model_and_schedule": all(
+            row["all_arms_share_initial_model"] and row["all_arms_share_schedule"]
+            for row in gate_rows
+        ),
         "all_12_arms_pass_every_seed": all(row["all_arms"] for row in gate_rows),
         "label_shuffle_negative_control_passes_every_seed": all(row["label_shuffle"] for row in gate_rows),
         "frozen_split_is_exact": (
