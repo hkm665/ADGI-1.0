@@ -518,7 +518,7 @@ def load_native_checkpoint(
     # optimizer objects supplied by the caller.
     if optimizer is not None and training_metadata.get("resume_supported") is False:
         raise ValueError(
-            "checkpoint is an inference-only partial snapshot and cannot resume training"
+            "inference-only partial snapshot is not resumable; start a new run or resume from an epoch-boundary checkpoint"
         )
     if not isinstance(require_ewc_state, bool):
         raise TypeError("require_ewc_state must be a boolean")
