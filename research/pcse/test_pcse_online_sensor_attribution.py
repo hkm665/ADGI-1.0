@@ -79,6 +79,13 @@ class OnlineSensorAttributionTests(unittest.TestCase):
         self.assertEqual(system.sensor_model.diagnostics()["change_points"], [])
         self.assertGreater(system.sensor_model.posterior_predictive("green")["green"], .8)
 
+    def test_missing_observation_is_attributed_but_not_used_for_sensor_learning(self):
+        system = make()
+        add(system, "missing", 1, "red", None)
+        self.assertEqual(system.attribution.diagnostics()["event_count"], 1)
+        self.assertEqual(system.sensor_model.diagnostics()["event_count"], 0)
+        self.assertEqual(system.sensor_model.diagnostics()["trusted_anchor_count"], 0)
+
     def test_duplicate_event_rejected(self):
         system = make()
         add(system, "dup", 1, "red", "red")
