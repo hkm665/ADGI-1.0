@@ -7,6 +7,14 @@ It does not own model execution or silently persist state between requests.
 """
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and "--help" in sys.argv:
+    print((__doc__ or "").strip())
+    print("\nThis is a native library component, not a standalone CLI.")
+    print("Install native support with: pip install 'adgi[native]'")
+    raise SystemExit(0)
+
 from dataclasses import dataclass
 
 import torch
