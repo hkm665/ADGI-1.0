@@ -323,3 +323,8 @@ These references support component design only. They do not prove ADGI's future 
 ## 19. Long-term preservation and proof renewal
 
 The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) defines EPM/ATPM/ARR/HVD objects for preserving and revalidating CREP proof packages across algorithm, key, trust-generation and schema transitions. Archive renewal preserves a bounded historical verification chain; it does not prove source truth, current authority or universal inventory completeness. Privacy erasure remains independent and may make reproduction unavailable.
+
+
+## 20. Verifier conformance and proof interpretation
+
+The [Cross-Verifier Semantic Consistency and Reproducible Validation Contract v1](causal-transportability-cross-verifier-semantic-consistency-and-reproducible-validation-v1.md) adds versioned Validation Profile Manifests, execution records, replay bundles, semantic migration proofs and append-only verifier disagreement records. CREP proof completeness remains bounded by its declared inventory/query/scope; verifier agreement does not prove correctness, and unresolved material semantic disagreement blocks consequential use.
