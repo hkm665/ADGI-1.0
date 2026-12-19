@@ -236,4 +236,8 @@ These references support typed attestation and separation of authentication from
 
 ---
 
+## 16. Completeness, release and recovery dependency
+
+This contract defines the TED's completeness and boundedness requirements, AppliedBarrierRecord, source-to-EFA sequence mapping, freshness/replay controls, non-generic barrier resolution, and multi-partition PARTIALLY_FENCED semantics. See [Enforcement Directive Completeness, Recovery and Blast-Radius Contract v1](causal-transportability-enforcement-completeness-recovery-blast-radius-v1.md). A TED is not complete merely because it is signed; it must carry the required ICP assurance level. A block is not cleared by a later ALLOW; it requires a BRD referencing the exact barrier. Multi-partition effectiveness requires complete partition coverage or a protective parent barrier.
+
 **Freeze:** Research-only protocol proposal. No code, tests, CI, merge or deployment changes.
