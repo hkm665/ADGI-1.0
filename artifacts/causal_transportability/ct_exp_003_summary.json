@@ -1,0 +1,38 @@
+{
+  "experiment": "ADGI-CT-EXP-003",
+  "seed": 20261224,
+  "replicates_per_scenario": 200,
+  "runtime": {"python":"3.13.5","numpy":"2.3.5","platform":"Linux x86_64"},
+  "code_identity": {
+    "repository_path":"experiments/causal_transportability/run_weight_policy_exp003.py",
+    "git_blob_sha1":"5b675cd234b2f980270fb5d2ba7a4aff6c7dbd51",
+    "local_git_hash_object":"5b675cd234b2f980270fb5d2ba7a4aff6c7dbd51",
+    "byte_identical_to_fetched_repository_blob":true,
+    "runner_commit":"5d543593452ddd8f20e0b9720fc6a27a6c6fb571"
+  },
+  "summaries": {
+    "moderate_shift": {
+      "truth":0.24285714285714285,
+      "none":{"bias":0.004120908922561858,"rmse":0.03147530521990247,"coverage95":0.975,"mean_ci_width":0.13270103881961304,"median_ess":3774.2144765904877,"p10_ess":3665.815372320695,"median_max_weight":3.3415070484977036,"abstain_rate_raw_ess_lt_100":0.0},
+      "cap_10":{"bias":0.004120908922561858,"rmse":0.03147530521990247,"coverage95":0.975,"mean_ci_width":0.13270103881961304,"median_ess":3774.2144765904877,"p10_ess":3665.815372320695,"median_max_weight":3.3415070484977036,"abstain_rate_raw_ess_lt_100":0.0},
+      "cap_25":{"bias":0.004120908922561858,"rmse":0.03147530521990247,"coverage95":0.975,"mean_ci_width":0.13270103881961304,"median_ess":3774.2144765904877,"p10_ess":3665.815372320695,"median_max_weight":3.3415070484977036,"abstain_rate_raw_ess_lt_100":0.0},
+      "cap_50":{"bias":0.004120908922561858,"rmse":0.03147530521990247,"coverage95":0.975,"mean_ci_width":0.13270103881961304,"median_ess":3774.2144765904877,"p10_ess":3665.815372320695,"median_max_weight":3.3415070484977036,"abstain_rate_raw_ess_lt_100":0.0}
+    },
+    "severe_shift": {
+      "truth":0.26071428571428573,
+      "none":{"bias":-0.0009390936027459129,"rmse":0.3066430323463289,"coverage95":0.91,"mean_ci_width":0.860425030840766,"median_ess":72.71543136184718,"p10_ess":20.674382706042476,"median_max_weight":392.6594411118738,"abstain_rate_raw_ess_lt_100":0.7},
+      "cap_10":{"bias":-0.05269919360287791,"rmse":0.09528021790665976,"coverage95":0.9,"mean_ci_width":0.3156251911383027,"median_ess":625.5363828339287,"p10_ess":605.188713320695,"median_max_weight":10.0,"abstain_rate_raw_ess_lt_100":0.7},
+      "cap_25":{"bias":-0.040638283816680165,"rmse":0.10604177069096836,"coverage95":0.95,"mean_ci_width":0.4047105894615589,"median_ess":379.6299822455352,"p10_ess":359.697231513074,"median_max_weight":25.0,"abstain_rate_raw_ess_lt_100":0.7},
+      "cap_50":{"bias":-0.03522223669137918,"rmse":0.12140067990783054,"coverage95":0.95,"mean_ci_width":0.49100987621909664,"median_ess":256.75639181346594,"p10_ess":237.37707311748989,"median_max_weight":50.0,"abstain_rate_raw_ess_lt_100":0.7}
+    },
+    "severe_shift_small_source": {
+      "truth":0.26071428571428573,
+      "none":{"bias":-0.025313813260772536,"rmse":0.4581311559018361,"coverage95":0.86,"mean_ci_width":1.1992255464469317,"median_ess":26.399498126162698,"p10_ess":7.918771028544057,"median_max_weight":111.07421102186208,"abstain_rate_raw_ess_lt_100":1.0},
+      "cap_10":{"bias":-0.05855566029399317,"rmse":0.18873196379022808,"coverage95":0.975,"mean_ci_width":0.7540265265880273,"median_ess":104.65253062704366,"p10_ess":97.93802502022842,"median_max_weight":10.0,"abstain_rate_raw_ess_lt_100":1.0},
+      "cap_25":{"bias":-0.046064067778904684,"rmse":0.2338216343393584,"coverage95":0.955,"mean_ci_width":0.9336021260245871,"median_ess":63.83980774880702,"p10_ess":58.28112626003653,"median_max_weight":25.0,"abstain_rate_raw_ess_lt_100":1.0},
+      "cap_50":{"bias":-0.03350987049974766,"rmse":0.2828505149489234,"coverage95":0.93,"mean_ci_width":1.0639014760004721,"median_ess":43.293048167913355,"p10_ess":37.68075728989496,"median_max_weight":50.0,"abstain_rate_raw_ess_lt_100":1.0}
+    }
+  },
+  "gate_invariant":"Abstention uses raw, untruncated ESS. Truncation-derived ESS is diagnostic only and never clears the gate.",
+  "limitations":["Synthetic randomized source trial only.","Clipping changes the effective weighting target and can induce bias.","ESS threshold 100 is benchmark-specific, not universal.","Approximate influence-function intervals may be unreliable under extreme weights."]
+}
