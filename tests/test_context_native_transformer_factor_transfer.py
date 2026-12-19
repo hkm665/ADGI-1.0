@@ -67,5 +67,7 @@ def test_native_transformer_training_and_evaluation_contract():
     assert training["steps"] == 2
     assert 0.0 <= result["heldout_accuracy"] <= 1.0
     assert 0.0 <= result["record_relabeling_invariance_accuracy"] <= 1.0
+    assert 0.0 <= result["ordered_pair_swap_distinguishability_accuracy"] <= 1.0
+    assert result["ordered_pair_swap_count"] == 4
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
     assert len(result["relabeling_targets"]) == len(HELDOUT_PAIRS)
