@@ -28,21 +28,6 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             "token_output_error")
         self.assertEqual(_classify_hop_error(executed=False), "early_termination")
 
-    def test_error_classification_isolates_record_miss_from_chain_failure(self):
-        self.assertEqual(_classify_hop_error(
-            executed=True, query_ok=True, record_top1_ok=False, token_ok=True),
-            "record_top1_miss_with_correct_token")
-        self.assertEqual(_classify_hop_error(
-            executed=True, query_ok=True, record_top1_ok=False, token_ok=False),
-            "record_retrieval_error_with_wrong_token")
-        self.assertEqual(_classify_hop_error(
-            executed=True, query_ok=False, record_top1_ok=False, token_ok=False),
-            "query_propagation_error")
-        self.assertEqual(_classify_hop_error(
-            executed=True, query_ok=True, record_top1_ok=True, token_ok=False),
-            "token_output_error")
-        self.assertEqual(_classify_hop_error(executed=False), "early_termination")
-
     def test_module_digest_changes_after_one_ulp_parameter_mutation(self):
         module = nn.Linear(2, 2, bias=False)
         before = _module_digest(module)
