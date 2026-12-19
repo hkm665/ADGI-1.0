@@ -1,7 +1,7 @@
-name: PCSE v3 sensor-aware attribution and identifiability research
+name: PCSE v4 sensor-aware attribution and action-identifiability research
 
 concurrency:
-  group: pcse-sensor-v3-${{ github.ref }}
+  group: pcse-sensor-v4-${{ github.ref }}
   cancel-in-progress: true
 
 on:
@@ -28,7 +28,7 @@ on:
 permissions:
   contents: read
 jobs:
-  sensor-v3:
+  sensor-v4:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
