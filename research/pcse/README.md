@@ -69,3 +69,9 @@ Cloud validation now includes the new test module and deterministic attribution 
 
 
 Cloud diagnostic correction: the first execution-attribution run correctly exposed a flaw in the initial diagnosis threshold. A high execution-mode posterior can simply inherit a strong prior even when the current event provides no identifying evidence. The filter now requires both posterior confidence and a Bayes factor of at least 4 relative to the pre-event execution-mode prior before labeling a cause. The ambiguous-case test now makes both telemetry and observation non-identifying; it must remain ambiguous. This is a substantive calibration guard, not a test-only relaxation.
+
+
+## Evidence-calibrated attribution refinement (v0.5.1)
+A posterior mode probability alone is insufficient for causal attribution when the prior is already concentrated. The filter now requires event-level Bayes-factor evidence (>=4) relative to the pre-event execution-mode prior. When no world mechanism explains the observation, execution telemetry is evaluated separately: strong normal-execution evidence yields `normal_execution_but_observation_unexplained`, but the world/mechanism belief remains unchanged. Weak telemetry plus an unsupported observation remains ambiguous. The benchmark now includes this third case. Execution-mode priors are applied to the initial joint belief rather than being metadata only.
+
+Cloud validation before this refinement passed 31 tests and both benchmark scripts; the follow-up cloud run will validate the additional prior, telemetry-only and unsupported-observation cases.
