@@ -1,0 +1,189 @@
+# 因果迁移研究：目标数据等级、部分识别与敏感性分析 v1
+
+- 状态：研究规格补充；不代表算法已实现或经实验验证。
+- 范围：补充 Transportability Compiler 的 T0–T4 数据契约、部分识别边界与敏感性参数。
+- 冻结：仅文档研究；不改代码、不新增测试、不追 CI、不创建 PR。
+
+## 1. 本轮发现：现有 T0–T4 定义存在语义不一致
+
+现有 framework 与 identification matrix 对 T2/T3 的描述不完全一致：一处把 T2 写成完整目标观察数据、T3 写成少量标签/部分干预；另一处把 T2 写成有限目标标签、T3 写成完整目标观察数据。更根本的问题是把“数据类型”与“样本量/数据质量”混在同一等级。
+
+必须修正：T0–T4 只表示目标端可用数据的**信息类型**；样本量、测量质量、代表性、缺失率、设计效力和统计功效另设正交质量维度。不得因样本少就改变数据等级。
+
+### 统一数据等级契约
+
+| 等级 | 目标端可用信息 | 可支持的操作 | 不能自动支持 |
+|---|---|---|---|
+| T0 | 无目标数据 | 在明确图假设下做符号识别；列出理论所需数据 | 目标分布、经验支持域、目标校准 |
+| T1 | 目标无标签协变量 X | 估计目标 X 分布、可观测支持域；在已识别的条件效应可迁移时标准化 | 检查目标结果机制、隐藏效应修饰、直接估计目标效应 |
+| T2 | 目标有结果标签 Y，但缺少可靠的处理 A 信息或缺乏处理变异 | 目标预测校准、结果测量/分布漂移检查；在特定设计下估计部分结果机制 | 仅凭 P(Y,X) 识别 ATE 或反事实效应 |
+| T3 | 目标观察数据 (X,A,Y) | 在目标观察数据的混杂控制、positivity、consistency 等假设成立时识别目标效应；可与来源证据融合 | 未测混杂、无支持区域、测量/版本不一致不会因数据完整而自动消失 |
+| T4 | 目标端随机化或明确的干预数据 | 对已测试干预直接估计目标效应，并与来源进行对照 | 小样本不确定性、未测试干预/子群、干扰和版本差异 |
+
+补充规则：
+- “有限目标标签”不是独立数据等级，而是样本量/精度属性，可能出现在 T2、T3 或 T4。
+- 目标端有 Y 不等于有 A；预测校准证据不能偷换成干预效应证据。
+- T4 表示存在随机化/干预信息，不表示随机化实施正确或数据足够精确。
+- 若目标样本只覆盖特定子群，必须把 target population 与 estimand 限定到该子群，不能默认代表全体目标总体。
+
+## 2. 多源互补的严格最小例子
+
+考虑目标图中的因果链 X → Z → Y。X 是处理，Z 是中间状态，Y 是结果。目标域只能观察，两个来源域各自可以做实验。目标 query 为：
+
+P_T(y | do(x))
+
+在 Bareinboim & Pearl (2013) 的特定两张 selection diagrams 下：
+- Source A 满足将 P_T(z | do(x)) 从 A 直接迁移的图条件；
+- Source B 满足将 P_T(y | do(z)) 从 B 直接迁移的图条件；
+- 任一 source 单独都不能直接迁移完整的 P_T(y | do(x))；
+- 通过目标图中的 do-calculus 分解，可得：
+
+P_T(y | do(x)) = Σ_z P_A(z | do(x)) P_B(y | do(z))
+
+这不是概率链式法则对任意环境的无条件恒等式。它依赖论文 Figure 2 对应的完整 selection diagrams、干预可用性和 do-calculus 条件。公式中的两个因子分别有独立来源：
+1. P_A(z | do(x))：由 Source A 对 X 的干预分布提供；
+2. P_B(y | do(z))：由 Source B 对 Z 的干预分布提供。
+
+Compiler 必须保存公式树，而不是只保存最终数值：
+- root estimand：P_T(y | do(x))
+- factor 1：P_T(z | do(x)) ← Source A
+- factor 2：P_T(y | do(z)) ← Source B
+- composition：对 Z 求和
+- proof provenance：目标图的分解步骤、Source A/B 各自直接迁移的图条件
+- validity：变量定义、干预版本、支持域、测量、随机化与数据版本
+
+如果 Source A 缺少对 X 的干预分布，或 Source B 缺少对 Z 的干预分布，或相应选择图条件不成立，不能继续输出完整点识别结果。若只有部分因子可识别，可研究部分识别；不能以模型预测补齐并冒称公式识别。
+
+## 3. 点识别、部分识别、敏感性分析必须分开
+
+### 3.1 点识别（point identification）
+
+在给定因果图与假设下，所有与已观察/干预分布相容的 SCM 都给出同一个目标 estimand。此时存在唯一 transport formula。
+
+### 3.2 部分识别（partial identification）
+
+现有数据与假设不能确定唯一数值，但可以把目标量限制在一个可证明的集合/区间内：
+
+θ_T ∈ [L, U]
+
+区间必须来自明确的逻辑约束、图约束、观测分布和已声明参数边界，而不是任意置信区间或模型集成的 min/max。应同时报告区间宽度和目标人群/子群范围。
+
+### 3.3 敏感性分析（sensitivity analysis）
+
+对不可直接验证的识别假设，引入可解释的偏离参数，展示目标结论随偏离程度如何变化。敏感性参数不是从数据“自动估出来”的真相；它需要领域知识、外部证据、预设范围或决策者认可。
+
+### 3.4 抽样不确定性（sampling uncertainty）
+
+置信区间描述在既定识别假设与数据生成/抽样设计下，有限样本估计的不确定性。它不能修复结构性不可识别，也不能把未测混杂或不支持区域变成可识别。
+
+因此报告层必须分别保留：
+- identification set / partial-identification interval；
+- sensitivity region over user-specified assumptions；
+- sampling confidence interval conditional on each assumption setting；
+- model/graph uncertainty set。
+
+禁止把这些压成一个“confidence score”。
+
+## 4. 一个可审计的未测效应修饰敏感性例子
+
+设 U ∈ {0,1} 是未测效应修饰因素。来源随机试验可估计两个层内风险差/均值差：
+- τ_0 = E[Y(1)-Y(0) | U=0, S=1]
+- τ_1 = E[Y(1)-Y(0) | U=1, S=1]
+
+在“层内因果效应跨环境不变”的条件假设下，目标 ATE 为：
+
+τ_T = (1-p_T) τ_0 + p_T τ_1
+
+其中 p_T = P_T(U=1)。若目标端未测 U，但可辩护地给出 p_T ∈ [p_L,p_U]，则：
+
+τ_T ∈ [
+  min{(1-p_L)τ_0+p_Lτ_1, (1-p_U)τ_0+p_Uτ_1},
+  max{(1-p_L)τ_0+p_Lτ_1, (1-p_U)τ_0+p_Uτ_1}
+]
+
+例：τ_0=0.10，τ_1=0.30，目标中 U=1 的比例只能限定为 [0.20,0.60]，则 τ_T ∈ [0.14,0.22]。这是给定层内效应可迁移和 p_T 区间假设后的部分识别区间，不是由数据本身无条件识别的点估计。
+
+若 τ_0、τ_1 也无法从来源估计，或 U 的定义/测量跨环境不一致，则上式不能直接使用；需要进一步对层内效应差异设界，或者退回更宽的 Manski 型界/不可识别状态。
+
+## 5. 通用偏离参数：把 S-admissibility 的不可信程度显式化
+
+在可观测协变量 X 上，令来源条件效应为 τ_S(x)，并定义未测环境效应修饰造成的偏离：
+
+δ(x) = τ_T(x) - τ_S(x)
+
+若目标 X 分布可观测，且领域知识允许给出逐层界限
+δ_L(x) ≤ δ(x) ≤ δ_U(x)，则：
+
+E_T[τ_S(X)+δ_L(X)] ≤ ATE_T ≤ E_T[τ_S(X)+δ_U(X)]
+
+该表达是敏感性/部分识别模板，不是无需假设的通用 transport formula。必须记录：
+- δ 的效应尺度；
+- δ 的范围由谁、基于什么证据给出；
+- 是否允许随 X 变化；
+- 对未测效应修饰、测量误差和机制漂移分别建模还是合并；
+- 结果是否跨越业务决策阈值；
+- 何种新数据可以收窄 δ 的范围。
+
+更正式的实现可采用 bias-function sensitivity analysis，直接参数化参与者与非参与者潜在结果分布差异，不要求先指定每一个未测变量的具体身份。但必须忠实实现其设计与假设，不能把任意 δ 设定说成论文算法。
+
+## 6. 效应尺度冲突：不可把差异尺度的“稳定”混成同一个结论
+
+对二元结果，条件风险差稳定、条件风险比稳定、边际风险差稳定、边际风险比稳定是不同主张。相对效应（如 risk ratio）可迁移，并不一般推出差值效应（risk difference）可迁移；反向也不成立。非可折叠尺度还会使条件与边际参数不同。
+
+因此 Estimand Contract 必须固定：
+- outcome 类型与单位；
+- contrast（risk difference / risk ratio / odds ratio / hazard ratio 等）；
+- conditional 或 marginal；
+- target population 与时间窗；
+- 是否允许效应修饰及在哪个尺度上定义。
+
+估计器不得在拟合后才选择最有利的效应尺度。
+
+## 7. Transfer Gate 的细化决策
+
+| 图识别 | 数据/支持 | 不确定性/敏感性 | 允许输出 |
+|---|---|---|---|
+| 唯一点识别 | 通过 | 区间精度满足预设要求，敏感性范围仍支持结论 | TRANSPORTABLE 或 CONDITIONALLY_TRANSPORTABLE |
+| 唯一点识别 | 通过 | 区间太宽或敏感性范围跨越决策阈值 | INSUFFICIENT_EVIDENCE |
+| 唯一点识别 | 目标部分区域无支持 | 可限定到有支持子群 | PARTIALLY_TRANSPORTABLE（必须改写目标总体） |
+| 唯一点识别失败，但有可证明界限 | 数据满足界限条件 | 部分识别区间有信息量 | PARTIALLY_TRANSPORTABLE 或 INSUFFICIENT_EVIDENCE，附识别区间 |
+| 唯一点识别失败，且无有效界限 | 不足 | 无法缩小目标量集合 | UNIDENTIFIED |
+| 来源间图/测量/估计冲突 | 未解决 | 冲突可能改变公式或目标量 | CONFLICTED |
+| 目标效应可识别且偏离超过预设等价界限 | 通过 | 统计证据足够 | NON_TRANSPORTABLE |
+
+注意：NON_TRANSPORTABLE 不等于 UNIDENTIFIED。前者表示目标量可估计且证据显示不满足迁移等价要求；后者表示现有证据无法唯一确定目标量。
+
+## 8. ADGI 证据包必须增加的字段
+
+在既有 TransportabilityEvidence 基础上增加：
+- target_data_tier_definition_version；
+- target_data_quality_profile（sample size、coverage、missingness、measurement quality、sampling frame）；
+- identification_type：POINT / PARTIAL / NONE；
+- identification_set：symbolic set 或 numeric interval；
+- sensitivity_parameters：name、scale、range、rationale、owner、pre-registration time；
+- sensitivity_surface：结果随参数变化的函数/网格；
+- sampling_uncertainty_method 与 clustering/resampling unit；
+- effect_scale_contract；
+- target_population_restriction；
+- decision_threshold_crossing；
+- evidence_needed_to_narrow_interval。
+
+任何部分识别区间都必须保留其推导假设与目标范围。任何敏感性结果都必须保留参数来源和预设时间，防止观察结果后反向挑选有利参数。
+
+## 9. 研究结论与后续缺口
+
+1. T0–T4 已按目标端信息类型统一；样本量与质量独立记录。
+2. 多源互补的最小例子必须以 selection diagrams + do-calculus 分解为核心，公式每个因子都要绑定来源。
+3. “无法点识别”不等于完全没有信息；部分识别与敏感性分析可在显式约束下给出范围。
+4. 置信区间不能替代识别证明；敏感性区间也不能伪装成统计置信区间。
+5. 现有 PR269/PR270 的确定性/区块级系数审计仍不足以覆盖上述问题，继续冻结，不把它们升级为完整迁移算法。
+
+下一研究增量应专门审查：多源 meta-transportability 的输入数据契约与公式求值器如何避免来源混淆、变量语义错配、干预版本错配和目标数据泄漏；之后再研究图不确定性下的多模型识别集合。仍先写理论规格，待完整后统一实施。
+
+## 10. 核心文献
+
+- Bareinboim E, Pearl J. (2013). Meta-Transportability of Causal Effects: A Formal Approach. AISTATS / PMLR 31, 135–143. https://proceedings.mlr.press/v31/bareinboim13a.html
+- Dahabreh IJ et al. (2020). Sensitivity analysis using bias functions for studies extending inferences from a randomized trial to a target population. Statistics in Medicine. https://pmc.ncbi.nlm.nih.gov/articles/PMC10219839/
+- Dahabreh IJ et al. (2026). Global Sensitivity Analysis for Studies Extending Inferences From a Randomized Trial to a Target Population. Statistics in Medicine. https://doi.org/10.1002/sim.70083
+- Dahabreh IJ, Robertson SE, Steingrimsson JA. (2024). Learning about treatment effects in a new target population under transportability assumptions for relative effect measures. European Journal of Epidemiology. https://pmc.ncbi.nlm.nih.gov/articles/PMC11663256/
+- Adamson B et al. (2026). Transportability Analyses in Comparative Effectiveness Research: A Conceptual Framework and Methodological Principles Endorsed by ISPE. Pharmacoepidemiology and Drug Safety. https://doi.org/10.1002/pds.70396
