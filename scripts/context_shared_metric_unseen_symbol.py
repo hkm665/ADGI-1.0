@@ -485,6 +485,12 @@ def run(output, steps):
         "experiment": "fixed identity vs shared learnable metric vs independent QK",
         "paired_control_note": "Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific. fixed_identity and shared_learnable start from identity; fixed_identity_symmetric_encoder applies the same contextual address encoder to query and every record LHS; fixed_identity_raw_encoder uses raw token embeddings on both sides. Both new readers are frozen identity projections.",
         "scope": "synthetic unique-LHS binding; not natural-language generalization",
+        "execution_coverage_interpretation": (
+            "Per-hop execution coverage is the fraction of evaluation traces that reach that hop. "
+            "It is a chain-completion measure derived from trace length and is correlated with "
+            "end-to-end accuracy; it prevents unmeasured hops from passing vacuously but is not "
+            "an independent second source of evidence."
+        ),
         "modes": list(MODES), "train_variable_ids": list(TRAIN_IDS),
         "seen_variable_ids": list(EVAL_SEEN_IDS), "heldout_variable_ids": list(HELDOUT_IDS),
         "train_depths": list(TRAIN_DEPTHS), "evaluation_depths": list(EVAL_DEPTHS),
