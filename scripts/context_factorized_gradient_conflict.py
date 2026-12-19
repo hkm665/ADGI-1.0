@@ -100,7 +100,8 @@ def _losses(model, batch):
         + torch.nn.functional.kl_div(channel_logp, evidence_logp.exp(), reduction="batchmean")
         + torch.nn.functional.kl_div(evidence_logp, channel_logp.exp(), reduction="batchmean")
     ) / 4
-    auxiliary_loss = factor_loss + CONSISTENCY_WEIGHT * consistency
+    # Include the exact training coefficients so norm ratios describe the gradient actually added to the optimizer step.
+    auxiliary_loss = AUXILIARY_WEIGHT * factor_loss + AUXILIARY_WEIGHT * CONSISTENCY_WEIGHT * consistency
     return main_loss, factor_loss, consistency, auxiliary_loss
 
 
