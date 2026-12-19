@@ -93,6 +93,10 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
             row = evaluate(None, None, [program])[0]
         self.assertEqual(row["hops_reached"], 1)
         self.assertEqual(row["per_hop_executed"], [True, False])
+        self.assertEqual(row["per_hop_query_identity"], [True, None])
+        self.assertEqual(row["per_hop_lhs_hit"], [True, None])
+        self.assertEqual(row["per_hop_retrieval_given_correct_query"], [True, None])
+        self.assertEqual(row["per_hop_token_correct"], [True, None])
         self.assertAlmostEqual(
             _mean_present(row["per_hop_gold_record_attention_mass"]),
             1.0 / len(program["records"]),
@@ -216,6 +220,10 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         reader = CopyKVReader(32, "independent_orthogonal", 17)
         self.assertFalse(torch.equal(reader.query.weight, torch.eye(32)))
         self.assertFalse(torch.equal(reader.key.weight, torch.eye(32)))
+
+    def test_empty_conditional_metric_is_reported_as_null(self):
+        self.assertIsNone(_mean_present([]))
+        self.assertIsNone(_mean_present(value for value in [None, None]))
 
     def test_training_schedule_is_reproducible(self):
         a, ha = build_schedule(1729, 2)
