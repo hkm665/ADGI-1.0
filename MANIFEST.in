@@ -1,6 +1,10 @@
-# The sdist is the installable library source, not a copy of the repository.
-# Keep repository-only tests and developer experiment scripts out of the
-# published source archive; they remain available in the Git repository.
-prune tests
-prune scripts
+# A source distribution must carry the test suite and every repository fixture
+# needed to collect and run it after extraction. Runtime wheels remain lean.
+graft adgi
+graft tests
+graft scripts
+graft examples
+graft knowledge
+graft benchmarks
+include README.md
 global-exclude __pycache__ *.py[cod]
