@@ -62,6 +62,9 @@ class IterativeKVMemoryAblationTests(unittest.TestCase):
             draws=2,
         )
         self.assertIn("failed_acceptance_gates", result)
+        self.assertTrue(result["protocol"]["memory_reliance_gates_are_stratified_by_seed_and_depth"])
+        self.assertTrue(result["protocol"]["pooled_seed_aggregates_are_descriptive_only"])
+        self.assertEqual(result["protocol"]["planned_full_matrix_comparisons"], 120)
         seed = result["per_seed"][0]
         self.assertEqual(seed["depth_results"][0]["rhs_derangement"]["draw_count"], 2)
         self.assertEqual(len(seed["depth_results"][0]["rhs_derangement"]["per_draw_accuracy"]), 2)
