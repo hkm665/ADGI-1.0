@@ -27,6 +27,7 @@ import torch
 from scripts import context_factorized_disjoint_namespace_native_kv as base
 
 
+ORIGINAL_EVAL_PROGRAMS_PER_DEPTH = base.EVAL_PROGRAMS_PER_DEPTH
 EVAL_PROGRAMS_PER_DEPTH = 96
 FAMILYWISE_ALPHA = 0.01
 NEGATIVE_CONTROL_NULL = 0.50
