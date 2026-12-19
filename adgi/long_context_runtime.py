@@ -59,7 +59,11 @@ class LongContextRuntime:
     The model is called on every window without selecting a layer range, so its
     normal forward path executes all configured physical Transformer layers.
     Position IDs reset per window; cross-window dependencies are not claimed to
-    be equivalent to dense global attention.
+    be equivalent to dense global attention. `chunk_tokens` controls model
+    execution windows only after a complete serialized request passes the
+    whole-request context-budget check. An over-budget prompt is rejected; it
+    is not split into multiple separately admitted requests or silently
+    truncated to evade that limit.
     """
 
     def __init__(
