@@ -33,7 +33,8 @@ def test_native_transformer_factor_holdout_keeps_each_factor_value_seen():
     assert len(HELDOUT_PAIRS) == 12
     assert any(a != b for a, b in HELDOUT_PAIRS)
     for factor in range(6):
-        assert any(a == factor or b == factor for a, b in TRAIN_PAIRS)
+        assert any(a == factor for a, _ in TRAIN_PAIRS)
+        assert any(b == factor for _, b in TRAIN_PAIRS)
 
 
 def test_native_transformer_encodes_query_and_record_roles():
