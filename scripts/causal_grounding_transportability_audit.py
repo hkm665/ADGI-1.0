@@ -67,6 +67,8 @@ def audit_transportability(
         raise TransportabilityAuditError("this audit currently requires max_interaction_order=2")
     if not isinstance(training, list) or not isinstance(holdout, list):
         raise TransportabilityAuditError("training and holdout must be lists")
+    # Let the base learner validate row schemas and randomized factorial structure first.
+    pooled = learn_interventional_grounding(dataset)
     source_blocks = _group_by_block(training)
     target_blocks = _group_by_block(holdout)
     factor_tokens = sorted({token for row in training for token in str(row.get("utterance", "")).split()})
@@ -82,7 +84,6 @@ def audit_transportability(
     if target_name in source_blocks:
         raise TransportabilityAuditError("target environment block must be disjoint from source blocks")
 
-    pooled = learn_interventional_grounding(dataset)
     source_names = sorted(source_blocks)
     source_effects = {
         name: _fit_block_effects(source_blocks[name], target_rows, protocol)
