@@ -31,13 +31,16 @@ jobs:
         run: python -m compileall -q research/pcse
       - name: Run focused PCSE tests
         working-directory: research/pcse
-        run: python -m unittest -v test_pcse_action_diagnostics test_pcse_joint_belief test_pcse_execution_attribution test_pcse_forecast_ledger test_pcse_regime_shift
+        run: python -m unittest -v test_pcse_action_diagnostics test_pcse_joint_belief test_pcse_execution_attribution test_pcse_temporal_attribution test_pcse_forecast_ledger test_pcse_regime_shift
       - name: Run joint hidden-state benchmark
         working-directory: research/pcse
         run: python pcse_joint_belief_benchmark.py
       - name: Run execution attribution benchmark
         working-directory: research/pcse
         run: python pcse_execution_attribution_benchmark.py
+      - name: Run temporal attribution benchmark
+        working-directory: research/pcse
+        run: python pcse_temporal_attribution_benchmark.py
       - name: Upload benchmark result
         uses: actions/upload-artifact@v4
         with:
@@ -45,4 +48,5 @@ jobs:
           path: |
             research/pcse/pcse_joint_belief_benchmark.json
             research/pcse/pcse_execution_attribution_benchmark.json
+            research/pcse/pcse_temporal_attribution_benchmark.json
           if-no-files-found: error
