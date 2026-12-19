@@ -28,11 +28,11 @@ jobs:
           python -m pip install torch numpy --index-url https://download.pytorch.org/whl/cpu
       - name: Compile factor-channel experiment
         run: python -m compileall -q scripts/context_pr261_factor_channel_reader_v1.py scripts/context_pr261_balanced_injective_kv_control.py
-      - name: Run five-seed factor-channel reader matrix
-        run: python scripts/context_pr261_factor_channel_reader_v1.py --steps 600 --programs-per-seed 96
+      - name: Run expanded five-seed factor-channel reader matrix
+        run: python scripts/context_pr261_factor_channel_reader_v1.py --steps 600 --programs-per-seed 384
       - name: Upload factor-channel evidence
         uses: actions/upload-artifact@v4
         with:
           name: pr261-factor-channel-reader-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/pr261_factor_channel_reader_v2.json
+          path: artifacts/pr261_factor_channel_reader_v3.json
           if-no-files-found: error
