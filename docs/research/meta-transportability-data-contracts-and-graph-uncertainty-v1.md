@@ -213,11 +213,13 @@ For each graph G_j:
 
 ### 6.1 Robust point identification
 
-A target query is robustly point identified over graph set G only if every admissible graph identifies the same target functional from the same available data, up to algebraic equivalence and declared variable mappings.
+A target query is robustly point identified over graph set G exactly when the graph-robust identified set is a singleton:
 
-If every graph identifies the query but yields different functionals/values, the query is not robustly point identified over G. Preserve the graph-indexed results and derive a union/set of compatible target values where possible.
+I_G(D) = union_j I_j(D) = {theta*}.
 
-If one admissible graph leaves the query unidentified, point identification is not robust to the declared graph uncertainty. The system must not hide that graph by averaging only successful models.
+If every graph point-identifies the query, this requires all graph-specific identified values to coincide. The symbolic formulae do not have to be identical: distinct valid formulae may evaluate to the same target value for the supplied distributions. Conversely, algebraically similar formulae do not establish robust identification if their data bindings or assumptions differ.
+
+If one admissible graph leaves the query non-point-identified, its full graph-specific identified set must be retained in the union; robust point identification therefore fails unless the declared graph set or assumptions are legitimately narrowed. The system must not hide that graph by averaging only successful models.
 
 ### 6.2 Identification region across graphs
 
@@ -248,7 +250,7 @@ Graph set construction, pruning criteria, tests, power and remaining ambiguity m
 
 For each graph, compute its own identification status and region. Then combine:
 
-- If all graphs yield the same point functional: robust point identification (conditional on the entire graph set being exhaustive).
+- If the union of all graph-specific identified sets is a singleton: robust point identification (conditional on the graph set being exhaustive); symbolic formulae may differ while yielding the same identified target value.
 - If all yield informative but different intervals: report their union as graph-robust region.
 - If some graphs point-identify and others partially identify: union all compatible regions.
 - If at least one plausible graph is unrestricted/unidentified: the robust region may be correspondingly broad; report that the data/assumptions do not robustly identify the query.
