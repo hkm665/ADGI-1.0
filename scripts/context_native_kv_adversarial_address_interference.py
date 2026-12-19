@@ -47,7 +47,7 @@ def near_neighbor_ids(query_ids, *, excluded):
     return tuple(sorted(neighbors))
 
 
-def add_distractors(program, *, count, seed, near_first=True):
+def add_distractors(program, *, count, seed, near_first=True, near_only=False):
     """Add unique-LHS distractors; preserve all gold path records and target."""
     if count < 0:
         raise ValueError("distractor count cannot be negative")
@@ -64,8 +64,13 @@ def add_distractors(program, *, count, seed, near_first=True):
         if int(x) not in true_lhs and int(x) not in set(neighbors)
     ]
     rng.shuffle(universe)
-    ordered = (neighbors + universe) if near_first else (universe + neighbors)
-    selected = ordered[:count]
+    if near_only:
+        selected = neighbors[:count]
+    elif near_first:
+        near_count = min(len(neighbors), max(1, count // 2))
+        selected = neighbors[:near_count] + universe[:count - near_count]
+    else:
+        selected = universe[:count]
     if len(selected) != count:
         raise ValueError(f"requested {count} unique distractors, only {len(selected)} available")
     value_pool = tuple(base.TRAIN_IDS) + tuple(base.HELDOUT_IDS) + tuple(base.CONSTANT_IDS)
@@ -152,7 +157,10 @@ def _condition_programs(seed, depth, count, condition):
         return programs
     if condition == "near_neighbor_4":
         return [
-            add_distractors(p, count=4, seed=seed * 1_000_003 + depth * 101 + i)
+            add_distractors(
+                p, count=4, seed=seed * 1_000_003 + depth * 101 + i,
+                near_only=True,
+            )
             for i, p in enumerate(programs)
         ]
     requested = int(condition.split("_")[1])
