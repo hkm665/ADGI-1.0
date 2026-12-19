@@ -35,5 +35,6 @@ class JointBeliefTests(unittest.TestCase):
         self.assertEqual(before,self.f.belief)
     def test_state_uncertainty_is_explicit(self):
         self.assertAlmostEqual(sum(self.f.state_marginal().values()),1.0)
-        self.assertEqual(self.f.state_marginal()["s0"],1.0)
+        self.assertAlmostEqual(self.f.state_marginal()["s0"],0.5)
+        self.assertAlmostEqual(self.f.state_marginal()["s1"],0.5)
 if __name__=="__main__": unittest.main()
