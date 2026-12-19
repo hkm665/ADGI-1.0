@@ -53,7 +53,7 @@ def test_three_factor_model_uses_factor_tuples_and_independent_encoders():
     assert torch.isfinite(scores).all()
 
 
-def test_three_factor_training_evaluator_reports_permutation_control():
+def test_three_factor_training_evaluator_reports_relabeling_invariance():
     model, training = train_one(seed=1729, steps=5)
     result = evaluate(model)
     assert training["steps"] == 5
