@@ -2,7 +2,7 @@ import unittest
 
 from scripts.context_44_symbol_pointer_copy_factorial import (
     ALL_KEYS, ARMS, EXCLUDED_PAIRS, HELDOUT_KEYS, HELDOUT_PAIRS,
-    PRIMARY_ARM, ARMS, TRAIN_KEYS, TRAIN_PAIRS,
+    PRIMARY_ARM, TRAIN_KEYS, TRAIN_PAIRS,
     _binomial_upper_tail, _derangement, _protocol_audit, build_seed_data,
     run,
 )
