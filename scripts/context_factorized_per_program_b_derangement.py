@@ -28,12 +28,6 @@ B_DERANGEMENT_COMPARISONS = len(base.SEEDS) * len(base.EVAL_DEPTHS)
 B_DERANGEMENT_COMPARISONS *= len(POSITIVE_MODES) * 2  # two splits: seen and unseen
 PER_COMPARISON_ALPHA = FAMILYWISE_ALPHA / B_DERANGEMENT_COMPARISONS
 
-# Reserved vocabulary rows: outside all factor-token ranges [64, 92).
-QUERY_A_MASK_ID = 92
-RECORD_A_MASK_ID = 93
-QUERY_B_MASK_ID = 94
-RECORD_B_MASK_ID = 95
-
 
 def _random_no_fixed_point_permutation(size: int, rng: random.Random) -> tuple[int, ...]:
     if isinstance(size, bool) or not isinstance(size, int) or size < 2:
@@ -80,14 +74,12 @@ def _prompt_ids(symbol_ids, side: str, *, condition: str = "full",
     rows = []
     for raw_id in symbol_ids:
         a_value, b_value = base._factor_pair(int(raw_id))
+        # Collapse the hidden factor to its already-trained value-0 token.
+        # This avoids introducing out-of-distribution learned mask embeddings.
         if condition == "a_only":
-            b_token = QUERY_B_MASK_ID if side == "query" else RECORD_B_MASK_ID
-            rows.append([base.BOS_ID, role, a_base + a_value, b_token, base.SEP_ID])
-            continue
-        if condition == "b_only":
-            a_token = QUERY_A_MASK_ID if side == "query" else RECORD_A_MASK_ID
-            rows.append([base.BOS_ID, role, a_token, b_base + b_value, base.SEP_ID])
-            continue
+            b_value = 0
+        elif condition == "b_only":
+            a_value = 0
         if side == "record" and condition == "b_deranged":
             if b_derangement is None:
                 raise ValueError("B derangement map is required for b_deranged")
@@ -396,8 +388,8 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
                 "bijection over B={0..7} inside each A={0..5} group. Apply only to record-side "
                 "B factor tokens; preserve query, record A, operators, RHS values and gold."
             ),
-            "a_only": "Mask B on both query and record address prompts; A remains visible.",
-            "b_only": "Mask A on both query and record address prompts; B remains visible.",
+            "a_only": "Collapse B to its in-vocabulary value-0 token on both query and record prompts; A remains visible.",
+            "b_only": "Collapse A to its in-vocabulary value-0 token on both query and record prompts; B remains visible.",
             "single_factor_controls_are_diagnostics_not_positive_accuracy_denominators": True,
             "single_factor_controls_are_inference_time_masks_of_the_two_factor_trained_candidate": True,
             "logical_programs_are_statistical_units": True,
