@@ -392,15 +392,15 @@ def run(output, steps):
                 d["max_address_probability_delta"] <= 1e-6
                 for seed_rows in depth_rows for d in seed_rows)
             gates[f"{mode}_{split}_per_hop_query_identity"] = all(
-                h["query_identity_accuracy"] is None or
+                h["hops_reached"] > 0 and h["query_identity_accuracy"] is not None and
                 h["query_identity_accuracy"] >= MIN_ACCURACY
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_lhs_retrieval"] = all(
-                h["retrieval_end_to_end_accuracy"] is None or
+                h["hops_reached"] > 0 and h["retrieval_end_to_end_accuracy"] is not None and
                 h["retrieval_end_to_end_accuracy"] >= MIN_ACCURACY
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_next_token"] = all(
-                h["next_hop_token_accuracy"] is None or
+                h["hops_reached"] > 0 and h["next_hop_token_accuracy"] is not None and
                 h["next_hop_token_accuracy"] >= MIN_ACCURACY
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
         gates[f"{mode}_model_updates"] = all(
