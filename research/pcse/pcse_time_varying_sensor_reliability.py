@@ -1,7 +1,9 @@
 """Time-varying categorical sensor reliability with event-time replay.
 
 Research-only. Trusted anchors are external labels; this module does not infer
-their validity and never trains from sensor/model predictions.
+their validity and never trains from sensor/model predictions. The benchmark
+passes its frozen window and CUSUM settings explicitly; constructor defaults
+are convenience defaults, not the benchmark protocol.
 """
 from collections import deque
 
