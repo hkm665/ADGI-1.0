@@ -1,0 +1,183 @@
+{
+  "experiment": "ADGI-CT-EXP-004",
+  "title": "Measurement-error calibration and SIMEX transport correction",
+  "cloud_run": {
+    "workflow_run_id": 50541483424,
+    "conclusion": "success",
+    "commit": "a89a83406550f86ebfb697884a5a07006f372e71",
+    "artifact_id": 17331326533,
+    "artifact_name": "causal-transportability-exp004-a89a83406550f86ebfb697884a5a07006f372e71",
+    "artifact_retention_days": 30
+  },
+  "runtime": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43"
+  },
+  "execution": {
+    "replicates_per_cell": 100,
+    "cells": 9,
+    "seed": 20261225,
+    "simex_lambda_grid": [
+      0,
+      0.5,
+      1,
+      1.5,
+      2
+    ],
+    "simex_draws_per_lambda": 6,
+    "focused_tests": "3 passed",
+    "py_compile": "passed",
+    "runner_blob_sha1": "7d2e0c676533d402e67ec75635c2477f87d7822e",
+    "runner_sha256": "00877aa21051a97868acb1a35f4757750d4617c1fef7a39ffeba86148db1faa3",
+    "exact_checkout_binding": true
+  },
+  "truth": 0.24285714285714285,
+  "results": {
+    "sd_0.10": {
+      "validation_0": {
+        "sigma_hat": null,
+        "naive": {
+          "bias": -0.01263,
+          "rmse": 0.03147
+        },
+        "simex_oracle": {
+          "bias": -0.00561,
+          "rmse": 0.03251
+        }
+      },
+      "validation_250": {
+        "sigma_hat": 0.0995,
+        "naive": {
+          "bias": -0.01197,
+          "rmse": 0.03341
+        },
+        "simex_oracle": {
+          "bias": -0.00618,
+          "rmse": 0.03155
+        },
+        "simex_calibrated": {
+          "bias": -0.00368,
+          "rmse": 0.03371
+        }
+      },
+      "validation_1000": {
+        "sigma_hat": 0.09985,
+        "naive": {
+          "bias": -0.00853,
+          "rmse": 0.03501
+        },
+        "simex_oracle": {
+          "bias": -0.00185,
+          "rmse": 0.0361
+        },
+        "simex_calibrated": {
+          "bias": -0.0014,
+          "rmse": 0.03951
+        }
+      }
+    },
+    "sd_0.20": {
+      "validation_0": {
+        "sigma_hat": null,
+        "naive": {
+          "bias": -0.02725,
+          "rmse": 0.04162
+        },
+        "simex_oracle": {
+          "bias": -0.0167,
+          "rmse": 0.04305
+        }
+      },
+      "validation_250": {
+        "sigma_hat": 0.20064,
+        "naive": {
+          "bias": -0.024,
+          "rmse": 0.03817
+        },
+        "simex_oracle": {
+          "bias": -0.01499,
+          "rmse": 0.03866
+        },
+        "simex_calibrated": {
+          "bias": -0.01464,
+          "rmse": 0.0375
+        }
+      },
+      "validation_1000": {
+        "sigma_hat": 0.19963,
+        "naive": {
+          "bias": -0.02384,
+          "rmse": 0.04187
+        },
+        "simex_oracle": {
+          "bias": -0.01221,
+          "rmse": 0.0403
+        },
+        "simex_calibrated": {
+          "bias": -0.01174,
+          "rmse": 0.04126
+        }
+      }
+    },
+    "sd_0.30": {
+      "validation_0": {
+        "sigma_hat": null,
+        "naive": {
+          "bias": -0.03426,
+          "rmse": 0.04432
+        },
+        "simex_oracle": {
+          "bias": -0.02386,
+          "rmse": 0.04208
+        }
+      },
+      "validation_250": {
+        "sigma_hat": 0.299,
+        "naive": {
+          "bias": -0.02767,
+          "rmse": 0.03785
+        },
+        "simex_oracle": {
+          "bias": -0.0177,
+          "rmse": 0.04036
+        },
+        "simex_calibrated": {
+          "bias": -0.01931,
+          "rmse": 0.03956
+        }
+      },
+      "validation_1000": {
+        "sigma_hat": 0.29953,
+        "naive": {
+          "bias": -0.03813,
+          "rmse": 0.04919
+        },
+        "simex_oracle": {
+          "bias": -0.02994,
+          "rmse": 0.05172
+        },
+        "simex_calibrated": {
+          "bias": -0.02996,
+          "rmse": 0.05037
+        }
+      }
+    }
+  },
+  "preregistered_assessment": {
+    "oracle_simex_absolute_bias_reduced_all_9_cells": true,
+    "validation_simex_rmse_better_than_naive_cells": 2,
+    "validation_simex_rmse_comparable_cells": 1,
+    "validation_simex_rmse_worse_cells": 3,
+    "validation_rmse_criterion": "NOT MET (protocol required 6/9; only 6 cells had validation arms and only 2/6 improved).",
+    "note": "The 6-of-9 criterion denominator was structurally inconsistent because no-validation cells cannot produce validation-calibrated SIMEX; retain as a failed criterion and correct denominator only in a future preregistered protocol."
+  },
+  "limitations": [
+    "Classical additive Gaussian measurement error only.",
+    "Validation sample pooled across source and target; domain-differential error not tested.",
+    "Quadratic SIMEX extrapolation and fixed lambda grid are design-specific.",
+    "No validated SIMEX confidence intervals or coverage claim.",
+    "Cross-fitting and heavy-tail robust variance are deferred.",
+    "No external-validity or production-readiness claim."
+  ]
+}
