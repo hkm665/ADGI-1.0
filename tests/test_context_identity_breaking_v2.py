@@ -43,6 +43,14 @@ def test_query_and_record_prompts_use_disjoint_randomized_namespaces():
     assert data["query_factor_mapping_sha256"] != data["record_factor_mapping_sha256"]
 
 
+def test_factor_and_rhs_mappings_are_randomized_per_seed():
+    first = build_seed_data(1729)
+    second = build_seed_data(2718)
+    assert first["rhs_mapping_sha256"] != second["rhs_mapping_sha256"]
+    assert first["query_factor_mapping_sha256"] != second["query_factor_mapping_sha256"]
+    assert first["record_factor_mapping_sha256"] != second["record_factor_mapping_sha256"]
+
+
 def test_same_lhs_has_distinct_relation_rhs_distractors():
     data = build_seed_data(2718)
     for a, b in ALL_PAIRS:
