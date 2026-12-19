@@ -2,7 +2,7 @@
 
 Query-side and record-side symbols occupy disjoint namespaces. Neither symbol ID
 is fed to the model: each side is represented only by two factor attributes.
-Training sees every factor pair except a sealed diagonal set. The test asks
+Training holds out a distributed modular subset while every factor value remains seen. The test asks
 whether independently parameterized query/key encoders can align unseen
 compositions from factor evidence rather than shared symbol IDs.
 
@@ -148,8 +148,9 @@ def run(steps: int = 600):
         "model_inputs_are_factor_indices_not_namespace_ids": (
             max_model_factor_input < FACTOR_COUNT and min(query_ids + record_ids) > max_model_factor_input
         ),
-        "all_factor_values_seen_during_training": all(
-            any(a == factor or b == factor for a, b in TRAIN_PAIRS)
+        "all_factor_values_seen_in_each_position_during_training": all(
+            any(a == factor for a, _ in TRAIN_PAIRS) and
+            any(b == factor for _, b in TRAIN_PAIRS)
             for factor in range(FACTOR_COUNT)
         ),
         "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
