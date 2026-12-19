@@ -245,3 +245,8 @@ This contract defines the TED's completeness and boundedness requirements, Appli
 ## 17. Cross-generation late-event semantics
 
 TED ordering remains the enforcement mechanism for consequential late events, but it does not define the semantic bridge from retired generations. See [Cross-Generation Revocation, Late Evidence and Lineage Continuity Contract v1](causal-transportability-cross-generation-revocation-late-evidence-lineage-v1.md) for event-family separation, historical issuer verification, generation bridge manifests, late-arrival/replay/equivocation handling, typed descendant impact, privacy deletion separation and current-generation reauthorization. A retired issuer cannot directly emit current ALLOW or clear a current barrier. Current PA must translate and authorize the event; ICP and EFA ordering remain mandatory.
+
+
+## Related research update — evidence custody versus authority enforcement
+
+The [End-to-End Evidence Custody, Receipts, Cross-System Consistency and Audit](causal-transportability-end-to-end-evidence-custody-receipts-cross-system-consistency-and-audit-v1.md) specification explicitly separates evidence movement receipts (ETM/ESR/EHR/ECCP) from typed authority events, ICP completeness proofs, EFA barrier receipts and source activation. A complete custody chain cannot grant permission, authorize dispatch or clear an enforcement barrier; an EFA receipt cannot prove the underlying source evidence was complete.
