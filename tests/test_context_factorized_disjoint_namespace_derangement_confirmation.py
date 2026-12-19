@@ -84,9 +84,14 @@ class FactorAddressDerangementTests(unittest.TestCase):
         self.assertGreater(
             experiment.exact_binomial_lower_tail(5, 10), 0.5
         )
-        self.assertEqual(
-            experiment.exact_binomial_lower_tail(10, 10), 1.0
-        )
+        for trials in (1, 10, 100, 1000):
+            self.assertEqual(
+                experiment.exact_binomial_lower_tail(trials, trials), 1.0
+            )
+        for successes in (0, 1, 5, 9, 10):
+            probability = experiment.exact_binomial_lower_tail(successes, 10)
+            self.assertGreaterEqual(probability, 0.0)
+            self.assertLessEqual(probability, 1.0)
 
 
 if __name__ == "__main__":
