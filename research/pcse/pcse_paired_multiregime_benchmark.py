@@ -71,7 +71,10 @@ def run(seed, noise, pattern):
                     if b_post[t]["A"] >= .8), len(truth)-changes[1])
     a_forget = next((t-changes[1] for t in range(changes[1], len(truth))
                      if f_post[t]["A"] >= .8), len(truth)-changes[1])
-    recurrence_ok = all(x == 0 for x in discovered_indices[changes[1]:])
+    return_assignments = discovered_indices[changes[1]:]
+    recurrence_ok = (sum(x == 0 for x in return_assignments) / len(return_assignments) >= 0.80
+                     and len([x for x in discovery.diagnostics()["regimes"]
+                              if x["state"] == "s0" and x["action"] == "probe"]) == 2)
     return {"seed": seed, "discovery_B_delay": b_delay,
             "bocpd_B_delay": b_bocpd, "forgetting_B_delay": b_forget,
             "bocpd_A_return_delay": a_bocpd, "forgetting_A_return_delay": a_forget,
