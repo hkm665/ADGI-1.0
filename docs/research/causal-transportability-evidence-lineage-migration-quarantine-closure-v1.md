@@ -294,3 +294,8 @@ Cross-source lineage and quarantine are complemented by the [Cross-Authority Con
 ## 18. Long-term preservation and erasure-aware lineage
 
 The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) adds EPM/ARR/HVD records for long-term validation and explicitly separates original payload, linkable metadata, tombstones, validation material and archive envelopes. Deletion may make scientific reproduction unavailable; historical Claim records must be downgraded honestly rather than retaining payload solely for reproducibility.
+
+
+## Related research update — custody receipts and cross-system evidence lineage
+
+The [End-to-End Evidence Custody, Receipts, Cross-System Consistency and Audit](causal-transportability-end-to-end-evidence-custody-receipts-cross-system-consistency-and-audit-v1.md) specification defines stage-level ETM/ESR/EHR, reconciliation CSRR, closure ECCP, audit checkpoints and custody exception records. Every transformation is a first-class derived object with exact parent EOIs, build/config/schema, loss semantics, output digest and residual unknowns. Custody continuity proves only the declared chain, not source truth or real-world inventory completeness.
