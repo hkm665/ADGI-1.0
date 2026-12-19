@@ -195,3 +195,10 @@ E_T[τ_S(X)+δ_L(X)] ≤ ATE_T ≤ E_T[τ_S(X)+δ_U(X)]
 - Dahabreh IJ et al. (2026). Global Sensitivity Analysis for Studies Extending Inferences From a Randomized Trial to a Target Population. Statistics in Medicine. https://doi.org/10.1002/sim.70083
 - Dahabreh IJ, Robertson SE, Steingrimsson JA. (2024). Learning about treatment effects in a new target population under transportability assumptions for relative effect measures. European Journal of Epidemiology. https://pmc.ncbi.nlm.nih.gov/articles/PMC11663256/
 - Adamson B et al. (2026). Transportability Analyses in Comparative Effectiveness Research: A Conceptual Framework and Methodological Principles Endorsed by ISPE. Pharmacoepidemiology and Drug Safety. https://doi.org/10.1002/pds.70396
+
+
+## Experimental validation update — T1 covariate-only target input
+
+ADGI-CT-EXP-001 tested a T1 target interface: the estimator received source (X,A,Y) and target X only; an independently generated target randomized oracle was held out from the estimator and used only to score the simulation. Under observed effect modification and conditional effect invariance, standardization met the preregistered bias/RMSE/coverage criteria. Under a hidden effect modifier U with source/target prevalence shift, the X-only point estimate failed severely; an explicit assumption-bounded sensitivity interval recovered the known target effect. Exact structural support failure produced no point estimate.
+
+See [experiment protocol](../../experiments/causal_transportability/EXPERIMENT_PROTOCOL.md) and [results](causal-transportability-experiment-001-results-v1.md). This experiment does not justify generalizing T1 point transport beyond the tested assumptions.
