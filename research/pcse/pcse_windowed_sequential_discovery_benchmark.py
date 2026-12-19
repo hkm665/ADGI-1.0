@@ -79,7 +79,7 @@ def main():
             rows = [evaluate(30000+i, noise, "stable", threshold)
                     for i in range(calibration_n)]
             calibration[str(round(threshold, 6))] = mean(x["false_discovery"] for x in rows)
-        eligible = [t for t in THRESHOLDS if calibration[str(round(t, 6))] <= 0.05]
+        eligible = [t for t in THRESHOLDS if calibration[str(round(t, 6))] <= 0.025]
         chosen = min(eligible) if eligible else max(THRESHOLDS)
         stable = [evaluate(40000+i, noise, "stable", chosen) for i in range(evaluation_n)]
         shifted = [evaluate(50000+i, noise, "A_B_A", chosen) for i in range(evaluation_n)]
@@ -110,7 +110,7 @@ def main():
                      "proposal_window": 12, "min_proposal_gain": 0.08,
                      "min_js_distance": 0.08, "validation_horizon": 30,
                      "threshold_grid": list(THRESHOLDS),
-                     "calibration_target_false_discovery_rate": 0.05,
+                     "calibration_target_false_discovery_rate": 0.025,
                      "bocpd_hazard": 0.04, "fixed_forgetting_discount": 0.90,
                      "posterior_threshold": 0.8, "paired_observation_streams": True},
         "results": results,
