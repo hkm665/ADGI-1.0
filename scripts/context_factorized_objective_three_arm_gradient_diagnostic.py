@@ -65,11 +65,13 @@ def _gradients(loss, params, *, retain_graph=True):
 
 
 def _losses(model, x, labels, context_ids, context_types):
+    # Set module mode before record encoding so any encoder-side dropout or
+    # training-mode behavior is included consistently in the forward pass.
+    model.train()
     ids = context_ids.unsqueeze(-1)
     types = context_types.unsqueeze(-1)
     mask = torch.ones_like(ids, dtype=torch.long)
     vectors, state_mask = model.encode_cognitive_state_records(ids, types, mask)
-    model.train()
     out = model(
         x, labels=labels, cognitive_state_vectors=vectors,
         cognitive_state_mask=state_mask, cognitive_state_mode="cross_attention",
