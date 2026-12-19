@@ -5,9 +5,27 @@ import torch
 from scripts.context_unseen_symbol_kv_binding import (
     TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CONSTANT_IDS, CopyKVReader, build_schedule,
     make_program, resolve, train, predict, step, copy_distribution_logits,
+    _separate_diagnostic_initialization_gates,
 )
 
 class UnseenSymbolKVBindingTests(unittest.TestCase):
+    def test_orthogonal_initialization_is_diagnostic_not_required_generalization(self):
+        gates = {
+            "identity_unseen_accuracy_all_seed_depths": True,
+            "identity_unseen_per_hop_query_identity": True,
+            "independent_orthogonal_unseen_accuracy_all_seed_depths": False,
+            "independent_orthogonal_unseen_per_hop_next_token": False,
+            "independent_orthogonal_all_training_updates": True,
+            "identity_all_training_updates": True,
+        }
+        acceptance, diagnostic = _separate_diagnostic_initialization_gates(gates)
+        self.assertEqual(set(diagnostic), {
+            "independent_orthogonal_unseen_accuracy_all_seed_depths",
+            "independent_orthogonal_unseen_per_hop_next_token",
+        })
+        self.assertTrue(all(acceptance.values()))
+        self.assertTrue(all(not value for value in diagnostic.values()))
+
     def test_train_and_heldout_symbol_inventories_are_disjoint(self):
         self.assertFalse(set(TRAIN_IDS) & set(HELDOUT_IDS))
         self.assertFalse(set(TRAIN_IDS) & set(CONSTANT_IDS))

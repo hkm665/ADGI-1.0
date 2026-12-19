@@ -489,7 +489,16 @@ class NativeTransformerLanguageProvider:
             ) from exc
         if not isinstance(draft, Mapping):
             raise NativeLanguageProviderError("native model output must be a JSON object")
+        # validate_intent_draft adds system-owned resolution/authorization
+        # guards for NLPSystem. ProviderResponse is validated again at that
+        # boundary, so do not serialize those derived fields back as model output.
         clean = validate_intent_draft(draft)
+        for field in (
+            "requires_adgi_resolution",
+            "requires_policy_validation",
+            "requires_user_confirmation_when_sensitive",
+        ):
+            clean.pop(field, None)
         return ProviderResponse(
             provider=self.provider_name,
             model="ADGI-Native-Transformer",
