@@ -1,0 +1,133 @@
+{
+  "experiment": "ADGI-CT-EXP-005",
+  "title": "Cross-fitting and uncertainty calibration under transport weight tails",
+  "status": "corrected_cloud_run_success",
+  "cloud_run": {
+    "workflow_run_id": 50542206975,
+    "conclusion": "success",
+    "commit": "d32e6bec1638c31970662cfc146b473099b2afeb",
+    "artifact_id": 17331597744,
+    "artifact_retention_days": 30,
+    "first_defective_run_id": 50542040960,
+    "first_run_invalidated_for_bootstrap_fold_leakage": true
+  },
+  "runtime": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "platform": "Linux x86_64"
+  },
+  "execution": {
+    "replicates_per_scenario": 100,
+    "scenarios": 3,
+    "total_replicates": 300,
+    "bootstrap_resamples_per_replicate": 60,
+    "folds": 5,
+    "outcome_polynomial_degree": 6,
+    "seed": 20261226,
+    "py_compile": "passed",
+    "focused_tests": "3 passed on corrected runner before added duplicate-group invariant test",
+    "runner_blob_sha1": "830802c205b5b96e8010d9b512d334f1f6f53d9d",
+    "exact_checkout_binding": true
+  },
+  "results": {
+    "moderate_shift": {
+      "truth": 0.26828936404911,
+      "n_source": 2500,
+      "n_target": 2500,
+      "median_raw_weight_ess": 1578.2119299891297,
+      "raw_ess_lt_100_rate": 0,
+      "in_sample": {
+        "bias": 0.0008843950553976187,
+        "rmse": 0.048126838678506846,
+        "empirical_sd": 0.048361125202809635,
+        "mean_se": 0.050223037386401784,
+        "normal_if_coverage95": 0.96,
+        "mean_ci_width": 0.19687068894311233
+      },
+      "crossfit": {
+        "bias": 0.0006861718562297192,
+        "rmse": 0.048641179390017115,
+        "empirical_sd": 0.048881360193629396,
+        "mean_se": 0.050700391969237674,
+        "normal_if_coverage95": 0.94,
+        "mean_ci_width": 0.19874188452353928,
+        "bootstrap_percentile_coverage95": 0.94,
+        "bootstrap_mean_ci_width": 0.19022386070225422
+      }
+    },
+    "severe_shift": {
+      "truth": 0.2775077362908714,
+      "n_source": 2500,
+      "n_target": 2500,
+      "median_raw_weight_ess": 42.58411531020457,
+      "raw_ess_lt_100_rate": 0.98,
+      "in_sample": {
+        "bias": -0.1049766427948348,
+        "rmse": 0.7168933679192321,
+        "empirical_sd": 0.7127383566814365,
+        "mean_se": 0.23374614190405665,
+        "normal_if_coverage95": 0.43,
+        "mean_ci_width": 0.9162680393142796
+      },
+      "crossfit": {
+        "bias": -0.06102626038972026,
+        "rmse": 1.7945895585335132,
+        "empirical_sd": 1.802587220081281,
+        "mean_se": 0.7045107413438617,
+        "normal_if_coverage95": 0.68,
+        "mean_ci_width": 2.7616313595111652,
+        "bootstrap_percentile_coverage95": 0.95,
+        "bootstrap_mean_ci_width": 6.258038141646029
+      }
+    },
+    "severe_shift_small_source": {
+      "truth": 0.2775077362908714,
+      "n_source": 800,
+      "n_target": 3000,
+      "median_raw_weight_ess": 24.097838136110852,
+      "raw_ess_lt_100_rate": 1,
+      "in_sample": {
+        "bias": -0.08196349495193572,
+        "rmse": 1.7074207897149212,
+        "empirical_sd": 1.7140441099206063,
+        "mean_se": 0.2363023313283923,
+        "normal_if_coverage95": 0.28,
+        "mean_ci_width": 0.9262881177329996
+      },
+      "crossfit": {
+        "bias": -0.2978240075201656,
+        "rmse": 2.3890502064831196,
+        "empirical_sd": 2.382355542090847,
+        "mean_se": 0.8838000054109371,
+        "normal_if_coverage95": 0.45,
+        "mean_ci_width": 3.464432360283483,
+        "bootstrap_percentile_coverage95": 0.97,
+        "bootstrap_mean_ci_width": 14.894311206690112
+      }
+    }
+  },
+  "preregistered_assessment": {
+    "crossfit_if_coverage_criterion": "FAIL in severe and severe-small scenarios (0.68 and 0.45); moderate 0.94.",
+    "crossfit_bootstrap_coverage_criterion": "PASS descriptively in all scenarios (0.94, 0.95, 0.97) against preregistered [0.925,0.975] range.",
+    "caveat": "Only 100 outer replicates and 60 bootstrap resamples per replicate; coverage estimates are coarse and do not establish universal calibration.",
+    "overlap_gate": "raw ESS<100 in 98% severe and 100% severe-small runs; benchmark gate requires abstention in those runs.",
+    "crossfit_performance": "Cross-fitting did not dominate. It increased RMSE versus in-sample nuisance fitting under severe overlap, while the bootstrap intervals were much wider."
+  },
+  "bootstrap_correction": {
+    "initial_run": 50542040960,
+    "defect": "Bootstrap resampling can duplicate one original source row; assigning duplicate copies to different cross-fitting folds leaks the same original unit across nuisance-training and held-out folds.",
+    "correction": "All copies of the same original source sampling unit are assigned to one fold via original-row group IDs.",
+    "corrected_run": 50542206975,
+    "corrected_runner_blob_sha1": "830802c205b5b96e8010d9b512d334f1f6f53d9d",
+    "first_run_bootstrap_metrics": "INVALIDATED; do not use."
+  },
+  "limitations": [
+    "Oracle density ratios; learned selection-model uncertainty is not tested.",
+    "Synthetic randomized source trial; no treatment confounding.",
+    "One-dimensional Beta covariate shift only.",
+    "Outcome nuisance polynomial degree six with fixed ridge penalty.",
+    "Bootstrap resamples source and target separately and re-estimates outcome nuisance models only.",
+    "60 bootstrap resamples and 100 outer replicates are limited Monte Carlo resolution.",
+    "No external validity or production readiness claim."
+  ]
+}
