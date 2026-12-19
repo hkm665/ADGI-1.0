@@ -322,19 +322,28 @@ def _checkpoint_round_trip_fresh_process(
         "device": device,
         "parent_process_id": os.getpid(),
     }
-    root = Path(__file__).resolve().parents[1]
+    package_root = Path(__file__).resolve().parents[1]
     payload_path = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", suffix=".json", prefix="adgi-roundtrip-",
-            dir=str(root), delete=False
-        ) as handle:
-            json.dump(payload, handle, ensure_ascii=False, allow_nan=False)
-            payload_path = handle.name
-        completed = subprocess.run(
-            [sys.executable, "-m", "adgi.checkpoint_roundtrip_worker", payload_path],
-            cwd=str(root), capture_output=True, text=True, check=False,
-        )
+        # Installed packages may live in a read-only site-packages directory.
+        # Keep the transient payload in an OS-managed temporary directory and
+        # explicitly expose the package root to the fresh worker process.
+        with tempfile.TemporaryDirectory(prefix="adgi-roundtrip-") as temp_dir:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", suffix=".json", prefix="payload-",
+                dir=temp_dir, delete=False
+            ) as handle:
+                json.dump(payload, handle, ensure_ascii=False, allow_nan=False)
+                payload_path = handle.name
+            worker_env = os.environ.copy()
+            existing_pythonpath = worker_env.get("PYTHONPATH")
+            worker_env["PYTHONPATH"] = os.pathsep.join(
+                item for item in (str(package_root), existing_pythonpath) if item
+            )
+            completed = subprocess.run(
+                [sys.executable, "-m", "adgi.checkpoint_roundtrip_worker", payload_path],
+                cwd=temp_dir, env=worker_env, capture_output=True, text=True, check=False,
+            )
         if completed.returncode != 0:
             raise RuntimeError(
                 "fresh-process checkpoint round-trip worker failed "
@@ -347,11 +356,8 @@ def _checkpoint_round_trip_fresh_process(
             raise AssertionError("checkpoint round-trip did not execute in a fresh process")
         return report
     finally:
-        if payload_path is not None:
-            try:
-                os.unlink(payload_path)
-            except FileNotFoundError:
-                pass
+        # TemporaryDirectory removes the payload and its directory on exit.
+        pass
 
 
 def run_benchmark(

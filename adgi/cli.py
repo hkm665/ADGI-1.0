@@ -101,7 +101,7 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
 
 
 def _default_workflow() -> Path:
-    return Path(__file__).resolve().parents[1] / "examples" / "workflows" / "adgi_discovery_verify_holdout.json"
+    return Path(__file__).resolve().parent / "data" / "workflows" / "adgi_discovery_verify_holdout.json"
 
 
 def run_workflow_file(workflow_path: str | Path, state_path: str, output_path: str) -> int:
@@ -145,7 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     workflow_parser.add_argument("--output", default="artifacts/runtime_report.json")
 
     solve_parser = sub.add_parser("solve", help="run the legacy finite-state problem solver")
-    solve_parser.add_argument("spec", nargs="?", default="examples/jug_3l5l.json")
+    solve_parser.add_argument("spec", nargs="?", default=str(Path(__file__).resolve().parent / "data" / "jug_3l5l.json"))
     solve_parser.add_argument("--history", default="artifacts/runs.jsonl")
     solve_parser.add_argument("--operator-library")
     solve_parser.add_argument("--candidates", type=int, default=1)
