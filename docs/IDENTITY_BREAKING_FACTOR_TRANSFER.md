@@ -1,44 +1,76 @@
-# Identity-breaking factor compositional transfer
+# Identity-breaking factor-address transfer
 
 ## Question
 
-Can a query encoder and a record-key encoder learn to align a symbol from its
-attributes when the query-side and record-side symbol identities are disjoint,
-and when a subset of attribute combinations is withheld from training?
+Can independently parameterized query and record encoders align factor-address
+representations when query-side and record-side symbol namespaces are disjoint,
+and when a subset of factor combinations is withheld from training?
 
-This experiment isolates compositional address transfer. It is not a natural
-language benchmark and does not establish general language understanding.
+This is a synthetic mechanism study. It is not a natural-language benchmark
+and does not establish general language understanding.
 
-## Protocol
+## Pair experiment protocol
 
-- Each symbol is described by two categorical factors.
-- The four diagonal combinations are sealed for evaluation.
-- The remaining twelve combinations are used for training; every individual
-  factor value appears in the training split.
-- Query and record symbols receive disjoint opaque ID namespaces. These IDs
-  are bookkeeping only and are not passed to the model.
-- Query and record encoders have separate factor embedding tables and separate
-  projections. Alignment must be learned from the observed cross-side lookup
-  task rather than copied from a shared token embedding row.
-- Evaluation retrieves each held-out query from a candidate set containing all
-  sixteen factor combinations.
-- A negative control permutes one factor on the record side at evaluation.
+- Six values are used for each of two ordered factors, producing 36 pairs.
+- Held-out pairs satisfy `(factor_a + factor_b) % 3 == 0` (12 pairs); the
+  remaining 24 pairs are used for training.
+- Every factor value occurs in each factor position in the training split.
+- Query and record symbols receive disjoint opaque bookkeeping namespaces.
+  The actual encoder methods reject values outside the factor-index domain;
+  tests explicitly pass namespace IDs and verify that both encoders reject
+  them.
+- Query and record encoders have independent factor embeddings and projections.
+  Their hypothesis class is additive:
+  `P(E_a[a] + E_b[b])`.
+- The native Transformer experiment uses distinct role tokens and factor
+  attribute tokens. Opaque symbol namespace IDs are not prompt tokens and are
+  rejected by the prompt-construction guard.
+- Five fixed seeds are evaluated separately. Training fit and held-out
+  accuracy each require at least 0.95 for every seed.
 
-## Acceptance
+## Controls
 
-The existing strict threshold is preserved: held-out accuracy must be at least
-0.95 for every fixed seed. The attribute-permutation control must fall below
-0.50 for every seed, confirming that the evaluator depends on the factor
-evidence rather than an accidental fixed answer. Report all seed-level values;
-do not replace the per-seed gate with a mean.
+### Candidate relabeling invariance
+
+The candidate record rows are permuted by a bijection on one factor, and
+targets are remapped to the rows now carrying the same factor pair. The
+resulting accuracy is a protocol sanity check for candidate reindexing. Since
+opaque symbol IDs are excluded from model inputs by construction, this is not
+independent evidence of semantic identity or a discovery that the model
+learned to ignore symbol IDs.
+
+### Shuffled training labels
+
+A fixed seed-dependent permutation is applied to the training target indices.
+The shuffled model must still fit its shuffled training targets (at least
+0.95), while held-out queries are evaluated against the original identity
+mapping. This checks whether the held-out result depends on the systematic
+training correspondence rather than a fixed answer shortcut.
+
+### Sample-efficiency curve
+
+Nested training subsets of 6, 8, 12, 16, and 24 pairs are evaluated. The
+six-pair anchor covers every factor value once in each position but contains
+few cross-factor observations. The curve reports per-seed train and held-out
+accuracy. The strict gates require the six-pair model to fit its training
+subset but remain below 0.50 held-out accuracy, and the twelve-pair model to
+fit and reach at least 0.95 held-out accuracy for every seed.
 
 ## Interpretation boundaries
 
-A pass would show that this small additive factor-address mechanism can transfer
-to unseen factor combinations under disjoint symbol namespaces. It would not
-prove that a pretrained Transformer or ADGI understands natural-language
-entities, relations, or arbitrary unseen compositions. A failure is useful
-evidence that even this restricted alignment mechanism is not yet robust.
+The model class explicitly assumes additive factor composition. The modular
+held-out split is compatible with that inductive bias. A pass therefore means
+that this additive factor-address mechanism extrapolates deterministically
+from the specified training subset to the specified held-out subset. It does
+**not** establish unconstrained compositional generalization, arbitrary
+relational reasoning, natural-language understanding, or native Transformer
+generalization. Those require separate tasks whose target mappings are not
+already determined by the model's additive hypothesis class.
+
+A failed shuffled-label or sample-efficiency control is useful evidence that
+the model or training protocol is not behaving as intended. All seed-level
+values and the complete split are stored in the JSON artifact; do not replace
+per-seed gates with a mean.
 
 ## Reproduction
 
@@ -50,4 +82,4 @@ python -m scripts.context_identity_breaking_factor_transfer \
   --output artifacts/identity_breaking_factor_transfer.json
 ```
 
-The script exits non-zero if any strict gate fails.
+The script exits non-zero if any acceptance gate fails.
