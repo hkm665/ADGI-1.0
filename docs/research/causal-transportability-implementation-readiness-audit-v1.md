@@ -330,3 +330,8 @@ New research dependency: [Verifier Appraisal Supply-Chain Poisoning and Referenc
 ## Related research update — vulnerability intelligence and revocation feeds
 
 New research dependency: [Vulnerability Intelligence and Revocation Feed Independence](causal-transportability-vulnerability-intelligence-revocation-feed-independence-and-late-evidence-v1.md). Readiness must account for field-level source authority/provenance, lineage-aware feed independence, signed snapshot/completeness/freshness, product applicability, TCB/revocation semantics, late-evidence HIRA and TED/ICP/EFA enforcement integration. This addition does not change the decision: NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+## Related research update — asset identity and runtime exposure proof
+
+New research dependency: [Asset Identity, SBOM/VEX/CSAF Correlation and Runtime Exposure Proof](causal-transportability-asset-identity-sbom-vex-csaf-runtime-exposure-proof-v1.md). Readiness must account for AIR identity generations, inventory-of-inventories and bounded enumeration, immutable artifact-to-SBOM binding, typed component identifiers and cross-format semantic preservation, VEX/CSAF authority and scope, runtime-loaded/reachable component evidence, sensor coverage/freshness, and per-asset effective-remediation receipts. No asset-level NOT_AFFECTED or fleet remediation COMPLETE conclusion is permitted from missing records, mutable tags, stale telemetry, package installation alone or an incomplete inventory. This is a research dependency only; the decision remains NOT READY FOR IMPLEMENTATION FREEZE.
