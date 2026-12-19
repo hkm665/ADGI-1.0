@@ -5,7 +5,7 @@ from pcse_time_varying_sensor_reliability import TimeVaryingSensorReliability
 def make(**kw):
     return TimeVaryingSensorReliability(
         "cam", ["red", "green"], ["red", "green", "blank"],
-        window_size=20, cusum_threshold=5.0, **kw)
+        window_size=kw.pop("window_size", 20), cusum_threshold=5.0, **kw)
 
 
 def add(m, eid, t, truth, observed, source="independent_anchor", confidence=.99):
@@ -29,7 +29,9 @@ class TimeVaryingSensorTests(unittest.TestCase):
         self.assertTrue(d["change_points"])
 
     def test_environment_switch_with_healthy_sensor_is_not_sensor_fault(self):
-        m = make()
+        # 40 trusted events leave 20 examples for each true symbol in-window;
+        # this is enough for the unchanged >0.9 posterior-confidence assertion.
+        m = make(window_size=40)
         for i in range(60):
             truth = "red" if i % 2 == 0 else "green"
             add(m, f"e{i}", i, truth, truth)
