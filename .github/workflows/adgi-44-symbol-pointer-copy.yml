@@ -1,0 +1,44 @@
+name: ADGI 44-symbol pointer-copy factorial
+
+on:
+  pull_request:
+    branches:
+      - main
+      - chatgpt/alpha89-sdist-cli-audit-20261219
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-44-symbol-pointer-copy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mechanism-factorial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pytest
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile experiment and tests
+        run: python -m compileall -q adgi scripts/context_44_symbol_pointer_copy_factorial.py tests/test_context_44_symbol_pointer_copy_factorial.py
+      - name: Verify frozen protocol and control contracts
+        run: python -m unittest tests.test_context_44_symbol_pointer_copy_factorial -v
+      - name: Run 5-seed 12-arm 44-symbol pointer-copy experiment
+        run: |
+          mkdir -p artifacts
+          python -m scripts.context_44_symbol_pointer_copy_factorial --steps 600 --output artifacts/context_44_symbol_pointer_copy_factorial.json
+      - name: Upload per-seed factorial evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-44-symbol-pointer-copy-factorial
+          path: artifacts/context_44_symbol_pointer_copy_factorial.json
+          if-no-files-found: error
+          retention-days: 14
