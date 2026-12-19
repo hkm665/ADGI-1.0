@@ -64,9 +64,9 @@ def test_a_only_and_b_only_mask_the_opposite_factor_on_both_sides():
 
 
 def test_factor_only_diagnostics_have_explicit_candidate_ambiguity():
-    seen = base.make_program(random.Random(7), 4, base.EVAL_SEEN_IDS)
-    # The seen 32-pair split has repeated A and B values; each query along the
-    # path must therefore collide with multiple records after either mask.
+    seen = base.make_program(random.Random(7), 4, base.TRAIN_IDS)
+    # The full 32-pair training inventory has repeated A and B values; each
+    # query along the path must therefore collide after either single-factor mask.
     assert all(count > 1 for count in _factor_ambiguity(seen, "a"))
     assert all(count > 1 for count in _factor_ambiguity(seen, "b"))
 
