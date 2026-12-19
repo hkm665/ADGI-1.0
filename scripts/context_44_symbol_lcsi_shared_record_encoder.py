@@ -112,6 +112,46 @@ def _record_inputs(keys, data):
     return ids, types, mask
 
 
+
+
+SCORE_INVARIANCE_ATOL = 1e-5
+SCORE_INVARIANCE_RTOL = 1e-6
+
+
+def _canonical_score_matrix(scores, record_keys):
+    """Align score columns by record key, independent of candidate row order."""
+    canonical_indices = sorted(
+        range(len(record_keys)), key=lambda index: record_keys[index]
+    )
+    return scores[:, canonical_indices]
+
+
+def _compare_canonical_score_matrices(left, right):
+    """Compare semantic scores with a tight FP tolerance, not byte identity.
+
+    Cross-attention reductions can differ by a few ULPs when candidate rows are
+    permuted. Hashes remain useful provenance, but must not be used as an exact
+    floating-point invariance gate.
+    """
+    if left.shape != right.shape:
+        return {
+            "passed": False,
+            "max_abs_delta": None,
+            "atol": SCORE_INVARIANCE_ATOL,
+            "rtol": SCORE_INVARIANCE_RTOL,
+        }
+    delta = (left - right).abs()
+    max_abs_delta = float(delta.max().item()) if delta.numel() else 0.0
+    return {
+        "passed": bool(torch.allclose(
+            left, right, atol=SCORE_INVARIANCE_ATOL, rtol=SCORE_INVARIANCE_RTOL
+        )),
+        "max_abs_delta": max_abs_delta,
+        "atol": SCORE_INVARIANCE_ATOL,
+        "rtol": SCORE_INVARIANCE_RTOL,
+    }
+
+
 def _encode_record_vectors(model, input_ids, type_ids, attention_mask, encoder_mode):
     if encoder_mode == "legacy_lcsi_record_encoder":
         return model.encode_cognitive_state_records(input_ids, type_ids, attention_mask)
@@ -214,10 +254,9 @@ def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
             "soft_copy_top1_rhs_id": int(soft_copy_top1),
             "pointer_copy_top1_id_consistent": pointer_rhs == int(soft_copy_top1),
         })
-    canonical_indices = sorted(
-        range(len(record_keys)), key=lambda index: record_keys[index]
-    )
-    canonical_scores = scores[:, canonical_indices].round(decimals=6)
+    canonical_scores = _canonical_score_matrix(
+        scores, record_keys
+    ).round(decimals=6)
     summary = {
         "address_top1_accuracy": statistics.mean(row["address_top1_correct"] for row in rows),
         "copy_value_accuracy": statistics.mean(row["copy_value_correct"] for row in rows),
@@ -400,11 +439,20 @@ def _controls(model, reader, data, encoder_mode, base_eval, record_keys, record_
         [record_rhs_ids[index] for index in row_order],
         data["rhs_map"], data, encoder_mode,
     )
+    base_canonical_scores = _canonical_score_matrix(
+        base_eval["scores"], record_keys
+    )
+    row_canonical_scores = _canonical_score_matrix(
+        row_eval["scores"], [record_keys[index] for index in row_order]
+    )
+    row_score_comparison = _compare_canonical_score_matrices(
+        base_canonical_scores, row_canonical_scores
+    )
     candidate_row_permutation = {
-        "canonical_address_scores_invariant": (
-            row_eval["summary"]["canonical_address_scores_sha256"]
-            == base_eval["summary"]["canonical_address_scores_sha256"]
-        ),
+        "canonical_address_scores_invariant": row_score_comparison["passed"],
+        "canonical_address_scores_max_abs_delta": row_score_comparison["max_abs_delta"],
+        "canonical_address_scores_atol": row_score_comparison["atol"],
+        "canonical_address_scores_rtol": row_score_comparison["rtol"],
         "predicted_keys_invariant": [
             row["pointer_top1_key"] for row in row_eval["rows"]
         ] == [row["pointer_top1_key"] for row in base_eval["rows"]],
@@ -421,11 +469,17 @@ def _controls(model, reader, data, encoder_mode, base_eval, record_keys, record_
         record_rhs_ids,
         data["rhs_map"], data, encoder_mode,
     )
+    key_canonical_scores = _canonical_score_matrix(
+        key_eval["scores"], [record_keys[index] for index in key_order]
+    )
+    key_score_comparison = _compare_canonical_score_matrices(
+        base_canonical_scores, key_canonical_scores
+    )
     record_key_permutation = {
-        "canonical_address_scores_invariant": (
-            key_eval["summary"]["canonical_address_scores_sha256"]
-            == base_eval["summary"]["canonical_address_scores_sha256"]
-        ),
+        "canonical_address_scores_invariant": key_score_comparison["passed"],
+        "canonical_address_scores_max_abs_delta": key_score_comparison["max_abs_delta"],
+        "canonical_address_scores_atol": key_score_comparison["atol"],
+        "canonical_address_scores_rtol": key_score_comparison["rtol"],
         "address_top1_accuracy_unchanged": (
             key_eval["summary"]["address_top1_accuracy"]
             == base_eval["summary"]["address_top1_accuracy"]

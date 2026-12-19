@@ -52,6 +52,31 @@ class LCSIMemoryRecordEncoderTests(unittest.TestCase):
         self.assertEqual(len(set(experiment.SEEDS)), 5)
         self.assertTrue(set(experiment.SEEDS).isdisjoint(old))
 
+    def test_canonical_score_comparison_tolerates_reduction_noise_not_real_changes(self):
+        torch = experiment.torch
+        keys = [(0, 0, 0), (0, 1, 0), (1, 0, 1)]
+        base = torch.tensor([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
+        row_order = [2, 0, 1]
+        permuted_keys = [keys[index] for index in row_order]
+        permuted_scores = base[:, row_order] + 1e-6
+
+        base_canonical = experiment._canonical_score_matrix(base, keys)
+        permuted_canonical = experiment._canonical_score_matrix(
+            permuted_scores, permuted_keys
+        )
+        comparison = experiment._compare_canonical_score_matrices(
+            base_canonical, permuted_canonical
+        )
+        self.assertTrue(comparison["passed"])
+        self.assertLessEqual(comparison["max_abs_delta"], 1e-5)
+
+        changed = permuted_canonical.clone()
+        changed[0, 0] += 1e-3
+        rejected = experiment._compare_canonical_score_matrices(
+            base_canonical, changed
+        )
+        self.assertFalse(rejected["passed"])
+
     def test_one_step_smoke_runs_both_lcsi_encoder_arms(self):
         result = experiment.run(
             steps=1, seeds=(120011,), include_negative_control=False
