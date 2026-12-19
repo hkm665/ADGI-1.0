@@ -366,3 +366,8 @@ The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](cau
 ## Related research update — verifier appraisal supply-chain poisoning
 
 Reference-value and appraisal-policy supply-chain poisoning, independent reconstruction, anti-rollback/freeze, and historical re-appraisal are further specified in [Verifier Appraisal Supply-Chain Poisoning and Reference-Value Revalidation](causal-transportability-verifier-appraisal-supply-chain-poisoning-and-reference-value-revalidation-v1.md). A valid endorsement or quote does not validate the semantic correctness or platform applicability of an RVR.
+
+
+## Related research update — runtime sensor evidence integrity and coverage
+
+The [Runtime Sensor Evidence Integrity, Coverage and Multi-Source Independence](causal-transportability-runtime-sensor-evidence-integrity-coverage-and-independence-v1.md) specification specializes MCM into per-object/state/behavior/time/path/population coverage and adds SIR, SRER, CPM, CCR, SCIR, OIM and NOP contracts. A challenge-bound quote does not establish event-stream completeness, semantic correctness or independent corroboration. Relying parties must evaluate sensor execution, collection gaps, shared dependencies and bounded negative claims separately.
