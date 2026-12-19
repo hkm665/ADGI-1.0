@@ -9,7 +9,7 @@ concurrency:
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'chatgpt/iterative-kv-memory-ablation-20261219']
   workflow_dispatch:
 jobs:
   native-transformer-cpu:
