@@ -132,6 +132,13 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         metrics = _candidate_trace_metrics([program], [trace], ["terminal_constant"])
         self.assertEqual(metrics["exact_chain_success_rate"], 1.0)
         self.assertTrue(all(h["hop_execution_rate"] == 1.0 for h in metrics["per_hop"]))
+        trace_rows = metrics["per_program_traces"][0]["detailed_trace"]
+        self.assertEqual(
+            [(row["query"], row["top1_lhs"], row["predicted_rhs"], row["gold_rhs"])
+             for row in trace_rows],
+            [(10, 10, 11, 11), (11, 11, 12, 12), (12, 12, 30, 30)],
+        )
+        self.assertTrue(all(row["next_token_correct"] for row in trace_rows))
 
     def test_scientific_gate_exit_code_fails_closed(self):
         self.assertEqual(acceptance_exit_code({"failed_acceptance_gates": []}), 0)
