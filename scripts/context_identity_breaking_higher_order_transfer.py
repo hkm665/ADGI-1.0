@@ -143,14 +143,15 @@ def run(steps: int = 800):
     accuracy = [row["evaluation"]["heldout_accuracy"] for row in rows]
     invariance = [row["evaluation"]["record_relabeling_invariance_accuracy"] for row in rows]
     train_accuracy = [row["training"]["train_accuracy"] for row in rows]
+    guard_model = HigherOrderFactorAddressModel()
     runtime_guard = False
     try:
-        model.encode_query(torch.tensor([[query_ids[0], 0, 0]], dtype=torch.long))
+        guard_model.encode_query(torch.tensor([[query_ids[0], 0, 0]], dtype=torch.long))
     except ValueError:
         runtime_guard = True
     record_guard = False
     try:
-        model.encode_records(torch.tensor([[record_ids[0], 0, 0]], dtype=torch.long))
+        guard_model.encode_records(torch.tensor([[record_ids[0], 0, 0]], dtype=torch.long))
     except ValueError:
         record_guard = True
     gates = {
