@@ -182,4 +182,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--output",default="artifacts/context_factorized_composition_experiment.json")
     parser.add_argument("--steps",type=int,default=STEPS)
-    args=parser.parse_args(); main(args.output,args.steps)
+    args=parser.parse_args()
+    result = main(args.output,args.steps)
+    raise SystemExit(1 if result["failed_acceptance_gates"] else 0)
