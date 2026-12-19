@@ -254,3 +254,8 @@ The [End-to-End Evidence Custody, Receipts, Cross-System Consistency and Audit](
 ## Related research update — post-recovery continuous assurance
 
 See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
+
+
+## Related research update — incident orchestration and partial enforcement
+
+See [Continuous Assurance Incident Response, Orchestration and Degraded-Mode Control Contract v1](causal-transportability-continuous-assurance-incident-response-orchestration-and-degraded-mode-control-v1.md). Response orchestration must preserve the source PREPARE → EFA FENCE COMMIT → source ACTIVATE ordering. It adds per-partition FENCE_COMMITTED/PENDING/UNKNOWN/FAILED/UNREACHABLE outcomes, aggregate PARTIALLY_FENCED and SCOPE_INCOMPLETE states, stable idempotency domains, timeout reconciliation and explicit cross-partition atomicity unavailability. Alert, ticket, operator ACK, audit finding or queue ACK is not a barrier receipt; a fence receipt does not prove source evidence truth. Partial EFA availability must not be reported as global containment.
