@@ -3,17 +3,17 @@ name: ADGI Native Transformer
 # PR updates already cover feature branches. Avoid a second identical run from
 # the push event, and keep only the newest run for each PR/ref in the queue.
 concurrency:
-  group: native-transformer-${{ github.event.pull_request.number || github.ref }}
+  group: native-transformer-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 on:
   pull_request:
   push:
-    branches: [main, 'chatgpt/iterative-kv-memory-ablation-20261219', 'chatgpt/adversarial-kv-address-interference-20261219']
+    branches: [main, 'chatgpt/iterative-kv-memory-ablation-20261219']
   workflow_dispatch:
 jobs:
   native-transformer-cpu:
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'chatgpt/add-hop-coverage-audit-20261219d') && github.head_ref != 'chatgpt/adversarial-kv-address-interference-20261219' && github.ref != 'refs/heads/chatgpt/adversarial-kv-address-interference-20261219' }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'chatgpt/add-hop-coverage-audit-20261219d') && github.head_ref != 'chatgpt/adversarial-kv-address-interference-20261219' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -391,7 +391,7 @@ jobs:
             artifacts/native_kv_adversarial_address_interference.json
           if-no-files-found: error
   native-kv-adversarial-interference:
-    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'chatgpt/adversarial-kv-address-interference-20261219') || (github.event_name == 'push' && github.ref == 'refs/heads/chatgpt/adversarial-kv-address-interference-20261219') }}
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'chatgpt/adversarial-kv-address-interference-20261219' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
