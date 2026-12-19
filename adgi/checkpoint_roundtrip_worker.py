@@ -6,6 +6,12 @@ import os
 import sys
 from pathlib import Path
 
+if __name__ == "__main__" and ("--help" in sys.argv or "-h" in sys.argv):
+    print("usage: python -m adgi.checkpoint_roundtrip_worker PAYLOAD.json")
+    print("Restore and verify a long-context checkpoint in a fresh process.")
+    print("Install native support with: pip install 'adgi[native]'")
+    raise SystemExit(0)
+
 from .long_context_benchmark import _checkpoint_round_trip
 from .native_transformer import NativeTransformerConfig
 
