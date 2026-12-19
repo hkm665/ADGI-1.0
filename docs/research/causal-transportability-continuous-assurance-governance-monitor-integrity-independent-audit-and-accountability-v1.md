@@ -326,3 +326,9 @@ Before implementation freeze, the architecture must define and independently rev
 17. Operational ownership, escalation, audit cadence, incident drills, metrics and residual-unknown reporting.
 
 **Readiness decision:** NOT READY FOR IMPLEMENTATION FREEZE. These gates are design requirements only. This document does not assert implementation, tests, CI validation, operational certification or production security.
+
+
+
+## Related research update — incident response orchestration and degraded modes
+
+See [Continuous Assurance Incident Response, Orchestration and Degraded-Mode Control Contract v1](causal-transportability-continuous-assurance-incident-response-orchestration-and-degraded-mode-control-v1.md). Governance roles and monitor/audit evidence now feed a distinct response control plane: correlation, impact assessment, severity routing, human approval, authority issuance, per-partition EFA fencing, controlled egress and Provider reconciliation remain separate. Alert aggregation cannot erase source events; responder acknowledgement is not approval; auditor findings cannot clear barriers. Partial EFA, ambiguous Provider handoff, queue loss, late evidence, escalation failure and closure with residuals are explicit states and P0 readiness gates.
