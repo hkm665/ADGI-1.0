@@ -7,7 +7,7 @@ from torch import nn
 from scripts.context_shared_metric_unseen_symbol import (
     AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
     _record_batch, _paired_address_equivariance, _digest, _tensor_bytes, _module_digest,
-    _classify_hop_error,
+    _classify_hop_error, _symmetric_address_state, step, evaluate,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
@@ -93,6 +93,35 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
                 self.assertEqual(len(digest), 64)
                 self.assertEqual(raw, expected)
                 self.assertEqual(len(raw), value.numel() * value.element_size())
+
+    def test_symmetric_address_encoder_uses_identical_query_and_key_mapping(self):
+        model = build_model(8675309).eval()
+        lhs_ids = torch.tensor([[10, 42, 11]], dtype=torch.long)
+        key_states = _symmetric_address_state(model, lhs_ids)
+        query_state_for_heldout = query_state(model, torch.tensor([42], dtype=torch.long))
+        self.assertTrue(torch.equal(key_states[0, 1], query_state_for_heldout[0]))
+
+    def test_symmetric_identity_reader_selects_matching_heldout_lhs(self):
+        model = build_model(8675309).eval()
+        reader = AddressReader(32, "fixed_identity_symmetric_encoder", 8675309).eval()
+        records = [(10, 6, 60), (42, 6, 61), (11, 6, 62)]
+        _prediction, diagnostic = step(model, reader, 42, records)
+        self.assertEqual(diagnostic["top1_lhs"], 42)
+
+    def test_raw_identity_reader_selects_matching_heldout_lhs(self):
+        model = build_model(8675309).eval()
+        reader = AddressReader(32, "fixed_identity_raw_encoder", 8675309).eval()
+        records = [(10, 6, 60), (42, 6, 61), (11, 6, 62)]
+        _prediction, diagnostic = step(model, reader, 42, records)
+        self.assertEqual(diagnostic["top1_lhs"], 42)
+
+    def test_symmetric_encoder_reader_is_frozen_and_heldout_rows_remain_frozen(self):
+        schedule, _ = build_schedule(2718, 2)
+        (_model, reader), evidence, _ = train_one(
+            2718, schedule, "fixed_identity_symmetric_encoder")
+        self.assertEqual(evidence["reader_changed_parameter_count"], 0)
+        self.assertTrue(evidence["heldout_embedding_rows_unchanged"])
+        self.assertFalse(reader.shared_projection.weight.requires_grad)
 
     def test_shared_learnable_projection_is_the_same_module_for_query_and_key(self):
         reader = AddressReader(32, "shared_learnable", 17)
