@@ -3,12 +3,13 @@
   "title": "Cross-fitting and uncertainty calibration under transport weight tails",
   "status": "corrected_cloud_run_success",
   "cloud_run": {
-    "workflow_run_id": 50542206975,
+    "workflow_run_id": 50542225399,
     "conclusion": "success",
-    "commit": "d32e6bec1638c31970662cfc146b473099b2afeb",
-    "artifact_id": 17331597744,
+    "commit": "f23699651c8b854b0e27711e47f4ced849081cfe",
+    "artifact_id": 17331342740,
     "artifact_retention_days": 30,
     "first_defective_run_id": 50542040960,
+    "intermediate_corrected_run_id": 50542206975,
     "first_run_invalidated_for_bootstrap_fold_leakage": true
   },
   "runtime": {
@@ -25,7 +26,7 @@
     "outcome_polynomial_degree": 6,
     "seed": 20261226,
     "py_compile": "passed",
-    "focused_tests": "3 passed on corrected runner before added duplicate-group invariant test",
+    "focused_tests": "4 passed on final cloud run (including duplicate-unit fold invariant)",
     "runner_blob_sha1": "830802c205b5b96e8010d9b512d334f1f6f53d9d",
     "exact_checkout_binding": true
   },
@@ -117,7 +118,7 @@
     "initial_run": 50542040960,
     "defect": "Bootstrap resampling can duplicate one original source row; assigning duplicate copies to different cross-fitting folds leaks the same original unit across nuisance-training and held-out folds.",
     "correction": "All copies of the same original source sampling unit are assigned to one fold via original-row group IDs.",
-    "corrected_run": 50542206975,
+    "corrected_run": 50542225399,
     "corrected_runner_blob_sha1": "830802c205b5b96e8010d9b512d334f1f6f53d9d",
     "first_run_bootstrap_metrics": "INVALIDATED; do not use."
   },
