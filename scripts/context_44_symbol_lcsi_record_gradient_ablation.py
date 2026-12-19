@@ -230,6 +230,19 @@ def _query_states(model, query_ids, record_vectors, record_mask):
     return result["hidden_states"][:, -1, :]
 
 
+def _stable_top1_index(scores, record_keys):
+    """Choose a top-scoring record independent of candidate row order.
+
+    Exact score ties are resolved by canonical record key, not by the
+    incidental column order of the candidate tensor.
+    """
+    if scores.ndim != 1 or scores.numel() != len(record_keys):
+        raise ValueError("scores and record_keys must describe one candidate row")
+    maximum = scores.max()
+    tied_indices = torch.nonzero(scores == maximum, as_tuple=False).flatten().tolist()
+    return min(tied_indices, key=lambda index: record_keys[index])
+
+
 @torch.no_grad()
 def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
               gold_rhs_map, data, encoder_mode):
@@ -245,7 +258,7 @@ def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
     rows = []
     for query_index, query_key in enumerate(query_keys):
         weights = torch.softmax(scores[query_index], dim=-1)
-        pointer_index = int(weights.argmax().item())
+        pointer_index = _stable_top1_index(scores[query_index], record_keys)
         pointer_key = record_keys[pointer_index]
         pointer_rhs = int(rhs_tensor[pointer_index].item())
         gold_index = key_to_index[query_key]
@@ -265,7 +278,7 @@ def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
             int(record_rhs_ids[index]): float(weights[index].item())
             for index in range(len(record_rhs_ids))
         }
-        soft_copy_top1 = max(soft_copy, key=soft_copy.get)
+        soft_copy_top1 = min(soft_copy, key=lambda rhs: (-soft_copy[rhs], rhs))
         rows.append({
             "query_key": list(query_key),
             "pointer_top1_record_index": pointer_index,

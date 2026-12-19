@@ -53,6 +53,21 @@ class LCSIMemoryRecordEncoderTests(unittest.TestCase):
         self.assertEqual(len(set(experiment.SEEDS)), 5)
         self.assertTrue(set(experiment.SEEDS).isdisjoint(old))
 
+    def test_top1_ties_use_canonical_record_key_not_candidate_row_order(self):
+        torch = experiment.torch
+        keys = [(2, 0, 0), (0, 0, 0), (1, 0, 0)]
+        scores = torch.tensor([1.0, 1.0, 0.5])
+        index = experiment._stable_top1_index(scores, keys)
+        self.assertEqual(keys[index], (0, 0, 0))
+
+        order = [2, 0, 1]
+        permuted_keys = [keys[i] for i in order]
+        permuted_scores = scores[order]
+        permuted_index = experiment._stable_top1_index(
+            permuted_scores, permuted_keys
+        )
+        self.assertEqual(permuted_keys[permuted_index], (0, 0, 0))
+
     def test_candidate_row_permutation_gate_ignores_numeric_diagnostics(self):
         checks = {
             "canonical_address_scores_invariant": True,
