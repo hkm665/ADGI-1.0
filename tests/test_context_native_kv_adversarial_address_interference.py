@@ -76,3 +76,16 @@ def test_one_step_smoke_emits_all_interference_conditions_and_seed_depth_rows():
         for condition in mode["conditions"]:
             assert len(condition["depths"]) == 1
             assert condition["depths"][0]["program_count"] == 2
+
+
+def test_near_only_mode_uses_only_one_factor_neighbors():
+    program = base.make_program(random.Random(31415), 3, base.HELDOUT_IDS)
+    augmented = add_distractors(
+        program, count=4, seed=2718, near_only=True
+    )
+    decoys = augmented["records"][len(program["records"]):]
+    assert len(decoys) == 4
+    assert all(
+        any(_hamming_one(query, row[0]) for query in program["path"])
+        for row in decoys
+    )
