@@ -165,6 +165,7 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
                         return_value=(program["target"], trace)):
             correct = evaluate(None, None, [program])[0]
         self.assertIsNone(correct["first_error_hop"])
+        self.assertIsNone(correct["first_error_type"])
         wrong_final = next(value for value in CONSTANT_IDS if value != program["target"])
         with mock.patch("scripts.context_unseen_symbol_kv_binding.predict",
                         return_value=(wrong_final, trace)):
