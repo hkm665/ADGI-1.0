@@ -25,6 +25,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Record checked-out source revision
+        run: git rev-parse HEAD
       - name: Compile PCSE research modules
         run: python -m compileall -q research/pcse
       - name: Run focused PCSE tests
@@ -36,6 +38,6 @@ jobs:
       - name: Upload benchmark result
         uses: actions/upload-artifact@v4
         with:
-          name: pcse-joint-belief-${{ github.sha }}
+          name: pcse-joint-belief-${{ github.run_id }}-${{ github.run_attempt }}
           path: research/pcse/pcse_joint_belief_benchmark.json
           if-no-files-found: error
