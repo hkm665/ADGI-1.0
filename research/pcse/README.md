@@ -138,3 +138,12 @@ The synthetic action-identifiability benchmark exhaustively compares passive,
 confirmed-reset, and unconfirmed-reset action sequences. It does not claim that
 actions always identify the cause, and it does not permit the diagnosed model
 to certify its own action execution or reset semantics.
+
+
+## Uncertainty-aware action constraints and fault coupling (v1.1)
+
+`pcse_action_model_uncertainty.py` removes the unrealistic binary assumption that a reset action is either certainly executed under certainly valid dynamics or completely useless. Its effective environment intervention probability is the product of independently grounded execution-success and dynamics-validity probabilities. If either evidence source is untrusted, that factor is quarantined and the action is treated as non-interventional.
+
+The competing common-mode fault model has its own action-coupling probability. If the action also resets/changes the sensor fault with the same probability as it resets the environment, the observational symmetry returns. This is a key negative control: a likelihood gap is only useful if the action's causal effect on the environment is independently supported and its effect on the sensor-fault process is separately constrained.
+
+The benchmark sweeps execution success, dynamics validity, and fault/action coupling. It is a finite binary synthetic likelihood study; the probabilities are supplied assumptions, not learned or calibrated probabilities. It does not yet infer those probabilities from telemetry or perform joint Bayesian parameter learning.
