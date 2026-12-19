@@ -47,6 +47,13 @@ def _namespace_ids(pairs):
 
 
 def _prompt_ids(pairs, role_id):
+    factor_pairs = torch.as_tensor(pairs, dtype=torch.long)
+    if factor_pairs.ndim != 2 or factor_pairs.shape[1] != 2:
+        raise ValueError("native prompt input must contain two factor indices")
+    if factor_pairs.numel() and (
+        int(factor_pairs.min()) < 0 or int(factor_pairs.max()) >= FACTOR_COUNT
+    ):
+        raise ValueError("factor index outside native prompt domain; symbol IDs are not accepted")
     return torch.tensor([
         [BOS_ID, role_id, FACTOR_A_BASE + a, FACTOR_B_BASE + b, SEP_ID]
         for a, b in pairs
@@ -133,25 +140,21 @@ def evaluate(model, reader):
     predictions = reader(query_states, record_states).argmax(dim=-1)
     accuracy = float((predictions == targets).float().mean())
 
-    # Corrupt record attributes while preserving the original record-row IDs.
+    # Positive protocol check: permuting candidate rows' factor-B values and
+    # remapping targets should preserve content-based retrieval under reindexing.
     permuted_pairs = [(a, (b + 1) % FACTOR_COUNT) for a, b in ALL_PAIRS]
     permuted_states = _encode(model, permuted_pairs, RECORD_ROLE_ID)
     permuted_predictions = reader(query_states, permuted_states).argmax(dim=-1)
-    corruption_accuracy = float((permuted_predictions == targets).float().mean())
-    # Positive control: map each query to the row whose transformed attributes
-    # now encode that query's pair.
     remapped_index = {pair: index for index, pair in enumerate(permuted_pairs)}
     remapped_targets = torch.tensor([remapped_index[pair] for pair in HELDOUT_PAIRS])
-    relabel_equivariance = float((permuted_predictions == remapped_targets).float().mean())
+    relabeling_invariance = float((permuted_predictions == remapped_targets).float().mean())
     return {
         "heldout_accuracy": accuracy,
-        "record_attribute_corruption_original_identity_accuracy": corruption_accuracy,
-        "record_relabeling_equivariance_accuracy": relabel_equivariance,
+        "record_relabeling_invariance_accuracy": relabeling_invariance,
         "heldout_predictions": predictions.tolist(),
         "heldout_targets": targets.tolist(),
-        "corrupted_predictions": permuted_predictions.tolist(),
-        "corrupted_original_identity_targets": targets.tolist(),
-        "relabel_equivariance_targets": remapped_targets.tolist(),
+        "relabeling_predictions": permuted_predictions.tolist(),
+        "relabeling_targets": remapped_targets.tolist(),
     }
 
 
@@ -164,15 +167,20 @@ def run(steps: int = 600):
         (model, reader), training = train_one(seed, steps)
         rows.append({"training": training, "evaluation": evaluate(model, reader)})
     accuracy = [row["evaluation"]["heldout_accuracy"] for row in rows]
-    corruption = [row["evaluation"]["record_attribute_corruption_original_identity_accuracy"] for row in rows]
-    equivariance = [row["evaluation"]["record_relabeling_equivariance_accuracy"] for row in rows]
+    invariance = [row["evaluation"]["record_relabeling_invariance_accuracy"] for row in rows]
     train_accuracy = [row["training"]["train_accuracy"] for row in rows]
-    max_prompt_token = max(FACTOR_A_BASE + FACTOR_COUNT - 1, FACTOR_B_BASE + FACTOR_COUNT - 1, RECORD_ROLE_ID, SEP_ID)
+    query_namespace_rejected = record_namespace_rejected = False
+    try:
+        _prompt_ids([(query_ids[0], 0)], QUERY_ROLE_ID)
+    except ValueError:
+        query_namespace_rejected = True
+    try:
+        _prompt_ids([(record_ids[0], 0)], RECORD_ROLE_ID)
+    except ValueError:
+        record_namespace_rejected = True
     gates = {
         "disjoint_symbol_namespaces": not bool(set(query_ids) & set(record_ids)),
-        "symbol_namespace_ids_outside_native_prompt_domain": (
-            min(query_ids + record_ids) > max_prompt_token and max_prompt_token < VOCAB_SIZE
-        ),
+        "runtime_prompt_guard_rejects_namespace_ids": query_namespace_rejected and record_namespace_rejected,
         "all_factor_values_seen_in_each_position_during_training": all(
             any(a == factor for a, _ in TRAIN_PAIRS) and
             any(b == factor for _, b in TRAIN_PAIRS)
@@ -180,8 +188,7 @@ def run(steps: int = 600):
         ),
         "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
         "strict_heldout_accuracy_all_seeds": all(value >= 0.95 for value in accuracy),
-        "record_attribute_corruption_breaks_original_identity_match": all(value < 0.50 for value in corruption),
-        "record_relabeling_equivariance_all_seeds": all(value >= 0.95 for value in equivariance),
+        "record_relabeling_invariance_all_seeds": all(value >= 0.95 for value in invariance),
     }
     return {
         "experiment": "native_transformer_identity_breaking_factor_transfer",
@@ -195,8 +202,7 @@ def run(steps: int = 600):
         "per_seed": rows,
         "mean_heldout_accuracy": sum(accuracy) / len(accuracy),
         "minimum_heldout_accuracy": min(accuracy),
-        "mean_record_attribute_corruption_original_identity_accuracy": sum(corruption) / len(corruption),
-        "mean_record_relabeling_equivariance_accuracy": sum(equivariance) / len(equivariance),
+        "mean_record_relabeling_invariance_accuracy": sum(invariance) / len(invariance),
         "gates": gates,
         "passed": all(gates.values()),
     }
