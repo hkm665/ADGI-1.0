@@ -343,3 +343,8 @@ No clause here weakens existing hard stops. If documents conflict, preserve the 
 Before implementation freeze, define and independently validate canonical schemas and globally unique type URIs; identity/generation and collision/reuse rules; authority/signing policies; impact enumeration proofs and reverse dependency closure; quarantine/EFA integration including partial/unknown partitions; clean-room bootstrap and independence evidence; deterministic reconstruction and semantic migration contracts; historical re-appraisal and Claim/Revision impact rules; privacy/deletion/legal hold/retention; monitoring/re-quarantine/rollback; adversarial corpus and independent oracle; operational ownership, SLA, escalation and external bootstrap.
 
 **Freeze:** research-only. This document does not assert that any recovery workflow, proof verifier, schema, EFA adapter or clean-room system has been implemented. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+## Related research update — post-recovery continuous assurance
+
+See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
