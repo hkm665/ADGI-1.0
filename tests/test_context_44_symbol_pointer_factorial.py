@@ -43,6 +43,10 @@ class Frozen44SymbolPointerFactorialTests(unittest.TestCase):
             }
             self.assertEqual(len(values), 3)
 
+    def test_tensor_digest_supports_scalar_parameters(self):
+        digest = experiment._tensor_digest(experiment.torch.tensor(0.0))
+        self.assertEqual(len(digest), 64)
+
     def test_derangements_have_no_fixed_points(self):
         values = list(range(132))
         mapping = experiment._derangement(values, __import__("random").Random(9))
