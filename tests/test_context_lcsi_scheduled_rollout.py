@@ -4,7 +4,7 @@ from scripts.context_multihop_variable_binding_experiment import SEEDS
 from scripts.context_iterative_kv_variable_binding import (
     _query_hidden, build_pair, make_schedule,
 )
-from scripts.context_lcsi_scheduled_rollout import _address_hidden
+from scripts.context_lcsi_scheduled_rollout import _address_hidden, _variant
 from scripts.context_lcsi_scheduled_rollout import (
     _target_for_address, teacher_forcing_probability, train_rollout_arm,
 )
@@ -31,6 +31,22 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
         self.assertEqual(_target_for_address(program, 10), 11)
         self.assertEqual(_target_for_address(program, 11), 31)
         self.assertIsNone(_target_for_address(program, 99))
+
+    def test_renaming_variant_transforms_oracle_path_for_trace_scoring(self):
+        program = {
+            "query_variable": 10, "path": [10, 11, 12], "target": 30,
+            "records": [(10, 6, 11), (11, 6, 12), (12, 6, 30)],
+            "depth": 3,
+        }
+        renamed = _variant(program, "renaming")
+        self.assertNotEqual(renamed["query_variable"], program["query_variable"])
+        self.assertEqual(len(renamed["path"]), len(program["path"]))
+        self.assertEqual(
+            set(renamed["path"]),
+            {lhs for lhs, _op, rhs in renamed["records"] if rhs in range(10, 22)}
+            | {renamed["path"][-1]},
+        )
+        self.assertEqual(program["path"], [10, 11, 12])
 
     def test_rollout_lhs_and_query_use_identical_contextual_address_encoder(self):
         import torch
