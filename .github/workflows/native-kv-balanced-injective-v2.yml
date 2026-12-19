@@ -1,4 +1,8 @@
-name: Native KV balanced injective negative-control v2
+name: Native KV balanced injective negative-control v3
+
+concurrency:
+  group: pr261-balanced-kv-${{ github.ref }}
+  cancel-in-progress: true
 
 on:
   push:
@@ -13,6 +17,7 @@ on:
       - scripts/context_unseen_symbol_kv_binding.py
       - scripts/context_multihop_variable_binding_experiment.py
       - .github/workflows/native-kv-balanced-injective-v2.yml
+      - .github/workflows/native-transformer.yml
   workflow_dispatch:
 
 permissions:
