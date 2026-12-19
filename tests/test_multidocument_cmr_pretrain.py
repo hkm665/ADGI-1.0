@@ -120,7 +120,7 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
 
     assert result["status"] == "MEASURED"
     assert result["memory_backend"] == "causal_retrieval"
-    assert result["causal_retrieval_slots"] == 2
+    assert result["causal_retrieval_slots"] == args.causal_retrieval_slots
     assert result["causal_temporal_decay"] == 1e-4
     assert result["training_memory_writes_consumed"] > 0
     assert result["cmr_updated_parameter_count"] > 0
@@ -143,7 +143,7 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
     assert checkpoint.is_file() and report_path.is_file()
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert saved["identity"]["memory_backend"] == "causal_retrieval"
-    assert saved["identity"]["causal_retrieval_slots"] == 2
+    assert saved["identity"]["causal_retrieval_slots"] == args.causal_retrieval_slots
     assert saved["identity"]["causal_temporal_decay"] == 1e-4
     assert saved["global_step"] == result["optimizer_steps"]
 
