@@ -1,0 +1,40 @@
+name: PCSE sensor reliability research
+on:
+  push:
+    branches:
+      - chatgpt/pcse-sensor-reliability-20261219
+    paths:
+      - "research/pcse/pcse_sensor_reliability.py"
+      - "research/pcse/test_pcse_sensor_reliability.py"
+      - "research/pcse/pcse_sensor_reliability_benchmark.py"
+      - ".github/workflows/pcse-sensor-reliability.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sensor-reliability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chatgpt/pcse-sensor-reliability-20261219
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record exact source revision
+        run: git rev-parse HEAD
+      - name: Compile
+        run: python -m compileall -q research/pcse/pcse_sensor_reliability.py research/pcse/test_pcse_sensor_reliability.py research/pcse/pcse_sensor_reliability_benchmark.py
+      - name: Focused sensor reliability tests
+        working-directory: research/pcse
+        run: python -m unittest -v test_pcse_sensor_reliability
+      - name: Synthetic sensor reliability benchmark
+        working-directory: research/pcse
+        run: python pcse_sensor_reliability_benchmark.py
+      - name: Upload evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcse-sensor-reliability-${{ github.run_id }}-${{ github.run_attempt }}
+          path: research/pcse/pcse_sensor_reliability_benchmark.json
+          if-no-files-found: error
