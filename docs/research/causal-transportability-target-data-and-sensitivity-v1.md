@@ -146,12 +146,20 @@ E_T[τ_S(X)+δ_L(X)] ≤ ATE_T ≤ E_T[τ_S(X)+δ_U(X)]
 | 唯一点识别 | 通过 | 区间精度满足预设要求，敏感性范围仍支持结论 | TRANSPORTABLE 或 CONDITIONALLY_TRANSPORTABLE |
 | 唯一点识别 | 通过 | 区间太宽或敏感性范围跨越决策阈值 | INSUFFICIENT_EVIDENCE |
 | 唯一点识别 | 目标部分区域无支持 | 可限定到有支持子群 | PARTIALLY_TRANSPORTABLE（必须改写目标总体） |
-| 唯一点识别失败，但有可证明界限 | 数据满足界限条件 | 部分识别区间有信息量 | PARTIALLY_TRANSPORTABLE 或 INSUFFICIENT_EVIDENCE，附识别区间 |
+| 唯一点识别失败，但有可证明界限 | 数据满足界限条件 | 原estimand的部分识别区间有信息量 | identification_status=PARTIALLY_IDENTIFIED；对原estimand不得自动标PARTIALLY_TRANSPORTABLE。若另行定义有支持的受限目标总体，必须创建新estimand并单独评估迁移状态 |
 | 唯一点识别失败，且无有效界限 | 不足 | 无法缩小目标量集合 | UNIDENTIFIED |
 | 来源间图/测量/估计冲突 | 未解决 | 冲突可能改变公式或目标量 | CONFLICTED |
 | 目标效应可识别且偏离超过预设等价界限 | 通过 | 统计证据足够 | NON_TRANSPORTABLE |
 
 注意：NON_TRANSPORTABLE 不等于 UNIDENTIFIED。前者表示目标量可估计且证据显示不满足迁移等价要求；后者表示现有证据无法唯一确定目标量。
+
+### 7.1 部分识别与受限迁移的状态映射
+
+- 原目标总体的识别集合非单点：identification_status=PARTIALLY_IDENTIFIED；保留原estimand。是否有决策用途由识别区间宽度、损失函数和决策阈值另行判断。
+- 仅对有支持子群得到点识别：创建新的受限estimand（例如ATE_T,R），其父项指向原estimand；只有新estimand自身通过识别、估计和精度门槛，才可标PARTIALLY_TRANSPORTABLE。
+- 对原目标总体给出部分识别区间，不等于已经识别出某个可迁移子群；对受限子群的点估计，也不意味着原目标总体的缺失部分已解决。
+- 支持区域R必须在查看目标效应估计前，依据数据设计、变量定义、支持规则和预先声明的诊断阈值确定；不能按结果好坏挑选R。
+- 连续变量的经验支持诊断依赖有限样本和估计方法。必须报告support estimator、带宽/阈值、敏感性及不确定性；不得把样本中没有观测到某点直接解释为总体密度严格为零。
 
 ## 8. ADGI 证据包必须增加的字段
 
