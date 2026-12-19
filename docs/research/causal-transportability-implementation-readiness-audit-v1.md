@@ -325,3 +325,8 @@ The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](cau
 ## Related research update — verifier appraisal supply-chain poisoning
 
 New research dependency: [Verifier Appraisal Supply-Chain Poisoning and Reference-Value Revalidation](causal-transportability-verifier-appraisal-supply-chain-poisoning-and-reference-value-revalidation-v1.md). Implementation readiness must additionally account for RVR/APR immutable generations, independent reconstruction, supply-chain dependency closure, anti-rollback/freeze, PIR/HRAR, and historical re-appraisal. This addition does not change the audit decision: NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+## Related research update — vulnerability intelligence and revocation feeds
+
+New research dependency: [Vulnerability Intelligence and Revocation Feed Independence](causal-transportability-vulnerability-intelligence-revocation-feed-independence-and-late-evidence-v1.md). Readiness must account for field-level source authority/provenance, lineage-aware feed independence, signed snapshot/completeness/freshness, product applicability, TCB/revocation semantics, late-evidence HIRA and TED/ICP/EFA enforcement integration. This addition does not change the decision: NOT READY FOR IMPLEMENTATION FREEZE.
