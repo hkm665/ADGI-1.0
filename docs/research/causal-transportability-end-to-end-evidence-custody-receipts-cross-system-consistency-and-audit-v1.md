@@ -322,3 +322,7 @@ These are design anchors only; they do not prove ADGI implementation or conforma
 - OpenTelemetry specifications: https://opentelemetry.io/docs/specs/
 
 **Freeze:** research-only. No code, tests, CI, PR, merge or deployment. Implementation readiness remains NOT READY until schemas, authorities, storage, verifier behavior, failure handling, privacy controls, operational ownership and adversarial tests are specified and independently validated.
+
+## Related research update — evidence-chain incident recovery
+
+See [Evidence Chain Incident Containment, Reconstruction and Historical Re-Appraisal](causal-transportability-evidence-chain-incident-containment-reconstruction-and-historical-reappraisal-v1.md). ECIM/RBM/ECRR/HERR/RAC compose with EOI/ETM/ESR/EHR/CSRR/ECCP: reconstruction creates a new generation and custody chain, never rewrites the original. A complete replacement chain does not prove that the original source population was complete.
