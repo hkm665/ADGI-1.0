@@ -285,7 +285,6 @@ def run(steps: int = STEPS):
         (model, reader), (initial_model, initial_reader), training = _train_one(
             seed, schedule, mapping, shuffle_labels=False
         )
-        (_, _), (_, _), shuffled_training = (None, None, None)
         shuffled_result = _train_one(seed, schedule, mapping, shuffle_labels=True)
         (shuffled_model, shuffled_reader), _, shuffled_training = shuffled_result
 
@@ -318,10 +317,6 @@ def run(steps: int = STEPS):
 
         train_rhs = {mapping[pair] for pair in TRAIN_PAIRS}
         heldout_rhs = {mapping[pair] for pair in HELDOUT_PAIRS}
-        distractors = {
-            "same_factor_a_different_factor_b": min(FACTOR_COUNT - 1, FACTOR_COUNT - 1),
-            "same_factor_b_different_factor_a": min(FACTOR_COUNT - 1, FACTOR_COUNT - 1),
-        }
         per_seed.append({
             "seed": seed,
             "training": training,
