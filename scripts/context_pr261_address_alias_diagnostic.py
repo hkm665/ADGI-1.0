@@ -18,7 +18,6 @@ import context_factorized_disjoint_namespace_native_kv as base
 import context_pr261_balanced_injective_kv_control as experiment
 
 
-@torch.no_grad()
 def main():
     seed = 42424
     steps = 600
@@ -36,7 +35,9 @@ def main():
     modes = []
 
     for mode in experiment.MODES:
+        torch.set_grad_enabled(True)
         (model, reader), training = base.train_one(seed, schedule, mode)
+        torch.set_grad_enabled(False)
         model.eval()
         reader.eval()
         code_rng = random.Random(code_rng_seed)
