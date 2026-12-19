@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - chatgpt/lcsi-record-encoder-gradient-ablation-20261219
+      - chatgpt/lcsi-gradient-stable-tie-break-20261219
   pull_request:
     branches:
       - chatgpt/44-symbol-pointer-qk-factorial-20261219
