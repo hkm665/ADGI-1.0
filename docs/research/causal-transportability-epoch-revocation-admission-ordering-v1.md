@@ -124,7 +124,7 @@ A broad ancestor revocation may advance the ancestor epoch and invalidate descen
 
 ## 5. Admission and dispatch: two separate fences
 
-The previous generic `ADMITTED` state is insufficient if a worker can wait in a queue and later send under an old authorization. Split the lifecycle:
+The historical generic `ADMITTED` label is deprecated and MUST NOT appear in new schemas or APIs: it conflates queue admission with permission to send. A worker may wait in a queue and later send under stale authorization. The canonical lifecycle is split as follows:
 
 ```text
 PREPARED
