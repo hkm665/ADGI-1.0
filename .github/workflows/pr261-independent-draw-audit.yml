@@ -1,0 +1,33 @@
+name: PR261 independent program-draw baseline audit
+on:
+  push:
+    branches:
+      - chatgpt/pr261-independent-draw-audit-20261219
+    paths:
+      - "scripts/context_pr261_independent_draw_baseline_audit.py"
+      - ".github/workflows/pr261-independent-draw-audit.yml"
+permissions:
+  contents: read
+jobs:
+  independent-draw-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch numpy --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile audit
+        run: python -m compileall -q scripts/context_pr261_independent_draw_baseline_audit.py scripts/context_pr261_balanced_injective_kv_control.py
+      - name: Run independent program-draw audit
+        run: python scripts/context_pr261_independent_draw_baseline_audit.py --replicates 30 --programs-per-draw 384
+      - name: Upload audit evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr261-independent-draw-baseline-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/pr261_independent_draw_baseline_audit.json
+          if-no-files-found: error
