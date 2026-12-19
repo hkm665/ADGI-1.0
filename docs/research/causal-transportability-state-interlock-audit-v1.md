@@ -66,7 +66,7 @@ A closure status is not a signature verdict; a valid signature is not scientific
 - `use_class`: U0 / U1 / U2 / U3 / U4, bound to an immutable DecisionPolicyV1.
 - `decision_risk_result`: FAVORABLE_ROBUST / FAVORABLE_EXPECTED_ONLY / AMBIGUOUS / UNFAVORABLE_ROBUST / RISK_LIMIT_EXCEEDED / UTILITY_UNSPECIFIED / NOT_EVALUATED.
 - `authorization_epoch_vector`: policy epoch, dependency epoch, trust/revocation epoch, decision-policy version, and any relevant tenant/domain scope epoch.
-- `admission_request_state`: PREPARED / POLICY_EVALUATED / HUMAN_PENDING / ADMITTED / SENT / COMPLETED / CANCELLED / QUARANTINED / SEND_UNKNOWN.
+- `execution_request_state`: PREPARED / EVALUATED / HUMAN_PENDING / APPROVAL_COMMITTED / ADMISSION_COMMITTED / DISPATCH_COMMITTED / SENT / PROVIDER_ACK / SEND_UNKNOWN / COMPLETED, with explicit CANCELLED / EXPIRED / QUARANTINED / FAILED_BEFORE_HANDOFF branches.
 
 ## 3. Interlock precedence: hard deny before risk optimization
 
@@ -153,14 +153,17 @@ CREATED
   -> RISK_EVALUATED
   -> [HUMAN_PENDING if required]
   -> DECISION_AUTHORIZED
-  -> ADMISSION_PREPARED
-  -> ADMITTED
-  -> SENT
+  -> APPROVAL_COMMITTED (when required)
+  -> ADMISSION_COMMITTED
+  -> DISPATCH_COMMITTED
+  -> SENT / SEND_UNKNOWN
+  -> PROVIDER_ACK (when provider receipt is available)
   -> COMPLETED
 
-Any pre-admission state -> CANCELLED / EXPIRED / QUARANTINED
-ADMITTED but not SENT -> CANCELLED or QUARANTINED on revocation/epoch change
-SENT -> COMPLETED / SEND_UNKNOWN (cannot claim remote recall)
+Any pre-dispatch state -> CANCELLED / EXPIRED / QUARANTINED
+ADMISSION_COMMITTED but not DISPATCH_COMMITTED -> CANCELLED / EXPIRED / QUARANTINED on relevant epoch change
+DISPATCH_COMMITTED -> SENT / SEND_UNKNOWN / FAILED_BEFORE_HANDOFF
+SENT or PROVIDER_ACK -> no remote recall is implied
 ```
 
 A decision authorization is not itself an execution capability. It is an immutable record bound to exact inputs and policy. Admission is a separate, short-lived, atomically fenced event.
@@ -265,7 +268,7 @@ These are acceptance scenarios for the eventual unified implementation; they are
 8. Human approval bound to an old policy/revision/payload is rejected after any digest changes.
 9. Cache hit after policy epoch advancement cannot pass admission.
 10. Cache fill racing with dependency invalidation cannot repopulate an old usable decision.
-11. ACL revocation before Admission Gate prevents ADMITTED.
+11. ACL revocation before Admission Gate prevents ADMISSION_COMMITTED; revocation before Dispatch Gate prevents DISPATCH_COMMITTED.
 12. Admission before revocation follows the declared in-flight cancellation rule.
 13. Revocation after SENT records non-recallable disclosure boundary.
 14. Provider timeout with uncertain receipt yields SEND_UNKNOWN and avoids blind retry absent idempotency semantics.
@@ -286,7 +289,7 @@ Before implementation, owners must still decide:
 - freshness bounds by use class;
 - whether U3/U4 require independent reviewer quorum and how quorum identities are governed;
 - exact semantics for policy exceptions and emergency break-glass;
-- acceptable in-flight behavior for ADMITTED-but-not-SENT requests;
+- revocation drain semantics for ADMISSION_COMMITTED-but-not-DISPATCH_COMMITTED requests;
 - provider idempotency/cancellation capabilities and SEND_UNKNOWN recovery;
 - retention/privacy policy for decision and admission logs;
 - loss-function elicitation and subgroup fairness constraints for each domain.
