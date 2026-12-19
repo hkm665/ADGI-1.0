@@ -299,7 +299,7 @@ def _score_candidate_chain(program, trace, termination):
     early_constant = termination == "terminal_constant" and len(trace) < len(path)
     incorrect_constant = (
         termination == "terminal_constant"
-        and len(trace) == len(path)
+        and bool(trace)
         and int(trace[-1]["predicted_next"]) != target
     )
     detailed_trace = []
