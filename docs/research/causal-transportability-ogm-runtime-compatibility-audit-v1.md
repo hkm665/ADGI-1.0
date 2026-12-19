@@ -422,3 +422,8 @@ Ledger默认不保存完整敏感payload；payload仍按最小化、加密、访
 - AWS Prescriptive Guidance, *Transactional outbox pattern*：业务更新和outbox事件应在同一事务内；消费者需要幂等处理重复事件，并明确通知顺序。https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
 
 上述资料支持Outbox/Inbox与幂等消费边界，不直接证明本文Admission Fence的具体实现；Admission Fence是针对“授权检查—模型请求发送”竞态提出的ADGI设计约束，必须在未来通过并发故障注入验证。
+
+
+## 14. Verifier runtime conformance boundary
+
+The [Verifier Runtime Conformance and Adoption Proof Contract v1](causal-transportability-verifier-runtime-conformance-and-adoption-proof-v1.md) defines RCT/RLR/VERX and fleet adoption evidence. These runtime identities must bind to the existing Run identity (TraceID + SessionRunID) without conflating Claim, Revision, Run or Handle. A validation receipt is not a memory ACL decision, and OGM global entity identity does not establish that a verifier shared or loaded the same model context. Runtime conformance and memory authorization remain separate controls.
