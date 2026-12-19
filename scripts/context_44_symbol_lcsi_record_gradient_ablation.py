@@ -33,6 +33,18 @@ MEMORY_CHANNEL_ID = 3
 ENCODER_MODES = ("legacy_lcsi_record_encoder", "shared_transformer_record_encoder", "shared_transformer_record_encoder_stopgrad")
 
 
+def _all_true_boolean_gates(checks: dict, required: tuple[str, ...]) -> bool:
+    """Require named semantic gates to be actual True booleans.
+
+    Numeric diagnostics (e.g. a zero score delta) must never be folded into
+    gate aggregation through Python truthiness.
+    """
+    return all(
+        isinstance(checks.get(name), bool) and checks[name]
+        for name in required
+    )
+
+
 def _module_digest(module) -> str:
     rows = []
     for name, value in list(module.named_parameters()) + list(module.named_buffers()):
@@ -477,7 +489,14 @@ def _controls(model, reader, data, encoder_mode, base_eval, record_keys, record_
             row["pointer_top1_rhs_id"] for row in row_eval["rows"]
         ] == [row["pointer_top1_rhs_id"] for row in base_eval["rows"]],
     }
-    candidate_row_permutation["passed"] = all(candidate_row_permutation.values())
+    candidate_row_permutation["passed"] = _all_true_boolean_gates(
+        candidate_row_permutation,
+        (
+            "canonical_address_scores_invariant",
+            "predicted_keys_invariant",
+            "predicted_values_invariant",
+        ),
+    )
 
     key_order = list(_derangement(list(range(len(record_keys))), rng).values())
     key_eval = _evaluate(
