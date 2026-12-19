@@ -420,3 +420,12 @@ PR270 是在 PR269 理论边界尚未完整审定前过早建立的 block-level 
 
 ---
 **冻结声明：** 本文是研究规格，不代表算法已经实现、实验已经通过或具备生产决策能力。所有未识别、未验证或依赖强假设的结论必须保留其限制与拒绝状态。
+
+
+## Experimental evidence update — ADGI-CT-EXP-001
+
+The first formal synthetic known-truth experiment is recorded in [ADGI-CT-EXP-001 results](causal-transportability-experiment-001-results-v1.md), with preregistered protocol at [EXPERIMENT_PROTOCOL.md](../../experiments/causal_transportability/EXPERIMENT_PROTOCOL.md) and aggregate machine-readable results at [ct_exp_001_summary.json](../../artifacts/causal_transportability/ct_exp_001_summary.json).
+
+The observed-effect-modifier/T1 standardization case recovered the known target ATE (truth 0.3400; estimate mean 0.3439; bias +0.0039; RMSE 0.0467; nominal 95% coverage 94%). Reusing the source marginal ATE was biased (mean 0.1604; bias −0.1796). A hidden effect modifier produced severe non-transport (truth 0.4200; X-only estimate mean 0.1797; bias −0.2403; 0% interval coverage), while the declared sensitivity interval [0.18, 0.42] contained the truth. Exact structural positivity failure was rejected in 200/200 runs.
+
+This validates only a narrow randomized binary-covariate standardization case and a few refusal/counterexample behaviors. It does not validate general selection-diagram identification, multi-source meta-transportability, unmeasured confounding, near-positivity, measurement alignment or empirical external validity. Implementation remains experimental and must not be declared frozen.
