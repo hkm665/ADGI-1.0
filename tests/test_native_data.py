@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ try:
 except ImportError:
     torch = None
 
+from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_data import (
     TextDocument,
     DeterministicEpochSampler,
@@ -51,6 +53,43 @@ class NativeTextCorpusTests(unittest.TestCase):
             docs = load_text_documents(path)
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
+
+
+    def test_corpus_fingerprint_context_separator_is_a_single_nul_byte(self):
+        item = CognitiveContextItem(
+            channel="memory", text="remembered fact", source_ref="fixture:1", trust="verified"
+        )
+        document = TextDocument(
+            document_id="doc-1", source="fixture", text="body", context=(item,)
+        )
+        metadata = {
+            "acquisition_ref": None,
+            "license_status": "unknown",
+            "license_ref": None,
+            "collected_at": None,
+            "language": None,
+            "domain": None,
+            "quality_score": None,
+            "split_family_id": None,
+        }
+        digest = hashlib.sha256()
+        digest.update(b"doc-1")
+        digest.update(b"\0")
+        digest.update(b"fixture")
+        digest.update(b"\0")
+        digest.update(b"body")
+        digest.update(b"\0")
+        digest.update(json.dumps(
+            metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(json.dumps(
+            {"channel": "memory", "text": "remembered fact",
+             "source_ref": "fixture:1", "trust": "verified"},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8"))
+        digest.update(b"\0")
+        self.assertEqual(corpus_fingerprint([document]), digest.hexdigest())
 
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
