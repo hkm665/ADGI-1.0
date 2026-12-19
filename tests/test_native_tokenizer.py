@@ -24,6 +24,13 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertLess(len(encoded), byte_length)
         self.assertGreater(tokenizer.vocab_size, 260)
 
+    def test_train_classmethod_returns_new_instance_without_mutating_receiver(self):
+        existing = ByteBPETokenizer()
+        trained = existing.train(["重复文本重复文本"] * 5, vocab_size=300)
+        self.assertIsNot(trained, existing)
+        self.assertEqual(existing.merges, [])
+        self.assertGreater(len(trained.merges), 0)
+
     def test_training_is_deterministic_and_metadata_round_trips(self):
         corpus = ["员工部门查询", "员工部门调整", "查询员工部门"] * 3
         first = ByteBPETokenizer.train(corpus, vocab_size=350)
