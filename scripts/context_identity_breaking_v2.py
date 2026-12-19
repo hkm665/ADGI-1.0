@@ -182,6 +182,8 @@ def _train_one(seed: int, mode: str, steps: int, *, shuffle_labels: bool = False
     label_map = list(range(n))
     if shuffle_labels:
         random.Random(seed + 991_003).shuffle(label_map)
+        if label_map == list(range(n)):
+            label_map[0], label_map[1] = label_map[1], label_map[0]
     trainable = [p for p in list(model.parameters()) + list(reader.parameters()) if p.requires_grad]
     optimizer = torch.optim.AdamW(trainable, lr=0.004, weight_decay=0.0)
     rng = random.Random(seed + 701_009)
