@@ -320,3 +320,8 @@ The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal
 ## 28. Additional P0 dependency: independent appraisal and verifier disagreement
 
 The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](causal-transportability-independent-appraisal-and-verifier-disagreement-resolution-v1.md) adds P0 decisions for IAP stage traces, IDM dependency cut sets, threat-specific appraiser independence, RVPkg/APE governance, independent challenge corpus, VDR no-majority resolution, relying-party scope binding, timeout/offline behavior and historical re-appraisal. Multiple verifiers with shared policy/reference/build/control dependencies cannot be counted as independent. This research-only addition does not change overall NOT READY FOR IMPLEMENTATION FREEZE status.
+
+
+## Related research update — verifier appraisal supply-chain poisoning
+
+New research dependency: [Verifier Appraisal Supply-Chain Poisoning and Reference-Value Revalidation](causal-transportability-verifier-appraisal-supply-chain-poisoning-and-reference-value-revalidation-v1.md). Implementation readiness must additionally account for RVR/APR immutable generations, independent reconstruction, supply-chain dependency closure, anti-rollback/freeze, PIR/HRAR, and historical re-appraisal. This addition does not change the audit decision: NOT READY FOR IMPLEMENTATION FREEZE.
