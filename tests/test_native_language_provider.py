@@ -431,7 +431,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
 
         model = build_model(NativeTransformerConfig(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=2048, enable_lcsi=True,
+            n_kv_heads=2, d_ff=64, max_seq_len=8192, enable_lcsi=True,
         )).eval()
         provider = NativeTransformerLanguageProvider(
             model, cognitive_state_mode="cross_attention",
@@ -475,7 +475,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
                     "tenant_id": "tenant-integration", "domain_id": "domain-integration",
                 }
 
-            config = NLPConfig(max_tokens=128, memory_token_budget=512)
+            config = NLPConfig(max_tokens=128, memory_token_budget=4096)
             authorized = NLPSystem(
                 provider=provider, store=InMemoryConversationStore(), config=config,
                 memory_runtime=memory, memory_scope_resolver=scope_for("alice"),
@@ -487,15 +487,28 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
             authorized_result = authorized.process("authorized-c1", "查询员工 E-100")
             denied_result = denied.process("denied-c1", "查询员工 E-100")
 
-            self.assertEqual(authorized_result["status"], "drafted")
-            self.assertEqual(denied_result["status"], "drafted")
+            self.assertEqual(authorized_result["status"], "semantic_frame_drafted")
+            self.assertEqual(denied_result["status"], "semantic_frame_drafted")
             self.assertEqual(len(captured), 2)
             authorized_state, denied_state = captured
             self.assertIn("cognitive_state_vectors", authorized_state)
             self.assertIn("cognitive_state_mask", authorized_state)
             self.assertTrue(authorized_state["cognitive_state_mask"].any().item())
             self.assertIn("cognitive_state_vectors", denied_state)
-            self.assertFalse(denied_state["cognitive_state_mask"].any().item())
+            # The denied request still carries its own user utterance as an
+            # unverified dialogue record. Assert that no protected memory
+            # record (channel 3) crosses the ACL boundary, rather than
+            # incorrectly requiring the entire cognitive state to be empty.
+            authorized_cognitive = authorized_result["audit"]["response_body"]["raw_response"]["cognitive_state"]
+            denied_cognitive = denied_result["audit"]["response_body"]["raw_response"]["cognitive_state"]
+            self.assertEqual(authorized_cognitive["memory"]["selected_records"], 1)
+            self.assertEqual(denied_cognitive["memory"]["selected_records"], 0)
+            self.assertIn("3", authorized_cognitive["channel_counts"])
+            self.assertNotIn("3", denied_cognitive["channel_counts"])
+            self.assertGreater(
+                int(authorized_state["cognitive_state_mask"].sum().item()),
+                int(denied_state["cognitive_state_mask"].sum().item()),
+            )
             self.assertEqual(
                 authorized_state["cognitive_state_mode"], "cross_attention"
             )
