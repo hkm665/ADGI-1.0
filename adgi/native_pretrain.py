@@ -335,10 +335,15 @@ def main(argv=None) -> int:
         allow_multi_round_transition=args.allow_multi_round_transition,
     )
     report = {
-        "status": "training_completed",
+        "status": "stopped_at_max_steps" if result["stopped_at_max_steps"] else "training_completed",
         "checkpoint": args.output,
+        "checkpoint_written": result.get("checkpoint_written", False),
+        "checkpoint_kind": result.get("checkpoint_kind"),
+        "resume_supported": result.get("checkpoint_kind") != "partial_inference_snapshot",
         "global_step": result["global_step"],
         "history": result["history"],
+        "completed_epochs": result["completed_epochs"],
+        "checkpoint_may_be_stale": result.get("checkpoint_may_be_stale", False),
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
         "model_config": model_config.to_dict(),
