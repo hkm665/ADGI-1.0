@@ -175,8 +175,8 @@ def train_rollout_arm(seed, schedule):
         if rollout_coverage["predicted_hops"] else 0.0
     )
     rollout_coverage["constant_termination_rate"] = (
-        rollout_coverage["constant_terminations"] / rollout_coverage["examples"]
-        if rollout_coverage["examples"] else 0.0
+        rollout_coverage["constant_terminations"] / rollout_coverage["predicted_hops"]
+        if rollout_coverage["predicted_hops"] else 0.0
     )
     model.eval()
     reader.eval()
