@@ -53,6 +53,26 @@ class LCSIMemoryRecordEncoderTests(unittest.TestCase):
         self.assertEqual(len(set(experiment.SEEDS)), 5)
         self.assertTrue(set(experiment.SEEDS).isdisjoint(old))
 
+    def test_candidate_row_permutation_gate_ignores_numeric_diagnostics(self):
+        checks = {
+            "canonical_address_scores_invariant": True,
+            "canonical_address_scores_max_abs_delta": 0.0,
+            "canonical_address_scores_atol": 1e-5,
+            "canonical_address_scores_rtol": 1e-6,
+            "predicted_keys_invariant": True,
+            "predicted_values_invariant": True,
+        }
+        required = (
+            "canonical_address_scores_invariant",
+            "predicted_keys_invariant",
+            "predicted_values_invariant",
+        )
+        self.assertTrue(experiment._all_true_boolean_gates(checks, required))
+        checks["predicted_keys_invariant"] = False
+        self.assertFalse(experiment._all_true_boolean_gates(checks, required))
+        checks["predicted_keys_invariant"] = 1
+        self.assertFalse(experiment._all_true_boolean_gates(checks, required))
+
     def test_canonical_score_comparison_tolerates_reduction_noise_not_real_changes(self):
         torch = experiment.torch
         keys = [(0, 0, 0), (0, 1, 0), (1, 0, 1)]
