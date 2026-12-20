@@ -294,8 +294,14 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         if hashlib.sha256(canonical).hexdigest() != evidence.get("test_split_sha256"):
             raise ValueError("test evaluation evidence source corpus digest mismatch")
     else:
-        if evidence.get("source_shard_manifest_sha256") != report.get("shard_manifest_sha256") or evidence.get("source_test_shard_sha256") != report.get("shard_sha256", {}).get("test"):
+        source_test_shard_sha256 = evidence.get("source_test_shard_sha256")
+        if (
+            evidence.get("source_shard_manifest_sha256") != report.get("shard_manifest_sha256")
+            or source_test_shard_sha256 != report.get("shard_sha256", {}).get("test")
+        ):
             raise ValueError("streaming test evaluation evidence source shard identity mismatch")
+        if source_test_shard_sha256 != data_info.get("sha256"):
+            raise ValueError("preserved streaming test data does not match the source test shard SHA-256")
     return {
         "valid": True,
         "verification_scope": "artifact-integrity-and-input-preservation",
