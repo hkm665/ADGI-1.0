@@ -252,6 +252,17 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             adapted["gram_storage_bytes"],
             8 * (5 * 5 + 4 * 4 + 5 * 4),
         )
+        self.assertAlmostEqual(adapted["kernel_mmd_diameter_upper"], np.sqrt(2.0))
+        self.assertLessEqual(
+            adapted["population_mmd_upper_capped"], np.sqrt(2.0)
+        )
+        self.assertLessEqual(
+            adapted["finite_parent_mmd_upper_capped"], np.sqrt(2.0)
+        )
+        self.assertLessEqual(
+            adapted["population_mmd_upper_capped"],
+            adapted["population_mmd_upper"],
+        )
 
     def test_feature_adapter_fails_closed_on_memory_and_feature_contracts(self):
         source = np.asarray([[0.0], [1.0], [2.0]])
