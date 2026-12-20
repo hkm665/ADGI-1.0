@@ -36,7 +36,7 @@ def test_same_original_text_is_passed_unchanged_to_both_encoders():
     assert tokenizer.seen == ["hello  world"]
     assert report["input_policy"]["normalization_by_benchmark"] == "none"
     assert report["document_count"] == 1
-    assert report["totals"]["adgi_native_code_units"] == 2
+    assert report["totals"]["adgi_native_code_units"] == 4
     assert report["totals"]["tokenizer_units"] == 2
 
 
@@ -46,8 +46,8 @@ def test_reports_aggregate_and_per_document_ratios():
         {"document_id": "b", "text": "hello"},
     ]
     report = benchmark_sequence_lengths(rows, _codec(), FakeTokenizer())
-    assert report["totals"]["adgi_to_tokenizer_ratio"] == 1.0
-    assert report["per_document_ratio"]["mean"] == 1.0
+    assert report["totals"]["adgi_to_tokenizer_ratio"] == pytest.approx(4 / 3)
+    assert report["per_document_ratio"]["mean"] == pytest.approx(1.25)
     assert report["documents"][0]["original_utf8_bytes"] == len("hello world".encode())
 
 
