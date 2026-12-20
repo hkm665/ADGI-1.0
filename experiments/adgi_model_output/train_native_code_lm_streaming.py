@@ -398,6 +398,8 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     best_model, best_info = load_native_code_checkpoint(output / "best.pt", codec, device=device)
     test = _evaluate(best_model, shard_root / "test.jsonl", codec, max_length=max_sequence_length, batch_size=batch_size, shuffle_buffer=0, seed=seed, device=device)
     last_checkpoint_path = output / "last_stream.pt"
+    if not last_checkpoint_path.is_file() and resume_from is not None:
+        last_checkpoint_path = Path(resume_from)
     last_checkpoint = torch.load(last_checkpoint_path, map_location="cpu", weights_only=False)
     best_checkpoint_path = output / "best.pt"
     artifact_manifest = {
