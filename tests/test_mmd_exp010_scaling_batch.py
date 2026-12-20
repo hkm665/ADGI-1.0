@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -40,6 +41,23 @@ class TestScalingBatchStatistics(unittest.TestCase):
             self.assertEqual(len((root / "rows.jsonl").read_text(encoding="utf-8").splitlines()), 24)
             self.assertEqual(json.loads((root / "summary.json").read_text())["batch_size"], 1)
             self.assertNotEqual((root / "provenance.json").read_text(encoding="utf-8"), "stale")
+
+    def test_failed_overwrite_preserves_previous_complete_artifact_triplet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "batch"
+            root.mkdir()
+            original = {
+                "rows.jsonl": "original rows\\n",
+                "summary.json": "original summary\\n",
+                "provenance.json": "original provenance\\n",
+            }
+            for name, value in original.items():
+                (root / name).write_text(value, encoding="utf-8")
+            with patch("experiments.causal_transportability.run_mmd_exp010_scaling_batch.draw_replicate", side_effect=RuntimeError("simulated interruption")):
+                with self.assertRaisesRegex(RuntimeError, "simulated interruption"):
+                    run_batch(0, batch_size=1, output_dir=root, overwrite=True)
+            self.assertEqual({name: (root / name).read_text(encoding="utf-8") for name in original}, original)
+            self.assertEqual(sorted(p.name for p in root.iterdir()), sorted(original))
 
     def test_batch_runner_rejects_untracked_output_entries_even_with_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
