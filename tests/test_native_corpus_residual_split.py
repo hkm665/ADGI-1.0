@@ -11,6 +11,16 @@ class NativeCorpusResidualSplitTests(unittest.TestCase):
         self.assertEqual(result["residual_documents"], {"train": 0.0, "validation": 0.0, "test": 0.0})
         self.assertTrue(result["all_splits_populated"])
 
+    def test_exactly_three_components_can_seed_all_partitions(self):
+        result = assign_components_residual_aware([
+            {"component_id": "large", "document_count": 80},
+            {"component_id": "medium", "document_count": 10},
+            {"component_id": "small", "document_count": 10},
+        ])
+        self.assertEqual(set(result["actual_documents"]), {"train", "validation", "test"})
+        self.assertTrue(all(value > 0 for value in result["actual_documents"].values()))
+        self.assertEqual(len(set(result["component_assignments"].values())), 3)
+
     def test_largest_first_residual_allocation_is_deterministic(self):
         components = [{"component_id": f"c-{i:03d}", "document_count": n}
                       for i, n in enumerate([50, 30, 20] + [1] * 100)]
