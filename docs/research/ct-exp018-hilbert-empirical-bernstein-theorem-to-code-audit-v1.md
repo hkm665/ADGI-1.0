@@ -1360,3 +1360,24 @@ The workflow now explicitly installs `threadpoolctl`, and the runner records `th
 Workflow commit: `c9af0802610c5a458958f6b12644356b17bcce8c`.
 Runner commit: `efd78527887d9171f4f34bcc91b65aae7e23ddeb`.
 Test commit: `3cb9b4ddfc86240b72063189b5af1f34638dd504` (the subsequent test-only metadata assertion is recorded in its own commit).
+
+
+## 54. Fixed-standard-normal factorization diagnostic (non-formal)
+
+A standalone diagnostic now separates the random-number stream from the covariance factorization path without modifying the frozen `draw_replicate` implementation. For each of the source, moderate-target, and severe-target covariance matrices it:
+1. generates one fixed standard-normal matrix (Z) from a recorded seed and fingerprints it;
+2. computes an explicit SVD factor (U\operatorname{diag}(\sqrt{s})) and a Cholesky factor;
+3. applies both factors to the same (Z), recording factor and sample fingerprints;
+4. independently calls NumPy's default `Generator.multivariate_normal` with the same seed and checks whether its result matches the manual SVD construction;
+5. records covariance reconstruction and SVD orthogonality residuals;
+6. computes source-versus-target empirical RBF MMD under each factorization path, to expose relative-coordinate effects;
+7. records NumPy build/runtime metadata and `threadpoolctl.threadpool_info()`.
+
+The diagnostic is explicitly marked `NON_FORMAL_FIXED_DRAW_FACTOR_DIAGNOSTIC`. Cholesky is a comparison path only. The diagnostic does not alter the official generator, preregistration, confidence method, candidate status, or fallback.
+
+New file: `experiments/causal_transportability/run_multivariate_normal_repro_diagnostic.py`.
+The engineering workflow compiles and runs it with n=512, saving `multivariate_normal_repro_diagnostic.json` in the engineering artifact. A focused test checks that NumPy's default sampler agrees with the manual SVD construction for the current environment, that fingerprints are emitted, and that source SVD and Cholesky factors are distinguished.
+
+The test and runner commits are recorded separately in the branch history; the workflow now installs `threadpoolctl` and executes this diagnostic before the existing engineering smoke. Results must be compared across fresh Actions artifacts before attributing the previous discrepancy to CPU dispatch, BLAS, or LAPACK. A one-host comparison is not sufficient to prove cross-host determinism.
+
+Formal 30,000-replicate coverage remains unrun and unauthorized. Candidate remains NOT ADOPTED; McDiarmid remains fallback. No merge, release, or deployment is performed.
