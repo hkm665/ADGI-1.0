@@ -177,14 +177,14 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         predicted = head.predict_codes(torch.zeros((1, 1, 8)))
         self.assertLessEqual(int(predicted.item()), RAW_UNICODE_BASE + 0x10FFFF)
 
-    def test_output_head_masks_invalid_middle_bytes_at_unicode_ceiling(self):
+    def test_output_head_keeps_maximum_unicode_scalar_trainable(self):
         head = FixedWidthCodeOutputHead(self.codes, d_model=8)
         hidden = torch.zeros((1, 1, 8), requires_grad=True)
         target = torch.tensor([[RAW_UNICODE_BASE + 0x10FFFF]])
         losses = head.loss(hidden, target)
         losses["loss"].backward()
         self.assertTrue(torch.isfinite(losses["loss"]))
-        self.assertEqual(float(head.unicode_mid_head.bias.grad[0xFF]), 0.0)
+        self.assertGreater(abs(float(head.unicode_mid_head.bias.grad[0xFF])), 0.0)
 
     def test_padding_is_ignored_and_invalid_targets_are_rejected(self):
         head = FixedWidthCodeOutputHead(self.codes, d_model=8)
