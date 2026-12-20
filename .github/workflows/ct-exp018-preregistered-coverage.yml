@@ -47,16 +47,27 @@ jobs:
       - name: Run five-replicate-per-cell engineering smoke
         run: |
           mkdir -p artifacts/ct_exp018
+          touch artifacts/ct_exp018/runner_interrupted.marker
+          set +e
           python -m experiments.causal_transportability.run_ct_exp018_coverage \
             --replicates 5 --seed 20261220 --subsample 512 \
             --summary artifacts/ct_exp018/summary.json \
             --rows artifacts/ct_exp018/rows.jsonl
+          runner_status=$?
+          set -e
+          if [ "$runner_status" -eq 0 ] || { [ -f artifacts/ct_exp018/summary.json ] && [ -f artifacts/ct_exp018/failures.json ]; }; then
+            rm -f artifacts/ct_exp018/runner_interrupted.marker
+          fi
+          exit "$runner_status"
       - name: Independently validate smoke artifact structure
         if: always()
         run: |
           if [ ! -f artifacts/ct_exp018/summary.json ]; then
-            echo 'No runner artifact exists; preserve the upstream failure and upload any diagnostics.'
-            exit 0
+            echo 'ERROR: runner summary is missing; this run is incomplete and cannot pass validation.'
+            if [ -f artifacts/ct_exp018/runner_interrupted.marker ]; then
+              echo 'Runner interruption sentinel is present; preserve it in the uploaded diagnostics.'
+            fi
+            exit 1
           fi
           if [ -f artifacts/ct_exp018/failures.json ]; then
             python -m experiments.causal_transportability.validate_ct_exp018_failure_artifacts --summary artifacts/ct_exp018/summary.json --partial-rows artifacts/ct_exp018/partial_rows.jsonl --failures artifacts/ct_exp018/failures.json --output artifacts/ct_exp018/validation.json
@@ -100,10 +111,18 @@ jobs:
           mkdir -p artifacts/ct_exp018
       - name: Run preregistered 5,000 replicates in each of six cells
         run: |
+          touch artifacts/ct_exp018/runner_interrupted.marker
+          set +e
           python -m experiments.causal_transportability.run_ct_exp018_coverage \
             --formal --replicates 5000 --seed 20261220 --subsample 512 \
             --summary artifacts/ct_exp018/summary.json \
             --rows artifacts/ct_exp018/rows.jsonl
+          runner_status=$?
+          set -e
+          if [ "$runner_status" -eq 0 ] || { [ -f artifacts/ct_exp018/summary.json ] && [ -f artifacts/ct_exp018/failures.json ]; }; then
+            rm -f artifacts/ct_exp018/runner_interrupted.marker
+          fi
+          exit "$runner_status"
       - name: Validate all 30,000 raw records
         if: always()
         run: |
