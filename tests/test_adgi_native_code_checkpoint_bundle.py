@@ -17,22 +17,28 @@ from adgi.native_code_checkpoint_bundle import (
 )
 
 
-def migration_manifest():
+def migration_manifest(checkpoint=None):
     value = {
         "schema": MIGRATION_SCHEMA,
         "parent_release_id": "parent-v1",
         "parent_codebook_digest": "a" * 64,
         "child_release_id": "child-v2",
-        "child_codebook_digest": "b" * 64,
         "source_checkpoint_sha256": "c" * 64,
         "source_model_state_sha256": "d" * 64,
-        "destination_model_state_sha256": "e" * 64,
         "source_optimizer_state_sha256": "f" * 64,
-        "destination_optimizer_state_sha256": "0" * 64,
         "model_migration": {"copied": 4},
         "optimizer_migration": {"migrated_parameters": 4},
         "optimizer_state_migrated": True,
     }
+    if checkpoint is not None:
+        digest = hashlib.sha256()
+        for name, tensor in sorted(checkpoint["model_state"].items()):
+            tensor = tensor.detach().cpu().contiguous().clone()
+            digest.update(name.encode("utf-8") + bytes([0]))
+            digest.update(str(tensor.dtype).encode("ascii") + bytes([0]))
+            digest.update(json.dumps(list(tensor.shape), separators=(",", ":")).encode() + bytes([0]))
+            digest.update(bytes(tensor.untyped_storage()))
+        value["destination_model_state_sha256"] = digest.hexdigest()
     value["manifest_payload_sha256"] = hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     ).hexdigest()
@@ -54,9 +60,10 @@ class NativeCheckpointBundleTests(unittest.TestCase):
         }
 
     def publish(self, root, checkpoint=None, expected_current=None, generation_id=None):
+        checkpoint = checkpoint if checkpoint is not None else self.checkpoint()
         return publish_checkpoint_bundle(
-            checkpoint or self.checkpoint(),
-            migration_manifest(),
+            checkpoint,
+            migration_manifest(checkpoint),
             root,
             expected_current=expected_current,
             generation_id=generation_id,
