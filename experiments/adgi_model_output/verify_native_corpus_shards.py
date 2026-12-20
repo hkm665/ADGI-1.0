@@ -145,7 +145,13 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     value = (provenance or {}).get(field)
                     if value is not None:
                         connect_identity(field, value, document_id)
-                candidates = db.execute("SELECT byte_offset, representative_id FROM content_keys WHERE digest = ? AND byte_length = ?", (digest_hex, byte_length)).fetchall()
+                # Stream the collision bucket from SQLite rather than fetching
+                # all candidates into RAM; exact bytes still decide whether to union.
+                candidates = db.execute(
+                    "SELECT byte_offset, representative_id FROM content_keys "
+                    "WHERE digest = ? AND byte_length = ? ORDER BY byte_offset",
+                    (digest_hex, byte_length),
+                )
                 matched = False
                 for offset, representative_id in candidates:
                     normalized.seek(0)
