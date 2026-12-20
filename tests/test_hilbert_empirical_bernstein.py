@@ -665,6 +665,20 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertLessEqual(diagnostics["lambda_min"], diagnostics["lambda_mean"])
         self.assertLessEqual(diagnostics["lambda_mean"], diagnostics["lambda_max"])
 
+        self.assertIn("raw_lambdas", result)
+        self.assertEqual(result["raw_lambdas"].shape, result["lambdas"].shape)
+        self.assertTrue(np.all(result["raw_lambdas"] >= result["lambdas"]))
+        self.assertAlmostEqual(
+            diagnostics["raw_lambda_to_cap_mean"],
+            float(np.mean(result["raw_lambdas"] / 0.5)),
+            places=12,
+        )
+        self.assertAlmostEqual(
+            diagnostics["raw_lambda_overshoot_fraction"],
+            float(np.mean(result["raw_lambdas"] > 0.5)),
+            places=12,
+        )
+
     def test_hilbert_eb_output_is_a_finite_probability_weighted_mean(self):
         gram = rbf_gram(np.array([[0.0], [0.5], [1.0], [1.5]]), bandwidth=1.0)
         result = hilbert_empirical_bernstein_from_gram(gram, 0.025)
