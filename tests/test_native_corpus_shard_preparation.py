@@ -30,6 +30,17 @@ def _hold_generation_lease_in_child(output_dir, ready, release, result_queue):
         result_queue.put((generation.name, (generation / "train.jsonl").is_file()))
 
 
+def _wait_for_generation_lock(output_dir, acquired):
+    with exclusive_generation_lock(output_dir):
+        acquired.set()
+
+
+def _crash_while_holding_generation_lock(output_dir, acquired):
+    with exclusive_generation_lock(output_dir):
+        acquired.set()
+        os._exit(17)
+
+
 class NativeCorpusShardPreparationTests(unittest.TestCase):
     def test_streaming_shards_are_deterministic_and_keep_duplicates_together(self):
         rows = [{"document_id": f"d{i}", "text": f"unique document content {i}"} for i in range(120)]
@@ -471,6 +482,27 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                 self.assertTrue(lock_path.is_file())
                 self.assertEqual(lock_path.stat().st_size, 1)
             self.assertEqual(lock_path.stat().st_size, 1)
+
+    def test_generation_lock_serializes_processes_and_recovers_after_crash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            acquired = multiprocessing.Event()
+            child = multiprocessing.Process(target=_wait_for_generation_lock, args=(root, acquired))
+            with exclusive_generation_lock(root):
+                child.start()
+                self.assertFalse(acquired.wait(0.3), "child acquired lock while parent still held it")
+            self.assertTrue(acquired.wait(5), "child did not acquire released lock")
+            child.join(5)
+            self.assertEqual(child.exitcode, 0)
+
+            crashed = multiprocessing.Event()
+            child = multiprocessing.Process(target=_crash_while_holding_generation_lock, args=(root, crashed))
+            child.start()
+            self.assertTrue(crashed.wait(5), "child never acquired lock before crash")
+            child.join(5)
+            self.assertEqual(child.exitcode, 17)
+            with exclusive_generation_lock(root):
+                self.assertTrue((root / ".publish.lock").is_file())
 
 
 if __name__ == "__main__":
