@@ -150,8 +150,9 @@ def run() -> dict[str, Any]:
             continue
         # New event identities are not in the training composition records.
         # Their component truth is resolved from independent atomic observations.
-        left = event("holdout-left", "performs", row["utterance"].split()[0])
-        right = event("holdout-right", "performs", row["utterance"].split()[4])
+        tokens = row["utterance"].split()
+        left = clause_event(tuple(tokens[:3]))
+        right = clause_event(tuple(tokens[4:]))
         # These atomic observations are held out from induction. The oracle is
         # kept separate and used only to score the predicted connective output.
         left_truth = bool(row["left_truth"])
