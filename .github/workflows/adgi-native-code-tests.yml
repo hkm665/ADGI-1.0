@@ -78,7 +78,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Run Windows generation lifecycle tests
-        run: python -m unittest discover -s tests -p "test_native_corpus_shard_preparation.py" -v
+        run: python -m unittest discover -s tests -p "test_generation_lifecycle_lock.py" -v
 
   native-code-model:
     runs-on: ubuntu-latest
