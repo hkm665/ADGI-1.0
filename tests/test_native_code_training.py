@@ -347,7 +347,7 @@ class NativeCodeTrainingTests(unittest.TestCase):
             resumed = torch.load(child_dir / "last.pt", map_location="cpu", weights_only=False)
             self.assertEqual(resumed["epoch"], 2)
             self.assertEqual(resumed["codebook_sha256"], child.digest)
-            self.assertEqual(resumed["training_config"]["activated_dictionary_codes"], [DICTIONARY_CODE_BASE + 403])
+            self.assertEqual(resumed["training_config"]["activation_request_dictionary_codes"], [DICTIONARY_CODE_BASE + 403])
             active_mask = resumed["model_state"]["objective.active_dictionary_mask"].tolist()
             dictionary_codes = resumed["model_state"]["objective.dictionary_codes"].tolist()
             self.assertTrue(active_mask[dictionary_codes.index(DICTIONARY_CODE_BASE + 403)])
