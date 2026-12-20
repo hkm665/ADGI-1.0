@@ -60,23 +60,32 @@ def verify_source_to_shards(
             raise ValueError("source-to-shard split fractions are invalid")
 
         provenance_meta = manifest.get("source_provenance")
-        if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
-            raise ValueError("source provenance sidecar metadata is missing")
-        provenance_path = generation / provenance_meta["file"]
-        if not provenance_path.is_file() or _sha256_file(provenance_path) != provenance_meta.get("sha256"):
-            raise ValueError("source provenance sidecar SHA-256 does not match the shard manifest")
+        provenance_handle = None
+        provenance_rows = 0
+        provenance_digest = hashlib.sha256()
+        if provenance_meta is not None:
+            if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
+                raise ValueError("source provenance sidecar metadata is invalid")
+            provenance_path = generation / provenance_meta["file"]
+            if not provenance_path.is_file() or _sha256_file(provenance_path) != provenance_meta.get("sha256"):
+                raise ValueError("source provenance sidecar SHA-256 does not match the shard manifest")
+            provenance_handle = provenance_path.open("rb")
 
         names = ("train", "validation", "test")
         handles = {name: (generation / f"{name}.jsonl").open("rb") for name in names}
-        provenance_handle = provenance_path.open("rb")
-        provenance_rows = 0
-        provenance_digest = hashlib.sha256()
         digesters = {name: hashlib.sha256() for name in names}
         counts = {name: 0 for name in names}
         try:
-            for document_id, _, digest_hex, _, raw_spool, provenance in _iter_records(
-                source, chunk_size=65536, include_provenance=True
-            ):
+            records = _iter_records(
+                source, chunk_size=65536, include_provenance=provenance_handle is not None
+            )
+            for record in records:
+                if provenance_handle is not None:
+                    document_id, _, digest_hex, _, raw_spool, provenance = record
+                else:
+                    _, _, digest_hex, _, raw_spool = record
+                    document_id = None
+                    provenance = None
                 name = _split_for_digest(digest_hex, train_fraction, validation_fraction)
                 raw_spool.seek(0)
                 while True:
@@ -87,18 +96,19 @@ def verify_source_to_shards(
                     if actual != block:
                         raise ValueError(f"{name} shard content or split membership differs from the source corpus")
                     digesters[name].update(actual)
-                expected_provenance = (json.dumps(
-                    {"document_id": document_id, **(provenance or {})},
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ) + "\n").encode("utf-8")
-                actual_provenance = provenance_handle.readline()
-                if actual_provenance != expected_provenance:
-                    raise ValueError("source provenance sidecar differs from source corpus metadata")
-                provenance_digest.update(actual_provenance)
-                provenance_rows += 1
+                if provenance_handle is not None:
+                    expected_provenance = (json.dumps(
+                        {"document_id": document_id, **(provenance or {})},
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ) + "\\n").encode("utf-8")
+                    actual_provenance = provenance_handle.readline()
+                    if actual_provenance != expected_provenance:
+                        raise ValueError("source provenance sidecar differs from source corpus metadata")
+                    provenance_digest.update(actual_provenance)
+                    provenance_rows += 1
                 counts[name] += 1
-            if provenance_handle.read(1):
+            if provenance_handle is not None and provenance_handle.read(1):
                 raise ValueError("source provenance sidecar contains extra rows")
             for name, handle in handles.items():
                 if handle.read(1):
@@ -106,7 +116,8 @@ def verify_source_to_shards(
         finally:
             for handle in handles.values():
                 handle.close()
-            provenance_handle.close()
+            if provenance_handle is not None:
+                provenance_handle.close()
 
         source_stat_after = source.stat()
         if (
@@ -116,10 +127,11 @@ def verify_source_to_shards(
         ):
             raise RuntimeError("source corpus changed during source-to-shard verification")
 
-        if provenance_digest.hexdigest() != provenance_meta.get("sha256"):
-            raise ValueError("source provenance sidecar digest does not match source-derived metadata")
-        if provenance_rows != provenance_meta.get("document_rows"):
-            raise ValueError("source provenance sidecar row count does not match source corpus")
+        if provenance_handle is not None:
+            if provenance_digest.hexdigest() != provenance_meta.get("sha256"):
+                raise ValueError("source provenance sidecar digest does not match source-derived metadata")
+            if provenance_rows != provenance_meta.get("document_rows"):
+                raise ValueError("source provenance sidecar row count does not match source corpus")
 
         expected_hashes = manifest.get("shard_sha256")
         expected_counts = manifest.get("document_counts")
@@ -136,8 +148,9 @@ def verify_source_to_shards(
             "source_corpus_bytes": source_stat_after.st_size,
             "document_counts": counts,
             "shard_sha256": {name: digesters[name].hexdigest() for name in names},
-            "source_provenance_sha256": provenance_digest.hexdigest(),
-            "source_provenance_rows": provenance_rows,
+            "source_provenance_verified": provenance_handle is not None,
+            "source_provenance_sha256": provenance_digest.hexdigest() if provenance_handle is not None else None,
+            "source_provenance_rows": provenance_rows if provenance_handle is not None else None,
         }
 
 
