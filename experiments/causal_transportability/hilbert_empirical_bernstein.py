@@ -231,19 +231,21 @@ def rbf_gram(x: np.ndarray, y: np.ndarray | None = None, *, bandwidth: float) ->
     a_norm = np.sum(a * a, axis=1)[:, None]
     b_norm = np.sum(b * b, axis=1)[None, :]
     cross = a @ b.T
-    distance_raw = a_norm + b_norm - 2.0 * cross
-    distance_sq = np.maximum(distance_raw, 0.0)
+    distance_sq = a_norm + b_norm - 2.0 * cross
+    np.maximum(distance_sq, 0.0, out=distance_sq)
 
     # The norm-expansion identity is fast but can catastrophically cancel when
     # coordinates have a large common offset and pairwise distances are small.
     # Recompute only numerically ill-conditioned pairs from direct differences.
-    scale = a_norm + b_norm + 2.0 * np.abs(cross)
-    cancellation_threshold = math.sqrt(np.finfo(float).eps) * scale
-    suspect_rows, suspect_cols = np.nonzero(distance_raw <= cancellation_threshold)
-    for row in np.unique(suspect_rows):
-        cols = suspect_cols[suspect_rows == row]
-        delta = b[cols] - a[row]
-        distance_sq[row, cols] = np.einsum("ij,ij->i", delta, delta)
+    # Process one row at a time: avoid a second full n-by-m scale matrix and
+    # avoid materializing an n-by-m-by-d coordinate-difference tensor.
+    sqrt_eps = math.sqrt(np.finfo(float).eps)
+    for row in range(len(a)):
+        scale_row = a_norm[row, 0] + b_norm[0] + 2.0 * np.abs(cross[row])
+        suspect_cols = np.flatnonzero(distance_sq[row] <= sqrt_eps * scale_row)
+        if suspect_cols.size:
+            delta = b[suspect_cols] - a[row]
+            distance_sq[row, suspect_cols] = np.einsum("ij,ij->i", delta, delta)
 
     gram = np.exp(-distance_sq / (2.0 * bandwidth * bandwidth))
     if y is None:
