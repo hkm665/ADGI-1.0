@@ -33,9 +33,10 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
         from experiments.adgi_model_output.train_native_code_lm import (
             build_examples,
             evaluate,
-            load_corpus,
         )
-        rows = load_corpus(data_path)
+        rows = [json.loads(line) for line in data_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if not rows or any(not isinstance(row, dict) or not isinstance(row.get("document_id"), str) or not isinstance(row.get("text"), str) for row in rows):
+            raise ValueError("preserved test data contains invalid records")
         examples = build_examples(rows, codec, max_input_length=max_length)
         actual = evaluate(model, examples, batch_size=batch_size, device=torch.device(device))
     elif report["schema"] == "adgi-native-code-lm-stream-report-v1":
