@@ -307,3 +307,20 @@ The streaming functions now state this contract explicitly: within each domain, 
 A new regression test checks exact repeatability for a fixed sequence and deliberately verifies that a nontrivial row permutation changes the residual sequence. This test prevents a future “permutation invariance” optimization from silently changing the theorem's predictable filtration.
 
 This is also a study-design requirement, not merely an API detail. Any ordering policy used in a statistical study must be specified before examining feature values and applied consistently. If a data pipeline sorts, groups, or filters observations based on observed covariates, outcomes, residuals, or kernel similarity before the predictable recursion, the theorem's predictability assumptions require a separate audit. The current CT-EXP-018 preregistered runner remains unchanged and still uses the frozen full-Gram path; the streaming prototype is not approved for formal inference.
+
+
+### Section 20 CI and artifact verification
+
+EXP-010 Run #52 (50617705377; tested code/test commit a2981fcc97e98387073131d57e42d8cf37fc4bd8) passed all 35 focused tests, including the new predictable-order test, the 30-replicate-per-cell exploratory pilot, the larger-cap numerical/runtime smoke, and both artifact uploads. The formal EXP-010 simulation was SKIPPED. Downloaded pilot Artifact 17362985873 has SHA-256 83d8217bc70cfdd6508561853f6538c4ca09e04f163a6394b56833d2f5ae3f0d; downloaded scaling Artifact 17362453438 has SHA-256 2f68fddabfc703044ffd2e4dd0a44e7841ec92c22ba2468e12fd6a0fc0d1c889. Both match GitHub's published artifact digests.
+
+The latest scaling artifact reports:
+
+| Per-domain cap | Full-Gram seconds | Streaming seconds | Streaming estimated bytes / full-Gram bytes | Center absolute difference | Upper absolute difference |
+|---:|---:|---:|---:|---:|---:|
+| 512 | 0.097760 | 0.089603 | 9.375% | \(1.80\times10^{-16}\) | \(1.67\times10^{-16}\) |
+| 1,024 | 0.290485 | 0.237540 | 4.6875% | \(1.67\times10^{-16}\) | \(2.22\times10^{-16}\) |
+| 2,048 | 0.820844 | 0.700544 | 2.34375% | \(1.47\times10^{-15}\) | \(1.50\times10^{-15}\) |
+
+The pilot artifact is explicitly labeled EXPLORATORY_NOT_FORMAL_COVERAGE_VALIDATION. It has 30 replicates per cell and lists its limitations, including that Monte Carlo coverage at this replicate count is not certification. Its observed 100% sample coverage in the reported cells is not a finite-sample guarantee and is not evidence to adopt the candidate.
+
+CT-EXP-018 Run #69 (50617700368; code/test commit 00cc5364b4a01fa5999815bfb365a3b9a2a64c01) passed compile, 5×6 engineering smoke, independent artifact validation, and upload; the formal 30,000-replicate study was SKIPPED. Its engineering smoke Artifact 17362249441 has GitHub digest 3c396d8f9ffa1ea770f0971ab9b64fd9675c77d5ada7d5f0788107efd43a8bcd. The documentation-only follow-up commit does not change the tested implementation or test suite.
