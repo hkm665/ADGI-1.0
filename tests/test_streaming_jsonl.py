@@ -20,7 +20,7 @@ class StreamingJsonlTests(unittest.TestCase):
         text = '人工智能🙂\nquote: " slash: \\\\ tab:\t'
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "records.jsonl"
-            path.write_text(json.dumps({"extra": {"x": [1, True, None]}, "text": text, "document_id": "doc-1"}) + "\n", encoding="utf-8")
+            path.write_text(json.dumps({"extra": {"x": [1, True, None], "large_ignored": "x" * 100000}, "text": text, "document_id": "doc-1"}) + "\n", encoding="utf-8")
             rows = iter_document_text_spools(path, chunk_size=256)
             doc_id, spool, count = next(rows)
             try:
