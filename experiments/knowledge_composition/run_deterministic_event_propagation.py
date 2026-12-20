@@ -166,7 +166,7 @@ class DerivedDAG:
         right = self.evaluate(right_key, as_of, memo)
         if left["status"] == "conflict" or right["status"] == "conflict":
             status, value = "conflict", None
-        elif left["status"] != "resolved" or right["status"] != "resolved":
+        elif left["status"] not in {"resolved", "derived"} or right["status"] not in {"resolved", "derived"}:
             status, value = "unknown", None
         else:
             status, value = "derived", (not left["value"]) or right["value"]
