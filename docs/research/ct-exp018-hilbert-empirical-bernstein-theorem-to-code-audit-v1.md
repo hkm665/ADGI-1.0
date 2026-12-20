@@ -426,3 +426,17 @@ A follow-up pass over the hardened validators found two remaining schema details
 Second, complete artifacts now reject negative population/empirical MMD values, negative MMD upper bounds, negative source/candidate confidence radii, and reversed source ATE interval endpoints before recomputing coverage and width statistics. All these checks operate on already type-checked finite numeric fields.
 
 New regression cases exercise a `runner_summary` failure carrying an invalid replicate position and a negative population-MMD value. Run #97 (`50621709290`) completed SUCCESS on commit `19c7738e33a90ba25bc0df3c90a9a6222ede6f96`; compile, focused tests, engineering smoke, independent artifact validation, and Artifact upload passed. Artifact `17364805543`, digest `sha256:74d14ea1a0f1b3863e6e9a0ad3a95490ebcaf9398344697563e337f94051d712`. Formal study remained SKIPPED.
+
+
+## 29. Independent audit of the two preregistered coverage families
+
+The multiple-comparison rule was checked against the actual preregistration rather than inferred from the final conjunctive gate. Section 3 defines two separate coverage families: candidate MMD coverage across the six frozen cells, and candidate target-ATE coverage across those same six cells. Each family independently uses one-sided exact Clopper–Pearson lower limits with per-cell \(\alpha=0.05/6\). The implementation's \(0.05/6\) allocation therefore matches the frozen protocol; changing it to \(0.05/12\) would silently amend the preregistration. The all-cell candidate decision is conjunctive across the two separately controlled families, but the protocol does not claim one joint 95% family-wise guarantee across all twelve cell-by-metric endpoints.
+
+For \(n=5,000\), independent numerical boundary checks give the following minimum success counts at the frozen \(\alpha=0.05/6\):
+
+| Coverage family | Nominal coverage | Monte Carlo acceptance floor | Minimum successes | Observed rate at boundary |
+|---|---:|---:|---:|---:|
+| Candidate MMD | 0.975 | 0.965 | 4,856 | 0.9712 |
+| Candidate target ATE | 0.950 | 0.940 | 4,740 | 0.9480 |
+
+At each boundary, the exact one-sided lower limit is at or above its floor; one fewer success falls below it. A regression test now checks these boundaries and requires the runner and independent artifact validator to return identical per-family coverage summaries. This protects the preregistered acceptance rule against accidental alpha pooling or threshold drift. It does not create empirical coverage evidence, and no formal simulation was run.
