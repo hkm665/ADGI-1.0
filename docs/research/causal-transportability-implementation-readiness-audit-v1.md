@@ -755,3 +755,8 @@ Run #61 (`50598331022`, commit `8c4dc6f620bacda0de1188fe21dfbb4277bd06be`) is SU
 ### Real GitHub artifact transport gate added
 
 Added push-only ten-artifact upload/download smoke validation using the same artifact naming template, current-attempt wildcard, and `merge-multiple: false` setting as the formal workflow. The downloaded root is checked for exactly ten correctly named directories and exactly three flat files per directory. The smoke path is push-only to prevent collisions with the ten real formal batch artifacts on `workflow_dispatch`. Runs #62 and #63 are pending. Until this real transport test passes, the artifact layout contract is not considered verified. Formal 1,000-replicate experiment remains unrun and readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Real artifact transport contract: verified
+
+Run #63 (`50599297509`, commit `01fb923d5c853c6323134fe02e754b71892b09a5`) completed SUCCESS. The run passed 33/33 deterministic tests, runtime benchmark, five-replicate pilot, all ten matrix upload jobs, and the download-contract job. Download logs report ten artifacts downloaded and the assertion `verified 10 isolated batch artifact directories`; expected names, exact directory set, and three flat files per directory were checked. This closes the real GitHub Actions artifact transport/layout gate. Formal ten-batch simulation and aggregator remain skipped on push; the 1,000-replicate formal experiment has not run. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
