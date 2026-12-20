@@ -302,7 +302,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         checkpoint = torch.load(resume_from, map_location=device, weights_only=False)
         if not isinstance(checkpoint, dict):
             raise ValueError("streaming checkpoint must contain a mapping")
-        required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "codebook_metadata", "codebook_sha256", "model_state", "optimizer_state", "scheduler_state", "torch_rng_state", "python_rng_state", "history", "best_checkpoint")
+        required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "codebook_metadata", "codebook_sha256", "model_state", "optimizer_state", "scheduler_state", "torch_rng_state", "python_rng_state", "history")
         missing = [key for key in required if key not in checkpoint]
         if missing:
             raise ValueError(f"streaming checkpoint is missing required fields: {', '.join(missing)}")
@@ -330,9 +330,14 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config), ("training_config", training_config)):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
         _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale)
-        best_checkpoint = checkpoint["best_checkpoint"]
-        _validate_best_checkpoint_file(best_checkpoint, model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
-        _atomic_save(best_checkpoint, output / "best.pt")
+        if "best_checkpoint" in checkpoint:
+            best_checkpoint = checkpoint["best_checkpoint"]
+            _validate_best_checkpoint_file(best_checkpoint, model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
+            _atomic_save(best_checkpoint, output / "best.pt")
+        else:
+            # Legacy v1 checkpoints rely on their separately saved best.pt artifact.
+            _validate_best_checkpoint_file(output / "best.pt", model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
+            best_checkpoint = torch.load(output / "best.pt", map_location=device, weights_only=False)
         _preflight_training_state(model, optimizer, scheduler, checkpoint)
         model.load_state_dict(checkpoint["model_state"], strict=True); optimizer.load_state_dict(checkpoint["optimizer_state"]); scheduler.load_state_dict(checkpoint["scheduler_state"])
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
