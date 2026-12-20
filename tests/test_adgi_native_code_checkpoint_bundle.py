@@ -353,7 +353,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "size_bytes": len(data),
             }
-            bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\\n")
+            bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\n")
             with self.assertRaisesRegex(ValueError, "unknown parameter ID"):
                 verify_checkpoint_bundle(temporary)
 
