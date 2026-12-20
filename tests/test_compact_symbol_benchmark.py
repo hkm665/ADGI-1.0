@@ -43,6 +43,10 @@ class CompactSymbolBenchmarkTests(unittest.TestCase):
         )
         self.assertTrue(report["all_round_trips_exact"])
         self.assertEqual(len(report["symbol_mapping"]), 3)
+        self.assertEqual(
+            report["symbol_codebook_metadata"]["codebook_sha256"],
+            report["codebook_sha256"],
+        )
 
     def test_heldout_benchmark_uses_disjoint_frequency_calibration(self):
         calibration = [
