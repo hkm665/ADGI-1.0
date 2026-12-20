@@ -401,3 +401,10 @@ The occurrence schema may also include an optional `language` tag (default
 `und`). Expression identity validation is language-aware: the same written
 surface in two languages is not incorrectly collapsed into one lexical entry.
 A stable ADGI code must still map to exactly one language/expression pair.
+
+
+An end-to-end synthetic smoke test now exercises the complete evaluator path:
+explicit document assignments, a two-sense expression, prototype construction,
+dot/cosine scoring, and comparison against the majority baseline. This test is
+a software-path check only; it is not a real-language benchmark and has not yet
+been executed in the repository runtime.
