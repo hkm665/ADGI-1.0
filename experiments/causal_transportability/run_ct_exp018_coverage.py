@@ -218,8 +218,11 @@ def main() -> None:
     args.rows.parent.mkdir(parents=True, exist_ok=True)
     partial_path = args.rows.with_name("partial_rows.jsonl")
     failures_path = args.rows.with_name("failures.json")
-    if partial_path.exists():
-        partial_path.unlink()
+    # Never allow a prior invocation's complete outputs to masquerade as
+    # artifacts from this invocation if the new run fails or is interrupted.
+    for stale_path in (args.summary, args.rows, partial_path, failures_path):
+        if stale_path.exists():
+            stale_path.unlink()
     progress = {}
 
     def checkpoint(cell, record):
