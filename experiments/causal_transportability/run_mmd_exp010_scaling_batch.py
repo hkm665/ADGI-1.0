@@ -76,6 +76,8 @@ def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1
                         "scenario": scenario, "ell": ell, "replicate": replicate,
                         "batch_index": batch_index, "cap_index": cap_index,
                         "n_source": len(xs), "n_target": len(xt),
+                        "source_n_treated": int(np.sum(treatment == 1)),
+                        "source_n_control": int(np.sum(treatment == 0)),
                         "mmd_n_source": ms, "mmd_n_target": mt,
                         "source_ate_truth": truth_s, "target_ate_truth": truth_t,
                         "source_ate_estimate": source_est, "source_ate_low": source_low,
