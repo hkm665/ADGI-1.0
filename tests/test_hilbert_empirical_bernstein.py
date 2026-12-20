@@ -68,6 +68,17 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertTrue(np.all(a["lambdas"] <= 0.8))
         self.assertGreater(a["radius"], 0)
 
+    def test_c2_variance_floor_controls_initial_predictable_lambda(self):
+        x = np.asarray([[1.0, 0.0], [0.0, 1.0], [0.6, 0.8], [-0.5, 0.5]])
+        gram = gram_from_features(x)
+        low = hilbert_empirical_bernstein_from_gram(gram, 0.025, c2=0.125)
+        base = hilbert_empirical_bernstein_from_gram(gram, 0.025, c2=0.25)
+        high = hilbert_empirical_bernstein_from_gram(gram, 0.025, c2=0.5)
+        self.assertAlmostEqual(low["raw_lambdas"][0] / base["raw_lambdas"][0], np.sqrt(2.0))
+        self.assertAlmostEqual(base["raw_lambdas"][0] / high["raw_lambdas"][0], np.sqrt(2.0))
+        self.assertTrue(np.all(np.isfinite([low["radius"], base["radius"], high["radius"]])))
+        self.assertTrue(low["raw_lambdas"][0] > base["raw_lambdas"][0] > high["raw_lambdas"][0])
+
     def test_zero_variance_and_single_observation_are_finite(self):
         gram = np.ones((1, 1))
         result = hilbert_empirical_bernstein_from_gram(gram, 0.025)
