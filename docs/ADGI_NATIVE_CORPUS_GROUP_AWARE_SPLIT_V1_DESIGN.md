@@ -327,3 +327,32 @@ The 1,000-document all-in-one-family control again returned `FAILED_CLOSED_EMPTY
 The v5 pipeline now has successful end-to-end synthetic runs through 100k documents, including independent reconstruction of every connected component and exact source-to-shard replay. For this benchmark's mostly paired identity graph (maximum component size 2), process RSS remained approximately 294–299 MB from 10k through 100k, while sampled SQLite storage scaled from about 7.8 MB to 77.5 MB.
 
 This does **not** establish scaling for large/transitive/high-degree identity components, a real user corpus, semantic near-duplicate detection, or production resource requirements. The benchmark RSS is a process-wide high-water mark, not a per-stage isolated peak; SQLite sampling occurs every 5 ms and may miss transient peaks. A real-corpus pilot remains mandatory before changing the default from v4 to v5. The v5 strategy remains opt-in.
+
+
+### 16. 100,000-document mixed-component skew gate and latest PR verification (2026-12-20)
+
+The next controlled scale run added a 100k corpus in which 5% of documents (5,000) belong to one connected component, while the remainder follow the deterministic mostly-paired synthetic pattern. This exercises a materially larger component without requiring the whole corpus to collapse into one partition.
+
+CI on branch `chatgpt/natural-language-fixed-code-main-20261220`, HEAD `57efa819951405e7593e09f673437d4802fbca10`:
+- Push run `50619563264`: at the time of this documentation update, the Linux native-code-model job had completed the ordinary 100k run and was executing the 5%-giant mixed-component run; do not treat the Push run as complete here.
+- Pull Request run `50619567468`: SUCCESS; native-code-model and Windows generation-lock jobs both SUCCESS.
+- PR artifact `17363152992`, declared SHA-256 `f18624026aa3a4bc0f80975a8c640a1b79f5bd9ec411a3e0e93eae85bec306ba`; downloaded ZIP SHA-256 independently recomputed and matched.
+- The PR run passed 10k, 50k, 100k, 100k mixed-component skew, all-in-one giant fail-closed control, near-duplicate audit, provenance leakage audit, chunk-fed JSONL/long-document, Unicode normalization, exact identity, bounded-memory shard iterator, streaming trainer/resume, strict checkpoint, independent report verification, symbol codec/corpus, sequence-length baseline, and joint-objective checks.
+
+Verified reports from the downloaded PR artifact:
+
+| Metric | 100k mostly-paired | 100k with 5% giant component |
+|---|---:|---:|
+| Source bytes | 17,700,000 | 17,690,000 |
+| Connected components | 50,000 | 47,501 |
+| Largest component | 2 docs | 5,000 docs (5%) |
+| Preparation | 44.504 s | 44.702 s |
+| Independent replay | 43.892 s | 43.955 s |
+| Process RSS high-water | 298,672,128 bytes | 298,856,448 bytes |
+| Sampled peak SQLite files | 77,497,856 bytes | 77,070,336 bytes |
+| Train / validation / test docs | 80,032 / 9,930 / 10,038 | 81,048 / 9,398 / 9,554 |
+| Independent replay | VALIDATED (50,000 components) | VALIDATED (47,501 components) |
+
+The 5,000-document connected component remained intact and was assigned wholly to one partition; the pipeline did not break it apart to improve partition ratios. The 1,000-document all-in-one-component control separately returned `FAILED_CLOSED_EMPTY_PARTITION`, confirming fail-closed behavior when the component structure makes all partitions impossible to populate.
+
+The observed 100k mixed-component run shows that this specific 5%-giant synthetic distribution can be prepared and independently replayed without a measurable increase in process RSS relative to the mostly-paired run on this CI runner. This is not a general guarantee for arbitrary graph topology or component count, and timing is runner-dependent. RSS remains a process-wide high-water mark; SQLite size is sampled every 5 ms. All inputs are synthetic. Real-corpus pilot, semantic near-duplicate evaluation, and production resource characterization remain outstanding; v5 remains opt-in and v4 remains the default.
