@@ -704,6 +704,11 @@ def train(
         "split_example_counts": {name: len(rows) for name, rows in examples.items()},
         "corpus_sha256": corpus_digest,
         "artifact_manifest": artifact_manifest,
+        "test_evaluated_checkpoint": {
+            "file": best_checkpoint_path.name,
+            "sha256": hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(),
+            "epoch": best["best_epoch"],
+        },
         "best_epoch": best["best_epoch"],
         "best_validation": best["best_validation"],
         "test": test_metrics,
