@@ -88,13 +88,22 @@ def _resolve_identity(db, identity_file, normalized_spool, digest_hex: str,
     return split, True
 
 
-def _iter_records(path: Path, *, chunk_size: int):
-    for record in iter_document_text_spools(path, chunk_size=chunk_size, include_raw=True):
-        document_id, text_spool, scalar_count, raw_spool = record
+def _iter_records(path: Path, *, chunk_size: int, include_provenance: bool = False):
+    for record in iter_document_text_spools(
+        path, chunk_size=chunk_size, include_raw=True, include_metadata=include_provenance
+    ):
+        if include_provenance:
+            document_id, text_spool, scalar_count, raw_spool, provenance = record
+        else:
+            document_id, text_spool, scalar_count, raw_spool = record
+            provenance = None
         try:
             normalized, digest_hex, byte_length = normalized_identity_spool(text_spool)
             try:
-                yield document_id, normalized, digest_hex, byte_length, raw_spool
+                if include_provenance:
+                    yield document_id, normalized, digest_hex, byte_length, raw_spool, provenance
+                else:
+                    yield document_id, normalized, digest_hex, byte_length, raw_spool
             finally:
                 normalized.close()
         finally:
@@ -172,21 +181,34 @@ def prepare_shards(
             handles = {name: temp_paths[name].open("wb") for name in counts}
             try:
                 # Pass 2: recompute identities and emit original source bytes unchanged.
-                for document_id, normalized, digest_hex, byte_length, raw_spool in _iter_records(
-                    source, chunk_size=json_chunk_size
-                ):
-                    name, inserted = _resolve_identity(
-                        db, identity_file, normalized, digest_hex, byte_length,
-                        train_fraction, validation_fraction, insert=False,
-                    )
-                    raw_spool.seek(0)
-                    while True:
-                        block = raw_spool.read(65536)
-                        if not block:
-                            break
-                        handles[name].write(block)
-                        digesters[name].update(block)
-                    counts[name] += 1
+                provenance_path = staging_dir / "source_provenance.jsonl"
+                provenance_hasher = hashlib.sha256()
+                provenance_rows = 0
+                provenance_identity_rows = 0
+                with provenance_path.open("wb") as provenance_handle:
+                    for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in _iter_records(
+                        source, chunk_size=json_chunk_size, include_provenance=True
+                    ):
+                        name, inserted = _resolve_identity(
+                            db, identity_file, normalized, digest_hex, byte_length,
+                            train_fraction, validation_fraction, insert=False,
+                        )
+                        raw_spool.seek(0)
+                        while True:
+                            block = raw_spool.read(65536)
+                            if not block:
+                                break
+                            handles[name].write(block)
+                            digesters[name].update(block)
+                        provenance_row = {"document_id": document_id, **(provenance or {})}
+                        provenance_bytes = (json.dumps(provenance_row, ensure_ascii=False, separators=(",", ":")) + "\\n").encode("utf-8")
+                        provenance_handle.write(provenance_bytes)
+                        provenance_hasher.update(provenance_bytes)
+                        provenance_rows += 1
+                        provenance_identity_rows += int(bool(provenance))
+                        counts[name] += 1
+                    provenance_handle.flush()
+                    os.fsync(provenance_handle.fileno())
             finally:
                 for handle in handles.values():
                     handle.close()
@@ -208,6 +230,13 @@ def prepare_shards(
             "unique_normalized_content_groups": unique_count,
             "document_counts": counts,
             "shard_sha256": {name: digesters[name].hexdigest() for name in counts},
+            "source_provenance": {
+                "file": "source_provenance.jsonl",
+                "sha256": provenance_hasher.hexdigest(),
+                "document_rows": provenance_rows,
+                "rows_with_identity": provenance_identity_rows,
+                "identity_fields": ["source_document_id", "document_family_id", "canonical_url"],
+            },
             "split": {
                 "method": "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000",
                 "train_fraction": train_fraction,
