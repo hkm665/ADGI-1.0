@@ -53,10 +53,31 @@ jobs:
         env:
           OPENBLAS_CORETYPE: Haswell
         run: python -m experiments.causal_transportability.run_multivariate_normal_repro_diagnostic --seed 20261220 --n 512 --bandwidth 1.0 --output artifacts/ct_exp018/multivariate_normal_repro_diagnostic_haswell.json
-      - name: Run fixed-draw diagnostic with forced OpenBLAS SkylakeX dispatch
-        env:
-          OPENBLAS_CORETYPE: SkylakeX
-        run: python -m experiments.causal_transportability.run_multivariate_normal_repro_diagnostic --seed 20261220 --n 512 --bandwidth 1.0 --output artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json
+      - name: Run fixed-draw diagnostic with forced OpenBLAS SkylakeX dispatch when host ISA is supported
+        shell: bash
+        run: |
+          mkdir -p artifacts/ct_exp018
+          required_flags=(avx512f avx512cd avx512bw avx512dq avx512vl)
+          cpu_flags="$(grep -m1 '^flags' /proc/cpuinfo | cut -d: -f2-)"
+          missing=()
+          for flag in "${required_flags[@]}"; do
+            if ! grep -qw "$flag" <<< "$cpu_flags"; then
+              missing+=("$flag")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf '{"status":"SKIPPED_UNSUPPORTED_HOST_ISA","requested_coretype":"SkylakeX","missing_cpu_flags":[' > artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json
+            first=1
+            for flag in "${missing[@]}"; do
+              if [ "$first" -eq 0 ]; then printf ',' >> artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json; fi
+              printf '"%s"' "$flag" >> artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json
+              first=0
+            done
+            printf ']}\n' >> artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json
+            echo "SkylakeX dispatch not attempted: host lacks required AVX-512 flags: ${missing[*]}"
+            exit 0
+          fi
+          OPENBLAS_CORETYPE=SkylakeX python -m experiments.causal_transportability.run_multivariate_normal_repro_diagnostic --seed 20261220 --n 512 --bandwidth 1.0 --output artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json
       - name: Run full-parent finite-population MMD resource smoke
         run: python -m experiments.causal_transportability.run_finite_parent_mmd_smoke --seed 20261220 --subsample 512 --output artifacts/ct_exp018/finite_parent_mmd_smoke.json
       - name: Run five-replicate-per-cell engineering smoke
