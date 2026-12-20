@@ -65,6 +65,13 @@ def event(subject: str, action: str, object_: str, domain: str = "event_occurren
     return {"domain": domain, "subject": subject, "action": action, "object": object_}
 
 
+def event_proposition(parsed_event: dict[str, Any], observation_window: str) -> dict[str, Any]:
+    # The same event type can occur in different time windows; provenance and
+    # temporal scope are part of proposition identity, not of clause syntax.
+    return {"domain": "event_occurrence", "window": observation_window,
+            "event": parsed_event}
+
+
 def composition(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
     return {"domain": "composition_observation", "marker": MARKER,
             "left": key(left), "right": key(right)}
@@ -100,8 +107,8 @@ def run() -> dict[str, Any]:
     for i, (lv, rv) in enumerate(truth_pairs):
         left_clause = clause_tokens[i]
         right_clause = clause_tokens[7-i]
-        left = clause_event(left_clause)
-        right = clause_event(right_clause)
+        left = event_proposition(clause_event(left_clause), "training-window")
+        right = event_proposition(clause_event(right_clause), "training-window")
         result = composition(left, right)
         obs.append(observation(left, lv, f"sensor-left-{i}"))
         obs.append(observation(right, rv, f"sensor-right-{i}"))
@@ -151,8 +158,8 @@ def run() -> dict[str, Any]:
         # New event identities are not in the training composition records.
         # Their component truth is resolved from independent atomic observations.
         tokens = row["utterance"].split()
-        left = clause_event(tuple(tokens[:3]))
-        right = clause_event(tuple(tokens[4:]))
+        left = event_proposition(clause_event(tuple(tokens[:3])), "holdout-window")
+        right = event_proposition(clause_event(tuple(tokens[4:])), "holdout-window")
         # These atomic observations are held out from induction. The oracle is
         # kept separate and used only to score the predicted connective output.
         left_truth = bool(row["left_truth"])
