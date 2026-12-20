@@ -2,10 +2,11 @@
 
 ## Status
 
-Design note only. The current `prepare_native_corpus_shards.py` still calls
-`json.loads(line)` and materializes one complete source record. This document
-defines the next implementation boundary; it does not claim that source
-preparation is already streaming.
+Implementation status: the source reader, disk-backed normalized identity index,
+raw-record preservation, and two-pass shard writer are implemented on the PR
+branch. The active shard generation is now published through an atomic
+`CURRENT` pointer. This remains subject to CI and failure-injection validation;
+it is not yet a production release.
 
 ## Existing contract that must not regress
 
@@ -176,3 +177,29 @@ This is an isolated primitive, not yet integrated into
 Do not claim the source-to-shard pipeline is fully streaming until both passes
 use `iter_document_text_spools(include_raw=True)`, this index, and raw-record
 spools, with publication rollback semantics tested.
+
+## 2026-12-20 immutable generation publication
+
+Shard output is written under `generations/.staging-*`. Each train/validation/test
+file and its manifest are completed and fsynced before the staging directory
+is renamed to an immutable `generation-*` directory. Only then is a small
+`CURRENT` file written, fsynced, and atomically replaced. Readers resolve
+`CURRENT` once and then read only that immutable directory, so a concurrent
+generation switch cannot mix files from two generations.
+
+The former top-level `train.jsonl`, `validation.jsonl`, `test.jsonl`, and
+`manifest.json` paths remain compatibility mirrors. They are explicitly
+non-authoritative and may be stale or mixed if a process crashes while updating
+them; canonical readers must use `CURRENT`. Old generation directories are
+retained so readers already holding a generation path are not invalidated.
+Garbage collection is intentionally deferred until reader leases or an
+equivalent safe-retention policy exists.
+
+Failure before the `CURRENT` replacement leaves the prior generation active.
+A crash after pointer replacement but during legacy mirror refresh still leaves
+the canonical generation complete and readable. Files and relevant directories
+are fsynced where the platform supports directory fsync.
+
+Acceptance still requires the PR CI suite and tests proving malformed input
+does not replace the active generation, unsafe pointers are rejected, and the
+trainer reads the generation selected by `CURRENT`.
