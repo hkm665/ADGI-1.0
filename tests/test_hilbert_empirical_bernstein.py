@@ -100,6 +100,7 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             (base + 1e-10 * rng.normal(size=base.shape), 1e3),
             (base, 1e-3),
         )
+        diagnostics = []
         for features, bandwidth in cases:
             gram = rbf_gram(features, bandwidth=bandwidth)
             result = hilbert_empirical_bernstein_mmd(gram, gram, gram, 0.025)
@@ -111,7 +112,8 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             self.assertGreaterEqual(result["source"]["min_raw_mean_norm_sq"], -1e-9)
             self.assertGreaterEqual(result["target"]["min_raw_mean_norm_sq"], -1e-9)
             self.assertLessEqual(result["source"]["mean_norm_clip_count"] / result["source"]["n"], 0.25)
-            self.assertLessEqual(result["target"]["mean_norm_clip_count"] / result["target"]["n"], 0.25)
+            self.assertEqual(result["source"]["mean_norm_clip_count"], 0)
+            self.assertEqual(result["target"]["mean_norm_clip_count"], 0)
             self.assertLessEqual(result["source"]["residual_clip_count"] / result["source"]["n"], 0.25)
             self.assertLessEqual(result["target"]["residual_clip_count"] / result["target"]["n"], 0.25)
             self.assertGreaterEqual(result["weighted_center_squared_raw"], -1e-8)
@@ -119,6 +121,15 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             self.assertAlmostEqual(result["weighted_empirical_mmd"], 0.0, places=10)
             self.assertLessEqual(result["source_residual_clip_count"], result["source"]["n"])
             self.assertLessEqual(result["target_residual_clip_count"], result["target"]["n"])
+            diagnostics.append({
+                "bandwidth": bandwidth,
+                "source_residual_clip_count": result["source_residual_clip_count"],
+                "source_min_raw_residual_sq": result["source"]["min_raw_residual_sq"],
+                "source_mean_norm_clip_count": result["source"]["mean_norm_clip_count"],
+                "weighted_center_squared_raw": result["weighted_center_squared_raw"],
+                "weighted_center_clipped": result["weighted_center_clipped"],
+            })
+        print("RBF_GRAM_STRESS_DIAGNOSTICS=" + repr(diagnostics))
 
     def test_zero_covariate_mmd_does_not_certify_effect_invariance(self):
         x = np.random.default_rng(23).normal(size=(20, 3))
