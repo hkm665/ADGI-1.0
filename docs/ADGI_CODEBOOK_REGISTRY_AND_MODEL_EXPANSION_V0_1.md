@@ -781,7 +781,8 @@ in-memory operation:
   destination optimizer.
 - The returned `adgi-native-code-training-migration-v1` manifest records the
   parent/child release IDs and codebook digests, source/destination model
-  state SHA-256 digests, and both migration reports.
+  and optimizer-state SHA-256 digests, a canonical manifest-payload SHA-256,
+  and both migration reports.
 
 This transaction is deliberately an in-memory transaction, not a filesystem
 transaction. The caller must atomically persist the returned model, optimizer,
