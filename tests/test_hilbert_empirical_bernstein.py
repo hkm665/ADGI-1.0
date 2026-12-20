@@ -180,6 +180,54 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
 
 
 
+
+    def test_rbf_kernel_is_translation_invariant_under_large_common_offsets(self):
+        x = np.array([
+            [0.0, 0.0],
+            [0.25, 0.0],
+            [0.5, 0.0],
+            [1.0, 0.0],
+        ])
+        y = np.array([
+            [0.125, 0.0],
+            [0.75, 0.0],
+            [1.25, 0.0],
+        ])
+        offset = np.array([1e8, -1e8])
+        bandwidth = 0.2
+        expected_xx = rbf_gram(x, bandwidth=bandwidth)
+        shifted_xx = rbf_gram(x + offset, bandwidth=bandwidth)
+        expected_yy = rbf_gram(y, bandwidth=bandwidth)
+        shifted_yy = rbf_gram(y + offset, bandwidth=bandwidth)
+        expected_xy = rbf_gram(x, y, bandwidth=bandwidth)
+        shifted_xy = rbf_gram(x + offset, y + offset, bandwidth=bandwidth)
+        self.assertTrue(np.allclose(shifted_xx, expected_xx, rtol=1e-12, atol=1e-12))
+        self.assertTrue(np.allclose(shifted_yy, expected_yy, rtol=1e-12, atol=1e-12))
+        self.assertTrue(np.allclose(shifted_xy, expected_xy, rtol=1e-12, atol=1e-12))
+
+    def test_streaming_matches_full_gram_with_large_common_offset(self):
+        rng = np.random.default_rng(20261228)
+        source = rng.normal(size=(40, 6))
+        target = rng.normal(loc=0.2, size=(35, 6))
+        offset = np.array([1e8, -1e8, 1e8, -1e8, 1e8, -1e8])
+        source_shifted = source + offset
+        target_shifted = target + offset
+        bandwidth = 0.75
+        reference = hilbert_empirical_bernstein_mmd(
+            rbf_gram(source_shifted, bandwidth=bandwidth),
+            rbf_gram(target_shifted, bandwidth=bandwidth),
+            rbf_gram(source_shifted, target_shifted, bandwidth=bandwidth),
+            0.025,
+        )
+        streamed = hilbert_empirical_bernstein_mmd_streaming(
+            source_shifted, target_shifted, 0.025,
+            bandwidth=bandwidth, block_size=7,
+        )
+        self.assertAlmostEqual(
+            streamed["weighted_empirical_mmd"], reference["weighted_empirical_mmd"], places=10
+        )
+        self.assertAlmostEqual(streamed["mmd_upper"], reference["mmd_upper"], places=10)
+
     def test_streaming_matches_full_gram_across_seeds_and_conditioning(self):
         for seed in (20261225, 20261226, 20261227):
             rng = np.random.default_rng(seed)
