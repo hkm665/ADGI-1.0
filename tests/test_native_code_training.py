@@ -154,6 +154,8 @@ class NativeCodeTrainingTests(unittest.TestCase):
             )
             self.assertEqual(len(resumed["history"]), 2)
             self.assertEqual(resumed["history"][-1]["epoch"], 2)
+            self.assertAlmostEqual(resumed["history"][0]["learning_rate_used"], 1e-3)
+            self.assertIn("learning_rate_used", resumed["history"][-1])
 
     def test_epoch_boundary_resume_matches_uninterrupted_training(self):
         common = dict(
