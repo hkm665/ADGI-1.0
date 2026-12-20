@@ -6,6 +6,7 @@ a corpus-sized example list or a mid-epoch shuffle-buffer snapshot.
 """
 from __future__ import annotations
 import argparse
+from collections.abc import Mapping
 import copy
 import hashlib
 import json
