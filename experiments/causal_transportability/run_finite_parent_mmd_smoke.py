@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import resource
 import time
 from pathlib import Path
@@ -26,6 +27,22 @@ from experiments.causal_transportability.run_mmd_exp010 import (
     draw_replicate,
     gaussian_rbf_mmd,
 )
+
+
+def _eb_radius_components(result: dict, bound: float, alpha: float, cap: float) -> dict:
+    lambdas = [float(value) for value in result["lambdas"]]
+    residuals = [float(value) for value in result["residual_sq"]]
+    total_lambda = sum(lambdas)
+    psi_residual_sum = sum(
+        (-math.log1p(-lam) - lam) * residual
+        for lam, residual in zip(lambdas, residuals)
+    )
+    return {
+        "raw_lambda_first": float(result["raw_lambdas"][0]),
+        "cap_hit_fraction": sum(lam >= cap - 1e-12 for lam in lambdas) / len(lambdas),
+        "residual_radius_component": psi_residual_sum / (4.0 * bound * total_lambda),
+        "log_radius_component": 4.0 * bound * math.log(2.0 / alpha) / total_lambda,
+    }
 
 
 def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
@@ -138,6 +155,18 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
             elapsed = time.perf_counter() - started
             full_parent = result["full_parent_empirical_mmd_alternative"]
             inner = result["inner"]
+            parent_source_parts = _eb_radius_components(
+                full_parent["source"], 1.0, ALPHA_MMD / 2.0, 0.5
+            )
+            parent_target_parts = _eb_radius_components(
+                full_parent["target"], 1.0, ALPHA_MMD / 2.0, 0.5
+            )
+            inner_source_parts = _eb_radius_components(
+                inner["source"]["martingale_result"], 2.0, ALPHA_MMD / 2.0, 0.5
+            )
+            inner_target_parts = _eb_radius_components(
+                inner["target"]["martingale_result"], 2.0, ALPHA_MMD / 2.0, 0.5
+            )
             records.append(
                 {
                     "scenario": scenario,
@@ -155,8 +184,14 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                     "gram_storage_mib": result["gram_storage_mib"],
                     "source_inner_radius": inner["source"]["martingale_radius"],
                     "target_inner_radius": inner["target"]["martingale_radius"],
-                    "source_inner_raw_lambda_first": float(inner["source"]["martingale_result"]["raw_lambdas"][0]),
-                    "target_inner_raw_lambda_first": float(inner["target"]["martingale_result"]["raw_lambdas"][0]),
+                    "source_inner_raw_lambda_first": inner_source_parts["raw_lambda_first"],
+                    "target_inner_raw_lambda_first": inner_target_parts["raw_lambda_first"],
+                    "source_inner_cap_hit_fraction": inner_source_parts["cap_hit_fraction"],
+                    "target_inner_cap_hit_fraction": inner_target_parts["cap_hit_fraction"],
+                    "source_inner_residual_radius_component": inner_source_parts["residual_radius_component"],
+                    "target_inner_residual_radius_component": inner_target_parts["residual_radius_component"],
+                    "source_inner_log_radius_component": inner_source_parts["log_radius_component"],
+                    "target_inner_log_radius_component": inner_target_parts["log_radius_component"],
                     "source_outer_hilbert_eb_radius": result["source_outer_hilbert_eb_radius"],
                     "target_outer_hilbert_eb_radius": result["target_outer_hilbert_eb_radius"],
                     "source_outer_exact_center_shift": result["source_outer_exact_weighted_center_shift"],
@@ -166,6 +201,14 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                     "full_parent_population_mmd_upper": full_parent["population_mmd_upper"],
                     "full_parent_source_eb_radius": full_parent["source_hilbert_eb_radius"],
                     "full_parent_target_eb_radius": full_parent["target_hilbert_eb_radius"],
+                    "full_parent_source_raw_lambda_first": parent_source_parts["raw_lambda_first"],
+                    "full_parent_target_raw_lambda_first": parent_target_parts["raw_lambda_first"],
+                    "full_parent_source_cap_hit_fraction": parent_source_parts["cap_hit_fraction"],
+                    "full_parent_target_cap_hit_fraction": parent_target_parts["cap_hit_fraction"],
+                    "full_parent_source_residual_radius_component": parent_source_parts["residual_radius_component"],
+                    "full_parent_target_residual_radius_component": parent_target_parts["residual_radius_component"],
+                    "full_parent_source_log_radius_component": parent_source_parts["log_radius_component"],
+                    "full_parent_target_log_radius_component": parent_target_parts["log_radius_component"],
                     "full_parent_source_center_shift": full_parent["source_exact_weighted_center_shift"],
                     "full_parent_target_center_shift": full_parent["target_exact_weighted_center_shift"],
                     "population_mmd_truth": truth,
