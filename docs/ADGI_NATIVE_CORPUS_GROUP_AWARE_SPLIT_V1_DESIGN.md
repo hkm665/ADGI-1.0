@@ -112,3 +112,14 @@ Implementation is complete only when:
 - manifest and documentation clearly distinguish group-aware v5 from legacy v4.
 
 No tokenizer fitting, model training, or validation/test leakage policy is changed by this split-format work. Validation and test partitions remain held out from any BPE/tokenizer fitting.
+
+
+## 9. Implementation progress (2026-12-20)
+
+The first reusable implementation primitive is now present:
+
+- `adgi/native_corpus_grouping.py` provides a SQLite-backed disjoint-set structure with path compression, union-by-size, namespaced provenance identity keys, and deterministic component fingerprints over UTF-8-sorted document IDs.
+- `tests/test_native_corpus_grouping.py` covers transitive family/URL bridges, namespace isolation, multi-key bridges, insertion-order-independent fingerprints, empty/oversized identity rejection, and unsupported namespaces.
+- Follow-up hardening ensures parent chains are flattened before per-component digest queries, avoiding a full-corpus scan for every component once the caller has performed the one-time compression pass.
+
+This is an implementation foundation only. The existing shard preparer and independent verifier still use the v4 content-hash split and have not yet been switched to v5. No v5 manifest is emitted, and no group-aware source-to-shard replay is claimed. CI status for this primitive is pending; no local test run is claimed.
