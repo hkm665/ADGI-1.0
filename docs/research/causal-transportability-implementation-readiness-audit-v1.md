@@ -460,3 +460,8 @@ The same cloud workflow fetched the historical EXP-002 branch at commit `b9afb1a
 - **Bootstrap implementation correction:** the first run 50542040960 is invalidated for bootstrap coverage because duplicate copies of a resampled source unit could cross training/held-out folds. Corrected code groups copies by original row ID; first artifact retained for audit only.
 
 Remaining gaps include learned density-ratio uncertainty, confounding, higher-dimensional and non-Beta shifts, alternative robust variance estimators, larger Monte Carlo precision, and empirical external validation. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This experiment is synthetic and not a production certification.
+
+
+## CT-EXP-006 experiment status (2026-12-20)
+
+A new isolated branch, `chatgpt/causal-transportability-exp006-20261220`, contains the frozen learned-density-ratio experiment protocol, runner, focused tests and a branch-scoped GitHub Actions workflow. The design includes a correctly specified Beta log-ratio classifier, a deliberately misspecified linear classifier, in-sample/cross-fitted variants, full-pipeline bootstrap refitting and duplicate-bootstrap-unit fold isolation. The cloud workflow has been created; **this audit does not yet record a successful final run or any CT-EXP-006 scientific findings**. Implementation readiness therefore remains **NOT READY FOR IMPLEMENTATION FREEZE**. Oracle-ratio limitations in CT-EXP-005 are not considered closed until the exact runner revision completes and its artifact/provenance are verified.
