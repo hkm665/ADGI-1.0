@@ -443,7 +443,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             source = root / "corpus.jsonl"
             output = root / "out"
             rows = [{"document_id": f"old-{i}", "text": f"old retention text {i}"} for i in range(120)]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             old = prepare_shards(source, output)
             old_dir = output / "generations" / old["generation_id"]
 
@@ -454,7 +454,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             os.utime(old_dir, ns=(future_ns, future_ns))
 
             rows = [{"document_id": f"new-{i}", "text": f"new retention text {i}"} for i in range(120)]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             new = prepare_shards(source, output)
 
             result = collect_old_generations(output, keep_last=1)
