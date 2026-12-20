@@ -12,15 +12,15 @@ from adgi.generation_lifecycle import collect_old_generations
 def _make_generations(root: Path):
     generations = root / "generations"
     generations.mkdir(parents=True)
-    old = generations / "generation-old"
-    current = generations / "generation-current"
+    old = generations / ("generation-" + "a" * 32)
+    current = generations / ("generation-" + "b" * 32)
     old.mkdir()
     current.mkdir()
     (old / ".published").write_text("old", encoding="utf-8")
     (current / ".published").write_text("current", encoding="utf-8")
     os.utime(old / ".published", ns=(1_000_000_000, 1_000_000_000))
     os.utime(current / ".published", ns=(2_000_000_000, 2_000_000_000))
-    (root / "CURRENT").write_text("generation-current\n", encoding="utf-8")
+    (root / "CURRENT").write_text(current.name + "\n", encoding="utf-8")
     return old, current
 
 
@@ -34,7 +34,7 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             real_rmtree = shutil.rmtree
 
             def fail_tombstone_delete(path, *args, **kwargs):
-                if Path(path).name.startswith(".gc-"):
+                if Path(path).name.startswith(".gc-generation-"):
                     # Simulate a crash after one child has already been removed.
                     (Path(path) / "payload.bin").unlink(missing_ok=True)
                     raise OSError("simulated interrupted partial tombstone deletion")
@@ -74,12 +74,12 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             self.assertTrue(current.is_dir())
             self.assertEqual((root / "CURRENT").read_text(encoding="utf-8").strip(), current.name)
 
-    def test_gc_removes_stale_non_directory_tombstone_without_touching_neighbors(self):
+    def test_gc_removes_owned_stale_non_directory_tombstone(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             old, current = _make_generations(root)
             generations = root / "generations"
-            stale_file = generations / ".gc-interrupted-file"
+            stale_file = generations / (".gc-generation-" + "c" * 32 + "-" + "d" * 32)
             stale_file.write_text("partial marker", encoding="utf-8")
 
             result = collect_old_generations(root, keep_last=1)
@@ -99,7 +99,7 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             outside.mkdir()
             protected = outside / "keep.txt"
             protected.write_text("must remain", encoding="utf-8")
-            tombstone = generations / ".gc-interrupted-directory"
+            tombstone = generations / (".gc-generation-" + "c" * 32 + "-" + "d" * 32)
             tombstone.mkdir()
             try:
                 (tombstone / "external").symlink_to(outside, target_is_directory=True)
@@ -113,6 +113,26 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             self.assertEqual(protected.read_text(encoding="utf-8"), "must remain")
             self.assertTrue(current.is_dir())
             self.assertEqual(result["pending"], [])
+
+    def test_gc_preserves_unowned_gc_prefixed_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old, current = _make_generations(root)
+            generations = root / "generations"
+            unowned_file = generations / ".gc-not-a-publisher-tombstone"
+            unowned_file.write_text("user data", encoding="utf-8")
+            unowned_dir = generations / (".gc-generation-" + "c" * 31 + "-" + "d" * 32)
+            unowned_dir.mkdir()
+            (unowned_dir / "keep.txt").write_text("directory data", encoding="utf-8")
+
+            result = collect_old_generations(root, keep_last=1)
+
+            self.assertTrue(unowned_file.is_file())
+            self.assertEqual(unowned_file.read_text(encoding="utf-8"), "user data")
+            self.assertTrue(unowned_dir.is_dir())
+            self.assertEqual((unowned_dir / "keep.txt").read_text(encoding="utf-8"), "directory data")
+            self.assertTrue(current.is_dir())
+            self.assertEqual(result["removed"], [old.name])
 
     def test_current_generation_is_never_moved_to_tombstone(self):
         with tempfile.TemporaryDirectory() as temp:
