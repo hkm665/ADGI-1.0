@@ -246,7 +246,18 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
     else:
         if evidence.get("source_shard_manifest_sha256") != report.get("shard_manifest_sha256") or evidence.get("source_test_shard_sha256") != report.get("shard_sha256", {}).get("test"):
             raise ValueError("streaming test evaluation evidence source shard identity mismatch")
-    return {"valid": True, "artifacts": verified, "test_evaluated_checkpoint": dict(evaluated), "test_evaluation_evidence": {"data_sha256": data_info["sha256"], "records": len(records), "status": evidence["status"]}}
+    return {
+        "valid": True,
+        "verification_scope": "artifact-integrity-and-input-preservation",
+        "test_metrics_replay_verified": False,
+        "artifacts": verified,
+        "test_evaluated_checkpoint": dict(evaluated),
+        "test_evaluation_evidence": {
+            "data_sha256": data_info["sha256"],
+            "records": len(records),
+            "status": evidence["status"],
+        },
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
