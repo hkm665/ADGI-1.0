@@ -130,6 +130,10 @@ def migrate_native_checkpoint_file(
     ).hexdigest()
 
     source_best = checkpoint.get("best_checkpoint")
+    if source_best is not None and source_best_checkpoint_path is not None:
+        raise ValueError(
+            "source_best_checkpoint_path must not be supplied when checkpoint embeds best_checkpoint"
+        )
     best_source_kind = "embedded"
     source_best_file_sha256 = None
     if source_best is None and source_best_checkpoint_path is not None:
@@ -162,13 +166,22 @@ def migrate_native_checkpoint_file(
     history = checkpoint.get("history")
     if not isinstance(history, list) or not history:
         raise ValueError("source checkpoint history is missing; cannot authenticate best checkpoint")
-    try:
-        expected_best_epoch = min(
-            range(1, len(history) + 1),
-            key=lambda index: history[index - 1]["validation_nll_per_code"],
-        )
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("source checkpoint history cannot authenticate best checkpoint") from exc
+    import math
+    validation_values = []
+    for item in history:
+        if not isinstance(item, Mapping):
+            raise ValueError("source checkpoint history cannot authenticate best checkpoint")
+        value = item.get("validation_nll_per_code")
+        if (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or value < 0
+        ):
+            raise ValueError("source checkpoint history contains an invalid validation metric")
+        validation_values.append(float(value))
+    expected_best_epoch = min(
+        range(1, len(validation_values) + 1),
+        key=lambda index: validation_values[index - 1],
+    )
     best_epoch = source_best.get("best_epoch")
     if isinstance(best_epoch, bool) or not isinstance(best_epoch, int) or best_epoch != expected_best_epoch:
         raise ValueError("source best checkpoint epoch does not match training history")
@@ -176,8 +189,11 @@ def migrate_native_checkpoint_file(
     best_nll = best_validation.get("nll_per_code") if isinstance(best_validation, Mapping) else None
     if (
         isinstance(best_nll, bool) or not isinstance(best_nll, (int, float))
-        or not __import__("math").isfinite(best_nll)
-        or not __import__("math").isclose(
+        or not math.isfinite(best_nll)
+        or not isinstance(checkpoint.get("best_validation_nll"), (int, float))
+        or isinstance(checkpoint.get("best_validation_nll"), bool)
+        or not math.isfinite(checkpoint["best_validation_nll"])
+        or not math.isclose(
             float(best_nll), float(checkpoint.get("best_validation_nll")),
             rel_tol=1e-7, abs_tol=1e-9,
         )
