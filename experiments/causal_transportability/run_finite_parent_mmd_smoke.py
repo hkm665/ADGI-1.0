@@ -54,6 +54,13 @@ def _numerical_environment() -> dict:
     config_stream = io.StringIO()
     with contextlib.redirect_stdout(config_stream):
         np.show_config()
+    runtime_stream = io.StringIO()
+    with contextlib.redirect_stdout(runtime_stream):
+        show_runtime = getattr(np, "show_runtime", None)
+        if show_runtime is None:
+            print("numpy.show_runtime unavailable")
+        else:
+            show_runtime()
     covariance_kinds = ("source", "moderate", "severe")
     covariance_metadata = {}
     for kind in covariance_kinds:
@@ -71,6 +78,7 @@ def _numerical_environment() -> dict:
         "rng_bit_generator": type(np.random.default_rng(0).bit_generator).__name__,
         "multivariate_normal_method": "numpy Generator.multivariate_normal default (svd)",
         "numpy_build_config": config_stream.getvalue(),
+        "numpy_runtime_config": runtime_stream.getvalue(),
         "covariance_provenance": covariance_metadata,
     }
 
