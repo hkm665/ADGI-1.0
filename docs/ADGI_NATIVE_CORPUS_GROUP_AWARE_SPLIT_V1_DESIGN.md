@@ -123,3 +123,38 @@ The first reusable implementation primitive is now present:
 - Follow-up hardening ensures parent chains are flattened before per-component digest queries, avoiding a full-corpus scan for every component once the caller has performed the one-time compression pass.
 
 This is an implementation foundation only. The existing shard preparer and independent verifier still use the v4 content-hash split and have not yet been switched to v5. No v5 manifest is emitted, and no group-aware source-to-shard replay is claimed. CI status for this primitive is pending; no local test run is claimed.
+
+
+## 10. v5 implementation and CI evidence (2026-12-20)
+
+The opt-in v5 path is now implemented end-to-end for shard preparation and source-to-shard replay:
+
+- `prepare_shards(..., split_strategy="group_aware")` emits `adgi-native-corpus-shards-v5`; the default remains `content_hash` and continues to emit v4.
+- The preparer unions exact normalized-content duplicates after byte comparison and unions each namespaced provenance identity. It assigns one split per connected component and records component count, largest component size, per-partition document counts, digest encoding, identity policy, and exact-content policy in the manifest.
+- `verify_native_corpus_shards.py` independently reconstructs the v5 graph in SQLite from the original JSONL, recomputes component fingerprints and split labels, then replays source record bytes and provenance sidecar bytes. It does not import the preparer's grouping module or split helper.
+- The streaming training manifest loader, source-provenance leakage audit, and training-report verifier accept v5 while retaining v4 compatibility.
+- CI includes the grouping and v5 integration test modules.
+
+### CI evidence
+
+For commit `b9e2ab0ef270451225d68d5ae4b626d3aaf03ac7`:
+
+- Push run `50616580650`: SUCCESS.
+- Pull Request run `50616586011`: SUCCESS.
+- Windows generation lifecycle and GC tests: SUCCESS in both runs.
+- POSIX generation lifecycle, GC, native model, codec, training, shard preparation, v4 replay, v5 grouping/replay, provenance audit, streaming, checkpoint, report-verifier, and experiment checks: SUCCESS.
+
+Focused test counts in the Push run:
+
+- Existing shard preparation: 33 passed.
+- Legacy v4 source-to-shard replay: 6 passed.
+- Disk-backed grouping primitive: 6 passed.
+- Group-aware v5 preparation and independent replay: 4 passed, including family/source/URL grouping, exact-content bridge, provenance tampering, and shard tampering.
+- Near-duplicate audit: 6 passed.
+- Source-provenance leakage audit: 5 passed.
+
+The first run exposed an ordering regression in the duplicate-only corpus validation; it was fixed by restoring the early distinct-content check. The next run exposed literal backslash-n in two new JSONL fixtures; those fixtures were corrected to write real newlines. The successful runs above are after both fixes.
+
+### Remaining boundary
+
+v5 is implemented and CI-verified but remains opt-in. The default shard-generation behavior has deliberately not switched from v4. A production default change should follow a real-corpus pilot that measures connected-component size skew, empty-partition risk, split proportions, SQLite time/disk use, and memory high-water. A single giant component can legitimately make a requested partition impossible; v5 fails closed rather than splitting that component.
