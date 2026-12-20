@@ -56,6 +56,8 @@ def hilbert_empirical_bernstein_from_gram(
     residual_sum = 0.0
     residual_clip_count = 0
     min_raw_residual_sq = float("inf")
+    mean_norm_clip_count = 0
+    min_raw_mean_norm_sq = float("inf")
     log_term = math.log(2.0 / alpha)
 
     for t in range(n):
@@ -96,7 +98,14 @@ def hilbert_empirical_bernstein_from_gram(
         weighted_coeff[:t] *= cumulative_lambda / new_total
         weighted_coeff[t] = lam / new_total
         cumulative_lambda = new_total
-        mean_norm_sq = max(0.0, float(new_mean_norm_sq))
+        min_raw_mean_norm_sq = min(min_raw_mean_norm_sq, float(new_mean_norm_sq))
+        if new_mean_norm_sq < -1e-9:
+            raise ArithmeticError(f"materially negative weighted RKHS mean norm square: {new_mean_norm_sq}")
+        if new_mean_norm_sq < 0.0:
+            mean_norm_clip_count += 1
+            mean_norm_sq = 0.0
+        else:
+            mean_norm_sq = float(new_mean_norm_sq)
         residual_sum += residual
 
     psi = -np.log1p(-lambdas) - lambdas
@@ -112,6 +121,8 @@ def hilbert_empirical_bernstein_from_gram(
         "weighted_mean_norm_sq": mean_norm_sq,
         "residual_clip_count": residual_clip_count,
         "min_raw_residual_sq": float(min_raw_residual_sq),
+        "mean_norm_clip_count": mean_norm_clip_count,
+        "min_raw_mean_norm_sq": float(min_raw_mean_norm_sq),
         "radius": float(radius),
         "n": n,
         "alpha": float(alpha),
