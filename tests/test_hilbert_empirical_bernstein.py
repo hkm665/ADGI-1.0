@@ -131,6 +131,52 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             })
         print("RBF_GRAM_STRESS_DIAGNOSTICS=" + repr(diagnostics))
 
+
+    def test_large_n_gram_recurrence_matches_direct_prefix_references(self):
+        rng = np.random.default_rng(20261222)
+        diagnostics = []
+        for n in (512, 1024, 2048):
+            features = rng.normal(size=(n, 4))
+            for bandwidth in (1e6, 1e-3):
+                gram = rbf_gram(features, bandwidth=bandwidth)
+                result = hilbert_empirical_bernstein_from_gram(gram, 0.0125)
+                direct_final_norm = float(result["weights"] @ gram @ result["weights"])
+                mean_norm_error = abs(result["weighted_mean_norm_sq"] - direct_final_norm)
+                self.assertLessEqual(mean_norm_error, 1e-10)
+                self.assertGreaterEqual(result["min_raw_residual_sq"], -1e-9)
+                self.assertGreaterEqual(result["min_raw_mean_norm_sq"], -1e-9)
+                self.assertEqual(result["mean_norm_clip_count"], 0)
+                self.assertTrue(np.isfinite(result["radius"]))
+
+                max_residual_error = 0.0
+                checkpoints = sorted(set((1, 2, 8, 32, 128, n // 2, n)))
+                for t in checkpoints:
+                    if t == 1:
+                        direct_residual = float(gram[0, 0])
+                    else:
+                        prior = result["lambdas"][:t - 1]
+                        prior_weights = prior / prior.sum()
+                        prior_norm = float(prior_weights @ gram[:t - 1, :t - 1] @ prior_weights)
+                        current_inner = float(prior_weights @ gram[:t - 1, t - 1])
+                        direct_residual = float(
+                            gram[t - 1, t - 1] - 2.0 * current_inner + prior_norm
+                        )
+                    error = abs(direct_residual - result["residual_sq"][t - 1])
+                    max_residual_error = max(max_residual_error, error)
+                    self.assertLessEqual(error, 1e-9)
+
+                diagnostics.append({
+                    "n": n,
+                    "bandwidth": bandwidth,
+                    "gram_mib": gram.nbytes / (1024.0 ** 2),
+                    "three_block_gram_mib": 3.0 * gram.nbytes / (1024.0 ** 2),
+                    "max_checkpoint_residual_error": max_residual_error,
+                    "final_mean_norm_error": mean_norm_error,
+                    "residual_clip_count": result["residual_clip_count"],
+                    "mean_norm_clip_count": result["mean_norm_clip_count"],
+                })
+        print("LARGE_N_GRAM_DIAGNOSTICS=" + repr(diagnostics))
+
     def test_zero_covariate_mmd_does_not_certify_effect_invariance(self):
         x = np.random.default_rng(23).normal(size=(20, 3))
         k = rbf_gram(x, bandwidth=1.0)
