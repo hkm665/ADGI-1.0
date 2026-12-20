@@ -67,7 +67,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install PyTorch
-        run: python -m pip install --upgrade pip && python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+        run: python -m pip install --upgrade pip && python -m pip install pytest && python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
       - name: Run native ADGI Transformer tests
         run: python -m unittest discover -s tests -p "test_native_code_transformer.py" -v
       - name: Run incremental exact codec equivalence tests
