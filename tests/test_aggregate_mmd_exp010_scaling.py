@@ -27,9 +27,8 @@ def make_fixture(root: Path):
                     _, _, fixture_treatment, fixture_outcome = draw_replicate(data_seed, cfg, ell)
                     fixture_estimate, fixture_low, fixture_high, fixture_radius = source_ate_interval(fixture_outcome, fixture_treatment)
                     for cap_index, (ns, nt) in enumerate(scaling_caps(cfg["n_source"], cfg["n_target"])):
-                        source_radius = math.sqrt(2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * math.log(2.0 / ALPHA_SOURCE))
                         mmd_upper = mmd_upper_bound(0.01, ns, nt, ALPHA_MMD)
-                        target_low, target_high = source_low - BETA * mmd_upper, source_high + BETA * mmd_upper
+                        target_low, target_high = fixture_low - BETA * mmd_upper, fixture_high + BETA * mmd_upper
                         rows.append({
                             "scenario": scenario, "ell": ell, "replicate": replicate,
                             "batch_index": batch, "cap_index": cap_index,
@@ -159,7 +158,7 @@ class TestScalingAggregator(unittest.TestCase):
             rows[0]["source_ate_estimate"] += 0.01
             rows[0]["source_ate_low"] += 0.01
             rows[0]["source_ate_high"] += 0.01
-            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
             prov_path = root / "batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
