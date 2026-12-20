@@ -41,7 +41,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                 )
         self.assertEqual(captured, [])
         self.assertEqual(progress["replicate"], 0)
-        self.assertEqual(progress["data_seed"], 20261220 + 10_010_000)
+        self.assertEqual(progress["data_seed"], 20261220 + 10_000_000)
 
     def test_formal_mode_rejects_non_preregistered_parameters(self):
         with self.assertRaises(ValueError):
