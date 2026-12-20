@@ -56,6 +56,15 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertEqual(extended_report["history"][-1]["epoch"],2)
             self.assertAlmostEqual(extended_report["history"][-1]["learning_rate_used"],5e-4,places=7)
             self.assertAlmostEqual(extended_report["history"][0]["learning_rate_used"],1e-3,places=7)
+            changed_shards=root/"changed_shards"
+            shutil.copytree(shard_dir,changed_shards)
+            changed_train=changed_shards/"train.jsonl"
+            changed_train.write_text(changed_train.read_text(encoding="utf-8")+"\\n",encoding="utf-8")
+            changed_manifest=json.loads((changed_shards/"manifest.json").read_text(encoding="utf-8"))
+            changed_manifest["shard_sha256"]["train"]=hashlib.sha256(changed_train.read_bytes()).hexdigest()
+            (changed_shards/"manifest.json").write_text(json.dumps(changed_manifest),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"resume training_config mismatch"):
+                train_streaming(changed_shards,codec,extended_dir,**{**common,"epochs":2,"patience":5},resume_from=extended_dir/"last_stream.pt")
             continuous=torch.load(continuous_dir/"last_stream.pt",map_location="cpu",weights_only=False)
             resumed=torch.load(resumed_dir/"last_stream.pt",map_location="cpu",weights_only=False)
             self.assertEqual(continuous["epoch"],resumed["epoch"])
