@@ -85,7 +85,7 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
     def test_rbf_gram_diagonal_is_one_and_same_sample_distance_is_zero(self):
         x = np.random.default_rng(13).normal(size=(14, 4))
         k = rbf_gram(x, bandwidth=1.3)
-        self.assertTrue(np.allclose(np.diag(k), 1.0))
+        self.assertTrue(np.array_equal(np.diag(k), np.ones(len(x))))
         result = hilbert_empirical_bernstein_mmd(k, k, k, 0.025)
         self.assertAlmostEqual(result["weighted_empirical_mmd"], 0.0, places=10)
         self.assertGreater(result["mmd_upper"], 0.0)
