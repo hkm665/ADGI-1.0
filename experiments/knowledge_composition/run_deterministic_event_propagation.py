@@ -133,8 +133,9 @@ class DeterministicLedger:
             "negative_weight": round(negative, 8),
             "votes": votes, "source_conflicts": source_conflicts,
             "retracted_event_ids": sorted(
-                event_id for event_id in retracted
-                if self.events[event_id]["proposition"] == proposition
+                event_id for event_id in inactive
+                if event_id in self.events and self.events[event_id]["kind"] == "assert"
+                and self.events[event_id]["proposition"] == proposition
             ),
         }
         state["version"] = digest(state)
