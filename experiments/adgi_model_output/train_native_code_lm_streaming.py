@@ -28,6 +28,20 @@ def _sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1024 * 1024), b""): digest.update(block)
     return digest.hexdigest()
 
+def _atomic_write_bytes(content: bytes, path: Path):
+    """Atomically preserve exact source bytes for replay evidence artifacts."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
 def _atomic_write_text(content: str, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
@@ -409,7 +423,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         "best_checkpoint": {"file": best_checkpoint_path.name, "sha256": hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(), "epoch": best_info.get("best_epoch")},
     }
     test_data_path = output / "test_evaluation_data.jsonl"
-    _atomic_write_text((shard_root / "test.jsonl").read_text(encoding="utf-8"), test_data_path)
+    _atomic_write_bytes((shard_root / "test.jsonl").read_bytes(), test_data_path)
     codebook_path = output / "test_evaluation_codebook.json"
     _atomic_write_text(json.dumps(codec.to_metadata(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", codebook_path)
     test_evaluation_evidence = {
