@@ -154,7 +154,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             root = Path(directory)
             summary_path, rows_path = root / "summary.json", root / "rows.jsonl"
             summary_path.write_text(json.dumps(summary), encoding="utf-8")
-            rows_path.write_text("".join(json.dumps(x) + "\\n" for x in corrupted), encoding="utf-8")
+            rows_path.write_text("".join(json.dumps(x) + "\n" for x in corrupted), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "disagrees with interval endpoints"):
                 validate(summary_path, rows_path)
 
