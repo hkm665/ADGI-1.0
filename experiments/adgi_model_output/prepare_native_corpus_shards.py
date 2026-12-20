@@ -95,11 +95,13 @@ def _resolve_content_group(db, identity_file, normalized_spool, digest_hex: str,
                            byte_length: int, document_id: str,
                            groups: DiskBackedDocumentGroups, *, insert: bool) -> bool:
     """Connect exact normalized-content duplicates without trusting digest alone."""
+    # Iterate the collision bucket from SQLite; never materialize every candidate
+    # row in Python, since adversarial/repetitive corpora can make it very large.
     rows = db.execute(
         "SELECT byte_offset, representative_document_id FROM content_groups "
-        "WHERE digest = ? AND byte_length = ?",
+        "WHERE digest = ? AND byte_length = ? ORDER BY byte_offset",
         (digest_hex, byte_length),
-    ).fetchall()
+    )
     for offset, representative_id in rows:
         if _spools_equal(normalized_spool, identity_file, offset, byte_length):
             groups.union(document_id, representative_id)
