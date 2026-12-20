@@ -76,6 +76,8 @@ def load_jsonl(path: Path) -> List[dict]:
                 raise ValueError(f"line {line_number}: context_vector must contain finite numbers")
             if "context_text" in item and not isinstance(item["context_text"], str):
                 raise ValueError(f"line {line_number}: context_text must be text when supplied")
+            if "split" in item and item["split"] not in {"train", "validation", "test"}:
+                raise ValueError(f"line {line_number}: split must be train, validation, or test")
             records.append(item)
     if not records:
         raise ValueError("input contains no occurrence records")
@@ -99,27 +101,44 @@ def load_jsonl(path: Path) -> List[dict]:
 def document_split(records: Sequence[dict], seed: int = 17,
                    train_fraction: float = 0.70,
                    validation_fraction: float = 0.15):
-    if not 0 < train_fraction < 1 or not 0 < validation_fraction < 1:
-        raise ValueError("split fractions must be between zero and one")
-    if train_fraction + validation_fraction >= 1:
-        raise ValueError("train_fraction + validation_fraction must be below one")
+    """Split by whole document, honoring an explicit curator-provided split.
+
+    If any row contains 'split', every row must contain it and each document
+    must belong to exactly one partition. Otherwise use deterministic hashing.
+    """
     document_ids = sorted({row["document_id"] for row in records})
     if len(document_ids) < 3:
         raise ValueError("at least three distinct documents are required for document-disjoint splits")
-    assignments = {}
-    for document_id in document_ids:
-        digest = hashlib.sha256(f"{seed}\0{document_id}".encode("utf-8")).digest()
-        bucket = int.from_bytes(digest[:8], "big") / float(2**64)
-        if bucket < train_fraction:
-            split = "train"
-        elif bucket < train_fraction + validation_fraction:
-            split = "validation"
-        else:
-            split = "test"
-        assignments[document_id] = split
+    explicit = ["split" in row for row in records]
+    if any(explicit) and not all(explicit):
+        raise ValueError("split must be supplied on every row or on none")
 
-    # A hash split can be imbalanced on small corpora. Fail closed rather than
-    # silently moving individual occurrences and leaking document context.
+    if all(explicit):
+        assignments = {}
+        for row in records:
+            document_id, split = row["document_id"], row["split"]
+            previous = assignments.setdefault(document_id, split)
+            if previous != split:
+                raise ValueError(
+                    f"document {document_id!r} is assigned to multiple splits"
+                )
+    else:
+        if not 0 < train_fraction < 1 or not 0 < validation_fraction < 1:
+            raise ValueError("split fractions must be between zero and one")
+        if train_fraction + validation_fraction >= 1:
+            raise ValueError("train_fraction + validation_fraction must be below one")
+        assignments = {}
+        for document_id in document_ids:
+            digest = hashlib.sha256(f"{seed}\\0{document_id}".encode("utf-8")).digest()
+            bucket = int.from_bytes(digest[:8], "big") / float(2**64)
+            if bucket < train_fraction:
+                split = "train"
+            elif bucket < train_fraction + validation_fraction:
+                split = "validation"
+            else:
+                split = "test"
+            assignments[document_id] = split
+
     split_documents = {
         name: {doc for doc, assigned in assignments.items() if assigned == name}
         for name in ("train", "validation", "test")
@@ -127,16 +146,26 @@ def document_split(records: Sequence[dict], seed: int = 17,
     empty = [name for name, docs in split_documents.items() if not docs]
     if empty:
         raise ValueError(
-            f"hash split produced empty partitions {empty}; add documents or adjust fractions/seed"
+            f"document split has empty partitions {empty}; add documents or adjust split assignments"
         )
     partitions = {
         name: [row for row in records if assignments[row["document_id"]] == name]
         for name in ("train", "validation", "test")
     }
-    for left, right in (("train", "validation"), ("train", "test"), ("validation", "test")):
-        overlap = split_documents[left] & split_documents[right]
-        if overlap:
-            raise AssertionError(f"document leakage between {left} and {right}")
+
+    # Exact normalized sentence duplicates across partitions are direct leakage.
+    text_owner = {}
+    for split, rows_ in partitions.items():
+        for row in rows_:
+            sentence = _normalize_text(row.get("context_text", ""))
+            if not sentence:
+                continue
+            previous = text_owner.setdefault(sentence, split)
+            if previous != split:
+                raise ValueError(
+                    "identical normalized context_text occurs across "
+                    f"{previous} and {split} partitions"
+                )
     return partitions, split_documents
 
 
@@ -273,6 +302,7 @@ def evaluate(records: Sequence[dict], seed: int = 17,
         "split_document_counts": {name: len(docs) for name, docs in split_documents.items()},
         "split_occurrence_counts": {name: len(rows_) for name, rows_ in partitions.items()},
         "document_leakage": False,
+        "split_method": "explicit_document_assignment" if all("split" in row for row in records) else "sha256_document_hash",
         "split_sense_counts": {
             name: {
                 str(code): dict(sorted(Counter(row["sense_id"] for row in rows_ if row["code"] == code).items()))
