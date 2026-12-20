@@ -316,3 +316,7 @@ Method:
 Default threshold is Jaccard 0.85 and the default candidate-pair cap is 250,000. The cap, threshold, shingle width, and split fractions are configurable. Exact normalized duplicates are excluded because they are already grouped by the shard preparer.
 
 This is not semantic duplicate detection. Byte shingles can miss paraphrases, be sensitive to edits and UTF-8 byte boundaries, and do not infer source publisher identity or semantic provenance. Very short documents below the shingle width are not comparable. A high-similarity pair is a review candidate, not an automatic deletion or proof of leakage. This first implementation is a deterministic bounded-memory baseline; large-scale candidate explosion fails closed and requires a separately designed scalable index rather than weakening the cap.
+
+#### Near-duplicate audit CI evidence (2026-12-20)
+
+PR workflow `50612633191` for commit `e7d0db3782d818756b9093cb63a613cf992c416b` completed SUCCESS on Linux `native-code-model` and Windows `windows-generation-lock`. The Linux job ran all five near-duplicate audit tests successfully, including source mutation detection, chunk-boundary shingle generation, candidate-limit fail-closed behavior, and near-duplicate identification. The subsequent SQLite insert-count optimization and duplicate-document-ID rejection have additional commits after this verified SHA; their latest workflow is being checked separately.
