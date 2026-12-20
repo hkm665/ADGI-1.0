@@ -6,7 +6,9 @@ import unittest
 from unittest import mock
 
 import experiments.adgi_model_output.prepare_native_corpus_shards as shard_preparer
+import experiments.adgi_model_output.train_native_code_lm_streaming as streaming_trainer
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
+import experiments.adgi_model_output.verify_native_corpus_shards as shard_verifier
 from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
 
 
@@ -31,6 +33,16 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             self.assertEqual(result["source_corpus_sha256"], hashlib.sha256(source_bytes).hexdigest())
             self.assertEqual(result["generation_id"], manifest["generation_id"])
             self.assertEqual(result["document_counts"], manifest["document_counts"])
+
+    def test_verifier_does_not_call_training_manifest_loader(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, output, _, _ = self._prepare(Path(temp))
+            with mock.patch.object(
+                streaming_trainer, "_load_manifest",
+                side_effect=AssertionError("training manifest loader must not be called"),
+            ):
+                result = shard_verifier.verify_source_to_shards(source, output)
+            self.assertTrue(result["valid"])
 
     def test_v5_verifier_does_not_call_preparer_reader_or_split_helper(self):
         with tempfile.TemporaryDirectory() as temp:
