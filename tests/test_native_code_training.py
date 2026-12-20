@@ -526,6 +526,12 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                     "schema": schema,
                     "history": [{"epoch": 1}, {"epoch": 2}],
                     "artifact_manifest": artifacts,
+                    "test": {"nll_per_code": 0.5},
+                    "test_evaluated_checkpoint": {
+                        "file": best_name,
+                        "sha256": artifacts["best_checkpoint"]["sha256"],
+                        "epoch": 1,
+                    },
                 }
                 if schema == "adgi-native-code-lm-training-report-v1":
                     report["best_epoch"] = details["best_epoch"]
