@@ -33,6 +33,22 @@ class StreamingJsonlTests(unittest.TestCase):
                 spool.close()
                 rows.close()
 
+    def test_optional_raw_record_spool_preserves_all_metadata(self):
+        record = '{"meta":{"nested":[1,true,"large\\\\value"]},"text":"汉字🙂\\nline","document_id":"raw-1"}\\r\\n'
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "raw.jsonl"
+            path.write_bytes(record.encode("utf-8"))
+            rows = iter_document_text_spools(path, chunk_size=256, include_raw=True)
+            doc_id, text_spool, count, raw_spool = next(rows)
+            try:
+                self.assertEqual(doc_id, "raw-1")
+                self.assertEqual(raw_spool.read(), record.encode("utf-8"))
+                self.assertEqual(count, len("汉字🙂\\nline"))
+            finally:
+                text_spool.close()
+                raw_spool.close()
+                rows.close()
+
     def test_streaming_shard_iterator_matches_in_memory_reference(self):
         text = ("人工智能 machine learning 🙂\\n" * 150)
         with tempfile.TemporaryDirectory() as temp:
