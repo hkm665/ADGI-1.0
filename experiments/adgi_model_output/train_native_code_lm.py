@@ -1,0 +1,413 @@
+"""Train the native ADGI next-code Transformer on raw-text JSONL corpora.
+
+Input JSONL records contain document_id and text. Documents are split before
+encoding; chunks never cross document boundaries. The codec operates directly
+on original Unicode strings, without a conventional tokenizer.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import tempfile
+from typing import Iterable, Mapping, Sequence
+
+try:
+    import torch
+except ImportError as exc:  # pragma: no cover
+    raise RuntimeError("PyTorch is required for native ADGI training") from exc
+
+from adgi.native_code_transformer import ADGINativeCodeLanguageModel
+from adgi.natural_language_codec import (
+    BOS_CODE,
+    EOS_CODE,
+    PAD_CODE,
+    FixedWidthNaturalLanguageCodec,
+)
+
+
+def load_corpus(path: str | Path) -> list[dict[str, str]]:
+    """Load UTF-8 JSONL with unique stable document IDs and original text."""
+    rows = []
+    seen = set()
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON on line {line_number}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"line {line_number} must contain a JSON object")
+            document_id, text = row.get("document_id"), row.get("text")
+            if not isinstance(document_id, str) or not document_id.strip():
+                raise ValueError(f"line {line_number} document_id must be non-empty text")
+            if not isinstance(text, str) or not text:
+                raise ValueError(f"line {line_number} text must be non-empty text")
+            if document_id in seen:
+                raise ValueError(f"duplicate document_id: {document_id}")
+            seen.add(document_id)
+            rows.append({"document_id": document_id, "text": text})
+    if len(rows) < 3:
+        raise ValueError("at least three distinct documents are required for train/validation/test")
+    return rows
+
+
+def split_documents(
+    rows: Sequence[Mapping[str, str]],
+    *,
+    train_fraction: float = 0.8,
+    validation_fraction: float = 0.1,
+) -> dict[str, list[Mapping[str, str]]]:
+    """Deterministic document-disjoint split using stable SHA-256 ordering."""
+    if not (0.0 < train_fraction < 1.0 and 0.0 < validation_fraction < 1.0):
+        raise ValueError("split fractions must be in (0, 1)")
+    if train_fraction + validation_fraction >= 1.0:
+        raise ValueError("train_fraction + validation_fraction must be below 1")
+    if len(rows) < 3:
+        raise ValueError("at least three documents are required")
+    ids = [row["document_id"] for row in rows]
+    if len(ids) != len(set(ids)):
+        raise ValueError("document_id values must be unique before splitting")
+    ordered = sorted(rows, key=lambda row: hashlib.sha256(row["document_id"].encode("utf-8")).digest())
+    n = len(ordered)
+    n_train = max(1, int(n * train_fraction))
+    n_validation = max(1, int(n * validation_fraction))
+    if n_train + n_validation >= n:
+        n_train = n - n_validation - 1
+    if n_train < 1:
+        raise ValueError("not enough documents to populate all three splits")
+    return {
+        "train": list(ordered[:n_train]),
+        "validation": list(ordered[n_train:n_train + n_validation]),
+        "test": list(ordered[n_train + n_validation:]),
+    }
+
+
+def encode_document_chunks(
+    text: str,
+    codec: FixedWidthNaturalLanguageCodec,
+    *,
+    max_input_length: int,
+) -> list[list[int]]:
+    """Encode raw text and split it into BOS...EOS chunks without crossing docs.
+
+    Each chunk has at most max_input_length input positions after the one-step
+    shift. Context resets at chunk boundaries; this is explicit and reproducible.
+    """
+    if isinstance(max_input_length, bool) or not isinstance(max_input_length, int) or max_input_length < 2:
+        raise ValueError("max_input_length must be an integer >= 2")
+    payload = codec.encode(text, add_bos=False, add_eos=False)
+    payload_per_chunk = max_input_length - 1
+    if not payload:
+        return [[BOS_CODE, EOS_CODE]]
+    chunks = []
+    for start in range(0, len(payload), payload_per_chunk):
+        part = payload[start:start + payload_per_chunk]
+        chunks.append([BOS_CODE, *part, EOS_CODE])
+    return chunks
+
+
+def build_examples(
+    rows: Sequence[Mapping[str, str]],
+    codec: FixedWidthNaturalLanguageCodec,
+    *,
+    max_input_length: int,
+) -> list[dict]:
+    examples = []
+    for row in rows:
+        for chunk_index, sequence in enumerate(
+            encode_document_chunks(row["text"], codec, max_input_length=max_input_length)
+        ):
+            examples.append({
+                "document_id": row["document_id"],
+                "chunk_index": chunk_index,
+                "input": sequence[:-1],
+                "target": sequence[1:],
+            })
+    if not examples:
+        raise ValueError("split produced no training examples")
+    return examples
+
+
+def _batch(examples: Sequence[Mapping], device):
+    max_length = max(len(row["input"]) for row in examples)
+    inputs = torch.full((len(examples), max_length), PAD_CODE, dtype=torch.long, device=device)
+    targets = torch.full_like(inputs, PAD_CODE)
+    for index, row in enumerate(examples):
+        length = len(row["input"])
+        inputs[index, :length] = torch.tensor(row["input"], dtype=torch.long, device=device)
+        targets[index, :length] = torch.tensor(row["target"], dtype=torch.long, device=device)
+    return inputs, targets
+
+
+def evaluate(model, examples, *, batch_size: int, device) -> dict[str, float | int]:
+    model.eval()
+    total_nll = 0.0
+    total_codes = 0
+    with torch.no_grad():
+        for start in range(0, len(examples), batch_size):
+            inputs, targets = _batch(examples[start:start + batch_size], device)
+            result = model(inputs, targets)
+            count = int(result["active_count"].item())
+            total_nll += float(result["loss"].item()) * count
+            total_codes += count
+    if total_codes == 0:
+        raise ValueError("evaluation split contains no active target codes")
+    return {
+        "nll_per_code": total_nll / total_codes,
+        "perplexity": math.exp(min(total_nll / total_codes, 80.0)),
+        "active_codes": total_codes,
+        "examples": len(examples),
+    }
+
+
+def _atomic_torch_save(payload, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    os.close(fd)
+    try:
+        torch.save(payload, temporary)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _checkpoint_payload(
+    model, optimizer, *, epoch, best_validation, stale_epochs, config, codec, history
+):
+    return {
+        "schema": "adgi-native-code-lm-checkpoint-v1",
+        "epoch": epoch,
+        "best_validation_nll": best_validation,
+        "stale_epochs": stale_epochs,
+        "model_config": config,
+        "codebook_metadata": codec.to_metadata(),
+        "codebook_sha256": codec.codebook_sha256,
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+        "torch_rng_state": torch.get_rng_state(),
+        "cuda_rng_states": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        "python_rng_state": random.getstate(),
+        "history": history,
+    }
+
+
+def _load_resume(path: Path, model, optimizer, codec, config, device):
+    checkpoint = torch.load(path, map_location=device, weights_only=False)
+    if checkpoint.get("schema") != "adgi-native-code-lm-checkpoint-v1":
+        raise ValueError("unsupported native ADGI checkpoint schema")
+    if checkpoint.get("codebook_sha256") != codec.codebook_sha256:
+        raise ValueError("checkpoint codebook digest does not match the supplied codec")
+    if checkpoint.get("codebook_metadata") != codec.to_metadata():
+        raise ValueError("checkpoint codebook metadata does not match the supplied codec")
+    if checkpoint.get("model_config") != config:
+        raise ValueError("checkpoint model configuration does not match")
+    model.load_state_dict(checkpoint["model_state"], strict=True)
+    optimizer.load_state_dict(checkpoint["optimizer_state"])
+    torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
+    if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None:
+        torch.cuda.set_rng_state_all(checkpoint["cuda_rng_states"])
+    random.setstate(checkpoint["python_rng_state"])
+    return (
+        int(checkpoint["epoch"]) + 1,
+        float(checkpoint["best_validation_nll"]),
+        int(checkpoint["stale_epochs"]),
+        list(checkpoint.get("history", [])),
+    )
+
+
+def train(
+    corpus: Sequence[Mapping[str, str]],
+    codec: FixedWidthNaturalLanguageCodec,
+    output_dir: str | Path,
+    *,
+    d_model: int = 128,
+    n_heads: int = 4,
+    n_layers: int = 4,
+    ff_dim: int | None = None,
+    dropout: float = 0.1,
+    max_sequence_length: int = 256,
+    batch_size: int = 16,
+    epochs: int = 20,
+    learning_rate: float = 3e-4,
+    weight_decay: float = 0.01,
+    patience: int = 4,
+    seed: int = 20261220,
+    device: str | None = None,
+    resume_from: str | Path | None = None,
+) -> dict:
+    if batch_size <= 0 or epochs <= 0 or patience <= 0:
+        raise ValueError("batch_size, epochs, and patience must be positive")
+    if learning_rate <= 0 or weight_decay < 0:
+        raise ValueError("learning_rate must be positive and weight_decay non-negative")
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    splits = split_documents(corpus)
+    examples = {
+        name: build_examples(rows, codec, max_input_length=max_sequence_length)
+        for name, rows in splits.items()
+    }
+    config = {
+        "d_model": d_model,
+        "n_heads": n_heads,
+        "n_layers": n_layers,
+        "ff_dim": ff_dim,
+        "dropout": dropout,
+        "max_sequence_length": max_sequence_length,
+        "causal": True,
+    }
+    model = ADGINativeCodeLanguageModel(
+        dictionary_codes=[entry.code for entry in codec.entries],
+        **config,
+    ).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    start_epoch, best_validation, stale_epochs, history = 1, float("inf"), 0, []
+    if resume_from is not None:
+        start_epoch, best_validation, stale_epochs, history = _load_resume(
+            Path(resume_from), model, optimizer, codec, config, device
+        )
+
+    for epoch in range(start_epoch, epochs + 1):
+        model.train()
+        order = list(range(len(examples["train"])))
+        random.shuffle(order)
+        total_nll, total_codes = 0.0, 0
+        for offset in range(0, len(order), batch_size):
+            selected = [examples["train"][index] for index in order[offset:offset + batch_size]]
+            inputs, targets = _batch(selected, device)
+            optimizer.zero_grad(set_to_none=True)
+            result = model(inputs, targets)
+            loss = result["loss"]
+            if not torch.isfinite(loss):
+                raise FloatingPointError(f"non-finite training loss at epoch {epoch}")
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
+            count = int(result["active_count"].item())
+            total_nll += float(loss.detach().item()) * count
+            total_codes += count
+        scheduler.step()
+        validation = evaluate(
+            model, examples["validation"], batch_size=batch_size, device=device
+        )
+        train_nll = total_nll / max(1, total_codes)
+        improved = validation["nll_per_code"] < best_validation
+        if improved:
+            best_validation = float(validation["nll_per_code"])
+            stale_epochs = 0
+            _atomic_torch_save(
+                {
+                    "schema": "adgi-native-code-lm-best-v1",
+                    "model_config": config,
+                    "codebook_metadata": codec.to_metadata(),
+                    "codebook_sha256": codec.codebook_sha256,
+                    "model_state": model.state_dict(),
+                    "best_epoch": epoch,
+                    "best_validation": validation,
+                },
+                output / "best.pt",
+            )
+        else:
+            stale_epochs += 1
+        history.append({
+            "epoch": epoch,
+            "train_nll_per_code": train_nll,
+            "validation_nll_per_code": validation["nll_per_code"],
+            "validation_perplexity": validation["perplexity"],
+            "learning_rate": optimizer.param_groups[0]["lr"],
+        })
+        _atomic_torch_save(
+            _checkpoint_payload(
+                model, optimizer,
+                epoch=epoch,
+                best_validation=best_validation,
+                stale_epochs=stale_epochs,
+                config=config,
+                codec=codec,
+                history=history,
+            ),
+            output / "last.pt",
+        )
+        if stale_epochs >= patience:
+            break
+
+    best = torch.load(output / "best.pt", map_location=device, weights_only=False)
+    if best.get("codebook_sha256") != codec.codebook_sha256:
+        raise ValueError("best checkpoint codebook digest mismatch")
+    model.load_state_dict(best["model_state"], strict=True)
+    test_metrics = evaluate(model, examples["test"], batch_size=batch_size, device=device)
+    report = {
+        "schema": "adgi-native-code-lm-training-report-v1",
+        "device": str(device),
+        "codebook_sha256": codec.codebook_sha256,
+        "split_document_counts": {name: len(rows) for name, rows in splits.items()},
+        "split_example_counts": {name: len(rows) for name, rows in examples.items()},
+        "best_epoch": best["best_epoch"],
+        "best_validation": best["best_validation"],
+        "test": test_metrics,
+        "history": history,
+        "limitations": [
+            "The deterministic document split is a baseline protocol; corpus provenance and duplicate-document checks remain the dataset curator's responsibility.",
+            "Chunk boundaries reset context with BOS and EOS; no cross-chunk attention is retained.",
+            "Perplexity is measured per ADGI code unit and is not directly comparable to conventional tokenizer perplexity.",
+            "No claim of semantic understanding or compression benefit follows from next-code NLL alone.",
+        ],
+    }
+    report_path = output / "training_report.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    return report
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--corpus", required=True, help="JSONL with document_id and text")
+    parser.add_argument("--codebook", required=True, help="ADGI codec metadata JSON")
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--d-model", type=int, default=128)
+    parser.add_argument("--n-heads", type=int, default=4)
+    parser.add_argument("--n-layers", type=int, default=4)
+    parser.add_argument("--max-sequence-length", type=int, default=256)
+    parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--patience", type=int, default=4)
+    parser.add_argument("--seed", type=int, default=20261220)
+    parser.add_argument("--device", default=None)
+    parser.add_argument("--resume-from", default=None)
+    args = parser.parse_args(argv)
+    codec_data = json.loads(Path(args.codebook).read_text(encoding="utf-8"))
+    codec = FixedWidthNaturalLanguageCodec.from_metadata(codec_data)
+    corpus = load_corpus(args.corpus)
+    report = train(
+        corpus, codec, args.output_dir,
+        d_model=args.d_model,
+        n_heads=args.n_heads,
+        n_layers=args.n_layers,
+        max_sequence_length=args.max_sequence_length,
+        batch_size=args.batch_size,
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        patience=args.patience,
+        seed=args.seed,
+        device=args.device,
+        resume_from=args.resume_from,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
