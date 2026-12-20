@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import unicodedata
 from typing import Mapping, Sequence
 
 from adgi.compact_symbol_codec import (
@@ -43,17 +44,36 @@ def load_measurement_corpus(path: str | Path) -> list[dict[str, str]]:
 def benchmark(
     rows: Sequence[Mapping[str, str]],
     codec: FixedWidthNaturalLanguageCodec,
+    *,
+    frequency_rows: Sequence[Mapping[str, str]] | None = None,
 ) -> dict:
-    """Build frequency-ranked symbols and account for complete corpus storage."""
+    """Build symbols from calibration text and measure a separate target corpus."""
+    evaluation_rows = list(rows)
+    calibration_rows = evaluation_rows if frequency_rows is None else list(frequency_rows)
+    if frequency_rows is not None:
+        evaluation_ids = {row["document_id"] for row in evaluation_rows}
+        calibration_ids = {row["document_id"] for row in calibration_rows}
+        if evaluation_ids & calibration_ids:
+            raise ValueError("frequency-calibration and evaluation document IDs must be disjoint")
+        evaluation_texts = {
+            unicodedata.normalize("NFC", " ".join(row["text"].split()))
+            for row in evaluation_rows
+        }
+        calibration_texts = {
+            unicodedata.normalize("NFC", " ".join(row["text"].split()))
+            for row in calibration_rows
+        }
+        if evaluation_texts & calibration_texts:
+            raise ValueError("frequency-calibration and evaluation texts must be content-disjoint")
     frequencies = {}
     dictionary_codes = {entry.code for entry in codec.entries}
-    for row in rows:
+    for row in calibration_rows:
         for code in codec.encode(row["text"], add_bos=False, add_eos=False):
             if code in dictionary_codes:
                 frequencies[code] = frequencies.get(code, 0) + 1
     mapping = build_frequency_symbol_mapping(codec, frequencies)
     compact = ADGICompactSymbolCodec(codec, mapping)
-    report = compact.measure_corpus([row["text"] for row in rows])
+    report = compact.measure_corpus([row["text"] for row in evaluation_rows])
     total_dictionary_occurrences = sum(frequencies.values())
     mapped_dictionary_occurrences = sum(
         count for code, count in frequencies.items() if code in mapping
@@ -61,6 +81,8 @@ def benchmark(
     report.update({
         "codebook_version": codec.version,
         "lexical_codebook_sha256": codec.codebook_sha256,
+        "frequency_source_document_count": len(calibration_rows),
+        "frequency_fit_is_separate_from_evaluation": frequency_rows is not None,
         "symbol_mapping_count": len(mapping),
         "dictionary_entry_count": len(codec.entries),
         "unmapped_dictionary_entry_count": len(codec.entries) - len(mapping),
@@ -89,12 +111,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", required=True, help="JSONL with document_id and original text")
     parser.add_argument("--codebook", required=True, help="JSON from codec.to_metadata()")
+    parser.add_argument("--frequency-corpus", default=None, help="Optional disjoint JSONL used only to estimate code frequencies")
     parser.add_argument("--output", required=True, help="Path for benchmark report JSON")
     args = parser.parse_args(argv)
     codec_data = json.loads(Path(args.codebook).read_text(encoding="utf-8"))
     codec = FixedWidthNaturalLanguageCodec.from_metadata(codec_data)
     rows = load_measurement_corpus(args.corpus)
-    report = benchmark(rows, codec)
+    frequency_rows = (
+        load_measurement_corpus(args.frequency_corpus)
+        if args.frequency_corpus else None
+    )
+    report = benchmark(rows, codec, frequency_rows=frequency_rows)
     target = Path(args.output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
