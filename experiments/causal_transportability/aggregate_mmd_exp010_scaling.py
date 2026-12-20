@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.causal_transportability.run_mmd_exp010_scaling_batch import wilson_interval
+from experiments.causal_transportability.run_mmd_exp010_scaling_batch import FROZEN_SEED, wilson_interval
 from experiments.causal_transportability.run_mmd_exp010_scaling import scaling_caps
 from experiments.causal_transportability.run_mmd_exp010 import (
     ALPHA_MMD, ALPHA_SOURCE, BETA, SCENARIOS, covariance, gaussian_ate,
@@ -85,6 +85,8 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
             raise ValueError(f"duplicate batch index {batch}")
         batches.add(batch)
         provenance_by_batch[batch] = prov
+        if int(prov.get("seed", -1)) != FROZEN_SEED:
+            raise ValueError(f"batch seed differs from preregistered seed in batch {batch}")
         rfile = pfile.parent / "rows.jsonl"
         if not rfile.exists():
             raise ValueError(f"missing rows file for batch {batch}")
