@@ -120,12 +120,12 @@ def _assert_nested(actual: dict, expected: dict, prefix: str = "summary") -> Non
             if isinstance(observed, bool) or not isinstance(observed, (int, float)) or not np.isfinite(observed):
                 raise ValueError(f"{prefix}.{key} must be a finite number")
             _close(float(observed), value, f"{prefix}.{key}")
-        elif isinstance(value, int):
-            if not isinstance(observed, int) or isinstance(observed, bool) or observed != value:
-                raise ValueError(f"{prefix}.{key} must equal integer {value}")
         elif isinstance(value, bool):
             if not isinstance(observed, bool) or observed is not value:
                 raise ValueError(f"{prefix}.{key} must equal boolean {value}")
+        elif isinstance(value, int):
+            if not isinstance(observed, int) or isinstance(observed, bool) or observed != value:
+                raise ValueError(f"{prefix}.{key} must equal integer {value}")
         elif observed != value:
             raise ValueError(f"{prefix}.{key} mismatch: {observed!r} != {value!r}")
 
