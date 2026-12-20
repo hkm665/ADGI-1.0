@@ -41,7 +41,7 @@ def exclusive_generation_lock(output_dir: Path):
         if windows_lock:
             import msvcrt
             if os.fstat(fd).st_size == 0:
-                os.write(fd, b"\\0")
+                os.write(fd, b"\0")
             os.lseek(fd, 0, os.SEEK_SET)
             msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
         else:
