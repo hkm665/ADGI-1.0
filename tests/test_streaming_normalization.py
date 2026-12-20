@@ -41,7 +41,7 @@ class StreamingNormalizationTests(unittest.TestCase):
 
     def test_rejects_pathological_unbounded_combining_segment(self):
         source = tempfile.TemporaryFile(mode="w+b")
-        source.write(("a" + "\\u0301" * 20).encode("utf-32le"))
+        source.write(("a" + "\u0301" * 20).encode("utf-32le"))
         source.seek(0)
         try:
             with self.assertRaisesRegex(ValueError, "exceeds max_segment_scalars"):
