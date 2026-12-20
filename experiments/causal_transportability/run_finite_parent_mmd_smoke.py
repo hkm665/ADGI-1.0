@@ -99,7 +99,7 @@ def main() -> None:
     args = parser.parse_args()
     result = run_smoke(args.seed, args.subsample)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({"status": result["status"], "records": len(result["records"]), "output": str(args.output)}))
 
 
