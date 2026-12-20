@@ -59,7 +59,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             previous = (output / "CURRENT").read_text(encoding="utf-8")
             previous_generation = output / "generations" / previous.strip()
             source.write_text("{ malformed json" + chr(10), encoding="utf-8")
-            with self.assertRaises(Exception):
+            with self.assertRaises(ValueError):
                 prepare_shards(source, output)
             self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
             self.assertTrue(previous_generation.is_dir())
