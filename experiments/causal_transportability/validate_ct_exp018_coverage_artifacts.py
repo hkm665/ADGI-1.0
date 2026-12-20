@@ -77,6 +77,8 @@ def _width_summary(rows: list[dict]) -> dict:
 
 
 def _assert_nested(actual: dict, expected: dict, prefix: str = "summary") -> None:
+    if set(actual) != set(expected):
+        raise ValueError(f"{prefix} keys do not match the recomputed schema")
     for key, value in expected.items():
         if key not in actual:
             raise ValueError(f"missing {prefix}.{key}")
@@ -190,6 +192,8 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
         if row["mcdiarmid_target_width"] <= 0 or row["candidate_target_width"] <= 0:
             raise ValueError("non-positive target interval width")
 
+    if set(summary["results"]) != set(EXPECTED_CELLS):
+        raise ValueError("summary.results must contain exactly the six preregistered cells")
     recomputed = {}
     for cell, cell_rows in by_cell.items():
         ids = sorted(row["replicate"] for row in cell_rows)
