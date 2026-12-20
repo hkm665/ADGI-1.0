@@ -539,6 +539,120 @@ def migrate_native_code_language_model(
         "optimizer_state_migrated": False,
     }
 
+
+def migrate_native_adam_optimizer_state(
+    old_optimizer,
+    new_optimizer,
+    old_model,
+    new_model,
+) -> dict:
+    """Migrate Adam/AdamW state across a native Transformer codebook expansion.
+
+    Parameter identity is matched by full model parameter name. Dictionary
+    embedding and conditional-output moments are copied by stable code ID;
+    newly added rows receive zero moments. All other parameter state must keep
+    its exact shape. The caller must construct the new optimizer with the same
+    parameter-group layout and hyperparameters.
+    """
+    import copy
+    import torch
+
+    if not isinstance(old_optimizer, (torch.optim.Adam, torch.optim.AdamW)):
+        raise TypeError("only torch.optim.Adam and torch.optim.AdamW state migration is supported")
+    if not isinstance(new_optimizer, type(old_optimizer)):
+        raise TypeError("old and new optimizers must use the same optimizer class")
+
+    old_codes = old_model.encoder.code_embedding.dictionary_codes.detach().cpu().tolist()
+    new_codes = new_model.encoder.code_embedding.dictionary_codes.detach().cpu().tolist()
+    if old_model.objective.dictionary_codes.detach().cpu().tolist() != old_codes:
+        raise ValueError("old native model embedding and objective codebooks disagree")
+    if new_model.objective.dictionary_codes.detach().cpu().tolist() != new_codes:
+        raise ValueError("new native model embedding and objective codebooks disagree")
+    if not set(old_codes).issubset(new_codes):
+        raise ValueError("native optimizer migration cannot remove dictionary codes")
+
+    old_named = dict(old_model.named_parameters())
+    new_named = dict(new_model.named_parameters())
+    old_optimized = {parameter for group in old_optimizer.param_groups for parameter in group["params"]}
+    new_optimized = {parameter for group in new_optimizer.param_groups for parameter in group["params"]}
+    if old_optimized.difference(old_named.values()):
+        raise ValueError("old optimizer contains parameters outside the native model")
+    if new_optimized.difference(new_named.values()):
+        raise ValueError("new optimizer contains parameters outside the native model")
+    if len(old_optimizer.param_groups) != len(new_optimizer.param_groups):
+        raise ValueError("native optimizer parameter-group count mismatch")
+
+    for old_group, new_group in zip(old_optimizer.param_groups, new_optimizer.param_groups):
+        old_parameters = old_group.get("params", [])
+        new_parameters = new_group.get("params", [])
+        if len(old_parameters) != len(new_parameters):
+            raise ValueError("native optimizer parameter-group layout mismatch")
+        old_names = [next((name for name, value in old_named.items() if value is parameter), None) for parameter in old_parameters]
+        new_names = [next((name for name, value in new_named.items() if value is parameter), None) for parameter in new_parameters]
+        if old_names != new_names:
+            raise ValueError("native optimizer parameter order changed during migration")
+        old_options = {key: value for key, value in old_group.items() if key != "params"}
+        new_options = {key: value for key, value in new_group.items() if key != "params"}
+        if old_options != new_options:
+            raise ValueError("native optimizer hyperparameters changed during migration")
+
+    row_parameters = {
+        "encoder.code_embedding.dictionary_embedding.weight",
+        "objective.dictionary.weight",
+        "objective.dictionary.bias",
+    }
+    new_positions = {code: index for index, code in enumerate(new_codes)}
+    migrated_parameters = 0
+    migrated_state_tensors = 0
+    zeroed_new_rows = 0
+
+    for name, old_parameter in old_named.items():
+        if old_parameter not in old_optimized:
+            continue
+        new_parameter = new_named.get(name)
+        if new_parameter is None or new_parameter not in new_optimized:
+            raise ValueError(f"new optimizer is missing native parameter: {name}")
+        old_state = old_optimizer.state.get(old_parameter)
+        if not old_state:
+            continue
+        copied_state = {}
+        for state_name, value in old_state.items():
+            if not torch.is_tensor(value):
+                copied_state[state_name] = copy.deepcopy(value)
+                continue
+            if value.ndim == 0:
+                copied_state[state_name] = value.detach().clone().to(new_parameter.device)
+            elif tuple(value.shape) == tuple(old_parameter.shape) and tuple(old_parameter.shape) == tuple(new_parameter.shape):
+                copied_state[state_name] = value.detach().clone().to(
+                    device=new_parameter.device, dtype=value.dtype
+                )
+            elif name in row_parameters and tuple(value.shape) == tuple(old_parameter.shape):
+                if old_parameter.shape[0] != len(old_codes) or new_parameter.shape[0] != len(new_codes):
+                    raise ValueError(f"unexpected native optimizer row-state shape for {name}")
+                expanded = torch.zeros(
+                    tuple(new_parameter.shape), device=new_parameter.device, dtype=value.dtype
+                )
+                for old_index, code in enumerate(old_codes):
+                    expanded[new_positions[code]].copy_(value[old_index].to(new_parameter.device))
+                copied_state[state_name] = expanded
+                zeroed_new_rows += len(new_codes) - len(old_codes)
+            else:
+                raise ValueError(
+                    f"unsupported native optimizer state tensor shape for {name}.{state_name}"
+                )
+            migrated_state_tensors += 1
+        new_optimizer.state[new_parameter] = copied_state
+        migrated_parameters += 1
+
+    return {
+        "optimizer": type(old_optimizer).__name__,
+        "migrated_parameters": migrated_parameters,
+        "migrated_state_tensors": migrated_state_tensors,
+        "new_code_rows_zero_initialized": len(new_codes) - len(old_codes),
+        "zeroed_optimizer_state_rows": zeroed_new_rows,
+        "parameter_identity": "full-model-parameter-name",
+    }
+
 def extract_expression_context_vectors(
     parent: CodebookRelease,
     child: CodebookRelease,
