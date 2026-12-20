@@ -77,6 +77,50 @@ jobs:
         with:
           name: ct-exp017-scaling-pilot-attempt-${{ github.run_attempt }}
           path: pilot-batch
+  artifact-layout-upload:
+    needs: focused-scaling-tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        batch: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - name: Create minimal three-file artifact layout fixture
+        run: |
+          mkdir -p batch-${{ matrix.batch }}
+          printf '{"batch_index":%s}\n' '${{ matrix.batch }}' > batch-${{ matrix.batch }}/provenance.json
+          printf '{}\n' > batch-${{ matrix.batch }}/summary.json
+          printf 'layout-smoke\n' > batch-${{ matrix.batch }}/rows.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ct-exp017-scaling-batch-${{ matrix.batch }}-attempt-${{ github.run_attempt }}
+          path: batch-${{ matrix.batch }}
+          retention-days: 1
+  artifact-layout-download-contract:
+    needs: artifact-layout-upload
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ct-exp017-scaling-batch-*-attempt-${{ github.run_attempt }}
+          path: batch-artifacts
+          merge-multiple: false
+      - name: Verify actual Actions artifact directory contract
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("batch-artifacts")
+          expected = {f"ct-exp017-scaling-batch-{i}-attempt-${{ github.run_attempt }}" for i in range(10)}
+          actual = {p.name for p in root.iterdir() if p.is_dir()}
+          files = {"provenance.json", "rows.jsonl", "summary.json"}
+          assert actual == expected, {"missing": sorted(expected - actual), "unexpected": sorted(actual - expected)}
+          for directory in root.iterdir():
+              assert directory.is_dir(), directory
+              assert {p.name for p in directory.iterdir() if p.is_file()} == files, directory
+              assert not any(p.is_dir() for p in directory.iterdir()), directory
+          print(f"verified {len(actual)} isolated batch artifact directories")
+          PY
   scaling-batches:
     if: github.event_name == 'workflow_dispatch' && inputs.run_formal
     needs: focused-scaling-tests
