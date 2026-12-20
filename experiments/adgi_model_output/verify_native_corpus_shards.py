@@ -475,73 +475,71 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                 pairwise_refinement_moves = 0
                 if algorithm == "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement":
                     
-                        # Bounded deterministic pairwise swaps escape one-component local minima.
-                        # All components are candidates for small corpora; at scale, a stable
-                        # 512-component anchor set bounds memory and O(K * 512) comparison work.
-                        pairwise_refinement_passes = 0
-                        pairwise_refinement_moves = 0
-                        candidate_rows = list(db.execute(
+                    # Bounded deterministic pairwise swaps escape one-component local minima.
+                    # All components are candidates for small corpora; at scale, a stable
+                    # 512-component anchor set bounds memory and O(K * 512) comparison work.
+                    candidate_rows = list(db.execute(
+                        "SELECT component_id, document_count, byte_count, split FROM replay_component_stats "
+                        "ORDER BY component_id COLLATE BINARY LIMIT 512"
+                    ))
+                    candidate_splits = {row[0]: row[3] for row in candidate_rows}
+                    candidate_ids = set(candidate_splits)
+                    moved_splits = {}
+                    for _ in range(8):
+                        pair_pass_moves = 0
+                        for component_id, count, byte_count, stored_split in db.execute(
                             "SELECT component_id, document_count, byte_count, split FROM replay_component_stats "
-                            "ORDER BY component_id COLLATE BINARY LIMIT 512"
-                        ))
-                        candidate_splits = {row[0]: row[3] for row in candidate_rows}
-                        candidate_ids = set(candidate_splits)
-                        moved_splits = {}
-                        for _ in range(8):
-                            pair_pass_moves = 0
-                            for component_id, count, byte_count, stored_split in db.execute(
-                                "SELECT component_id, document_count, byte_count, split FROM replay_component_stats "
-                                "ORDER BY component_id COLLATE BINARY"
-                            ):
-                                current_split = moved_splits.get(component_id, stored_split)
-                                is_candidate = component_id in candidate_ids
-                                best_loss = residual_objective(doc_counts, byte_counts)
-                                best_partner = None
-                                for partner_id, partner_count, partner_bytes, _ in candidate_rows:
-                                    if partner_id == component_id:
-                                        continue
-                                    if is_candidate and partner_id <= component_id:
-                                        continue
-                                    partner_split = candidate_splits[partner_id]
-                                    if partner_split == current_split:
-                                        continue
-                                    projected_docs = dict(doc_counts)
-                                    projected_bytes = dict(byte_counts)
-                                    projected_docs[current_split] += partner_count - count
-                                    projected_bytes[current_split] += partner_bytes - byte_count
-                                    projected_docs[partner_split] += count - partner_count
-                                    projected_bytes[partner_split] += byte_count - partner_bytes
-                                    candidate_loss = residual_objective(projected_docs, projected_bytes)
-                                    if candidate_loss < best_loss - 1e-18:
-                                        best_loss = candidate_loss
-                                        best_partner = (partner_id, partner_count, partner_bytes, partner_split)
-                                if best_partner is not None:
-                                    partner_id, partner_count, partner_bytes, partner_split = best_partner
-                                    db.execute(
-                                        "UPDATE replay_component_stats SET split = ? WHERE component_id = ?",
-                                        (partner_split, component_id),
-                                    )
-                                    db.execute(
-                                        "UPDATE replay_component_stats SET split = ? WHERE component_id = ?",
-                                        (current_split, partner_id),
-                                    )
-                                    doc_counts[current_split] += partner_count - count
-                                    byte_counts[current_split] += partner_bytes - byte_count
-                                    doc_counts[partner_split] += count - partner_count
-                                    byte_counts[partner_split] += byte_count - partner_bytes
-                                    moved_splits[component_id] = partner_split
-                                    moved_splits[partner_id] = current_split
-                                    if component_id in candidate_splits:
-                                        candidate_splits[component_id] = partner_split
-                                    candidate_splits[partner_id] = current_split
-                                    pair_pass_moves += 1
-                            pairwise_refinement_passes += 1
-                            pairwise_refinement_moves += pair_pass_moves
-                            if pair_pass_moves == 0:
-                                break
-                        else:
-                            raise ValueError("residual pairwise refinement did not converge within the pass limit")
-                    
+                            "ORDER BY component_id COLLATE BINARY"
+                        ):
+                            current_split = moved_splits.get(component_id, stored_split)
+                            is_candidate = component_id in candidate_ids
+                            best_loss = residual_objective(doc_counts, byte_counts)
+                            best_partner = None
+                            for partner_id, partner_count, partner_bytes, _ in candidate_rows:
+                                if partner_id == component_id:
+                                    continue
+                                if is_candidate and partner_id <= component_id:
+                                    continue
+                                partner_split = candidate_splits[partner_id]
+                                if partner_split == current_split:
+                                    continue
+                                projected_docs = dict(doc_counts)
+                                projected_bytes = dict(byte_counts)
+                                projected_docs[current_split] += partner_count - count
+                                projected_bytes[current_split] += partner_bytes - byte_count
+                                projected_docs[partner_split] += count - partner_count
+                                projected_bytes[partner_split] += byte_count - partner_bytes
+                                candidate_loss = residual_objective(projected_docs, projected_bytes)
+                                if candidate_loss < best_loss - 1e-18:
+                                    best_loss = candidate_loss
+                                    best_partner = (partner_id, partner_count, partner_bytes, partner_split)
+                            if best_partner is not None:
+                                partner_id, partner_count, partner_bytes, partner_split = best_partner
+                                db.execute(
+                                    "UPDATE replay_component_stats SET split = ? WHERE component_id = ?",
+                                    (partner_split, component_id),
+                                )
+                                db.execute(
+                                    "UPDATE replay_component_stats SET split = ? WHERE component_id = ?",
+                                    (current_split, partner_id),
+                                )
+                                doc_counts[current_split] += partner_count - count
+                                byte_counts[current_split] += partner_bytes - byte_count
+                                doc_counts[partner_split] += count - partner_count
+                                byte_counts[partner_split] += byte_count - partner_bytes
+                                moved_splits[component_id] = partner_split
+                                moved_splits[partner_id] = current_split
+                                if component_id in candidate_splits:
+                                    candidate_splits[component_id] = partner_split
+                                candidate_splits[partner_id] = current_split
+                                pair_pass_moves += 1
+                        pairwise_refinement_passes += 1
+                        pairwise_refinement_moves += pair_pass_moves
+                        if pair_pass_moves == 0:
+                            break
+                    else:
+                        raise ValueError("residual pairwise refinement did not converge within the pass limit")
+                
 
                 for component_id, count, byte_count, name in db.execute(
                     "SELECT component_id, document_count, byte_count, split FROM replay_component_stats ORDER BY component_id COLLATE BINARY"
