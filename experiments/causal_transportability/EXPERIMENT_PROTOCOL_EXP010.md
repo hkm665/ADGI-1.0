@@ -142,3 +142,30 @@ Do not start a formal run if:
 - adversarial invalid assumptions are accidentally reported as certified.
 
 No clipping, trimming, or density-ratio estimator is modified by this protocol. EXP-010 is a new DGP and independent experiment, not a reinterpretation of EXP-009.
+
+
+## 11. Independent mathematical preflight (deterministic, before runner)
+
+The protocol's analytic formulas were independently evaluated from the exact serialized 4×4 covariance matrices.
+
+### Positive definiteness and EXP-009 tail condition
+
+- Source covariance eigenvalues: (0.65, 0.65, 0.65, 2.05).
+- Moderate target eigenvalues: approximately (0.389449, 0.541170, 0.705559, 2.363821).
+- Severe target eigenvalues: approximately (0.373311, 0.684690, 1.336049, 2.255950).
+- For severe, the minimum eigenvalue of \(2\Sigma_T^{-1}-\Sigma_S^{-1}\) is approximately -0.0970354, confirming infinite density-ratio second moment. Moderate minimum eigenvalue is approximately 0.3452814.
+
+### Exact ATE and population MMD oracle values
+
+| Kernel bandwidth | Source ATE | Moderate target ATE | Moderate MMD | Severe target ATE | Severe MMD |
+|---|---:|---:|---:|---:|---:|
+| \(\ell=1\) | 0.0540324 | 0.0570602 | 0.0452145 | 0.0476767 | 0.0862719 |
+| \(\ell=2\) | 0.1297457 | 0.1309774 | 0.0368196 | 0.1223624 | 0.0852072 |
+
+For \(\beta=0.20\), the population MMD transport allowances \(\beta D\) are respectively 0.0090429 / 0.0172544 for moderate/severe at \(\ell=1\), and 0.0073639 / 0.0170414 at \(\ell=2\). The exact target-source ATE shifts are smaller than these allowances in all four cases, as required by the theorem. These are deterministic oracle checks, not empirical coverage results.
+
+### Finite-sample conservatism warning
+
+At \(n_S=n_T=2400\), \(\alpha_M=0.025\), the McDiarmid correction added to empirical MMD is 0.161683 (before multiplying by \(B_\tau=0.20\)); hence it adds 0.032337 to the target ATE half-width. With \(n_S=700,n_T=2400\), the correction is approximately 0.2305 and adds approximately 0.0461 to the target half-width. The source ATE sub-Gaussian radius at 2,400 total source units with 1:1 allocation and \(\alpha_S=0.025\) is approximately 0.12116.
+
+These valid finite-sample bounds are expected to be conservative and may yield wide intervals at EXP-009-sized samples. The primary experiment therefore evaluates coverage and width separately; it must not claim practical precision merely because coverage is valid. A larger-sample scaling arm may be added only as a separately preregistered extension, not by silently changing these frozen cells.
