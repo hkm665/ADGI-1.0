@@ -125,7 +125,7 @@ def main() -> None:
         args.caps, seed=args.seed, dimension=args.dimension,
         bandwidth=args.bandwidth, block_size=args.block_size,
     )
-    rendered = json.dumps(report, indent=2, sort_keys=True) + "\\n"
+    rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.output:
         from pathlib import Path
         path = Path(args.output)
