@@ -17,11 +17,43 @@ import tempfile
 from adgi.generation_lifecycle import pin_current_generation, pin_generation
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
-from experiments.adgi_model_output.prepare_native_corpus_shards import (
-    _iter_records,
-    _split_for_digest,
-)
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
+
+
+def _iter_source_records(path: Path, *, chunk_size: int, include_provenance: bool = False):
+    """Verifier-owned source reader; deliberately independent of the shard preparer."""
+    for record in iter_document_text_spools(
+        path, chunk_size=chunk_size, include_raw=True, include_metadata=include_provenance
+    ):
+        if include_provenance:
+            document_id, text_spool, scalar_count, raw_spool, provenance = record
+        else:
+            document_id, text_spool, scalar_count, raw_spool = record
+            provenance = None
+        try:
+            normalized, digest_hex, byte_length = normalized_identity_spool(text_spool)
+            try:
+                if include_provenance:
+                    yield document_id, normalized, digest_hex, byte_length, raw_spool, provenance
+                else:
+                    yield document_id, normalized, digest_hex, byte_length, raw_spool
+            finally:
+                normalized.close()
+        finally:
+            text_spool.close()
+            raw_spool.close()
+
+
+def _independent_independent_split_for_digest(digest_hex: str, train_fraction: float, validation_fraction: float) -> str:
+    """Verifier-owned implementation of the documented 10,000-bucket split rule."""
+    bucket = int.from_bytes(bytes.fromhex(digest_hex)[:8], byteorder="big", signed=False) % 10_000
+    train_cutoff = int(train_fraction * 10_000)
+    validation_cutoff = int((train_fraction + validation_fraction) * 10_000)
+    if bucket < train_cutoff:
+        return "train"
+    if bucket < validation_cutoff:
+        return "validation"
+    return "test"
 
 
 def _sha256_file(path: Path) -> str:
@@ -374,7 +406,7 @@ def verify_source_to_shards(
         digesters = {name: hashlib.sha256() for name in names}
         counts = {name: 0 for name in names}
         try:
-            records = _iter_records(
+            records = _iter_source_records(
                 source, chunk_size=65536, include_provenance=provenance_handle is not None
             )
             for record in records:
