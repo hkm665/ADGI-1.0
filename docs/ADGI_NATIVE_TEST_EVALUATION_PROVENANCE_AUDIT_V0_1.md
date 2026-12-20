@@ -91,3 +91,20 @@ Do not treat a report field as independent evidence merely because the same repo
 Current status: **checkpoint-bound, not independently replay-verified**.
 
 The next code change should implement the evidence artifact and replay path in both trainers and the verifier. Do not mark the test metrics independently verified until CI demonstrates successful replay and the negative tampering tests.
+
+
+## Implementation update (2026-12-20)
+
+The first implementation slice is now present on the PR branch:
+
+- Both training paths preserve test inputs and codebook metadata as separate, SHA-256-bound artifacts.
+- The streaming path copies the pinned `test.jsonl` as bytes through an atomic writer, avoiding newline or text-decoding transformations.
+- `replay_native_code_test_evaluation.py` reloads the best checkpoint and preserved inputs, then recomputes NLL, perplexity, active-code count, and example count.
+- Replay rejects mismatches in integer counts and floating metrics (currently `rtol=1e-5`, `atol=1e-7`).
+- The report verifier now labels its own result as artifact-integrity/input-preservation only and explicitly reports `test_metrics_replay_verified=false`. Only the replay command reports that flag as true after recomputation.
+- The regular-trainer end-to-end test performs a successful replay and then changes the report's test NLL to confirm replay rejects the tampering.
+- Verifier fixtures now include preserved data/codebook artifacts; JSONL fixture newline encoding was corrected after CI exposed a literal-backslash-n defect.
+
+This implementation is **not yet declared CI-validated**. At the time of this update, earlier CI runs failed on the missing/invalid evidence fixtures, and the newest corrective commits are still awaiting their own complete Actions results. Streaming replay also needs a dedicated end-to-end run in addition to the current regular-trainer replay test.
+
+The decision therefore remains: **replay capability implemented, independent replay validation pending CI**.
