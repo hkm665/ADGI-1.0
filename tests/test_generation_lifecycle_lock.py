@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adgi.generation_lifecycle import exclusive_generation_lock
+from adgi.generation_lifecycle import exclusive_generation_lock, _process_start_identity
 
 
 def _acquire_lock_after_release(output_dir, acquired):
@@ -19,6 +19,11 @@ def _exit_while_holding_lock(output_dir, acquired):
 
 
 class GenerationLifecycleLockTests(unittest.TestCase):
+    def test_current_process_has_stable_start_identity(self):
+        identity = _process_start_identity(os.getpid())
+        self.assertIsInstance(identity, str)
+        self.assertTrue(identity)
+
     def test_lock_serializes_processes_and_recovers_after_owner_exit(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
