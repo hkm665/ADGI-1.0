@@ -49,6 +49,14 @@ jobs:
           python -m unittest tests.test_ct_exp018_coverage_runner tests.test_ct_exp018_analytic_truth_audit tests.test_hilbert_empirical_bernstein tests.test_finite_population_martingale_audit -v
       - name: Run non-formal fixed-draw Gaussian factor diagnostic
         run: python -m experiments.causal_transportability.run_multivariate_normal_repro_diagnostic --seed 20261220 --n 512 --bandwidth 1.0 --output artifacts/ct_exp018/multivariate_normal_repro_diagnostic.json
+      - name: Run fixed-draw diagnostic with forced OpenBLAS Haswell dispatch
+        env:
+          OPENBLAS_CORETYPE: Haswell
+        run: python -m experiments.causal_transportability.run_multivariate_normal_repro_diagnostic --seed 20261220 --n 512 --bandwidth 1.0 --output artifacts/ct_exp018/multivariate_normal_repro_diagnostic_haswell.json
+      - name: Run fixed-draw diagnostic with forced OpenBLAS SkylakeX dispatch
+        env:
+          OPENBLAS_CORETYPE: SkylakeX
+        run: python -m experiments.causal_transportability.run_multivariate_normal_repro_diagnostic --seed 20261220 --n 512 --bandwidth 1.0 --output artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json
       - name: Run full-parent finite-population MMD resource smoke
         run: python -m experiments.causal_transportability.run_finite_parent_mmd_smoke --seed 20261220 --subsample 512 --output artifacts/ct_exp018/finite_parent_mmd_smoke.json
       - name: Run five-replicate-per-cell engineering smoke
