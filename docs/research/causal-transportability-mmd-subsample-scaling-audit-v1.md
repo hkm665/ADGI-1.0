@@ -240,3 +240,16 @@ Run #63 (`50599297509`, workflow commit `01fb923d5c853c6323134fe02e754b71892b09a
 ### Run #66: real Actions artifact download passed production Aggregator semantic validation
 
 Run #66 (`50599847838`, commit `4c63292222506260d34eb343ee37baccd988c6f4`) completed SUCCESS. Ten matrix upload jobs each produced a semantically valid miniature batch fixture from the existing `make_fixture(total_replicates=10)` factory and uploaded the matching batch directory. The dependent job downloaded all ten current-attempt artifacts (`Total of 10 artifact(s) downloaded`), verified the exact ten isolated artifact directories and flat three-file contract, then ran the production Aggregator CLI against that downloaded directory. The CLI result was `{"status":"VALIDATED_COMPLETE","raw_row_count":240,"group_count":24,"replicates_per_group":10}`. Thus the real GitHub Actions artifact path now passes both layout and Aggregator semantic validation: provenance, raw rows, batch summaries, exact batch coverage, and final grouping are exercised by the production validator. The deterministic suite also passed **34/34** (80.935s); runtime benchmark and five-replicate pilot passed. Formal `scaling-batches` and `aggregate-formal-results` were skipped on this push event because `run_formal=true` was not dispatched. This is a 10-replicate-per-group semantic smoke test, not the preregistered 1,000-replicate experiment; no scientific conclusion or implementation freeze is authorized by this smoke result.
+
+
+
+## 29. Paired replicate-level scaling contrasts (new; CI pending)
+
+A scientific-reporting gap remained after the batch/aggregator integrity gates were closed: the design reuses the same generated replicate and nested covariate-index prefixes across MMD caps, but the aggregate report only emitted separate per-cap coverage and width summaries. Separate marginal summaries do not directly quantify the paired change attributable to increasing the MMD cap.
+
+The production aggregator now additionally emits `paired_scaling_contrasts` for each scenario and bandwidth. Each larger cap is paired to the 512/512 baseline by the exact global replicate ID and reports:
+- paired mean reduction in target interval width, with standard error and a pointwise normal Monte Carlo 95% interval;
+- paired target-coverage difference, with improved / worsened / unchanged replicate counts;
+- paired empirical-MMD reduction and MMD-upper-bound reduction, each with standard error and pointwise normal Monte Carlo interval.
+
+The contrasts are descriptive Monte Carlo summaries, not causal-identification tests or post-hoc claims of statistical significance. Intervals are pointwise and not multiplicity-adjusted; the report explicitly labels this limitation. The existing per-cap Wilson intervals remain the coverage summaries. The change does not alter the DGP, seed schedule, estimators, confidence levels, or acceptance thresholds. A deterministic fixture test checks all six scenario-bandwidth contrast sets, all three non-baseline caps, replicate pairing and interval structure. Commits: aggregator `4192cab92ef6ed68f1fe1080ac8ffc258c4fd468`; test `2c426b4598c73cf41f8a0c0e69a14b39b4b9dc4d`. The latest CI is triggered by these changes; no formal 1,000-replicate scientific result is claimed.
