@@ -554,3 +554,8 @@ This avoids the EXP-009 severe Gaussian infinite ratio-second-moment path, but r
 ### EXP-010 validation protocol
 
 A proposed preregistered experiment is recorded at `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP010.md`. It reuses the audited EXP-009 Gaussian covariance matrices but defines a new bounded RBF-kernel-section treatment-effect DGP, with exact Gaussian ATE and population-MMD oracles. It includes a conservative source ATE interval, finite-sample MMD upper bound, a union-bound target interval, severe infinite-ratio-variance scenario, and adversarial arms for RKHS misspecification, norm uncertainty, effect drift, kernel-selection leakage, support separation and sampling-frame bias. This is a new experiment; EXP-009 remains frozen.
+
+
+### CT-EXP-015 concentration-bound audit correction
+
+The MMD finite-sample upper bound is now derived explicitly using McDiarmid on \(F=\|\widehat\mu-\mu\|\): \(E[F]\le\kappa/\sqrt n\), and replacing one observation changes \(F\) by at most \(2\kappa/n\). Thus \(P(F>\kappa/\sqrt n+t)\le\exp(-nt^2/(2\kappa^2))\). Splitting failure probability across source and target gives the corrected conservative MMD upper bound with both \(\kappa/\sqrt n\) and concentration terms. This replaces the earlier shorthand Hilbert-Hoeffding/Pinelis expression; the protocol and theory now use the same explicit proof.
