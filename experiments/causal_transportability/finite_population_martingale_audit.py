@@ -50,7 +50,10 @@ def finite_population_martingale_confidence_ball(
         raise ValueError("parent_gram must be finite and symmetric")
     if not math.isfinite(float(bound)) or bound <= 0.0:
         raise ValueError("bound must be finite and positive")
-    if np.max(np.diag(gram)) > float(bound) ** 2 + 1e-9:
+    diagonal = np.diag(gram)
+    if np.min(diagonal) < -1e-10:
+        raise ValueError("parent Gram diagonal must be nonnegative")
+    if np.max(diagonal) > float(bound) ** 2 + 1e-9:
         raise ValueError("parent Gram diagonal violates the feature norm bound")
     if indices.ndim != 1 or indices.size < 1:
         raise ValueError("selected_indices must be a nonempty vector")
@@ -126,4 +129,92 @@ def finite_population_martingale_confidence_ball(
         "residual_sq": martingale["residual_sq"],
         "martingale_result": martingale,
         "y_gram": y_gram,
+    }
+
+
+
+def finite_population_martingale_mmd(
+    source_parent_gram: np.ndarray,
+    target_parent_gram: np.ndarray,
+    cross_parent_gram: np.ndarray,
+    source_selected_indices: np.ndarray,
+    target_selected_indices: np.ndarray,
+    alpha_mmd: float,
+    *,
+    bound: float = 1.0,
+    smoothness: float = 1.0,
+    c1: float = 0.5,
+    c2: float = 0.25,
+) -> dict:
+    """Conditional two-domain MMD upper bound for without-replacement subsamples.
+
+    Each domain's ordered selected indices must be a uniform sample without
+    replacement, independent of its fixed parent feature values. The three
+    Gram blocks must come from one common Hilbert feature map. The two
+    conditional confidence budgets are alpha_mmd/2, so a union bound gives
+    simultaneous source/target confidence at least 1-alpha_mmd, conditional
+    on both fixed parent populations.
+
+    This bounds the distance between the two finite-parent means. It does not
+    include uncertainty from sampling either parent population from a larger
+    underlying population.
+    """
+    from experiments.causal_transportability.hilbert_empirical_bernstein import (
+        weighted_rkhs_distance_from_grams,
+    )
+
+    try:
+        alpha_mmd = float(alpha_mmd)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("alpha_mmd must be a numeric scalar") from None
+    if not math.isfinite(alpha_mmd) or not 0.0 < alpha_mmd < 1.0:
+        raise ValueError("alpha_mmd must be finite and lie strictly between zero and one")
+
+    source_gram = np.asarray(source_parent_gram, dtype=float)
+    target_gram = np.asarray(target_parent_gram, dtype=float)
+    cross_gram = np.asarray(cross_parent_gram, dtype=float)
+    if cross_gram.shape != (source_gram.shape[0], target_gram.shape[0]):
+        raise ValueError("cross parent Gram dimensions do not match source and target parents")
+    if not np.all(np.isfinite(cross_gram)):
+        raise ValueError("cross parent Gram must contain only finite values")
+
+    alpha_domain = alpha_mmd / 2.0
+    source = finite_population_martingale_confidence_ball(
+        source_gram, source_selected_indices, alpha_domain,
+        bound=bound, smoothness=smoothness, c1=c1, c2=c2,
+    )
+    target = finite_population_martingale_confidence_ball(
+        target_gram, target_selected_indices, alpha_domain,
+        bound=bound, smoothness=smoothness, c1=c1, c2=c2,
+    )
+
+    source_indices = np.asarray(source_selected_indices, dtype=int)
+    target_indices = np.asarray(target_selected_indices, dtype=int)
+    source_selected_gram = source_gram[np.ix_(source_indices, source_indices)]
+    target_selected_gram = target_gram[np.ix_(target_indices, target_indices)]
+    selected_cross_gram = cross_gram[np.ix_(source_indices, target_indices)]
+    center_distance = weighted_rkhs_distance_from_grams(
+        source_selected_gram,
+        target_selected_gram,
+        selected_cross_gram,
+        source["weights"],
+        target["weights"],
+    )
+    upper = (
+        center_distance
+        + source["total_radius_to_parent_mean"]
+        + target["total_radius_to_parent_mean"]
+    )
+    return {
+        "weighted_empirical_mmd": float(center_distance),
+        "source_finite_parent_radius": source["total_radius_to_parent_mean"],
+        "target_finite_parent_radius": target["total_radius_to_parent_mean"],
+        "mmd_upper_to_finite_parent_means": float(upper),
+        "alpha_mmd": alpha_mmd,
+        "alpha_source": alpha_domain,
+        "alpha_target": alpha_domain,
+        "source": source,
+        "target": target,
+        "conditional_scope": "FIXED_FINITE_PARENT_POPULATIONS",
+        "outer_parent_sampling_uncertainty_included": False,
     }
