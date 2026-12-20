@@ -63,6 +63,8 @@ def verify_source_to_shards(
         provenance_handle = None
         provenance_rows = 0
         provenance_digest = hashlib.sha256()
+        if provenance_meta is None and (generation / "source_provenance.jsonl").exists():
+            raise ValueError("source provenance sidecar exists but its manifest binding is missing")
         if provenance_meta is not None:
             if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
                 raise ValueError("source provenance sidecar metadata is invalid")
