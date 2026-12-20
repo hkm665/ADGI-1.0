@@ -62,3 +62,19 @@ The smoke is only a plumbing check. Before formal authorization and execution, c
 4. post-download artifact validation and review of all six per-cell results.
 
 The formal study must not be launched until the implementation is reviewed and the user explicitly authorizes the dedicated dispatch. The candidate remains NOT ADOPTED. A smoke run does not upgrade implementation readiness.
+
+
+## 6. Independent statistical-summary recomputation and source provenance
+
+The artifact validator now independently recomputes, from raw JSONL coverage flags and paired-width observations:
+
+- candidate and McDiarmid coverage counts/rates for MMD and target ATE;
+- exact one-sided Clopper-Pearson lower limits with the six-cell Bonferroni alpha;
+- per-cell acceptance floors and pass/fail flags;
+- paired-width mean, sample standard deviation, Bonferroni Student-t interval, median, and 10th/90th percentiles.
+
+It compares every recomputed statistic with the runner's summary and rejects mismatches. It also enforces formal-mode frozen settings (5,000/cell, seed 20261220, subsample 512), exact replicate IDs, finite numeric values, and no blank JSONL records. This is independent recomputation of the statistics from the recorded raw flags; the coverage booleans themselves still originate in the simulation runner and are not independently reconstructed from interval endpoints in this version.
+
+The runner now records GITHUB_SHA when available and SHA-256 hashes for all six frozen inputs: the runner, pilot, Hilbert empirical-Bernstein implementation, EXP-010 DGP/bound source, validator, and preregistration. Before a formal run, the workflow checks each listed source blob against the checked-out commit tree. The validator and test files are also version-pinned by the workflow commit itself.
+
+This closes the summary-recomputation and source-manifest gaps at the engineering level. It does not yet close failure-row preservation or post-download independent artifact review. Formal execution remains disabled and unauthorized.
