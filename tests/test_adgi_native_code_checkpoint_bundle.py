@@ -300,6 +300,15 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                     )
                 self.assertFalse(bad_destination.exists())
 
+            same_path_destination = Path(temporary) / "same-path-destination"
+            with self.assertRaisesRegex(ValueError, "must differ"):
+                migrate_native_checkpoint_file(
+                    legacy_source, parent, child, model, optimizer,
+                    same_path_destination,
+                    source_best_checkpoint_path=legacy_source,
+                )
+            self.assertFalse(same_path_destination.exists())
+
             # External best snapshots with mismatched training identity or
             # selection metadata must fail before publishing any generation.
             for suffix, mutate_best in (
