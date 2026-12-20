@@ -230,3 +230,19 @@ Example (private corpus only):
     python experiments/adgi_model_output/verify_native_corpus_shards.py --corpus /path/to/private-corpus.jsonl --shard-dir /path/to/shards-residual
 
 This is a deterministic greedy heuristic, not a global optimum or statistical guarantee. It balances document count and raw JSONL bytes, not language/domain/source-family strata. A giant connected component remains indivisible and can dominate residuals; empty partitions fail closed. It remains experimental and is not the default, not wired into model training automatically, and not a reason to upload private source data to GitHub or CI. Promotion requires real private-corpus pilot evidence, independent replay, and comparison against the unchanged v5 hash baseline.
+
+
+## 16. Integrated SQLite residual-strategy scale validation (experimental)
+
+A dedicated runner, `experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py`, now exercises the actual `prepare_shards(..., split_strategy="group_aware_residual")` path rather than benchmarking the in-memory prototype or inferring behavior from the v5 hash benchmark. Each synthetic record has a measured raw JSONL byte length, and identity-family components remain indivisible.
+
+For each run, the report records:
+- preparation and independent replay wall time;
+- process RSS high-water and sampled SQLite temporary-file peak;
+- document and byte targets, actual totals, signed residuals, and maximum normalized residual fractions;
+- component count, largest component, per-partition counts, and exact shard byte sizes;
+- source SHA-256, independent replay result, and whether the residual allocator report was independently reproduced.
+
+The runner fails if document totals, byte totals, or measured shard sizes do not reconcile exactly. The independent verifier reconstructs connected components from the source and recomputes the residual allocation; it does not trust the preparer's component report.
+
+CI now runs this integrated strategy at 10k, 50k, and 100k documents, plus a 100k-document 5%-giant-component skew case and a one-component fail-closed case. These are synthetic engineering stress tests only. They do not establish private-corpus performance or an optimal byte weight. The strategy remains opt-in, v5 hash assignment is unchanged, and v4 remains the default. Real private-corpus pilot gates in Sections 1–9 remain mandatory.
