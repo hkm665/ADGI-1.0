@@ -58,6 +58,7 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         raise ValueError("report best epoch does not match minimum validation NLL in history")
 
     verified: dict[str, Any] = {}
+    best_checkpoint_payload: Mapping[str, Any] | None = None
     for key in ("last_checkpoint", "best_checkpoint"):
         entry = manifest.get(key)
         if not isinstance(entry, Mapping):
@@ -118,7 +119,46 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
                 ).item()
             ):
                 raise ValueError("best checkpoint validation loss does not match report history")
+        if key == "best_checkpoint":
+            best_checkpoint_payload = checkpoint
         verified[key] = {"file": filename, "sha256": digest, "epoch": epoch}
+
+    if report["schema"] == "adgi-native-code-lm-training-report-v1":
+        report_best_validation = report.get("best_validation")
+    else:
+        report_best_info = report.get("best_checkpoint")
+        report_best_validation = (
+            report_best_info.get("best_validation")
+            if isinstance(report_best_info, Mapping)
+            else None
+        )
+    checkpoint_best_validation = (
+        best_checkpoint_payload.get("best_validation")
+        if isinstance(best_checkpoint_payload, Mapping)
+        else None
+    )
+    if not isinstance(report_best_validation, Mapping) or not isinstance(checkpoint_best_validation, Mapping):
+        raise ValueError("training report best validation metrics must be objects")
+    for metric, checkpoint_value in checkpoint_best_validation.items():
+        report_value = report_best_validation.get(metric)
+        if isinstance(checkpoint_value, bool) or isinstance(report_value, bool):
+            matches = type(report_value) is type(checkpoint_value) and report_value == checkpoint_value
+        elif isinstance(checkpoint_value, (int, float)):
+            matches = (
+                isinstance(report_value, (int, float))
+                and torch.isfinite(torch.tensor(float(checkpoint_value))).item()
+                and torch.isfinite(torch.tensor(float(report_value))).item()
+                and torch.isclose(
+                    torch.tensor(float(checkpoint_value), dtype=torch.float64),
+                    torch.tensor(float(report_value), dtype=torch.float64),
+                    rtol=1e-7,
+                    atol=1e-9,
+                ).item()
+            )
+        else:
+            matches = report_value == checkpoint_value
+        if not matches:
+            raise ValueError(f"report best_validation does not match best checkpoint: {metric}")
 
     test_metrics = report.get("test")
     if not isinstance(test_metrics, Mapping):
