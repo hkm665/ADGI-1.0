@@ -1,3 +1,4 @@
+import itertools
 import unittest
 from unittest.mock import patch
 
@@ -596,6 +597,31 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
                 source_identified="yes", rkhs_norm_certified=True,
                 conditional_effect_invariant=True, drift_bound=None,
             )
+
+    def test_fixed_parent_without_replacement_has_nonconstant_conditional_mean(self):
+        # A finite-population permutation is not an iid/constant-conditional-
+        # mean sequence after conditioning on the realized parent population.
+        population = np.array([
+            [1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]
+        ])
+        n, bound = len(population), 1.0
+        parent_mean = population.mean(axis=0)
+        conditional_means = []
+        for order in itertools.permutations(range(n)):
+            prefix = []
+            for draws_before_next in range(n - 1):
+                prefix.append(population[order[draws_before_next]])
+                remaining = np.delete(population, order[:draws_before_next + 1], axis=0)
+                conditional_mean = remaining.mean(axis=0)
+                conditional_means.append(conditional_mean)
+                drift = np.linalg.norm(conditional_mean - parent_mean)
+                self.assertLessEqual(
+                    drift, 2.0 * bound * (draws_before_next + 1) / n + 1e-12
+                )
+        self.assertTrue(any(
+            np.linalg.norm(value - parent_mean) > 1e-12
+            for value in conditional_means
+        ))
 
     def test_hilbert_eb_rejects_nonfinite_theorem_parameters(self):
         gram = rbf_gram(np.array([[0.0], [1.0], [2.0]]), bandwidth=1.0)
