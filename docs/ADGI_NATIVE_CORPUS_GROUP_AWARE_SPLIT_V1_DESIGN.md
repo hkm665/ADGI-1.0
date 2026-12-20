@@ -189,6 +189,8 @@ Commit `6f627fe7af042be9dcc6dbf6c505e1c398a40a0e`:
 - Existing v5, v4 compatibility, training, checkpoint, report-verifier, and experiment checks: SUCCESS.
 - Windows generation lock/GC checks: SUCCESS.
 
+The first scale-contract CI attempt failed because the SQLite sampler searched only the benchmark parent while the preparer creates its database under the nested shard directory. The sampler was corrected to search recursively; the successful Push/PR runs below are after that fix.
+
 The downloaded Push-run artifact `17362571249` was re-hashed locally; ZIP SHA-256 `b2a265de2f938e01124ea89d5c7414fe1554c89412bff2602cdeeebb8db3bb60` matches the GitHub artifact digest.
 
 For the 10,000-document synthetic paired-family corpus:
