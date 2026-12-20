@@ -227,8 +227,10 @@ publisher cannot redirect an in-flight run.
 The collector acquires the same lock, always retains `CURRENT`, retains at
 least `keep_last` recent generations, and removes only generations with no
 live lease. A local lease is considered dead only when `os.kill(pid, 0)`
-proves the process no longer exists. A lease from another host, a malformed
-lease, or an unreadable lease is retained conservatively. This favors leaked
+proves the process no longer exists, and the lease's host identity matches the
+current hostname, boot identity, and (on Linux) PID namespace. A lease from
+another host/boot/PID namespace, a malformed lease, or an unreadable lease is
+retained conservatively. This favors leaked
 disk space over deleting data that might still be in use. Process-ID reuse can
 also conservatively retain a stale lease; it cannot cause an active lease to be
 mistaken for a dead process on the same host under the supported local-filesystem
