@@ -190,13 +190,15 @@ class CTExp018CoverageContractTests(unittest.TestCase):
     def test_validator_rejects_summary_not_recomputed_from_raw_rows(self):
         rows = []
         for cell in EXPECTED_CELLS:
+            scenario, ell_text = cell.split("|ell=", 1)
+            truth = truth_for(scenario, float(ell_text))
             for replicate in range(2):
                 old_upper, new_upper = 0.30, 0.25
                 old_width, new_width = 0.62, 0.60
                 rows.append({
                     "cell": cell, "replicate": replicate,
                     "data_seed": 20261220 + (EXPECTED_CELLS.index(cell) // 2) * 1_000_000 + (1 + EXPECTED_CELLS.index(cell) % 2) * 10_000_000 + replicate,
-                    "source_ate_truth": 0.0, "target_ate_truth": 0.0,
+                    "source_ate_truth": truth["source_ate_truth"], "target_ate_truth": truth["target_ate_truth"],
                     "source_ate_estimate": 0.0, "source_ate_low": -0.25,
                     "source_ate_high": 0.25, "source_ate_radius": 0.25,
                     "old_target_low": -0.25 - 0.20 * old_upper,
