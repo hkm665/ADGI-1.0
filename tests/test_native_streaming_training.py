@@ -89,6 +89,8 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             early_stop_report=train_streaming(shard_dir,codec,early_stop_dir,resume_from=early_stop_dir/"early_stop.pt",**common)
             self.assertEqual(len(early_stop_report["history"]),2)
             self.assertFalse((early_stop_dir/"last_stream.pt").exists())
+            self.assertEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["file"], "early_stop.pt")
+            self.assertEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["sha256"], hashlib.sha256((early_stop_dir/"early_stop.pt").read_bytes()).hexdigest())
             resumed_report=train_streaming(shard_dir,codec,resumed_dir,resume_from=resumed_dir/"last_stream.pt",**common)
             self.assertFalse(continuous_report["memory_contract"]["corpus_materialized"])
             self.assertEqual(continuous_report["history"],resumed_report["history"])
