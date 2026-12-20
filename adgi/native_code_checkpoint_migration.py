@@ -119,6 +119,30 @@ def migrate_native_checkpoint_file(
         ).encode("utf-8")
     ).hexdigest()
 
+    source_best = checkpoint.get("best_checkpoint")
+    if not isinstance(source_best, Mapping):
+        raise ValueError(
+            "source checkpoint has no embedded best_checkpoint; legacy external best.pt migration is not supported by this API"
+        )
+    required_best = (
+        "schema", "model_config", "codebook_metadata", "codebook_sha256",
+        "corpus_sha256", "model_state", "best_epoch", "best_validation",
+    )
+    if any(key not in source_best for key in required_best):
+        raise ValueError("source embedded best_checkpoint is incomplete")
+    if (
+        source_best.get("schema") != "adgi-native-code-lm-best-v1"
+        or source_best.get("model_config") != checkpoint.get("model_config")
+        or source_best.get("codebook_metadata") != parent.codec.to_metadata()
+        or source_best.get("codebook_sha256") != parent.digest
+        or source_best.get("codebook_release_binding") != checkpoint.get("codebook_release_binding")
+        or source_best.get("corpus_sha256") != checkpoint.get("corpus_sha256")
+    ):
+        raise ValueError("source embedded best_checkpoint identity does not match last checkpoint")
+    best_epoch = source_best.get("best_epoch")
+    if isinstance(best_epoch, bool) or not isinstance(best_epoch, int) or best_epoch < 1:
+        raise ValueError("source embedded best_checkpoint epoch is invalid")
+
     destination = copy.deepcopy(dict(checkpoint))
     destination["model_state"] = copy.deepcopy(new_model.state_dict())
     destination["optimizer_state"] = copy.deepcopy(new_optimizer.state_dict())
