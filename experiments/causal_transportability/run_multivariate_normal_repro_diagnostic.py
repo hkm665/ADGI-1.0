@@ -57,8 +57,15 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
     for index, kind in enumerate(kinds):
         matrix = covariance(kind)
         draw_seed = seed + index * 100_003
-        z = np.random.default_rng(draw_seed).standard_normal((n, matrix.shape[0]))
-        u, singular_values, _ = np.linalg.svd(matrix)
+        rng = np.random.default_rng(draw_seed)
+        rng_initial_state = json.dumps(
+            rng.bit_generator.state, sort_keys=True, separators=(",", ":")
+        )
+        z = rng.standard_normal((n, matrix.shape[0]))
+        rng_post_draw_state = json.dumps(
+            rng.bit_generator.state, sort_keys=True, separators=(",", ":")
+        )
+        u, singular_values, vh = np.linalg.svd(matrix)
         svd_factor = u * np.sqrt(singular_values)
         cholesky_factor = np.linalg.cholesky(matrix)
         svd_sample = z @ svd_factor.T
@@ -71,7 +78,17 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
         samples["numpy_default"][kind] = numpy_sample
         details[kind] = {
             "covariance_sha256": array_sha256(matrix),
+            "rng_bit_generator": type(rng.bit_generator).__name__,
+            "rng_initial_state_sha256": hashlib.sha256(
+                rng_initial_state.encode()
+            ).hexdigest(),
+            "rng_post_draw_state_sha256": hashlib.sha256(
+                rng_post_draw_state.encode()
+            ).hexdigest(),
             "standard_normal_sha256": array_sha256(z),
+            "svd_u_sha256": array_sha256(u),
+            "svd_singular_values_sha256": array_sha256(singular_values),
+            "svd_vh_sha256": array_sha256(vh),
             "svd_factor_sha256": array_sha256(svd_factor),
             "cholesky_factor_sha256": array_sha256(cholesky_factor),
             "svd_sample_sha256": array_sha256(svd_sample),
