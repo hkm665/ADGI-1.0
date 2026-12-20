@@ -569,7 +569,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                 residual_replay = {
                     "algorithm": algorithm,
                     "byte_balance_weight": weight,
-                    **({"refinement_passes": refinement_passes, "refinement_moves": refinement_moves} if algorithm == "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement" else {}),
+                    **({"refinement_passes": refinement_passes, "refinement_moves": refinement_moves} if algorithm in ("smallest-seed-largest-first-multidimensional-residual-v4-local-refinement", "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement") else {}),
                     **({"pairwise_refinement_passes": pairwise_refinement_passes, "pairwise_refinement_moves": pairwise_refinement_moves} if algorithm == "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement" else {}),
                     "component_count": component_count,
                     "largest_component_documents": largest_component,
