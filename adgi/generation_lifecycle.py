@@ -39,11 +39,19 @@ def _process_start_identity(pid: int) -> str | None:
             close_handle = kernel32.CloseHandle
             close_handle.argtypes = [wintypes.HANDLE]
             close_handle.restype = wintypes.BOOL
+            wait_for_single_object = kernel32.WaitForSingleObject
+            wait_for_single_object.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            wait_for_single_object.restype = wintypes.DWORD
 
-            handle = open_process(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            handle = open_process(0x101000, False, pid)  # QUERY_LIMITED_INFORMATION | SYNCHRONIZE
             if not handle:
-                return None
+                return "process-dead" if ctypes.get_last_error() == 87 else None
             try:
+                wait_result = wait_for_single_object(handle, 0)
+                if wait_result == 0:  # WAIT_OBJECT_0: process has exited
+                    return "process-dead"
+                if wait_result != 0x102:  # WAIT_TIMEOUT
+                    return None
                 created = wintypes.FILETIME()
                 exited = wintypes.FILETIME()
                 kernel = wintypes.FILETIME()
@@ -184,23 +192,32 @@ def _lease_is_live(path: Path, generation_id: str) -> bool:
             return True
         if host_identity != generation_host_identity():
             return True
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            path.unlink(missing_ok=True)
-            return False
-        except PermissionError:
-            return True
-        except OSError:
-            return True
 
         recorded_start = payload.get("process_start_identity")
         if not isinstance(recorded_start, str) or not recorded_start:
             # Legacy leases cannot distinguish PID reuse; retain them safely.
             return True
-        current_start = _process_start_identity(pid)
-        if current_start is None:
-            return True
+        if os.name == "nt":
+            current_start = _process_start_identity(pid)
+            if current_start == "process-dead":
+                path.unlink(missing_ok=True)
+                return False
+            if current_start is None:
+                return True
+        else:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                path.unlink(missing_ok=True)
+                return False
+            except PermissionError:
+                return True
+            except OSError:
+                return True
+            current_start = _process_start_identity(pid)
+            if current_start is None:
+                return True
+
         if current_start != recorded_start:
             # The PID now belongs to a different process incarnation.
             path.unlink(missing_ok=True)
