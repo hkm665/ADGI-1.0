@@ -533,7 +533,7 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                 last_name = "last.pt" if "stream" not in schema else "last_stream.pt"
                 best_name = "best.pt"
                 model_config = {"max_sequence_length": 16}
-                training_config = {"batch_size": 2}
+                training_config = {"batch_size": 2, "seed": 19}
                 torch.save({"epoch": 2, "best_validation_nll": 0.4, "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}], "model_config": model_config}, root / last_name)
                 torch.save({"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}, "model_config": model_config}, root / best_name)
                 artifacts = {}
@@ -621,7 +621,7 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                     },
                     "max_sequence_length": 16,
                     "batch_size": 2,
-                    "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
+                    "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "seed": 19, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
                     **source_identity,
                 }
                 report_path = root / report_name
