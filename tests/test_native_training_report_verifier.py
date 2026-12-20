@@ -24,7 +24,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
     def _write_case(self, root: Path, schema: str = "adgi-native-code-lm-training-report-v1"):
         history = [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}]
         model_config = {"max_sequence_length": 16}
-        training_config = {"batch_size": 2}
+        training_config = {"batch_size": 2, "seed": 19}
         last = {"epoch": 2, "best_validation_nll": 0.4, "history": history, "model_state": {}, "model_config": model_config}
         best = {"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}, "model_state": {}, "model_config": model_config}
         last_path = root / "last.pt"
@@ -88,7 +88,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "codebook": {"file": evidence_codebook.name, "sha256": hashlib.sha256(evidence_codebook.read_bytes()).hexdigest()},
             "max_sequence_length": 16,
             "batch_size": 2,
-            "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
+            "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "seed": 19, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
             **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_shard_manifest_sha256": "manifest-digest", "source_test_shard_sha256": "test-shard-digest"}),
         }
         report_path = root / "training_report.json"
