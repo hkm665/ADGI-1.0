@@ -194,7 +194,7 @@ This extension is proposed, not yet implemented or executed. It must first pass 
 
 ## 14. CT-EXP-017 implementation status
 
-An isolated scaling utility has been added at `experiments/causal_transportability/run_mmd_exp010_scaling.py`, with deterministic tests at `tests/test_mmd_exp010_scaling.py` and a dedicated focused workflow at `.github/workflows/causal-transportability-exp010-scaling.yml`. The utility creates nested value-independent sample prefixes across prespecified caps, uses separate source/target corrections for unequal sample sizes, and records the exact complete-kernel pair-count proxy. The dedicated workflow validates only this utility and does not rerun or replace the frozen EXP-010 primary artifact. Its status must be checked before claiming validation. A formal 1,000-replicate scaling extension remains unimplemented/unexecuted.
+An isolated scaling utility has been added at `experiments/causal_transportability/run_mmd_exp010_scaling.py`, with deterministic tests at `tests/test_mmd_exp010_scaling.py` and a dedicated focused workflow at `.github/workflows/causal-transportability-exp010-scaling.yml`. The utility creates nested value-independent sample prefixes across prespecified caps, uses separate source/target corrections for unequal sample sizes, and records the exact complete-kernel pair-count proxy. The dedicated workflow validates only this utility and does not rerun or replace the frozen EXP-010 primary artifact. Its status must be checked before claiming validation. The formal 1,000-replicate scaling extension is implemented and separately gated; it remains unexecuted.
 
 
 ## 15. CT-EXP-017 formal scaling extension: batch protocol
@@ -205,3 +205,10 @@ A separate resumable extension is implemented; it does not replace the frozen 51
 ### 16. Batch pipeline pilot gate
 
 The batch implementation passed Actions run 50587840840: 10/10 deterministic tests plus a five-replicate end-to-end pilot. The pilot emitted 120 raw rows (3 scenarios × 2 bandwidths × 4 caps × 5 replicates), 24 groups with five rows each, and a valid provenance manifest. Independent audit verified unique keys, correct batch range and matching SHA-256 digests for rows and summary; the downloaded ZIP digest also matched GitHub artifact metadata. This is a pipeline integrity pilot only, not formal statistical evidence. The 1,000-replicate extension remains gated behind explicit workflow_dispatch run_formal=true.
+
+
+## 17. EXP-010 fixed-512 formal run and workflow trigger correction
+
+The original fixed-512 EXP-010 runner completed a 1,000-replicate simulation in each of six scenario/bandwidth cells (6,000 raw rows) in Actions run #11 (`50601058072`, commit `e71ac3cda619213a530d7e62de46f70218910010`). Its artifact and independent raw-row checks are documented in [CT-EXP-010 formal results](../../docs/research/causal-transportability-exp010-formal-results-v1.md). This is the original EXP-010 formal run, not the CT-EXP-017 cap-scaling extension described above.
+
+The run exposed an unsafe trigger configuration: the previous `.github/workflows/causal-transportability-exp010.yml` launched the 1,000-replicate formal job on every qualifying push. It now runs focused tests on push and requires an explicit `workflow_dispatch` boolean input `run_formal=true` for the formal-simulation job. Actions run #12 (`50601258715`) verified the push behavior: focused tests SUCCESS, formal-simulation SKIPPED. Do not treat the EXP-010 fixed-512 result as evidence for CT-EXP-017 scaling or for causal mechanism drift; the primary DGP still assumes exact conditional-effect invariance.
