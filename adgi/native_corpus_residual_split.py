@@ -6,6 +6,7 @@ It balances document counts while preserving every connected component intact.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from itertools import permutations
 import math
 
 SPLITS = ("train", "validation", "test")
@@ -62,7 +63,21 @@ def assign_components_residual_aware(
     ordered = sorted(normalized, key=lambda row: (-row[1], row[0].encode("utf-8")))
     seed_order = sorted(SPLITS, key=lambda name: (-fractions[name], name))
     seed_components = sorted(normalized, key=lambda row: (row[1], row[0].encode("utf-8")))[:3]
-    for (component_id, count), split in zip(seed_components, seed_order):
+
+    def seed_loss(split_order: tuple[str, ...]) -> tuple[float, tuple[str, ...]]:
+        seeded_counts = {name: 0 for name in SPLITS}
+        for (_, count), split in zip(seed_components, split_order):
+            seeded_counts[split] += count
+        loss = sum(
+            ((seeded_counts[name] - targets[name]) / targets[name]) ** 2
+            for name in SPLITS
+        )
+        return loss, split_order
+
+    # Evaluate all six seed permutations so a giant among the only three
+    # available components is assigned to the partition with the largest need.
+    seed_assignment = min(permutations(SPLITS), key=seed_loss)
+    for (component_id, count), split in zip(seed_components, seed_assignment):
         assignments[component_id] = split
         actual[split] += count
     seeded_ids = {component_id for component_id, _ in seed_components}
