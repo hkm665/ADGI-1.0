@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - chatgpt/causal-transportability-exp006-20261220
+    paths:
+      - experiments/causal_transportability/run_learned_ratio_exp006.py
+      - experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP006.md
+      - tests/test_learned_ratio_exp006.py
+      - .github/workflows/causal-transportability-exp006.yml
 
 permissions:
   contents: read
