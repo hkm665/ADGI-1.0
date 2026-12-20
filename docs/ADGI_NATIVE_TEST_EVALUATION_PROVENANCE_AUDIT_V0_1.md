@@ -138,3 +138,16 @@ Accordingly, the replay implementation and the accumulated-NLL additions are CI-
 The current replay reads `training_config.batch_size` and `test_evaluation_evidence.max_sequence_length` from the report, then uses those values to rebuild/evaluate the test set. The evidence currently records `batch_size` as well, but replay does not compare the two declarations. The verifier also does not yet establish a complete equality contract between report-level `model_config` and the selected checkpoint's `model_config`, nor does the evidence schema carry an explicit evaluator implementation version/device-runtime identity.
 
 These are remaining provenance-hardening items, not failures of the already-green replay tests. Before treating the bundle as a fully frozen evaluation protocol, add strict type/range validation and equality checks for duplicated configuration fields, bind model configuration to the checkpoint, and version the evaluator semantics. Continue to label the existing verifier as integrity/input-preservation only; only successful independent replay may set `test_metrics_replay_verified=true`.
+
+
+## Evaluator/runtime identity contract (evidence schema v2)
+
+The follow-up hardening now versions the evaluation semantics separately from the evidence container:
+
+- Evidence schema: `adgi-native-code-test-evidence-v2`.
+- Evaluator implementation contract: `native-code-test-evaluator-v2`.
+- Runtime identity records the PyTorch version and device type used for the original evaluation.
+- The independent replay rejects an unsupported evaluator version, a different device type, or a different PyTorch version before recomputing metrics. This avoids silently treating a CPU/GPU or framework-version change as the same evaluation protocol.
+- The report verifier checks the presence and basic shape of this runtime identity, while replay performs the exact runtime match. The verifier remains integrity/input-preservation only and does not claim metric replay.
+
+Negative tests cover unsupported evaluator versions, missing runtime identity, and replay under a different recorded PyTorch version. Regular and streaming end-to-end replay tests remain the acceptance path. This contract intentionally does not promise bitwise reproducibility across different devices or PyTorch versions; those combinations require a separately defined tolerance/compatibility policy rather than implicit acceptance.
