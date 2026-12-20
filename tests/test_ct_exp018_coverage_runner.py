@@ -14,6 +14,7 @@ from experiments.causal_transportability.run_ct_exp018_coverage import (
     run_study,
 )
 from experiments.causal_transportability.run_hilbert_eb_pilot import run_pilot
+from experiments.causal_transportability.analytic_truth_audit import truth_for
 from experiments.causal_transportability.validate_ct_exp018_failure_artifacts import validate as validate_failure
 from experiments.causal_transportability.validate_ct_exp018_coverage_artifacts import (
     EXPECTED_CELLS,
@@ -118,6 +119,8 @@ class CTExp018CoverageContractTests(unittest.TestCase):
     def test_validator_accepts_complete_six_cell_fixture(self):
         rows = []
         for cell in EXPECTED_CELLS:
+            scenario, ell_text = cell.split("|ell=", 1)
+            truth = truth_for(scenario, float(ell_text))
             for replicate in range(2):
                 old_upper = 0.30
                 new_upper = 0.25
@@ -127,8 +130,8 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                     "cell": cell,
                     "replicate": replicate,
                     "data_seed": 20261220 + (EXPECTED_CELLS.index(cell) // 2) * 1_000_000 + (1 + EXPECTED_CELLS.index(cell) % 2) * 10_000_000 + replicate,
-                    "source_ate_truth": 0.0,
-                    "target_ate_truth": 0.0,
+                    "source_ate_truth": truth["source_ate_truth"],
+                    "target_ate_truth": truth["target_ate_truth"],
                     "source_ate_estimate": 0.0,
                     "source_ate_low": -0.25,
                     "source_ate_high": 0.25,
@@ -137,7 +140,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                     "old_target_high": 0.25 + 0.20 * old_upper,
                     "candidate_target_low": -0.25 - 0.20 * new_upper,
                     "candidate_target_high": 0.25 + 0.20 * new_upper,
-                    "population_mmd": 0.10,
+                    "population_mmd": truth["population_mmd"],
                     "mcdiarmid_mmd_upper": old_upper,
                     "candidate_mmd_upper": new_upper,
                     "mcdiarmid_mmd_covers": True,
@@ -200,7 +203,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                     "old_target_high": 0.25 + 0.20 * old_upper,
                     "candidate_target_low": -0.25 - 0.20 * new_upper,
                     "candidate_target_high": 0.25 + 0.20 * new_upper,
-                    "population_mmd": 0.1,
+                    "population_mmd": truth["population_mmd"],
                     "mcdiarmid_mmd_upper": old_upper, "candidate_mmd_upper": new_upper,
                     "mcdiarmid_mmd_covers": True, "candidate_mmd_covers": True,
                     "mcdiarmid_target_covers": True, "candidate_target_covers": True,
