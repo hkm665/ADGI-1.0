@@ -118,11 +118,16 @@ def finite_population_martingale_confidence_ball(
     if exact_weighted_drift > drift_envelope + 1e-8:
         raise ArithmeticError("weighted finite-parent drift envelope was violated")
 
+    # The full parent Gram is observed, so the realized weighted drift
+    # norm is exactly computable. Add that exact pathwise term to the
+    # martingale radius; retain the deterministic envelope as an audit bound.
     return {
         "martingale_radius": float(martingale["radius"]),
         "drift_envelope": drift_envelope,
-        "total_radius_to_parent_mean": float(martingale["radius"] + drift_envelope),
         "exact_weighted_drift_diagnostic": exact_weighted_drift,
+        "drift_correction_method": "EXACT_REALIZED_GRAM_NORM",
+        "total_radius_to_parent_mean": float(martingale["radius"] + exact_weighted_drift),
+        "total_radius_using_deterministic_envelope": float(martingale["radius"] + drift_envelope),
         "per_draw_drift_norms": drift_norms,
         "martingale_bound": 2.0 * float(bound),
         "weights": weights,
