@@ -82,7 +82,7 @@ def _hex4(reader):
         raise ValueError("invalid JSON unicode escape") from exc
 
 
-def _read_json_string(reader, sink=None):
+def _read_json_string(reader, sink=None, *, max_chars=None):
     if reader.get() != '"':
         raise ValueError("expected JSON string")
     chars = [] if sink is None else None
@@ -119,6 +119,8 @@ def _read_json_string(reader, sink=None):
             raise ValueError("unescaped control character in JSON string")
         if sink is None:
             chars.append(ch)
+            if max_chars is not None and len(chars) > max_chars:
+                raise ValueError(f"JSON string exceeds the {max_chars}-character limit")
         else:
             pending.extend(struct.pack("<I", ord(ch)))
             count += 1
@@ -239,9 +241,7 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
                                 elif key == "text":
                                     text_count = _read_json_string(reader, text_spool)
                                 else:
-                                    value = _read_json_string(reader)
-                                    if len(value) > max_metadata_chars:
-                                        raise ValueError(f"{key} exceeds the {max_metadata_chars}-character metadata limit")
+                                    value = _read_json_string(reader, max_chars=max_metadata_chars)
                                     if value.strip():
                                         metadata[key] = value.strip()
                         else:
