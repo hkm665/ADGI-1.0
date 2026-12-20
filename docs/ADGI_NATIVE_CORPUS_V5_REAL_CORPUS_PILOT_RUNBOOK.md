@@ -132,3 +132,22 @@ Keep v4 as the default. Consider a separate, explicitly reviewed migration propo
 - Text grouping is exact after NFC plus whitespace normalization; paraphrases and semantic near-duplicates are not grouped.
 - Synthetic 100k CI runs are engineering stress tests, not evidence about the user's real corpus or production capacity.
 - The algorithm is deterministic for a fixed source snapshot, split fractions, and implementation version; changing any of those requires a new generation and new replay evidence.
+
+
+## 10. Synthetic CI engineering evidence (2026-12-20)
+
+The following exact-head Actions runs exercised the synthetic scale benchmark on commit `06da6ec4b7bbb81dd9e0d883d3468fc709f9b9ff` (PR #273 head). Both the push and pull-request `native-code-model` jobs and their `windows-generation-lock` jobs completed successfully.
+
+| Scenario | Push prep / replay (s) | PR prep / replay (s) | Largest component | Independent replay |
+|---|---:|---:|---:|---|
+| 10k documents | 5.13 / 5.09 | 7.60 / 7.50 | 2 | passed |
+| 50k documents | 26.28 / 25.37 | 38.21 / 37.82 | 2 | passed |
+| 100k documents | 52.66 / 51.17 | 78.19 / 76.74 | 2 | passed |
+| 100k, 5% in one giant component | 52.57 / 51.27 | 77.97 / 75.94 | 5,000 (5%) | passed |
+| 1k documents, all in one component | 0.28 s / not run | 0.42 s / not run | 1,000 (100%) | correctly failed closed |
+
+For the 100k normal and 5%-giant scenarios, process RSS high-water was approximately 32.6–32.9 MiB on the push run and 32.7–32.8 MiB on the PR run. Sampled SQLite file peaks were approximately 73.8–73.9 MiB. The 1k all-giant scenario correctly returned `FAILED_CLOSED_EMPTY_PARTITION`; replay was intentionally not attempted because preparation did not produce a valid partition set.
+
+Push artifact: `adgi-v5-corpus-scale-benchmark`, artifact ID `17369861934`, ZIP SHA-256 `2674463d57d83fcb7ea2c73e3f2620d23849dffd0cdcae65d7a86133f35627fe`. PR artifact ID: `17370055873`.
+
+The different wall times between push and PR runs are measurements from separate hosted runners; they are not evidence of a code regression. Both runs independently validated the same commit and all synthetic scenarios. These results validate engineering behavior only. They do not establish performance, leakage absence, or suitability for any real corpus. The v4 default remains unchanged, and the real-corpus pilot gates in Sections 1–9 remain mandatory.
