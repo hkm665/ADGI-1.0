@@ -16,7 +16,10 @@ SOURCE_IDENTITY_SCHEMA = "adgi-native-code-evaluator-source-v1"
 _COMMON_EVALUATOR_SOURCES = (
     "experiments/adgi_model_output/native_code_evaluation_contract.py",
     "experiments/adgi_model_output/replay_native_code_test_evaluation.py",
+    "experiments/adgi_model_output/iter_native_corpus_examples.py",
     "adgi/natural_language_codec.py",
+    "adgi/natural_language_model_interface.py",
+    "adgi/streaming_jsonl.py",
     "adgi/native_code_checkpoint.py",
     "adgi/native_code_transformer.py",
 )
