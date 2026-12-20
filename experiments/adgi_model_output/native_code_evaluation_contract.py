@@ -67,6 +67,29 @@ def evaluation_source_identity(trainer_source: str | Path) -> dict[str, object]:
     }
 
 
+def evaluation_config(report_schema: str, training_config: dict, model_config: dict) -> dict[str, object]:
+    """Return the exact deterministic test-evaluation settings for a report."""
+    if report_schema not in {
+        "adgi-native-code-lm-training-report-v1",
+        "adgi-native-code-lm-stream-report-v1",
+    }:
+        raise ValueError("unsupported native-code training report schema")
+    batch_size = training_config.get("batch_size")
+    max_length = model_config.get("max_sequence_length")
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("evaluation batch_size must be a positive integer")
+    if isinstance(max_length, bool) or not isinstance(max_length, int) or max_length < 1:
+        raise ValueError("evaluation max_sequence_length must be a positive integer")
+    return {
+        "schema": "adgi-native-code-evaluation-config-v1",
+        "batch_size": batch_size,
+        "max_sequence_length": max_length,
+        "record_order": "source",
+        "drop_last": False,
+        "shuffle_buffer_size": 0,
+    }
+
+
 def trainer_source_for_report_schema(schema: str) -> str:
     if schema == "adgi-native-code-lm-training-report-v1":
         return _TRAINER_SOURCES["regular"]
