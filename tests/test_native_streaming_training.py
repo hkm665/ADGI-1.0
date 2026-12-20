@@ -1,4 +1,5 @@
 import hashlib, json, tempfile, unittest
+import torch
 from pathlib import Path
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
@@ -22,6 +23,13 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertTrue((output/"best.pt").is_file()); self.assertTrue((output/"last_stream.pt").is_file())
             resumed=train_streaming(shard_dir,codec,output,d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.0,max_sequence_length=16,batch_size=2,epochs=2,patience=2,shuffle_buffer_size=2,device="cpu",resume_from=output/"last_stream.pt")
             self.assertEqual(len(resumed["history"]),2)
+            with self.assertRaisesRegex(ValueError, "less than the checkpoint epoch"):
+                train_streaming(shard_dir,codec,output,d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.0,max_sequence_length=16,batch_size=2,epochs=1,patience=2,shuffle_buffer_size=2,device="cpu",resume_from=output/"last_stream.pt")
+            checkpoint = torch.load(output/"last_stream.pt", map_location="cpu", weights_only=False)
+            checkpoint["epoch"] = True
+            torch.save(checkpoint, output/"invalid_epoch.pt")
+            with self.assertRaisesRegex(ValueError, "epoch must be a positive integer"):
+                train_streaming(shard_dir,codec,output,d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.0,max_sequence_length=16,batch_size=2,epochs=2,patience=2,shuffle_buffer_size=2,device="cpu",resume_from=output/"invalid_epoch.pt")
     def test_manifest_hash_mismatch_fails_closed(self):
         codec=FixedWidthNaturalLanguageCodec([])
         with tempfile.TemporaryDirectory() as temp:
