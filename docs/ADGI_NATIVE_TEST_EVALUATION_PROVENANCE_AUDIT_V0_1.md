@@ -320,3 +320,20 @@ This is not semantic duplicate detection. Byte shingles can miss paraphrases, be
 #### Near-duplicate audit CI evidence (2026-12-20)
 
 PR workflow `50612633191` for commit `e7d0db3782d818756b9093cb63a613cf992c416b` completed SUCCESS on Linux `native-code-model` and Windows `windows-generation-lock`. The Linux job ran all five near-duplicate audit tests successfully, including source mutation detection, chunk-boundary shingle generation, candidate-limit fail-closed behavior, and near-duplicate identification. The subsequent SQLite insert-count optimization and duplicate-document-ID rejection have additional commits after this verified SHA; their latest workflow is being checked separately.
+
+
+### Cross-split source provenance leakage audit (2026-12-20)
+
+Added `experiments/adgi_model_output/audit_native_corpus_source_provenance.py` and its CI suite. This audit consumes an explicit provenance JSONL sidecar with exactly one row for every document in a pinned immutable shard generation. Supported identity keys are `source_document_id`, `document_family_id`, and `canonical_url`. It verifies each shard's SHA-256 against the generation manifest, rejects duplicate or unknown document IDs and incomplete sidecars, and groups each supplied identity by its actual train/validation/test assignment. Any identity appearing in more than one split is emitted as a review finding.
+
+Example:
+
+```bash
+python -m experiments.adgi_model_output.audit_native_corpus_source_provenance \\
+  --shard-dir PREPARED_SHARDS/ \\
+  --generation-id generation-... \\
+  --provenance-jsonl source-provenance.jsonl \\
+  --output provenance-leakage-report.json
+```
+
+The audit pins the named generation with the lifecycle reader lease, so a concurrent `CURRENT` advance or garbage collection cannot silently switch the target generation. The report binds both the manifest digest and provenance-sidecar digest. It does not infer missing upstream provenance, prove publisher identity, or automatically move/delete documents. A clean result means only that the supplied identity fields show no cross-split group; it is not proof that no semantic or undisclosed-source leakage exists.
