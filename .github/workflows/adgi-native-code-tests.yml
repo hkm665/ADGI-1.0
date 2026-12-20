@@ -21,6 +21,7 @@ on:
       - "experiments/adgi_model_output/**"
       - "tests/test_native_code_transformer.py"
       - "tests/test_natural_language_model_interface.py"
+      - "tests/test_context_prototype_evaluation.py"
       - ".github/workflows/adgi-native-code-tests.yml"
 
 permissions:
