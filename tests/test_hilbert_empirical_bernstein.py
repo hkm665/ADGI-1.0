@@ -597,6 +597,27 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
                 conditional_effect_invariant=True, drift_bound=None,
             )
 
+    def test_hilbert_eb_rejects_nonfinite_theorem_parameters(self):
+        gram = rbf_gram(np.array([[0.0], [1.0], [2.0]]))
+        bad_values = (float("nan"), float("inf"), float("-inf"))
+        for parameter in ("bound", "smoothness", "c1", "c2"):
+            for bad in bad_values:
+                kwargs = {parameter: bad}
+                with self.subTest(parameter=parameter, value=bad):
+                    with self.assertRaises(ValueError):
+                        hilbert_empirical_bernstein_from_gram(
+                            gram, 0.05, **kwargs
+                        )
+
+    def test_hilbert_eb_output_is_a_finite_probability_weighted_mean(self):
+        gram = rbf_gram(np.array([[0.0], [0.5], [1.0], [1.5]]))
+        result = hilbert_empirical_bernstein_from_gram(gram, 0.025)
+        self.assertTrue(np.isfinite(result["radius"]))
+        self.assertTrue(np.all(np.isfinite(result["weights"])))
+        self.assertTrue(np.all(result["weights"] >= 0.0))
+        self.assertAlmostEqual(float(np.sum(result["weights"])), 1.0, places=12)
+        self.assertGreater(result["radius"], 0.0)
+
     def test_invalid_inputs_fail_closed(self):
         with self.assertRaises(ValueError):
             hilbert_empirical_bernstein_from_gram(np.ones((2, 2)), 1.0)
