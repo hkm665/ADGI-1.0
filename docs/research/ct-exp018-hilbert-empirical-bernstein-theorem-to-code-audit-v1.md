@@ -581,3 +581,25 @@ Interpretation:
 4. None of these rows are observed pilot results or coverage evidence. They are deterministic algebraic sensitivity values. The formal settings remain \(n=512,c_1=0.5\); no parameter has been changed.
 
 This separates three questions that must not be conflated: the unavoidable theorem-induced radius floor, the realized candidate interval width, and the empirical coverage probability. Only the latter two can be assessed by the appropriately authorized and preregistered simulation, with exact binomial uncertainty and multiplicity handling.
+
+
+## 37. Paired pilot artifact: observed radius and interval-width signal (descriptive only)
+
+The EXP-010 Run #66 exploratory artifact was inspected directly (artifact id 17365629482; SHA-256 `22c989b41ec7d67616703bc21fbed733c0ab3f087d25608c5177c62c0383bbae`). It is explicitly labeled `EXPLORATORY_NOT_FORMAL_COVERAGE_VALIDATION`, with 30 paired replicates in each of six cells and 512 observations subsampled per domain. The artifact reports the following cell-level summaries:
+
+| Cell | Old MMD upper mean | Candidate MMD upper mean | Old target width mean | Candidate target width mean | Paired width change | Relative width change |
+|---|---:|---:|---:|---:|---:|---:|
+| moderate, ell=1 | 0.42341 | 0.40180 | 0.41168 | 0.40304 | -0.00864 | -2.10% |
+| moderate, ell=2 | 0.40721 | 0.32007 | 0.40521 | 0.37035 | -0.03486 | -8.60% |
+| severe, ell=1 | 0.45458 | 0.43564 | 0.42415 | 0.41658 | -0.00758 | -1.79% |
+| severe, ell=2 | 0.44607 | 0.36442 | 0.42075 | 0.38809 | -0.03266 | -7.76% |
+| severe, small source, ell=1 | 0.45504 | 0.43628 | 0.63071 | 0.62320 | -0.00750 | -1.19% |
+| severe, small source, ell=2 | 0.44829 | 0.36679 | 0.62800 | 0.59541 | -0.03260 | -5.19% |
+
+Across these six pilot cells, candidate mean target-interval width is descriptively smaller in every cell, by about 1.19%–8.60%; the apparent gain is materially larger at bandwidth ell=2 than ell=1. The candidate's mean MMD upper is also smaller in all six cells. This is a useful paired engineering signal, not a general efficiency theorem: it is conditional on this DGP, these fixed bandwidths, this pilot seed/design, and only 30 replicates per cell.
+
+All six cells report 30/30 MMD and target-interval covers for both old and candidate methods. This must not be presented as certified 100% coverage. For 30 successes in 30 Bernoulli trials, the exact one-sided 95% Clopper-Pearson lower bound is only about 0.905 per cell. A conservative Bonferroni familywise lower bound across six cells is about 0.8525. These bounds illustrate the uncertainty at this pilot size; they do not replace the preregistered formal coverage analysis, which remains unrun.
+
+The artifact also reports mean candidate source/target radii around 0.132–0.166 across cells, above the formal-configuration floor of 0.07930 per domain. The pilot does not export the per-replicate lambda sequence or the decomposition of radius into residual and log terms. Therefore it cannot answer what fraction of weights hit c1 or how much of the observed radius is residual-driven. That is the next diagnostic gap: extend the *exploratory* telemetry to record lambda-cap hit rate, mean/min lambda, residual contribution, and log-term contribution per domain, without changing the frozen formal candidate or interpreting pilot outputs as coverage evidence.
+
+No tuning or preregistration setting is changed by this retrospective artifact analysis. Candidate remains NOT ADOPTED; McDiarmid remains fallback. Formal 30,000-replicate coverage remains unrun and requires explicit authorization.
