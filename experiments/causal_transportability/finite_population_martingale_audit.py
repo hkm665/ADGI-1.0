@@ -379,6 +379,7 @@ def finite_population_martingale_population_mmd_from_features(
     smoothness: float = 1.0,
     c1: float = 0.5,
     c2: float = 0.25,
+    outer_method: str = "hilbert_eb_exact_shift",
     max_gram_storage_bytes: int | None = 536870912,
 ) -> dict:
     """Build full-parent RBF Gram blocks and evaluate the nested-sampling bound.
@@ -452,6 +453,7 @@ def finite_population_martingale_population_mmd_from_features(
         smoothness=smoothness,
         c1=c1,
         c2=c2,
+        outer_method=outer_method,
     )
     result["kernel"] = "normalized_rbf"
     result["bandwidth"] = float(bandwidth)
