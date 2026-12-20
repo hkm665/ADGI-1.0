@@ -76,7 +76,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
         report["codebook_sha256"] = codec.codebook_sha256
         if schema == "adgi-native-code-lm-stream-report-v1":
             report["shard_manifest_sha256"] = "manifest-digest"
-            report["shard_sha256"] = {"test": "test-shard-digest"}
+            report["shard_sha256"] = {"test": hashlib.sha256(evidence_data.read_bytes()).hexdigest()}
         report["test_evaluation_evidence"] = {
             "schema": "adgi-native-code-test-evidence-v2",
             "evaluator_version": "native-code-test-evaluator-v2",
@@ -89,7 +89,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "max_sequence_length": 16,
             "batch_size": 2,
             "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "seed": 19, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
-            **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_shard_manifest_sha256": "manifest-digest", "source_test_shard_sha256": "test-shard-digest"}),
+            **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_shard_manifest_sha256": "manifest-digest", "source_test_shard_sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest()}),
         }
         report_path = root / "training_report.json"
         report_path.write_text(json.dumps(report), encoding="utf-8")
@@ -110,6 +110,18 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             )
             result = verify_training_report(report_path)
             self.assertTrue(result["valid"])
+
+    def test_rejects_streaming_preserved_data_not_matching_source_shard_digest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(
+                Path(temp), "adgi-native-code-lm-stream-report-v1"
+            )
+            forged_digest = "0" * 64
+            report["shard_sha256"]["test"] = forged_digest
+            report["test_evaluation_evidence"]["source_test_shard_sha256"] = forged_digest
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "preserved streaming test data does not match"):
+                verify_training_report(report_path)
 
     def test_rejects_unsupported_evaluator_version(self):
         with tempfile.TemporaryDirectory() as temp:
