@@ -300,3 +300,19 @@ Push workflow `50612047602` for commit `05be36283c2b84edfba38aa5191ac822df544cd7
 - native training report verifier: 34 tests, including exact-generation replay after `CURRENT` advances, wrong-source rejection, and report/manifest source-identity mismatch rejection.
 
 The report-bound replay implementation and these regression tests are therefore CI-verified on the Linux job; the Windows generation-lock job also passed. The PR workflow for the latest documentation-only head is still being monitored separately.
+
+### Disk-backed near-duplicate candidate audit (2026-12-20)
+
+Added `experiments/adgi_model_output/audit_native_corpus_near_duplicates.py` with CI tests in `tests/test_native_corpus_near_duplicate_audit.py`. The tool is deliberately an audit-only path: it does not remove records, rewrite source text, or move records between train/validation/test.
+
+Method:
+- Reuse the same NFC plus whitespace-normalized disk spool as exact-identity grouping.
+- Generate fixed-width UTF-8 byte shingles (default 5 bytes) across I/O chunk boundaries.
+- Store distinct per-document shingles and compact document metadata in a temporary SQLite database; the full corpus and full document text are not loaded into RAM.
+- Generate candidate pairs by shared-shingle intersection and compute exact Jaccard similarity over each pair's distinct shingle sets.
+- Report source corpus SHA-256/byte length, explicit split fractions, both document IDs, similarity, assigned splits, and whether the pair crosses a split boundary.
+- Refuse to emit a result if the candidate-pair cap is exceeded, rather than silently truncating the candidate list.
+
+Default threshold is Jaccard 0.85 and the default candidate-pair cap is 250,000. The cap, threshold, shingle width, and split fractions are configurable. Exact normalized duplicates are excluded because they are already grouped by the shard preparer.
+
+This is not semantic duplicate detection. Byte shingles can miss paraphrases, be sensitive to edits and UTF-8 byte boundaries, and do not infer source publisher identity or semantic provenance. Very short documents below the shingle width are not comparable. A high-similarity pair is a review candidate, not an automatic deletion or proof of leakage. This first implementation is a deterministic bounded-memory baseline; large-scale candidate explosion fails closed and requires a separately designed scalable index rather than weakening the cap.
