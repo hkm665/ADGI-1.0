@@ -387,6 +387,47 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
             new_output_state["exp_avg"][2], torch.zeros_like(new_output_state["exp_avg"][2])
         ))
 
+    def test_optimizer_migration_covers_transformer_modules_and_rejects_omissions(self):
+        old_codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 9]
+        new_codes = old_codes + [DICTIONARY_CODE_BASE + 50]
+        old_e = FixedWidthCodeEmbedding(old_codes, 8)
+        old_o = FixedWidthCodeOutputHead(old_codes, 8)
+        old_transformer = torch.nn.Linear(8, 8)
+        old_optimizer = torch.optim.AdamW(
+            list(old_e.parameters()) + list(old_o.parameters()) + list(old_transformer.parameters()),
+            lr=1e-3,
+        )
+        target = torch.tensor([[old_codes[0], old_codes[1]]], dtype=torch.long)
+        hidden = old_e(target)
+        loss = old_o.loss(hidden, target)["loss"] + old_transformer(hidden).square().mean()
+        loss.backward()
+        old_optimizer.step()
+
+        new_e, new_o, _ = migrate_dictionary_model_rows(old_e, old_o, new_codes)
+        new_transformer = torch.nn.Linear(8, 8)
+        new_transformer.load_state_dict(old_transformer.state_dict())
+        new_optimizer = torch.optim.AdamW(
+            list(new_e.parameters()) + list(new_o.parameters()) + list(new_transformer.parameters()),
+            lr=1e-3,
+        )
+        with self.assertRaisesRegex(ValueError, "outside the supplied module pairs"):
+            migrate_adam_optimizer_state(
+                old_optimizer, new_optimizer, old_e, new_e, old_o, new_o,
+            )
+
+        report = migrate_adam_optimizer_state(
+            old_optimizer, new_optimizer, old_e, new_e, old_o, new_o,
+            additional_module_pairs=(("transformer", old_transformer, new_transformer),),
+        )
+        self.assertGreater(report["migrated_parameters"], 0)
+        for name, old_parameter in old_transformer.named_parameters():
+            new_parameter = dict(new_transformer.named_parameters())[name]
+            old_state = old_optimizer.state[old_parameter]
+            new_state = new_optimizer.state[new_parameter]
+            self.assertTrue(torch.equal(old_state["exp_avg"], new_state["exp_avg"]))
+            self.assertTrue(torch.equal(old_state["exp_avg_sq"], new_state["exp_avg_sq"]))
+            self.assertTrue(torch.equal(old_state["step"], new_state["step"]))
+
     def test_migration_refuses_deletion(self):
         old_e = FixedWidthCodeEmbedding([DICTIONARY_CODE_BASE + 1], 8)
         old_o = FixedWidthCodeOutputHead([DICTIONARY_CODE_BASE + 1], 8)
