@@ -222,3 +222,8 @@ CT-EXP-004 tested classical additive Gaussian measurement error at SD 0.10/0.20/
 ## Experimental evidence update — uncertainty cannot repair unsupported overlap (CT-EXP-005)
 
 In CT-EXP-005, median raw ESS fell to 42.6 under severe shift and 24.1 under severe shift with small source data; raw ESS<100 occurred in 98% and 100% of runs. Normal influence-function intervals under-covered substantially (cross-fit coverage 68% and 45%). Corrected bootstrap intervals achieved 95% and 97% empirical coverage in this synthetic benchmark, but mean widths expanded to 6.26 and 14.89. This supports a strict separation: uncertainty quantification can expose how little is known, but cannot turn unsupported overlap into a transport PASS. The ESS=100 rule is benchmark-specific only. Oracle density ratios were used, so learned selection-model uncertainty remains open. See [CT-EXP-005 report](causal-transportability-experiment-005-results-v1.md).
+
+
+## Experimental evidence update — learned selection-model uncertainty (CT-EXP-006; execution pending)
+
+CT-EXP-006 is designed to test density-ratio estimation rather than oracle weights. It compares an exactly specified Beta log-ratio classifier against a deliberately misspecified linear domain classifier, in-sample and cross-fitted, with source/target bootstrap resampling and complete refitting. Raw ESS is computed from learned, untruncated weights and remains independent of bootstrap interval coverage; no clipping is used. This is a frozen synthetic benchmark design, not a result or production threshold. **Results remain pending successful cloud execution.**
