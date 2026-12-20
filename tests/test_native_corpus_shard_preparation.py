@@ -397,7 +397,12 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             lease_dir = generation / ".leases"
             lease_dir.mkdir()
             lease = lease_dir / "dead.json"
-            lease.write_text(json.dumps({"pid": 987654321, "host_identity": generation_host_identity(), "generation_id": first["generation_id"]}), encoding="utf-8")
+            lease.write_text(json.dumps({
+                "pid": 987654321,
+                "host_identity": generation_host_identity(),
+                "process_start_identity": "proc-start:1",
+                "generation_id": first["generation_id"],
+            }), encoding="utf-8")
             rows = [{"document_id": f"b-{i}", "text": f"new dead lease test text {i}"} for i in range(120)]
             source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             second = prepare_shards(source, output)
