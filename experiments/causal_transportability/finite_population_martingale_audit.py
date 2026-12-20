@@ -540,6 +540,18 @@ def finite_population_martingale_population_mmd_from_features(
         c2=c2,
         outer_method=outer_method,
     )
+    result["full_parent_empirical_mmd_alternative"] = (
+        full_parent_hilbert_eb_population_mmd_from_grams(
+            source_gram,
+            target_gram,
+            cross_gram,
+            alpha_mmd,
+            bound=bound,
+            smoothness=smoothness,
+            c1=c1,
+            c2=c2,
+        )
+    )
     result["kernel"] = "normalized_rbf"
     result["bandwidth"] = float(bandwidth)
     result["parent_sizes"] = {"source": ns, "target": nt}
