@@ -750,3 +750,8 @@ Run #60 had one test-only `NameError` because `patch` was not imported by the ne
 ### Run #61 gate result
 
 Run #61 (`50598331022`, commit `8c4dc6f620bacda0de1188fe21dfbb4277bd06be`) is SUCCESS: 33/33 focused deterministic tests passed, runtime benchmark passed, and the five-replicate pilot passed. Formal ten-batch simulation and aggregation were skipped because the run was push-triggered without `run_formal=true`. This does not constitute the formal 1,000-replicate result; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Real GitHub artifact transport gate added
+
+Added push-only ten-artifact upload/download smoke validation using the same artifact naming template, current-attempt wildcard, and `merge-multiple: false` setting as the formal workflow. The downloaded root is checked for exactly ten correctly named directories and exactly three flat files per directory. The smoke path is push-only to prevent collisions with the ten real formal batch artifacts on `workflow_dispatch`. Runs #62 and #63 are pending. Until this real transport test passes, the artifact layout contract is not considered verified. Formal 1,000-replicate experiment remains unrun and readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
