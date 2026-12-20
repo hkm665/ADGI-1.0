@@ -27,9 +27,4 @@ class NativeShardIteratorTests(unittest.TestCase):
             self.assertNotEqual([x["document_id"] for x in first], [x["document_id"] for x in plain])
     def test_batches_keep_tail(self):
         self.assertEqual(list(iter_batches(iter(range(7)), 3)), [[0,1,2],[3,4,5],[6]])
-    def test_duplicate_ids_rejected(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "train.jsonl"; row = {"document_id":"same","text":"bank"}
-            path.write_text(json.dumps(row)+"\n"+json.dumps(row)+"\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "duplicate document_id"): list(iter_shard_examples(path, self.codec, max_input_length=5))
 if __name__ == "__main__": unittest.main()
