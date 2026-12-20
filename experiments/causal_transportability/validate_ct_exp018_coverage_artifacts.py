@@ -31,6 +31,32 @@ NUMERIC_FIELDS = (
 )
 
 
+def _reject_constant(value: str):
+    raise ValueError(f"non-standard JSON numeric constant is not permitted: {value}")
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key!r}")
+        result[key] = value
+    return result
+
+def _load_json(text: str):
+    return json.loads(text, parse_constant=_reject_constant, object_pairs_hook=_unique_object)
+
+def _load_jsonl(path: Path) -> list[dict]:
+    raw = path.read_text(encoding="utf-8")
+    lines = raw.splitlines()
+    if raw and not raw.endswith("\n"):
+        raise ValueError("JSONL must end with a complete newline-terminated record")
+    if any(not line.strip() for line in lines):
+        raise ValueError("blank JSONL record is not permitted")
+    rows = [_load_json(line) for line in lines]
+    if any(not isinstance(row, dict) for row in rows):
+        raise ValueError("every JSONL record must be an object")
+    return rows
+
 def _close(actual: float, expected: float, label: str, atol: float = 1e-10) -> None:
     if not np.isclose(actual, expected, rtol=1e-10, atol=atol):
         raise ValueError(f"{label} mismatch: artifact={actual}, recomputed={expected}")
@@ -77,47 +103,79 @@ def _width_summary(rows: list[dict]) -> dict:
 
 
 def _assert_nested(actual: dict, expected: dict, prefix: str = "summary") -> None:
-    if set(actual) != set(expected):
+    if not isinstance(actual, dict) or set(actual) != set(expected):
         raise ValueError(f"{prefix} keys do not match the recomputed schema")
     for key, value in expected.items():
-        if key not in actual:
-            raise ValueError(f"missing {prefix}.{key}")
         observed = actual[key]
         if isinstance(value, dict):
-            if not isinstance(observed, dict):
-                raise ValueError(f"{prefix}.{key} must be an object")
             _assert_nested(observed, value, f"{prefix}.{key}")
         elif isinstance(value, list):
-            if len(observed) != len(value):
+            if not isinstance(observed, list) or len(observed) != len(value):
                 raise ValueError(f"{prefix}.{key} length mismatch")
             for index, (left, right) in enumerate(zip(observed, value)):
-                _close(float(left), float(right), f"{prefix}.{key}[{index}]")
+                if isinstance(left, bool) or not isinstance(left, (int, float)) or not np.isfinite(left):
+                    raise ValueError(f"{prefix}.{key}[{index}] must be a finite number")
+                _close(float(left), right, f"{prefix}.{key}[{index}]")
         elif isinstance(value, float):
+            if isinstance(observed, bool) or not isinstance(observed, (int, float)) or not np.isfinite(observed):
+                raise ValueError(f"{prefix}.{key} must be a finite number")
             _close(float(observed), value, f"{prefix}.{key}")
-        else:
-            if observed != value:
-                raise ValueError(f"{prefix}.{key} mismatch: {observed!r} != {value!r}")
-
+        elif isinstance(value, int):
+            if not isinstance(observed, int) or isinstance(observed, bool) or observed != value:
+                raise ValueError(f"{prefix}.{key} must equal integer {value}")
+        elif isinstance(value, bool):
+            if not isinstance(observed, bool) or observed is not value:
+                raise ValueError(f"{prefix}.{key} must equal boolean {value}")
+        elif observed != value:
+            raise ValueError(f"{prefix}.{key} mismatch: {observed!r} != {value!r}")
 
 def validate(summary_path: Path, rows_path: Path) -> dict:
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    lines = rows_path.read_text(encoding="utf-8").splitlines()
-    if any(not line.strip() for line in lines):
-        raise ValueError("blank JSONL record is not permitted")
-    rows = [json.loads(line) for line in lines]
-    reps = int(summary["replicates_per_cell"])
-    formal = bool(summary["formal"])
-    if formal and (reps != 5000 or summary.get("root_seed") != 20261220
-                   or summary.get("subsample_per_domain") != 512):
-        raise ValueError("formal artifact does not match frozen preregistration")
-    if tuple(summary["expected_cells"]) != EXPECTED_CELLS:
+    summary = _load_json(summary_path.read_text(encoding="utf-8"))
+    if not isinstance(summary, dict):
+        raise ValueError("summary must be a JSON object")
+    required_summary = {"replicates_per_cell", "root_seed", "subsample_per_domain", "expected_cells", "raw_row_count", "formal", "results", "candidate_all_cell_coverage_gate_passes"}
+    missing_summary = required_summary - summary.keys()
+    if missing_summary:
+        raise ValueError(f"summary missing required fields: {sorted(missing_summary)}")
+    reps, root_seed, subsample = summary["replicates_per_cell"], summary["root_seed"], summary["subsample_per_domain"]
+    if any(not isinstance(v, int) or isinstance(v, bool) for v in (reps, root_seed, subsample)):
+        raise ValueError("replicates_per_cell, root_seed, and subsample_per_domain must be integers")
+    if reps < 1 or subsample < 1:
+        raise ValueError("replicate count and subsample cap must be positive")
+    formal = summary["formal"]
+    if not isinstance(formal, bool):
+        raise ValueError("formal must be boolean")
+    if not isinstance(summary["expected_cells"], list) or tuple(summary["expected_cells"]) != EXPECTED_CELLS:
         raise ValueError("unexpected cell list or ordering")
+    if not isinstance(summary["results"], dict):
+        raise ValueError("summary.results must be an object")
+    if not isinstance(summary["raw_row_count"], int) or isinstance(summary["raw_row_count"], bool):
+        raise ValueError("summary.raw_row_count must be an integer")
+    rows = _load_jsonl(rows_path)
+    if formal and (reps != 5000 or root_seed != 20261220 or subsample != 512):
+        raise ValueError("formal artifact does not match frozen preregistration")
     expected = reps * len(EXPECTED_CELLS)
     if len(rows) != expected or summary["raw_row_count"] != expected:
         raise ValueError(f"row count mismatch: expected {expected}, found {len(rows)}")
-    keys = [(row["cell"], row["replicate"]) for row in rows]
-    if len(set(keys)) != expected:
-        raise ValueError("duplicate (cell, replicate) key")
+    expected_keys = [(cell, rep) for cell in EXPECTED_CELLS for rep in range(reps)]
+    keys = []
+    for index, row in enumerate(rows):
+        required_row = {"cell", "replicate", *NUMERIC_FIELDS, "mcdiarmid_mmd_covers", "candidate_mmd_covers", "mcdiarmid_target_covers", "candidate_target_covers"}
+        if not required_row <= row.keys():
+            raise ValueError(f"row {index} missing required fields: {sorted(required_row - row.keys())}")
+        if not isinstance(row["cell"], str):
+            raise ValueError(f"row {index} cell must be a string")
+        if not isinstance(row["replicate"], int) or isinstance(row["replicate"], bool):
+            raise ValueError("replicate ID must be an integer")
+        if not isinstance(row["data_seed"], int) or isinstance(row["data_seed"], bool):
+            raise ValueError("data_seed must be an integer")
+        for field in NUMERIC_FIELDS:
+            value = row[field]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value):
+                raise ValueError(f"{field} must be a finite JSON number at row {index}")
+        keys.append((row["cell"], row["replicate"]))
+    if keys != expected_keys:
+        raise ValueError("raw rows must be the exact ordered cell/replicate schedule")
 
     by_cell = {cell: [] for cell in EXPECTED_CELLS}
     for row in rows:
@@ -192,6 +250,8 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
         if row["mcdiarmid_target_width"] <= 0 or row["candidate_target_width"] <= 0:
             raise ValueError("non-positive target interval width")
 
+    if set(summary["results"]) != set(EXPECTED_CELLS):
+        raise ValueError("summary.results must contain exactly the six preregistered cells")
     if set(summary["results"]) != set(EXPECTED_CELLS):
         raise ValueError("summary.results must contain exactly the six preregistered cells")
     recomputed = {}
