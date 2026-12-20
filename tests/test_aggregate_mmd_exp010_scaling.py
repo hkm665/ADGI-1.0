@@ -82,7 +82,18 @@ def make_fixture(root: Path):
                 "mean_empirical_mmd": float(sum(r["empirical_mmd"] for r in group) / n),
                 "mean_mmd_upper": float(sum(r["mmd_upper"] for r in group) / n),
             }
-        sb = (json.dumps({"experiment": "CT-EXP-017-MMD-subsample-scaling", "batch_index": batch, "seed": 20261220, "groups": summary_groups}, sort_keys=True) + "\n").encode()
+        sb = (json.dumps({
+            "experiment": "CT-EXP-017-MMD-subsample-scaling",
+            "batch_index": batch,
+            "batch_size": 100,
+            "replicate_start_inclusive": start,
+            "replicate_stop_exclusive": stop,
+            "total_replicates": 1000,
+            "seed": 20261220,
+            "alpha_source": ALPHA_SOURCE,
+            "alpha_mmd": ALPHA_MMD,
+            "groups": summary_groups,
+        }, sort_keys=True) + "\n").encode()
         (folder / "rows.jsonl").write_bytes(rb)
         (folder / "summary.json").write_bytes(sb)
         provenance = {
