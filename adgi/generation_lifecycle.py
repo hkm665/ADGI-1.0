@@ -40,7 +40,7 @@ def exclusive_generation_lock(output_dir: Path):
     try:
         # Keep a stable one-byte range for both POSIX and Windows advisory locks.
         if os.fstat(fd).st_size == 0:
-            os.write(fd, b"\\0")
+            os.write(fd, b"\0")
         if windows_lock:
             import msvcrt
             os.lseek(fd, 0, os.SEEK_SET)
