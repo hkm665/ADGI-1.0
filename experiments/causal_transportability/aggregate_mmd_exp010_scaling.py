@@ -101,8 +101,24 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
             raise ValueError(f"batch summary identity mismatch in batch {batch}")
         if int(batch_summary.get("seed", -1)) != int(prov["seed"]):
             raise ValueError(f"batch summary seed mismatch in batch {batch}")
-        expected_start = batch * (total_replicates // expected_batches)
-        expected_stop = (batch + 1) * (total_replicates // expected_batches)
+        expected_batch_size = total_replicates // expected_batches
+        expected_start = batch * expected_batch_size
+        expected_stop = (batch + 1) * expected_batch_size
+        expected_summary_metadata = {
+            "batch_size": expected_batch_size,
+            "replicate_start_inclusive": expected_start,
+            "replicate_stop_exclusive": expected_stop,
+            "total_replicates": total_replicates,
+            "alpha_source": ALPHA_SOURCE,
+            "alpha_mmd": ALPHA_MMD,
+        }
+        for field, expected_value in expected_summary_metadata.items():
+            observed = batch_summary.get(field)
+            if isinstance(expected_value, float):
+                if observed is None or not np.isclose(float(observed), expected_value, rtol=0.0, atol=1e-15):
+                    raise ValueError(f"batch summary {field} mismatch in batch {batch}")
+            elif observed != expected_value:
+                raise ValueError(f"batch summary {field} mismatch in batch {batch}")
         if prov.get("experiment") != "CT-EXP-017-MMD-subsample-scaling":
             raise ValueError(f"unexpected experiment identity in batch {batch}")
         if prov.get("runner_sha256") != expected_runner_sha:
