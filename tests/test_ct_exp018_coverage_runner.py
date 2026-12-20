@@ -16,6 +16,7 @@ from experiments.causal_transportability.run_ct_exp018_coverage import (
 from experiments.causal_transportability.run_hilbert_eb_pilot import run_pilot
 from experiments.causal_transportability.analytic_truth_audit import truth_for
 from experiments.causal_transportability.validate_ct_exp018_failure_artifacts import validate as validate_failure
+from experiments.causal_transportability.validate_ct_exp018_failure_artifacts import _load_jsonl as load_failure_jsonl
 from experiments.causal_transportability.validate_ct_exp018_coverage_artifacts import (
     EXPECTED_CELLS,
     _coverage,
@@ -382,6 +383,18 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "non-standard JSON numeric constant"):
                 load_complete_jsonl(rows_path)
 
+
+    def test_failure_jsonl_parser_rejects_truncated_and_duplicate_key_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "partial.jsonl"
+            path.write_text('{"cell":"x"}\n', encoding="utf-8")
+            self.assertEqual(load_failure_jsonl(path), [{"cell": "x"}])
+            path.write_text('{"cell":"x"}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "newline-terminated"):
+                load_failure_jsonl(path)
+            path.write_text('{"cell":"x","cell":"y"}\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+                load_failure_jsonl(path)
 
     def test_workflow_preserves_interruption_sentinel_and_fails_missing_summary(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ct-exp018-preregistered-coverage.yml").read_text(encoding="utf-8")
