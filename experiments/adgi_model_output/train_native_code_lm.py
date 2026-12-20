@@ -431,7 +431,6 @@ def train(
         "device": str(device),
         "split_document_ids": split_document_ids,
         "split_manifest_sha256": split_manifest_sha256,
-        "best_epoch": best["best_epoch"],
         "model_config": config,
         "training_config": training_config,
         "codebook_sha256": codec.codebook_sha256,
