@@ -191,12 +191,16 @@ The former top-level `train.jsonl`, `validation.jsonl`, `test.jsonl`, and
 `manifest.json` paths remain compatibility mirrors. They are explicitly
 non-authoritative; canonical readers must use `CURRENT`. Publishers acquire a
 cross-process lock while refreshing all four mirrors and replacing `CURRENT`,
-so concurrent writers cannot interleave their mirror updates. Mirrors are
-refreshed before the pointer switch: a crash during refresh can leave legacy
-flat-file readers with a mixed set, but the prior canonical `CURRENT` remains
-active. Once the pointer is switched, all mirrors have been refreshed from that
-same generation. Legacy readers requiring a consistent set must migrate to
-resolving `CURRENT`; the flat paths cannot provide a multi-file atomic read.
+so concurrent writers cannot interleave their mirror updates. The
+canonical `CURRENT` pointer is switched first; only after that succeeds are
+the four compatibility mirrors refreshed from the newly active immutable
+generation. If the pointer switch fails, the previous mirrors and previous
+canonical generation remain active. If mirror refresh fails or the process
+crashes during refresh, the canonical generation remains complete and active,
+while legacy flat-file readers may see stale or mixed files. Mirror I/O failures
+are reported as warnings rather than misreporting the canonical publication as
+failed. Legacy readers requiring a consistent set must migrate to resolving
+`CURRENT`; the flat paths cannot provide a multi-file atomic read.
 
 Old generation directories are retained so readers already holding a
 generation path are not invalidated. Garbage collection is intentionally
