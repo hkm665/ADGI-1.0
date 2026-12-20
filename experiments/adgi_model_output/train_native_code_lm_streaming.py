@@ -223,6 +223,20 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
             raise ValueError(f"checkpoint scheduler {field} does not match optimizer groups")
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in values):
             raise ValueError(f"checkpoint scheduler {field} must contain finite numbers")
+    for index, (saved_group, scheduled_lr) in enumerate(zip(saved_groups, scheduler_state["_last_lr"])):
+        saved_lr = saved_group.get("lr")
+        if isinstance(saved_lr, bool) or not isinstance(saved_lr, (int, float)) or not math.isfinite(saved_lr):
+            raise ValueError("checkpoint optimizer learning rates must be finite")
+        if not math.isclose(float(saved_lr), float(scheduled_lr), rel_tol=1e-7, abs_tol=1e-10):
+            raise ValueError(f"checkpoint optimizer/scheduler learning rate mismatch in group {index}")
+    history = checkpoint.get("history")
+    if not isinstance(history, list) or not history:
+        raise ValueError("checkpoint history must contain at least one epoch")
+    last_history_lr = history[-1].get("learning_rate") if isinstance(history[-1], Mapping) else None
+    if isinstance(last_history_lr, bool) or not isinstance(last_history_lr, (int, float)) or not math.isfinite(last_history_lr):
+        raise ValueError("checkpoint history final learning rate must be finite")
+    if not math.isclose(float(last_history_lr), float(scheduler_state["_last_lr"][0]), rel_tol=1e-7, abs_tol=1e-10):
+        raise ValueError("checkpoint history and scheduler learning rates do not match")
     try:
         probe_model, probe_optimizer, probe_scheduler = copy.deepcopy((model, optimizer, scheduler))
         probe_model.load_state_dict(checkpoint["model_state"], strict=True)
