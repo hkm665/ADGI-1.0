@@ -1441,3 +1441,14 @@ Decision rule:
 4. No sampler selection, data generator, formal coverage, alpha allocation, or inferential conclusion changes under this diagnostic.
 
 The workflow commit is `1926c4c79c844e6121d8f1aa6bca52cd7ca654c5`; runner commit `8bef1903d75985a5511dadec36266815d6f07755`; test commit `5dbe2d21bc7ddb30f8cddb5b79b13b38da69b210`. Run #50652809989 was observed pending at documentation time. Results must be read from its uploaded artifact before drawing any conclusion. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate NOT ADOPTED; McDiarmid remains fallback.
+
+
+## 58. SkylakeX forced-dispatch failure and host-ISA guard
+
+Run #50652809989 (workflow commit `1926c4c79c844e6121d8f1aa6bca52cd7ca654c5`) completed with `engineering-smoke=FAILURE`. The default diagnostic and forced Haswell diagnostic succeeded. The forced `OPENBLAS_CORETYPE=SkylakeX` process terminated with `Illegal instruction` (exit 132); the independent artifact validator then failed because the downstream smoke summary was never produced. Formal coverage remained SKIPPED. The artifact is `17377260453`, ZIP SHA256 `76b33853c8cfb1b248e36456b8ac9e403e849de28bdcb86e0825e9508422cf45`.
+
+The forced Haswell output reports actual OpenBLAS architecture Haswell, matching the default run on this host. It reproduces the earlier Haswell baseline: source/moderate MMD 0.06388141660726669 and source/severe MMD 0.10061484005032449; covariance, Z, SVD and Cholesky fingerprints are consistent with that baseline. This is a useful same-host control, but it does not recreate a SkylakeX comparison.
+
+The SkylakeX crash demonstrates that the hosted runner does not safely support the forced SkylakeX instruction path. It is not evidence about the numerical behavior of a valid SkylakeX host. The workflow now checks `/proc/cpuinfo` for `avx512f`, `avx512cd`, `avx512bw`, `avx512dq`, and `avx512vl` before attempting the forced SkylakeX run. If any flag is absent, it writes an explicit `SKIPPED_UNSUPPORTED_HOST_ISA` diagnostic JSON and continues the engineering smoke. This guard prevents the known illegal-instruction failure; it is not a substitute for running on a genuinely AVX-512-capable host.
+
+Current causal conclusion remains: cross-runtime differences are localized to the SVD factorization/runtime path; same-runtime repeats are exact; OpenBLAS core dispatch as the unique cause is not yet demonstrated. A valid SkylakeX comparison requires a host exposing the full required ISA, and its actual `threadpool_runtime.architecture` must be checked before interpreting results. No formal coverage or sampler change is authorized.
