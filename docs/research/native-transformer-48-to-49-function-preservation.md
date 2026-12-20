@@ -9,6 +9,7 @@
 - 使用仓库现有 `NativeTransformerConfig`、`TransformerBlock`、`build_model`，不是另写一个替代 Transformer。
 - 父模型 48 层；实验宽度 `d_model=32`、`d_ff=64`、GQA（4 query heads / 2 KV heads）、SwiGLU、dropout=0。
 - 插入位置：第 0、24、48 个层间边界。
+- 每个候选必须同步生成 `n_layers=49` 的新配置；`config.n_layers` 必须始终等于 `len(model.layers)`，禁止只修改 `ModuleList` 而留下 48 层元数据。
 - 三个随机种子：11、22、33。
 - 新层 attention `o_proj` 与 SwiGLU `down_proj` 零初始化，使 attention 与 FFN 两条残差分支初始输出为零。
 - 阶段 A：冻结新层所有上游参数，只训练两个输出投影。
@@ -22,9 +23,10 @@
 ## 可证伪假设
 
 1. **H1 函数保持：** 新层两条残差输出投影置零后，插入前后的 logits 应逐元素相同（本实验 dropout=0，eval 模式）。
-2. **H2 阶段 A 可学习：** 两个输出投影获得非零梯度；新层 Q/K/V、gate/up 不参与优化且参数不变化。
-3. **H3 阶段 B 可激活：** 输出投影更新后，上游 Q/K/V、gate/up 获得非零梯度。
-4. **H4 AdamW 防线：** 若上游参数仍在 optimizer 中且获得零张量梯度，AdamW 的 decoupled weight decay 仍可能改变它们；安全阶段 A 必须冻结参数并确保 `grad=None`，而不只是期待梯度数值为零。
+2. **H2 阶段 A 可学习：** 两个输出投影获得非零梯度并在 optimizer step 后离开零点；新层 Q/K/V、gate/up 不参与优化且参数不变化。
+3. **H2a 架构一致性：** 候选配置层数与实际模块数均为 49，任何不一致直接拒绝。
+4. **H3 阶段 B 可激活：** 输出投影更新后，上游 Q/K/V、gate/up 获得非零梯度。
+5. **H4 AdamW 防线：** 若上游参数仍在 optimizer 中且获得零张量梯度，AdamW 的 decoupled weight decay 仍可能改变它们；安全阶段 A 必须冻结参数并确保 `grad=None`，而不只是期待梯度数值为零。
 
 ## 当前执行方式
 
