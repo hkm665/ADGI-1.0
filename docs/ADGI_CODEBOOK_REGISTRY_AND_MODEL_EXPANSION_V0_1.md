@@ -540,3 +540,34 @@ directly with conventional-tokenizer perplexity. This is a runnable training
 pipeline, not evidence that a large-scale corpus has been trained or that
 semantic understanding or compression gains have been achieved. Focused
 training tests have been added to GitHub Actions and await the next run.
+
+
+## Compact one-/two-character symbol wire format prototype
+
+Added `adgi/compact_symbol_codec.py`. It separates two concerns that must
+not be conflated:
+
+- the stable integer ADGI code remains an internal model identity;
+- a separately versioned symbol table maps selected information-unit codes
+  directly to literal one- or two-character printable-ASCII strings.
+
+There is no numeric-base conversion and no semantic interpretation hidden in
+the symbol assignment. The caller supplies explicit `code -> symbol` pairs.
+
+Mixed widths are decoded by positional framing: consecutive one-character
+symbols and consecutive two-character symbols occupy separate blocks. Each
+block header declares its width/mode and count, so decoding never searches for
+a prefix or guesses where a symbol ends. Unassigned dictionary expressions
+and raw Unicode fall back to UTF-8 blocks, preserving exact text.
+
+The stream header includes magic, format version and the full SHA-256 symbol
+codebook digest. `measure()` reports the complete stream size including the
+37-byte stream header and all block headers. Short strings may therefore grow
+rather than shrink; only corpus-level measurements can establish a storage
+benefit.
+
+This is a wire-format prototype, not yet a replacement for the 32-bit internal
+model IDs or the model's training vocabulary. Symbol allocation policy,
+frequency optimization, codebook release lineage, and real-corpus compression
+benchmarks remain to be established. The fixed-width framing tests are part
+of the focused GitHub Actions workflow.
