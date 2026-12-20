@@ -232,6 +232,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
         summary = {
             "replicates_per_cell": 2,
             "root_seed": 20261220,
+            "subsample_per_domain": 512,
             "expected_cells": list(EXPECTED_CELLS),
             "raw_row_count": len(rows),
             "formal": False,
