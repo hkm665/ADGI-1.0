@@ -64,6 +64,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
         evidence_data.write_text(json.dumps({"document_id": "test-1", "text": "alpha"}, ensure_ascii=False) + "\n", encoding="utf-8")
         evidence_codebook = root / "test_evaluation_codebook.json"
         evidence_codebook.write_text(json.dumps(codec.to_metadata(), ensure_ascii=False), encoding="utf-8")
+        report["corpus_sha256"] = "source-corpus-digest"
         report["codebook_sha256"] = codec.codebook_sha256
         if schema == "adgi-native-code-lm-stream-report-v1":
             report["shard_manifest_sha256"] = "manifest-digest"
