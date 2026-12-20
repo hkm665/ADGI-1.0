@@ -10,6 +10,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("native ADGI training tests require PyTorch")
 
+from adgi.codebook_registry import create_root_release
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE,
     FixedWidthNaturalLanguageCodec,
@@ -108,6 +109,7 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 load_corpus(path)
 
     def test_tiny_native_training_saves_best_last_and_test_report(self):
+        release_manifest = create_root_release("native-training-release-v1", self.codec).to_manifest()
         with tempfile.TemporaryDirectory() as temp:
             report = train(
                 self.corpus,
@@ -125,6 +127,7 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 learning_rate=1e-3,
                 seed=19,
                 device="cpu",
+                codebook_release_manifest=release_manifest,
             )
             self.assertTrue((Path(temp) / "best.pt").is_file())
             self.assertTrue((Path(temp) / "last.pt").is_file())
@@ -139,6 +142,11 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(artifacts["best_checkpoint"]["epoch"], report["best_epoch"])
             self.assertGreater(report["test"]["active_codes"], 0)
             self.assertEqual(report["codebook_sha256"], self.codec.codebook_sha256)
+            self.assertEqual(report["codebook_release_binding"]["codebook_release_id"], "native-training-release-v1")
+            saved_last = torch.load(Path(temp) / "last.pt", map_location="cpu", weights_only=False)
+            saved_best = torch.load(Path(temp) / "best.pt", map_location="cpu", weights_only=False)
+            self.assertEqual(saved_last["codebook_release_binding"], report["codebook_release_binding"])
+            self.assertEqual(saved_best["codebook_release_binding"], report["codebook_release_binding"])
             self.assertEqual(report["model_config"]["d_model"], 8)
             self.assertEqual(report["training_config"]["epochs"], 2)
             replay = replay_test_evaluation(report_path, device="cpu")
