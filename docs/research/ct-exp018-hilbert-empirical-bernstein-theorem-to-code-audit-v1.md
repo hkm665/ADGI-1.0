@@ -369,3 +369,18 @@ The existing analytic-truth audit derives Gaussian expectations through covarian
 | severe-small-source, \\(\\ell=2\\) | 0.1297457 | 0.1223624 | 0.0852072 |
 
 The regression tolerance is \\(8\\times10^{-7}\\), matching the seven-decimal precision of these published anchors. This test is a regression guard, not a substitute for the independent formula derivation or a simulation-coverage result. The source ATE is common across scenarios because the source covariance and effect function are unchanged; severe-small-source changes only the source trial sample size, not the population truth.
+
+## 24. Failure artifact ordering and replay-integrity audit
+
+The failure path previously preserved rows and one terminal exception, but its validator only checked row identity-field presence and count. It did not prove that the JSONL was an exact prefix of the preregistered cell/replicate schedule; duplicate rows, out-of-order rows, a wrong seed, or a row from a later cell could pass the failure-artifact validator. It also treated all failures as replicate failures, although preflight and post-replicate summary phases have different valid row-prefix semantics.
+
+The failure manifest now carries an explicit phase and nullable cell/replicate/seed coordinates. The runner marks preflight before the independent analytic-truth audit, replicate while generating records, and runner_summary after all replicate rows have been checkpointed. The failure validator independently checks:
+
+- failure/summary agreement on root seed, requested replicate count, and subsample cap;
+- allowed failure phases and non-empty exception details;
+- every partial row's cell, integer replicate range, and deterministic seed mapping;
+- exact ordered-prefix membership across the six frozen cells and replicate IDs;
+- exact agreement among JSONL, manifest, and failed-summary row counts;
+- failure position equals the next expected replicate, or that a preflight failure has no rows, or that a runner-summary failure preserves the complete row set.
+
+New negative tests inject duplicate, out-of-order, wrong-seed, and cross-cell records; a separate test covers a preflight failure before any replicate exists. Partial artifacts remain diagnostic only: no coverage summaries or gate decisions are produced, and no retry/resume is performed. This validator audit does not make process-kill/runner-host loss magically catchable; an uncatchable termination may leave only whatever files were flushed before termination, and workflow-level always-upload remains the preservation mechanism.
