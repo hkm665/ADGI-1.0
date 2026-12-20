@@ -684,3 +684,7 @@ The previous aggregator only required runner digests to be equal across batches.
 ### Cloud validation: runner/commit provenance binding passed
 
 Actions run `50595505677` SUCCESS on `df085b9f73a45a98c11da8474585872ff2fd5c66`: focused suite 17/17; runtime benchmark and five-replicate pilot SUCCESS; formal jobs SKIPPED. Pilot artifact `17353278473` ZIP SHA-256 `31d7a78fdfb55fcc8d40ded902ca6684b598197cc3cfbca6ba4c94cf0986f767`; independent inspection confirmed 120 rows/120 unique keys, 24 cells ×5 replicates, rows/summary digests match provenance, and provenance commit equals tested code commit. This validates pipeline integrity, not formal coverage. Formal 1,000-replicate scaling remains unexecuted; NOT READY FOR IMPLEMENTATION FREEZE.
+
+### Additional source interval integrity gate (pending cloud validation)
+
+The aggregator now validates the exact randomized source arm counts and recomputes the declared source ATE concentration radius, rather than only checking endpoint arithmetic. This prevents a digest-consistent artifact from changing the radius and shifting interval endpoints together. The batch writer records `source_n_treated` and `source_n_control`; the aggregator checks these against the fixed allocation and recomputes the radius from `BETA` and `ALPHA_SOURCE`. A digest-recomputed tamper test was added. Actions run `50595856803` is pending. The source point estimate is still accepted as a runner-generated statistic rather than independently regenerated from raw source outcomes. Formal scaling remains unexecuted.
