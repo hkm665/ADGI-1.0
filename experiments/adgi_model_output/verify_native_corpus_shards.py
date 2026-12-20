@@ -252,7 +252,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                         if actual != block:
                             raise ValueError(f"{name} shard content or group-aware split membership differs from source")
                         shard_digesters[name].update(actual)
-                    expected_row = (json.dumps({"document_id": document_id, **(provenance or {})}, ensure_ascii=False, separators=(",", ":")) + "\\n").encode("utf-8")
+                    expected_row = (json.dumps({"document_id": document_id, **(provenance or {})}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
                     actual_row = provenance_handle.readline()
                     if actual_row != expected_row:
                         raise ValueError("source provenance sidecar differs from source corpus metadata")
