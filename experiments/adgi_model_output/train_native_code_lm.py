@@ -608,6 +608,11 @@ def train(
             Path(resume_from), best_path, model, optimizer, scheduler, codec,
             config, training_config, corpus_digest, device, codebook_binding
         )
+    if activation_codes and (start_epoch > epochs or stale_epochs >= patience):
+        raise ValueError(
+            "dictionary activation requires at least one remaining training epoch; "
+            "extend total epochs or resume before early stopping is exhausted"
+        )
     if activation_codes:
         current_codes = [
             code for code, active in zip(
