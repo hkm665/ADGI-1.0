@@ -153,7 +153,7 @@ def _one(seed, cfg, estimator, ratio_kind, outcome_kind, ratio_cf, outcome_cf, B
             failures += 1
     ci = np.quantile(vals, [.025, .975]).tolist() if len(vals) >= max(20, B//2) else [None, None]
     return {"truth": truth, "estimate": est, "bias": est-truth, "raw_ess": ess, "max_raw_weight": maxw,
-            "ci": ci, "bootstrap_success": len(vals), "bootstrap_failures": failures}
+            "point_estimator_success": True, "ci": ci, "bootstrap_success": len(vals), "bootstrap_failures": failures}
 
 def _variants():
     out = []
