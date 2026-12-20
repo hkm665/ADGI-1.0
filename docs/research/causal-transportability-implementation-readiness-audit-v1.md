@@ -721,3 +721,8 @@ The batch aggregator previously required all batches to use the same seed but di
 ### Batch-summary protocol metadata binding (pending CI)
 
 Actions run `50596972264` completed SUCCESS: focused suite **21/21**, runtime benchmark SUCCESS, five-replicate pilot SUCCESS (120 rows / 24 cells; artifact `17353804254`). The preregistered-seed substitution test passed. Audit then found that summary-level batch size, replicate boundaries, total replicate count and alpha values were not compared with the aggregator's frozen design. The aggregator now enforces all six metadata values; two digest-recomputed tamper tests cover alpha and replicate-stop substitution. The test fixture summary serialization now uses a real newline. Actions run `50597172075` is queued; no success claim for these latest changes yet. Formal experiment remains unrun.
+
+
+### CI failure and artifact-layout hardening (pending validation)
+
+Runs #40 and #41 failed because the test fixture used a legacy batch summary missing batch_size, replicate bounds, total_replicates and alpha metadata. The metadata gate correctly rejected it; downstream tamper tests consequently failed before reaching their intended checks. The fixture has been brought into line with the frozen protocol. Aggregation now also rejects orphan summary files and any per-batch directory that is not exactly the flat triplet provenance.json / rows.jsonl / summary.json. Two tests cover nested stray files and orphan summaries. Commits: a92dc818, f79716c6, 65dd1376. Intermediate runs #42/#43 are not final validation of the latest test commit. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE; formal simulation remains unrun.
