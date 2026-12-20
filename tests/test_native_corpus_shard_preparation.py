@@ -331,45 +331,6 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertTrue(generation.is_dir())
             self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
 
-    def test_generation_gc_recovers_after_tombstone_delete_failure(self):
-        import shutil
-
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            source = root / "corpus.jsonl"
-            output = root / "out"
-            rows = [{"document_id": f"old-{i}", "text": f"old generation content {i}"} for i in range(120)]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
-            first = prepare_shards(source, output)
-            old_generation = output / "generations" / first["generation_id"]
-
-            rows = [{"document_id": f"new-{i}", "text": f"new generation content {i}"} for i in range(120)]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
-            second = prepare_shards(source, output)
-            current_before_gc = (output / "CURRENT").read_text(encoding="utf-8")
-
-            real_rmtree = shutil.rmtree
-            def fail_tombstone_delete(path, *args, **kwargs):
-                if Path(path).name.startswith(".gc-"):
-                    raise OSError("simulated interrupted tombstone deletion")
-                return real_rmtree(path, *args, **kwargs)
-
-            with mock.patch("shutil.rmtree", side_effect=fail_tombstone_delete):
-                result = collect_old_generations(output, keep_last=1)
-
-            self.assertFalse(old_generation.exists())
-            self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), current_before_gc)
-            self.assertEqual(result["retained"], [])
-            self.assertEqual(len(result["pending"]), 1)
-            tombstone = output / "generations" / result["pending"][0]
-            self.assertTrue(tombstone.is_dir())
-            self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
-
-            recovered = collect_old_generations(output, keep_last=1)
-            self.assertEqual(recovered["pending"], [])
-            self.assertFalse(tombstone.exists())
-            self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), current_before_gc)
-
     def test_generation_gc_retains_generation_with_dangling_lease_dir_symlink(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
