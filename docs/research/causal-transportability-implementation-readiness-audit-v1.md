@@ -465,3 +465,21 @@ Remaining gaps include learned density-ratio uncertainty, confounding, higher-di
 ## CT-EXP-006 experiment status (2026-12-20)
 
 A new isolated branch, `chatgpt/causal-transportability-exp006-20261220`, contains the frozen learned-density-ratio experiment protocol, runner, focused tests and a branch-scoped GitHub Actions workflow. The design includes a correctly specified Beta log-ratio classifier, a deliberately misspecified linear classifier, in-sample/cross-fitted variants, full-pipeline bootstrap refitting and duplicate-bootstrap-unit fold isolation. The cloud workflow has been created; **this audit does not yet record a successful final run or any CT-EXP-006 scientific findings**. Implementation readiness therefore remains **NOT READY FOR IMPLEMENTATION FREEZE**. Oracle-ratio limitations in CT-EXP-005 are not considered closed until the exact runner revision completes and its artifact/provenance are verified.
+
+
+## CT-EXP-006 final cloud execution and audit
+
+- Branch: `chatgpt/causal-transportability-exp006-20261220`.
+- Frozen protocol: `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP006.md`.
+- Runner: `experiments/causal_transportability/run_learned_ratio_exp006.py`.
+- Execution commit: `c6c4c1a071a2bf557c6cf5d84093ffd3ae5de6c0`.
+- GitHub Actions run `50577186680`: SUCCESS; exact runner blob `7c30ad7f0daa1da4f5eddc09cce77941b2634eb2` verified; compile, focused tests, simulation and artifact upload all passed.
+- Artifact `17346181921`; provenance binds the run commit and exact runner blob. Python 3.12.16 / NumPy 2.5.5; 60 outer replicates × 40 bootstrap resamples per estimator/scenario.
+- Moderate shift: RMSE 0.0556–0.0583; median raw ESS 1,007–1,127; bootstrap coverage 90.0–93.3%.
+- Severe shift: median raw ESS 35.0–50.7; 98.3% of runs below benchmark ESS 100; bootstrap coverage 88.3–91.7%; mean CI width 2.26–2.76.
+- Severe small-source: median raw ESS 21.6–25.7; 100% below benchmark ESS 100; bootstrap coverage 90.0–96.7%; mean CI width 6.06–6.86.
+- Bootstrap refit now preserves the point estimator's in-sample or cross-fit ratio-fitting mode; bootstrap copies of the same original sampling unit remain in one fold. The initial EXP-006 run's bootstrap coverage/width metrics are invalidated; only the corrected run is reported.
+- This closes the narrow experimental limitation that EXP-005 used oracle density ratios. It does not validate real-world selection models, confounding, high-dimensional shifts, concept shift, or production thresholds. The 60×40 design yields descriptive, coarse coverage estimates only.
+
+Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This was an isolated experiment workflow, not full-repository CI or production certification.
+
