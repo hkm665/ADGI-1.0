@@ -215,6 +215,18 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 **common, resume_from=early_stop_path,
             )
             self.assertEqual(len(early_stop_report["history"]), 1)
+            invalid_stale = dict(checkpoint)
+            invalid_stale["stale_epochs"] = True
+            invalid_stale_path = Path(temp) / "invalid_stale.pt"
+            torch.save(invalid_stale, invalid_stale_path)
+            with self.assertRaisesRegex(ValueError, "stale_epochs must be a non-negative integer"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_stale_path)
+            invalid_epoch = dict(checkpoint)
+            invalid_epoch["epoch"] = 0
+            invalid_epoch_path = Path(temp) / "invalid_epoch.pt"
+            torch.save(invalid_epoch, invalid_epoch_path)
+            with self.assertRaisesRegex(ValueError, "epoch must be a positive integer"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_epoch_path)
             incomplete = dict(checkpoint)
             incomplete.pop("history")
             incomplete_path = Path(temp) / "incomplete.pt"
