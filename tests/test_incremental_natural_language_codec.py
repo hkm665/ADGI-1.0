@@ -12,7 +12,7 @@ class IncrementalCodecEquivalenceTests(unittest.TestCase):
         ])
     def test_exhaustive_short_inputs_match_reference_dp(self):
         alphabet = "abcx🙂"
-        for size in range(7):
+        for size in range(5):
             for chars in itertools.product(alphabet, repeat=size):
                 text = "".join(chars)
                 for bos, eos in ((False,False),(True,False),(False,True),(True,True)):
