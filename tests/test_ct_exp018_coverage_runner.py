@@ -149,6 +149,11 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                     "data_seed": None, "exception_type": "ArithmeticError", "message": "audit failed"},
             }), encoding="utf-8")
             self.assertEqual(validate_failure(summary_path, partial_path, failures_path)["phase"], "preflight")
+            malformed = json.loads(failures_path.read_text(encoding="utf-8"))
+            malformed["failure"].update({"phase": "runner_summary", "cell": EXPECTED_CELLS[0], "replicate": 0, "data_seed": 30261220})
+            failures_path.write_text(json.dumps(malformed), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "must not carry a replicate position"):
+                validate_failure(summary_path, partial_path, failures_path)
 
     def test_failure_artifact_validator_rejects_coverage_decision(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -377,6 +382,12 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             reordered[0], reordered[1] = reordered[1], reordered[0]
             rows_path.write_text("".join(json.dumps(row) + "\n" for row in reordered), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "exact ordered cell/replicate schedule"):
+                validate(summary_path, rows_path)
+
+            corrupted = [dict(row) for row in rows]
+            corrupted[0]["population_mmd"] = -0.01
+            rows_path.write_text("".join(json.dumps(row) + "\n" for row in corrupted), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "negative MMD value or upper bound"):
                 validate(summary_path, rows_path)
 
             rows_path.write_text('{"value":NaN}\n', encoding="utf-8")
