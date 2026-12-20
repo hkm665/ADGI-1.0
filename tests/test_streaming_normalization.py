@@ -39,6 +39,16 @@ class StreamingNormalizationTests(unittest.TestCase):
                 expected = " ".join(__import__("unicodedata").normalize("NFC", text).split())
                 self.assertEqual(self._normalize(text, read_bytes=8), expected)
 
+    def test_rejects_pathological_unbounded_combining_segment(self):
+        source = tempfile.TemporaryFile(mode="w+b")
+        source.write(("a" + "\\u0301" * 20).encode("utf-32le"))
+        source.seek(0)
+        try:
+            with self.assertRaisesRegex(ValueError, "exceeds max_segment_scalars"):
+                normalized_identity_spool(source, max_segment_scalars=8)
+        finally:
+            source.close()
+
     def test_normalization_is_independent_of_utf32_read_chunk_size(self):
         text = ("prefix " + "e\u0301" + "\u1100\u1161\u11A8 " + "🙂") * 300
         expected = " ".join(__import__("unicodedata").normalize("NFC", text).split())
