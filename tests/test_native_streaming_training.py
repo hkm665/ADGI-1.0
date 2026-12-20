@@ -80,6 +80,13 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_scheduler,resumed_dir/"invalid_scheduler.pt")
             with self.assertRaisesRegex(ValueError,"scheduler last_epoch must be an integer"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_scheduler.pt")
+            missing_adam_moment=dict(resumed); missing_adam_moment["optimizer_state"]=dict(resumed["optimizer_state"])
+            missing_adam_moment["optimizer_state"]["state"]={key:dict(value) for key,value in resumed["optimizer_state"]["state"].items()}
+            moment_id=next(iter(missing_adam_moment["optimizer_state"]["state"]))
+            missing_adam_moment["optimizer_state"]["state"][moment_id].pop("exp_avg")
+            torch.save(missing_adam_moment,resumed_dir/"missing_adam_moment.pt")
+            with self.assertRaisesRegex(ValueError,"AdamW parameter state is missing required fields"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"missing_adam_moment.pt")
             invalid_rng=dict(resumed); invalid_rng["python_rng_state"]=None
             torch.save(invalid_rng,resumed_dir/"invalid_rng.pt")
             with self.assertRaisesRegex(ValueError,"python_rng_state is invalid"):
