@@ -9,6 +9,7 @@ on:
       - "tests/test_native_transformer_growth.py"
       - "scripts/native_transformer_growth_experiment.py"
       - "scripts/native_transformer_growth_formal_width.py"
+      - "scripts/native_transformer_growth_task_comparison.py"
       - ".github/workflows/native-transformer-growth.yml"
   pull_request:
     paths:
@@ -45,7 +46,7 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/native_transformer_growth_formal_width.py
-      - name: Upload experiment evidence
+      - name: Run controlled 48-vs-49 toy-task comparison\n        env:\n          PYTHONPATH: .\n        run: python scripts/native_transformer_growth_task_comparison.py\n      - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
