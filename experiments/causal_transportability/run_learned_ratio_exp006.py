@@ -29,7 +29,7 @@ def _logistic_fit(z,y):
         if np.max(np.abs(step))<1e-8: break
     return beta
 
-def _ratio_fit(xs,xt,degree,crossfit,rng):
+def _ratio_fit(xs,xt,degree,crossfit,rng,source_groups=None,target_groups=None):
     ns,nt=len(xs),len(xt)
     x=np.concatenate([xs,xt]); domain=np.concatenate([np.zeros(ns),np.ones(nt)])
     z=_features(x,degree)
@@ -37,8 +37,15 @@ def _ratio_fit(xs,xt,degree,crossfit,rng):
         p=1/(1+np.exp(-np.clip(z@_logistic_fit(z,domain),-25,25)))
     else:
         fold=np.empty(len(x),dtype=int)
-        for label,idx in ((0,np.arange(ns)),(1,np.arange(ns,ns+nt))):
-            order=rng.permutation(idx); fold[order]=np.arange(len(idx))%FOLDS
+        for idx,groups in ((np.arange(ns),source_groups),(np.arange(ns,ns+nt),target_groups)):
+            if groups is None:
+                groups=np.arange(len(idx))
+            _,inverse=np.unique(np.asarray(groups),return_inverse=True)
+            unique_count=int(inverse.max())+1
+            order=rng.permutation(unique_count)
+            group_fold=np.empty(unique_count,dtype=int)
+            group_fold[order]=np.arange(unique_count)%FOLDS
+            fold[idx]=group_fold[inverse]
         p=np.empty(len(x))
         for f in range(FOLDS):
             tr=fold!=f; te=~tr
@@ -56,8 +63,8 @@ def _outcome_fit(x,a,y,degree):
         out.append(np.linalg.solve(z[m].T@z[m]+np.eye(z.shape[1])*1e-5,z[m].T@y[m]))
     return out
 
-def _estimate(xs,a,y,xt,degree_ratio,ratio_crossfit,rng):
-    w=_ratio_fit(xs,xt,degree_ratio,ratio_crossfit,rng)
+def _estimate(xs,a,y,xt,degree_ratio,ratio_crossfit,rng,source_groups=None,target_groups=None):
+    w=_ratio_fit(xs,xt,degree_ratio,ratio_crossfit,rng,source_groups,target_groups)
     b0,b1=_outcome_fit(xs,a,y,4)
     m0s=_features(xs,4)@b0; m1s=_features(xs,4)@b1
     m0t=_features(xt,4)@b0; m1t=_features(xt,4)@b1
@@ -89,7 +96,7 @@ def _one(seed,cfg,degree,crossfit,bootstraps):
     for _ in range(bootstraps):
         si=brng.integers(0,len(xs),len(xs)); ti=brng.integers(0,len(xt),len(xt))
         try:
-            v,_,_=_estimate(xs[si],a[si],y[si],xt[ti],degree,True,brng)
+            v,_,_=_estimate(xs[si],a[si],y[si],xt[ti],degree,True,brng,si,ti)
             if np.isfinite(v): vals.append(v)
         except np.linalg.LinAlgError:
             continue
