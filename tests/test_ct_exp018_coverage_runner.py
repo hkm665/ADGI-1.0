@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from experiments.causal_transportability.run_ct_exp018_coverage import (
     clopper_pearson_lower,
     run_study,
 )
+from experiments.causal_transportability.run_hilbert_eb_pilot import run_pilot
 from experiments.causal_transportability.validate_ct_exp018_coverage_artifacts import (
     EXPECTED_CELLS,
     _coverage,
@@ -23,6 +25,23 @@ class CTExp018CoverageContractTests(unittest.TestCase):
         lower = clopper_pearson_lower(5000, 5000, 0.05 / 6)
         self.assertGreater(lower, 0.998)
         self.assertLess(lower, 1.0)
+
+    def test_pilot_checkpoint_preserves_completed_rows_and_failure_position(self):
+        captured = []
+        progress = {}
+        with patch(
+            "experiments.causal_transportability.run_hilbert_eb_pilot.draw_replicate",
+            side_effect=[RuntimeError("injected replicate failure")],
+        ):
+            with self.assertRaisesRegex(RuntimeError, "injected replicate failure"):
+                run_pilot(
+                    replicates=5, seed=20261220, subsample=512,
+                    on_record=lambda cell, record: captured.append((cell, dict(record))),
+                    progress=progress,
+                )
+        self.assertEqual(captured, [])
+        self.assertEqual(progress["replicate"], 0)
+        self.assertEqual(progress["data_seed"], 20261220 + 10_010_000)
 
     def test_formal_mode_rejects_non_preregistered_parameters(self):
         with self.assertRaises(ValueError):
