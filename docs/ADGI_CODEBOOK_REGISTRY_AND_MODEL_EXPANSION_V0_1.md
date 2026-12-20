@@ -151,7 +151,9 @@ Two utilities now define the data path:
    For each occurrence of a newly added surface, the helper uses character
    offsets to find all parent-code units overlapping that surface and mean
    pools their contextual hidden states. Overlapping surface occurrences are
-   retained. Misaligned sequence lengths are rejected.
+   retained. The optional `max_occurrences_per_code` limit is enforced
+   across the entire corpus in input order (not reset per document).
+   Misaligned sequence lengths are rejected.
 2. `initialize_new_dictionary_rows_from_contexts(...)` aggregates those
    occurrence vectors per stable new code (mean or coordinate-wise median)
    and writes only the corresponding new input embedding rows. By default,
