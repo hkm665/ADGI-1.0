@@ -284,6 +284,60 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
             best_digest = migration.get("best_checkpoint_model_state_sha256")
             if best_digest is not None and _checkpoint_model_digest(best.get("model_state", {})) != best_digest:
                 raise ValueError("embedded best checkpoint model-state digest mismatch")
+            history = checkpoint.get("history")
+            epoch = checkpoint.get("epoch")
+            best_validation_nll = checkpoint.get("best_validation_nll")
+            if (
+                not isinstance(history, list) or not history
+                or isinstance(epoch, bool) or not isinstance(epoch, int)
+                or epoch != len(history)
+                or best.get("schema") != "adgi-native-code-lm-best-v1"
+                or best.get("model_config") != checkpoint.get("model_config")
+                or best.get("corpus_sha256") != checkpoint.get("corpus_sha256")
+            ):
+                raise ValueError("embedded best checkpoint training identity mismatch")
+            validation_values = []
+            for index, item in enumerate(history, start=1):
+                if (
+                    not isinstance(item, Mapping)
+                    or isinstance(item.get("epoch"), bool)
+                    or not isinstance(item.get("epoch"), int)
+                    or item.get("epoch") != index
+                ):
+                    raise ValueError("checkpoint history cannot verify embedded best checkpoint")
+                value = item.get("validation_nll_per_code")
+                if (
+                    isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value < 0
+                ):
+                    raise ValueError("checkpoint history contains invalid validation metrics")
+                validation_values.append(float(value))
+            expected_best_epoch = min(
+                range(1, len(validation_values) + 1),
+                key=lambda index: validation_values[index - 1],
+            )
+            saved_best_epoch = best.get("best_epoch")
+            saved_best_validation = best.get("best_validation")
+            saved_best_nll = (
+                saved_best_validation.get("nll_per_code")
+                if isinstance(saved_best_validation, Mapping) else None
+            )
+            if (
+                isinstance(saved_best_epoch, bool)
+                or not isinstance(saved_best_epoch, int)
+                or saved_best_epoch != expected_best_epoch
+                or isinstance(saved_best_nll, bool)
+                or not isinstance(saved_best_nll, (int, float))
+                or not math.isfinite(saved_best_nll)
+                or isinstance(best_validation_nll, bool)
+                or not isinstance(best_validation_nll, (int, float))
+                or not math.isfinite(best_validation_nll)
+                or not math.isclose(
+                    float(saved_best_nll), float(best_validation_nll),
+                    rel_tol=1e-7, abs_tol=1e-9,
+                )
+            ):
+                raise ValueError("embedded best checkpoint epoch or metric mismatch")
             for state_key in ("encoder.code_embedding.dictionary_codes", "objective.dictionary_codes"):
                 values = best.get("model_state", {}).get(state_key)
                 if values is None or values.detach().cpu().tolist() != codes:
