@@ -153,6 +153,24 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(len(resumed["history"]), 2)
             self.assertEqual(resumed["history"][-1]["epoch"], 2)
 
+    def test_resume_rejects_changed_training_corpus(self):
+        with tempfile.TemporaryDirectory() as temp:
+            common = dict(
+                d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                dropout=0.0, max_sequence_length=16, batch_size=2,
+                epochs=1, patience=3, learning_rate=1e-3, seed=19,
+                device="cpu",
+            )
+            train(self.corpus, self.codec, temp, **common)
+            changed = [dict(row) for row in self.corpus]
+            changed[0]["text"] += " changed"
+            with self.assertRaisesRegex(ValueError, "corpus digest"):
+                train(
+                    changed, self.codec, temp, epochs=2,
+                    resume_from=Path(temp) / "last.pt",
+                    **{key: value for key, value in common.items() if key != "epochs"},
+                )
+
     def test_resume_rejects_changed_codebook(self):
         with tempfile.TemporaryDirectory() as temp:
             train(
