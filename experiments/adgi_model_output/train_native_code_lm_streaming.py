@@ -90,7 +90,7 @@ def _evaluate(model, shard, codec, *, max_length, batch_size, shuffle_buffer, se
             total_codes += count; total_examples += len(examples)
     if not total_codes: raise ValueError(f"evaluation shard has no active codes: {shard}")
     nll = total_nll / total_codes
-    return {"nll_per_code": nll, "perplexity": math.exp(min(nll, 80.0)), "active_codes": total_codes, "examples": total_examples}
+    return {"nll_per_code": nll, "nll_sum": total_nll, "perplexity": math.exp(min(nll, 80.0)), "active_codes": total_codes, "examples": total_examples}
 
 def _resolve_shard_dir(shard_dir):
     root = Path(shard_dir)
