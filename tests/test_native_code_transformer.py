@@ -51,6 +51,24 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
             second = self.model(right)
         self.assertTrue(torch.allclose(first[:, :2], second[:, :2], atol=1e-6, rtol=1e-6))
 
+    def test_same_stable_code_gets_context_dependent_hidden_states(self):
+        river_context = torch.tensor([[
+            1,
+            0x00110000 + ord("r"),
+            self.code,
+            2,
+        ]])
+        money_context = torch.tensor([[
+            1,
+            0x00110000 + ord("m"),
+            self.code,
+            2,
+        ]])
+        with torch.no_grad():
+            river_hidden = self.model(river_context)
+            money_hidden = self.model(money_context)
+        self.assertFalse(torch.allclose(river_hidden[:, 2], money_hidden[:, 2]))
+
     def test_padding_is_masked_and_zeroed(self):
         codes = torch.tensor([
             [1, self.code, 2, PAD_CODE],
