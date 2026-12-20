@@ -1349,3 +1349,14 @@ Do not change the frozen CT-EXP-018 sampler. In a separate non-formal diagnostic
 Record factor hashes, generated feature hashes, empirical MMD, and runtime CPU features. The diagnostic should determine whether factorization/dispatch explains the divergence before any dependency pinning or preregistration-impact proposal. A Cholesky result is diagnostic only and must not silently replace the preregistered SVD generator.
 
 Candidate remains NOT ADOPTED; McDiarmid remains fallback. The formal 30,000-replicate coverage study remains unrun and unauthorized. No merge, release, or deployment is performed.
+
+
+### Correction: NumPy runtime probe initially lacked BLAS introspection
+
+Inspection of the first artifact produced after adding `numpy.show_runtime()` revealed an important limitation: the workflow environment did not have `threadpoolctl` installed. NumPy therefore emitted a warning and returned CPU SIMD feature detection, but did not report the loaded BLAS threadpool library/version. The earlier phrase “runtime library/CPU-dispatch details” was too broad for that artifact; only CPU feature detection was actually captured there.
+
+The workflow now explicitly installs `threadpoolctl`, and the runner records `threadpoolctl.threadpool_info()` as `threadpool_runtime` alongside `numpy_runtime_config`. This should expose the loaded BLAS/OpenMP library identity, version, architecture and thread limits when available. The field may remain empty if no supported threadpool library is detected, so an empty list must be treated as missing runtime evidence, not as evidence of no BLAS. A focused test checks the field's type.
+
+Workflow commit: `c9af0802610c5a458958f6b12644356b17bcce8c`.
+Runner commit: `efd78527887d9171f4f34bcc91b65aae7e23ddeb`.
+Test commit: `3cb9b4ddfc86240b72063189b5af1f34638dd504` (the subsequent test-only metadata assertion is recorded in its own commit).
