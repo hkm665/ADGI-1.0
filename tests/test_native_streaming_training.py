@@ -1,5 +1,7 @@
 import hashlib, json, tempfile, unittest
 import torch
+from unittest.mock import patch
+import experiments.adgi_model_output.train_native_code_lm_streaming as streaming_module
 from pathlib import Path
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
@@ -11,25 +13,48 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             texts = {"train": [("t1","alpha beta alpha"),("t2","beta alpha beta"),("t3","alpha alpha beta"),("t4","beta beta alpha")], "validation":[("v1","alpha beta"),("v2","beta alpha")], "test":[("e1","alpha beta beta"),("e2","beta alpha alpha")]}
             hashes = {}; counts = {}
             for split, rows in texts.items():
-                path = shard_dir / f"{split}.jsonl"
+                shard = shard_dir / f"{split}.jsonl"
                 payload = "".join(json.dumps({"document_id":doc_id,"text":text},separators=(",",":")) + "\n" for doc_id,text in rows)
-                path.write_text(payload,encoding="utf-8"); hashes[split]=hashlib.sha256(path.read_bytes()).hexdigest(); counts[split]=len(rows)
+                shard.write_text(payload,encoding="utf-8"); hashes[split]=hashlib.sha256(shard.read_bytes()).hexdigest(); counts[split]=len(rows)
             manifest={"schema":"adgi-native-corpus-shards-v1","shard_sha256":hashes,"document_counts":counts}
             (shard_dir/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
-            output=root/"run"
-            report=train_streaming(shard_dir,codec,output,d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.0,max_sequence_length=16,batch_size=2,epochs=1,patience=2,shuffle_buffer_size=2,device="cpu")
-            self.assertFalse(report["memory_contract"]["corpus_materialized"])
-            self.assertGreater(report["test"]["active_codes"],0)
-            self.assertTrue((output/"best.pt").is_file()); self.assertTrue((output/"last_stream.pt").is_file())
-            resumed=train_streaming(shard_dir,codec,output,d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.0,max_sequence_length=16,batch_size=2,epochs=2,patience=2,shuffle_buffer_size=2,device="cpu",resume_from=output/"last_stream.pt")
-            self.assertEqual(len(resumed["history"]),2)
-            with self.assertRaisesRegex(ValueError, "less than the checkpoint epoch"):
-                train_streaming(shard_dir,codec,output,d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.0,max_sequence_length=16,batch_size=2,epochs=1,patience=2,shuffle_buffer_size=2,device="cpu",resume_from=output/"last_stream.pt")
-            checkpoint = torch.load(output/"last_stream.pt", map_location="cpu", weights_only=False)
-            checkpoint["epoch"] = True
-            torch.save(checkpoint, output/"invalid_epoch.pt")
-            with self.assertRaisesRegex(ValueError, "epoch must be a positive integer"):
-                train_streaming(shard_dir,codec,output,d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.0,max_sequence_length=16,batch_size=2,epochs=2,patience=2,shuffle_buffer_size=2,device="cpu",resume_from=output/"invalid_epoch.pt")
+            common=dict(d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.2,max_sequence_length=16,batch_size=2,epochs=2,patience=5,shuffle_buffer_size=2,device="cpu",seed=41)
+            continuous_dir=root/"continuous"; resumed_dir=root/"resumed"
+            continuous_report=train_streaming(shard_dir,codec,continuous_dir,**common)
+            original_save=streaming_module._atomic_save
+            def save_then_interrupt(payload,path):
+                original_save(payload,path)
+                if Path(path).name=="last_stream.pt" and payload["epoch"]==1:
+                    raise RuntimeError("simulated streaming interruption after epoch checkpoint")
+            with patch.object(streaming_module,"_atomic_save",side_effect=save_then_interrupt):
+                with self.assertRaisesRegex(RuntimeError,"simulated streaming interruption"):
+                    train_streaming(shard_dir,codec,resumed_dir,**common)
+            resumed_report=train_streaming(shard_dir,codec,resumed_dir,resume_from=resumed_dir/"last_stream.pt",**common)
+            self.assertFalse(continuous_report["memory_contract"]["corpus_materialized"])
+            self.assertEqual(continuous_report["history"],resumed_report["history"])
+            continuous=torch.load(continuous_dir/"last_stream.pt",map_location="cpu",weights_only=False)
+            resumed=torch.load(resumed_dir/"last_stream.pt",map_location="cpu",weights_only=False)
+            self.assertEqual(continuous["epoch"],resumed["epoch"])
+            self.assertEqual(continuous["scheduler_state"],resumed["scheduler_state"])
+            self.assertTrue(torch.equal(continuous["torch_rng_state"],resumed["torch_rng_state"]))
+            self.assertEqual(continuous["python_rng_state"],resumed["python_rng_state"])
+            self.assertEqual(continuous["optimizer_state"]["param_groups"],resumed["optimizer_state"]["param_groups"])
+            self.assertEqual(continuous["optimizer_state"]["state"].keys(),resumed["optimizer_state"]["state"].keys())
+            for key,value in continuous["model_state"].items():
+                self.assertTrue(torch.equal(value,resumed["model_state"][key]),key)
+            for parameter_id,state in continuous["optimizer_state"]["state"].items():
+                for key,value in state.items():
+                    other=resumed["optimizer_state"]["state"][parameter_id][key]
+                    self.assertTrue(torch.equal(value,other),key) if torch.is_tensor(value) else self.assertEqual(value,other)
+            self.assertTrue((continuous_dir/"best.pt").is_file())
+            self.assertTrue((resumed_dir/"best.pt").is_file())
+            with self.assertRaisesRegex(ValueError,"less than the checkpoint epoch"):
+                train_streaming(shard_dir,codec,resumed_dir,**{**common,"epochs":1},resume_from=resumed_dir/"last_stream.pt")
+            invalid=dict(resumed); invalid["epoch"]=True
+            torch.save(invalid,resumed_dir/"invalid_epoch.pt")
+            with self.assertRaisesRegex(ValueError,"epoch must be a positive integer"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_epoch.pt")
+
     def test_manifest_hash_mismatch_fails_closed(self):
         codec=FixedWidthNaturalLanguageCodec([])
         with tempfile.TemporaryDirectory() as temp:
