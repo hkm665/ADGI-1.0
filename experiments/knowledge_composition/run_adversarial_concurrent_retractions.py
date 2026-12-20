@@ -121,28 +121,34 @@ def run() -> dict[str, Any]:
     check(checks, "invalid retraction owner/proposition/event-time combinations are rejected",
           all(invalid_passed), {"cases": [x[0] for x in invalid_cases], "passed": invalid_passed})
 
-    # Retraction of a retraction is outside the ledger's supported event algebra.
-    # It must fail consistently whether its target arrives before or after it.
+    # Retractions can themselves be retracted. Strictly increasing event time
+    # makes this a causal chain and prevents cycles.
     base = {"id": "base", "kind": "assert", "proposition": "R", "value": True,
             "source": "S", "event_time": 1}
     retract = {"id": "retract-base", "kind": "retract", "proposition": "R",
                "target_id": "base", "source": "S", "event_time": 2}
     undo_retract = {"id": "undo-retract", "kind": "retract", "proposition": "R",
                     "target_id": "retract-base", "source": "S", "event_time": 3}
-    nested_rejection = []
-    for order in [(0, 1, 2), (0, 2, 1), (2, 1, 0)]:
-        ledger = Ledger({"S": 1.0})
-        for i, event in enumerate((base, retract, undo_retract)):
-            pass
-        for i in order:
-            ledger.ingest((base, retract, undo_retract)[i])
-        try:
-            ledger.resolve("R", 10)
-            nested_rejection.append(False)
-        except ValueError:
-            nested_rejection.append(True)
-    check(checks, "retraction-of-retraction is explicitly rejected under all tested arrival orders",
-          all(nested_rejection), {"orders": 3, "rejected": nested_rejection})
+    re_undo = {"id": "re-undo", "kind": "retract", "proposition": "R",
+               "target_id": "undo-retract", "source": "S", "event_time": 4}
+    chain_events = [base, retract, undo_retract, re_undo]
+    chain_signatures = set()
+    for order in itertools.permutations(range(4)):
+        ledger = load_events(order, chain_events, {"S": 1.0})
+        chain_signatures.add(canonical({
+            "at_2": ledger.resolve("R", 2),
+            "at_3": ledger.resolve("R", 3),
+            "at_4": ledger.resolve("R", 4),
+        }))
+    chain = json.loads(next(iter(chain_signatures)))
+    check(checks, "three-level retraction chain restores then re-retracts the assertion",
+          len(chain_signatures) == 1
+          and chain["at_2"]["status"] == "unknown"
+          and chain["at_3"]["status"] == "resolved" and chain["at_3"]["value"] is True
+          and chain["at_4"]["status"] == "unknown"
+          and chain["at_4"]["retracted_event_ids"] == ["base"],
+          {"permutations": 24, "distinct_states": len(chain_signatures),
+           "as_of_statuses": {k: v["status"] for k, v in chain.items()}})
 
     # Two independent premise retractions invalidate B and then C; all event orders converge.
     cascade_events = [
@@ -178,13 +184,13 @@ def run() -> dict[str, Any]:
         "experiment": "adversarial_concurrent_retractions",
         "status": "passed" if passed == len(checks) else "failed",
         "passed_checks": passed, "total_checks": len(checks), "checks": checks,
-        "tested_orderings": {"same_time_source_pair": 2, "overlapping_retractions": 24,
+        "tested_orderings": {"same_time_source_pair": 2, "overlapping_retractions": 24, "nested_retraction_chain": 24,
                              "two_premise_retraction_cascade": 120},
         "semantics_boundary": {
             "cross_source_same_time": "independent votes, resolved by fixed reliability weights and margin",
             "same_source_same_time_opposition": "conflict, covered by prior deterministic ledger experiment",
             "duplicate_retraction": "distinct retract event IDs targeting the same assertion are idempotent in effect",
-            "nested_retraction": "retraction-of-retraction is unsupported and rejected",
+            "nested_retraction": "causally later retraction events may retract earlier retraction events",
             "distributed_concurrency": "not tested; event arrival permutations are not concurrent transaction isolation",
         },
         "assurance_boundary": (
