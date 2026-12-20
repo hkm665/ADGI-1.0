@@ -317,24 +317,33 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
                 range(1, len(validation_values) + 1),
                 key=lambda index: validation_values[index - 1],
             )
+            expected_best_nll = validation_values[expected_best_epoch - 1]
             saved_best_epoch = best.get("best_epoch")
             saved_best_validation = best.get("best_validation")
             saved_best_nll = (
                 saved_best_validation.get("nll_per_code")
                 if isinstance(saved_best_validation, Mapping) else None
             )
+            stale_epochs = checkpoint.get("stale_epochs")
             if (
-                isinstance(saved_best_epoch, bool)
+                isinstance(best_validation_nll, bool)
+                or not isinstance(best_validation_nll, (int, float))
+                or not math.isfinite(best_validation_nll)
+                or not math.isclose(
+                    float(best_validation_nll), expected_best_nll,
+                    rel_tol=1e-7, abs_tol=1e-9,
+                )
+                or isinstance(stale_epochs, bool)
+                or not isinstance(stale_epochs, int)
+                or stale_epochs != epoch - expected_best_epoch
+                or isinstance(saved_best_epoch, bool)
                 or not isinstance(saved_best_epoch, int)
                 or saved_best_epoch != expected_best_epoch
                 or isinstance(saved_best_nll, bool)
                 or not isinstance(saved_best_nll, (int, float))
                 or not math.isfinite(saved_best_nll)
-                or isinstance(best_validation_nll, bool)
-                or not isinstance(best_validation_nll, (int, float))
-                or not math.isfinite(best_validation_nll)
                 or not math.isclose(
-                    float(saved_best_nll), float(best_validation_nll),
+                    float(saved_best_nll), expected_best_nll,
                     rel_tol=1e-7, abs_tol=1e-9,
                 )
             ):
