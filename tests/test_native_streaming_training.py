@@ -68,6 +68,13 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_model,resumed_dir/"invalid_model.pt")
             with self.assertRaisesRegex(ValueError,"model/optimizer/scheduler state is incompatible"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_model.pt")
+            invalid_optimizer=dict(resumed); invalid_optimizer["optimizer_state"]=dict(resumed["optimizer_state"])
+            invalid_optimizer["optimizer_state"]["state"]={key:dict(value) for key,value in resumed["optimizer_state"]["state"].items()}
+            optimizer_parameter_id=next(iter(invalid_optimizer["optimizer_state"]["state"]))
+            invalid_optimizer["optimizer_state"]["state"][optimizer_parameter_id]["exp_avg"]=torch.zeros(1)
+            torch.save(invalid_optimizer,resumed_dir/"invalid_optimizer.pt")
+            with self.assertRaisesRegex(ValueError,"optimizer tensor shape mismatch"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_optimizer.pt")
             invalid_rng=dict(resumed); invalid_rng["python_rng_state"]=None
             torch.save(invalid_rng,resumed_dir/"invalid_rng.pt")
             with self.assertRaisesRegex(ValueError,"python_rng_state is invalid"):
