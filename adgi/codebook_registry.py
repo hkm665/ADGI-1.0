@@ -232,6 +232,70 @@ def migrate_adam_optimizer_state(
     }
 
 
+def extract_expression_context_vectors(
+    parent: CodebookRelease,
+    child: CodebookRelease,
+    corpus_hidden_states: Sequence[tuple[str, object]],
+    *,
+    max_occurrences_per_code: int | None = None,
+) -> dict:
+    """Pool parent-model hidden states over every occurrence of each new surface.
+
+    Each record is (raw_text, hidden_states), where hidden_states has shape
+    [sequence_length, d_model] and is aligned with
+    parent.codec.encode_with_offsets(raw_text, add_bos=True, add_eos=False).
+    Character offsets are used to pool all parent code units overlapping each
+    occurrence. Overlapping text occurrences are retained. The caller must
+    generate hidden states with the frozen parent model and matching release.
+    """
+    import torch
+
+    if not verify_release_chain(parent, child):
+        raise ValueError("parent/child codebook release chain is invalid")
+    if max_occurrences_per_code is not None and (
+        isinstance(max_occurrences_per_code, bool)
+        or not isinstance(max_occurrences_per_code, int)
+        or max_occurrences_per_code < 1
+    ):
+        raise ValueError("max_occurrences_per_code must be a positive integer or None")
+    old_codes = {entry.code for entry in parent.codec.entries}
+    additions = [entry for entry in child.codec.entries if entry.code not in old_codes]
+    collected = {entry.code: [] for entry in additions}
+    for text, hidden_states in corpus_hidden_states:
+        if not isinstance(text, str):
+            raise TypeError("corpus text must be a string")
+        states = torch.as_tensor(hidden_states)
+        if states.ndim == 3 and states.shape[0] == 1:
+            states = states[0]
+        if states.ndim != 2:
+            raise ValueError("hidden states must have shape [sequence_length, d_model]")
+        aligned = parent.codec.encode_with_offsets(text, add_bos=True, add_eos=False)
+        if states.shape[0] != len(aligned):
+            raise ValueError("hidden-state sequence length does not match parent-codec alignment")
+        for entry in additions:
+            surface = entry.surface
+            start = 0
+            while True:
+                occurrence_start = text.find(surface, start)
+                if occurrence_start < 0:
+                    break
+                occurrence_end = occurrence_start + len(surface)
+                positions = [
+                    index for index, (_, span_start, span_end) in enumerate(aligned)
+                    if span_end > span_start and span_start < occurrence_end and span_end > occurrence_start
+                ]
+                if positions:
+                    index_tensor = torch.tensor(positions, dtype=torch.long, device=states.device)
+                    collected[entry.code].append(states.index_select(0, index_tensor).mean(dim=0).detach().cpu())
+                start = occurrence_start + 1
+                if max_occurrences_per_code is not None and len(collected[entry.code]) >= max_occurrences_per_code:
+                    break
+    return {
+        code: torch.stack(vectors, dim=0)
+        for code, vectors in collected.items() if vectors
+    }
+
+
 def initialize_new_dictionary_rows_from_contexts(
     old_embedding,
     new_embedding,
