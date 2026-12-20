@@ -121,6 +121,21 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "boolean tensor"):
             self.model(torch.tensor([[1, self.code]]), valid_mask=torch.ones((1, 2)))
 
+    def test_legacy_model_state_without_activation_mask_loads_strictly(self):
+        codes = [DICTIONARY_CODE_BASE + 201, DICTIONARY_CODE_BASE + 202]
+        model = ADGINativeCodeLanguageModel(
+            codes, d_model=8, n_heads=2, n_layers=1,
+            ff_dim=16, dropout=0.0, max_sequence_length=16,
+        )
+        legacy_state = dict(model.state_dict())
+        legacy_state.pop("objective.active_dictionary_mask")
+        restored = ADGINativeCodeLanguageModel(
+            codes, d_model=8, n_heads=2, n_layers=1,
+            ff_dim=16, dropout=0.0, max_sequence_length=16,
+        )
+        restored.load_state_dict(legacy_state, strict=True)
+        self.assertEqual(restored.objective.active_dictionary_mask.tolist(), [True, True])
+
     def test_native_language_model_runs_joint_next_code_objective(self):
         model = ADGINativeCodeLanguageModel(
             [self.code, self.code + 1],
