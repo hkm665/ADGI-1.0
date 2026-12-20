@@ -5,6 +5,7 @@ import experiments.adgi_model_output.train_native_code_lm_streaming as streaming
 from pathlib import Path
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
+from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
 class NativeStreamingTrainerTests(unittest.TestCase):
     def test_atomic_stream_report_write_preserves_previous_file_on_failure(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -66,6 +67,15 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             common=dict(d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.2,max_sequence_length=16,batch_size=2,epochs=2,patience=1,shuffle_buffer_size=2,device="cpu",seed=41)
             continuous_dir=root/"continuous"; resumed_dir=root/"resumed"
             continuous_report=train_streaming(shard_dir,codec,continuous_dir,**common)
+            replay = replay_test_evaluation(continuous_dir / "stream_training_report.json", device="cpu")
+            self.assertTrue(replay["valid"])
+            self.assertTrue(replay["test_metrics_replay_verified"])
+            tampered_report_path = continuous_dir / "stream_training_report.json"
+            tampered_report = json.loads(tampered_report_path.read_text(encoding="utf-8"))
+            tampered_report["test"]["nll_per_code"] += 1.0
+            tampered_report_path.write_text(json.dumps(tampered_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "replayed test metric mismatch: nll_per_code"):
+                replay_test_evaluation(tampered_report_path, device="cpu")
             original_save=streaming_module._atomic_save
             def save_then_interrupt(payload,path):
                 original_save(payload,path)
