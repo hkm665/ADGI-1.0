@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,7 +51,7 @@ def make_fixture(root: Path):
             "batch_index": batch, "replicate_start_inclusive": start,
             "replicate_stop_exclusive": stop, "seed": 20261220,
             "runner_sha256": hashlib.sha256(Path("experiments/causal_transportability/run_mmd_exp010_scaling_batch.py").read_bytes()).hexdigest(),
-            "git_commit_sha": "test-fixture",
+            "git_commit_sha": os.environ.get("GITHUB_SHA"),
             "rows_sha256": hashlib.sha256(rb).hexdigest(),
             "summary_sha256": hashlib.sha256(sb).hexdigest(),
         }
