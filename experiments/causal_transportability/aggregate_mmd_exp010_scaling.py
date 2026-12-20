@@ -96,6 +96,12 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
     for pfile in provenance_files:
         prov = json.loads(pfile.read_text(encoding="utf-8"))
         batch = int(prov["batch_index"])
+        expected_artifact_dir = f"ct-exp017-scaling-batch-{batch}"
+        if pfile.parent.name != expected_artifact_dir:
+            raise ValueError(
+                f"artifact directory name does not match batch {batch}: "
+                f"{pfile.parent.name!r} != {expected_artifact_dir!r}"
+            )
         if batch in batches:
             raise ValueError(f"duplicate batch index {batch}")
         batches.add(batch)
