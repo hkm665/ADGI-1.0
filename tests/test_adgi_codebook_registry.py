@@ -8,6 +8,7 @@ from adgi.codebook_registry import (
     extract_expression_context_vectors,
     migrate_adam_optimizer_state, checkpoint_release_binding,
     verify_checkpoint_release_binding, migrate_native_code_language_model,
+    migrate_native_adam_optimizer_state,
 )
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit,
@@ -139,6 +140,59 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         with torch.no_grad():
             activated = expanded(inputs, new_targets)
         self.assertTrue(torch.isfinite(activated["loss"]))
+
+    def test_native_adamw_state_migrates_by_stable_code_rows(self):
+        codes = [DICTIONARY_CODE_BASE + 921, DICTIONARY_CODE_BASE + 922]
+        parent_codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("甲", codes[0], "word", "zh"),
+            InformationUnit("乙", codes[1], "word", "zh"),
+        ], version="v1")
+        parent = create_root_release("native-optimizer-parent", parent_codec)
+        child = extend_release(
+            parent, release_id="native-optimizer-child", version="v2",
+            additions=[InformationUnit("甲乙", DICTIONARY_CODE_BASE + 923, "phrase", "zh")],
+        )
+        torch.manual_seed(701)
+        config = dict(d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                      dropout=0.0, max_sequence_length=16, causal=True)
+        old_model = ADGINativeCodeLanguageModel(codes, **config)
+        old_optimizer = torch.optim.AdamW(old_model.parameters(), lr=1e-3)
+        inputs = torch.tensor([[1, codes[0], codes[1]]], dtype=torch.long)
+        targets = torch.tensor([[codes[0], codes[1], 2]], dtype=torch.long)
+        old_optimizer.zero_grad(set_to_none=True)
+        old_model(inputs, targets)["loss"].backward()
+        old_optimizer.step()
+
+        expanded, _ = migrate_native_code_language_model(parent, child, old_model)
+        new_optimizer = torch.optim.AdamW(expanded.parameters(), lr=1e-3)
+        report = migrate_native_adam_optimizer_state(
+            old_optimizer, new_optimizer, old_model, expanded,
+        )
+        self.assertEqual(report["optimizer"], "AdamW")
+        self.assertGreater(report["migrated_parameters"], 0)
+        self.assertEqual(report["new_code_rows_zero_initialized"], 1)
+
+        for name in (
+            "encoder.code_embedding.dictionary_embedding.weight",
+            "objective.dictionary.weight",
+            "objective.dictionary.bias",
+        ):
+            old_parameter = dict(old_model.named_parameters())[name]
+            new_parameter = dict(expanded.named_parameters())[name]
+            old_state = old_optimizer.state[old_parameter]
+            new_state = new_optimizer.state[new_parameter]
+            self.assertTrue(torch.equal(old_state["exp_avg"], new_state["exp_avg"][:2]), name)
+            self.assertTrue(torch.equal(old_state["exp_avg_sq"], new_state["exp_avg_sq"][:2]), name)
+            self.assertTrue(torch.equal(new_state["exp_avg"][2], torch.zeros_like(new_state["exp_avg"][2])), name)
+            self.assertTrue(torch.equal(new_state["exp_avg_sq"][2], torch.zeros_like(new_state["exp_avg_sq"][2])), name)
+            self.assertTrue(torch.equal(old_state["step"], new_state["step"]), name)
+
+        old_transformer = dict(old_model.named_parameters())["encoder.transformer.layers.0.linear1.weight"]
+        new_transformer = dict(expanded.named_parameters())["encoder.transformer.layers.0.linear1.weight"]
+        self.assertTrue(torch.equal(
+            old_optimizer.state[old_transformer]["exp_avg"],
+            new_optimizer.state[new_transformer]["exp_avg"],
+        ))
 
     def test_native_transformer_migration_rejects_unrelated_or_mismatched_parent(self):
         codes = [DICTIONARY_CODE_BASE + 911]
