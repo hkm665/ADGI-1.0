@@ -44,6 +44,36 @@ class CompactSymbolBenchmarkTests(unittest.TestCase):
         self.assertTrue(report["all_round_trips_exact"])
         self.assertEqual(len(report["symbol_mapping"]), 3)
 
+    def test_heldout_benchmark_uses_disjoint_frequency_calibration(self):
+        calibration = [
+            {"document_id": "cal-1", "text": "bank bank river"},
+            {"document_id": "cal-2", "text": "bank river bank"},
+        ]
+        evaluation = [
+            {"document_id": "eval-1", "text": "river and river"},
+            {"document_id": "eval-2", "text": "and river"},
+        ]
+        report = benchmark(evaluation, self.codec, frequency_rows=calibration)
+        self.assertTrue(report["frequency_fit_is_separate_from_evaluation"])
+        self.assertEqual(report["frequency_source_document_count"], 2)
+        self.assertEqual(report["dictionary_occurrence_count"], 4)
+        self.assertEqual(report["mapped_dictionary_occurrence_coverage"], 0.5)
+
+    def test_heldout_benchmark_rejects_document_and_content_overlap(self):
+        evaluation = [{"document_id": "same", "text": "river and"}]
+        with self.assertRaisesRegex(ValueError, "document IDs must be disjoint"):
+            benchmark(
+                evaluation,
+                self.codec,
+                frequency_rows=[{"document_id": "same", "text": "bank river"}],
+            )
+        with self.assertRaisesRegex(ValueError, "content-disjoint"):
+            benchmark(
+                evaluation,
+                self.codec,
+                frequency_rows=[{"document_id": "other", "text": " river   and "}],
+            )
+
     def test_measurement_corpus_loader_rejects_duplicate_document_ids(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "corpus.jsonl"
