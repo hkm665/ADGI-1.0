@@ -26,3 +26,17 @@ python benchmark_adgi_factorized_hierarchical_head.py
 ```
 
 Benchmarks are CPU microbenchmarks, not end-to-end training results. Target-only hierarchical NLL is compared with a dense full-distribution reference; those paths intentionally perform different amounts of work. No language-quality, compression, or production-performance claim is made.
+
+
+## Export vectors for the real-context evaluator
+
+`export_native_context_vectors.py` provides
+`export_native_context_vectors(records, model, codec)`. Supply annotated
+records with `document_id`, original `text`, `expression`, Unicode
+code-point offsets `start_char`/`end_char`, stable ADGI `code`, and
+human-reviewed `sense_id`. Optional `language` and `split` are preserved.
+The output contains the native model's pooled hidden vector and can be passed
+to `evaluate_context_prototypes_jsonl.py`.
+
+The model and codebook checkpoint must be constructed/validated by the caller.
+The exporter refuses a span that is not exactly one registered code unit.
