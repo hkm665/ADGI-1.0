@@ -543,3 +543,14 @@ Added [AIPW heavy-tail moment and inference audit](causal-transportability-aipw-
 The note also separates AIPW from outcome-only g-computation, warns that cross-fitting cannot repair population tails, and formalizes target restriction as a changed estimand with retained target mass and a new Claim revision. Tail-aware bootstrap/subsampling is not treated as a universal fix; it requires explicit tail-domain assumptions and tuning validation.
 
 This is a theory/documentation deliverable only. It does not modify the EXP-009 runner or artifact, and it does not establish a stable-law limit, valid coverage, production threshold or readiness for implementation freeze. Status remains **NOT READY FOR IMPLEMENTATION FREEZE**.
+
+
+## CT-EXP-011 theory audit — original-estimand bounds under restriction and clipping
+
+Extended the AIPW heavy-tail note with two exact accounting results:
+1. Target-region decomposition: \(\psi_T=p\psi_\Omega+(1-p)\psi_{\Omega^c}\). If the excluded-region effect is bounded in \([L,U]\), the original target ATE is partially identified in \([p\psi_\Omega+(1-p)L, p\psi_\Omega+(1-p)U]\), width \((1-p)(U-L)\).
+2. Normalized clipping: for \(q_c\propto\min(w,c)\), the induced distribution \(Q_c\) differs from target by \(TV(P_T,Q_c)\le\delta_c\), where \(\delta_c=E_S[(w-c)_+]=1-E_S[\min(w,c)]\). If \(\tau\in[L,U]\), the clipping estimand difference is bounded by \((U-L)\delta_c\).
+
+These are estimand/bias bounds, not inference guarantees. They require defensible effect bounds and a known or uncertainty-bounded discarded mass; they do not cover nuisance estimation, finite-sample error or data-adaptive threshold selection. Restriction/clipping changes estimand identity and must create a new Claim revision. Gaussian EXP-009 has common full support; restriction there controls tail variance, not literal support failure.
+
+This remains a theory deliverable; no runner changes, clipping implementation, threshold recommendation or production readiness claim. Status remains **NOT READY FOR IMPLEMENTATION FREEZE**.
