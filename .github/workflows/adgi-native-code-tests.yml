@@ -10,6 +10,7 @@ on:
       - "adgi/induced_language_grounding.py"
       - "experiments/adgi_model_output/**"
       - "tests/test_compact_symbol_benchmark.py"
+      - "tests/test_sequence_length_benchmark.py"
       - "tests/test_native_code_transformer.py"
       - "tests/test_natural_language_model_interface.py"
       - "tests/test_context_prototype_evaluation.py"
@@ -92,6 +93,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_compact_symbol_codec.py" -v
       - name: Run compact symbol corpus benchmark tests
         run: python -m unittest discover -s tests -p "test_compact_symbol_benchmark.py" -v
+      - name: Run native sequence-length baseline tests
+        run: python -m unittest discover -s tests -p "test_sequence_length_benchmark.py" -v
       - name: Run joint-objective and output-head experiment checks
         working-directory: experiments/adgi_model_output
         run: python run_all.py
