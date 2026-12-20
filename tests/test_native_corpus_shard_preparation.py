@@ -158,6 +158,46 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
             self.assertTrue(previous_generation.is_dir())
 
+    def test_ambiguous_published_generation_is_retained_if_current_advances(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            rows = [{"document_id": f"advance-{i}", "text": f"advance pointer test text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
+            output = root / "out"
+            real_replace = os.replace
+            advanced_id = "generation-" + ("a" * 32)
+
+            def replace_current_then_advance(src, dst):
+                result = real_replace(src, dst)
+                if Path(dst).name == "CURRENT":
+                    advanced_dir = output / "generations" / advanced_id
+                    advanced_dir.mkdir()
+                    (advanced_dir / "manifest.json").write_text(
+                        json.dumps({"generation_id": advanced_id}), encoding="utf-8"
+                    )
+                    pointer = output / ".external-current.tmp"
+                    pointer.write_text(advanced_id + chr(10), encoding="utf-8")
+                    real_replace(pointer, output / "CURRENT")
+                    raise OSError("injected failure after a competing CURRENT advance")
+                return result
+
+            with mock.patch(
+                "experiments.adgi_model_output.prepare_native_corpus_shards.os.replace",
+                side_effect=replace_current_then_advance,
+            ):
+                with self.assertRaisesRegex(OSError, "competing CURRENT advance"):
+                    prepare_shards(source, output)
+
+            current_id = (output / "CURRENT").read_text(encoding="utf-8").strip()
+            self.assertEqual(current_id, advanced_id)
+            published_candidates = [
+                path for path in (output / "generations").glob("generation-*")
+                if path.name != advanced_id
+            ]
+            self.assertEqual(len(published_candidates), 1)
+            self.assertTrue((published_candidates[0] / "manifest.json").is_file())
+
     def test_post_replace_exception_never_deletes_current_generation(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
