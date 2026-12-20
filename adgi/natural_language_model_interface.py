@@ -253,11 +253,126 @@ if torch is not None:
                 low = outputs["unicode_low_logits"][unicode_mask].argmax(dim=-1)
                 result[unicode_mask] = RAW_UNICODE_BASE + (high << 16) + (middle << 8) + low
             return result
+
+    class ContextPrototypeBank(nn.Module):
+        """Context-selectable prototypes for one stable ADGI code per expression.
+
+        A code remains globally unique. Its contextual realization may select
+        among several representative parent-model occurrence states.
+        """
+
+        def __init__(self, dictionary_codes: Sequence[int], d_model: int, max_prototypes: int = 4):
+            super().__init__()
+            if isinstance(max_prototypes, bool) or not isinstance(max_prototypes, int) or max_prototypes < 1:
+                raise ValueError("max_prototypes must be a positive integer")
+            codes = _validated_dictionary_codes(dictionary_codes)
+            self.register_buffer("dictionary_codes", torch.tensor(codes, dtype=torch.long), persistent=True)
+            self.d_model = d_model
+            self.max_prototypes = max_prototypes
+            self.register_buffer(
+                "prototypes", torch.zeros(len(codes), max_prototypes, d_model), persistent=True
+            )
+            self.register_buffer(
+                "prototype_mask", torch.zeros(len(codes), max_prototypes, dtype=torch.bool), persistent=True
+            )
+
+        @torch.no_grad()
+        def set_code_prototypes(self, code: int, occurrence_vectors):
+            """Keep up to K deterministic, diverse observed context vectors.
+
+            This is representative selection, not learned clustering. Input
+            order does not affect the selected set (lexicographic canonicalization
+            precedes farthest-first selection).
+            """
+            if isinstance(code, bool) or not isinstance(code, int):
+                raise TypeError("code must be an integer ADGI dictionary code")
+            positions = torch.searchsorted(self.dictionary_codes, torch.tensor(
+                code, device=self.dictionary_codes.device, dtype=torch.long
+            ))
+            if positions >= self.dictionary_codes.numel() or int(self.dictionary_codes[positions].item()) != code:
+                raise ValueError(f"unknown dictionary code: {code}")
+            values = torch.as_tensor(
+                occurrence_vectors, device=self.prototypes.device, dtype=self.prototypes.dtype
+            )
+            if values.ndim != 2 or values.shape[1] != self.d_model or values.shape[0] == 0:
+                raise ValueError(f"occurrence vectors must have shape [N, {self.d_model}] with N > 0")
+            if not bool(torch.isfinite(values).all().item()):
+                raise ValueError("occurrence vectors must be finite")
+            # Canonical row order makes tie-breaking independent of corpus order.
+            order = sorted(range(values.shape[0]), key=lambda i: tuple(float(x) for x in values[i].tolist()))
+            values = values[order]
+            center = values.mean(dim=0)
+            first = int(torch.linalg.vector_norm(values - center, dim=1).argmax().item())
+            selected = [first]
+            while len(selected) < min(self.max_prototypes, values.shape[0]):
+                distances = torch.cdist(values.unsqueeze(0), values[selected].unsqueeze(0)).squeeze(0)
+                nearest = distances.min(dim=1).values
+                nearest[selected] = -1
+                selected.append(int(nearest.argmax().item()))
+            row = int(positions.item())
+            self.prototypes[row].zero_()
+            self.prototype_mask[row].zero_()
+            chosen = values[selected]
+            self.prototypes[row, :chosen.shape[0]].copy_(chosen)
+            self.prototype_mask[row, :chosen.shape[0]] = True
+            return {"code": code, "prototype_count": int(chosen.shape[0])}
+
+        def forward(self, codes, context_queries):
+            if codes.dtype not in (torch.int32, torch.int64) or codes.dtype == torch.bool:
+                raise TypeError("ADGI codes must use int32 or int64 tensors")
+            if codes.shape != context_queries.shape[:-1] or context_queries.shape[-1] != self.d_model:
+                raise ValueError("codes and context_queries must have matching leading dimensions and d_model")
+            flat = codes.to(torch.long).reshape(-1)
+            query = context_queries.reshape(-1, self.d_model)
+            if self.dictionary_codes.numel() == 0:
+                raise ValueError("prototype bank has no dictionary codes")
+            positions = torch.searchsorted(self.dictionary_codes, flat)
+            safe = positions.clamp_max(self.dictionary_codes.numel() - 1)
+            known = (positions < self.dictionary_codes.numel()) & self.dictionary_codes[safe].eq(flat)
+            if not bool(known.all().item()):
+                raise ValueError(f"unknown dictionary code: {int(flat[~known][0].item())}")
+            bank = self.prototypes[safe]
+            mask = self.prototype_mask[safe]
+            scores = torch.einsum("nd,nkd->nk", query, bank) / (self.d_model ** 0.5)
+            scores = scores.masked_fill(~mask, float("-inf"))
+            has_prototypes = mask.any(dim=-1)
+            scores = torch.where(has_prototypes.unsqueeze(-1), scores, torch.zeros_like(scores))
+            weights = torch.softmax(scores, dim=-1) * mask.to(scores.dtype)
+            selected = torch.einsum("nk,nkd->nd", weights, bank)
+            return selected.reshape(*codes.shape, self.d_model), has_prototypes.reshape(codes.shape)
+
+
+    class ContextualCodeEmbedding(nn.Module):
+        """Combine stable-code embeddings with context-selected prototypes."""
+
+        def __init__(self, base_embedding: FixedWidthCodeEmbedding, prototype_bank: ContextPrototypeBank):
+            super().__init__()
+            if base_embedding.d_model != prototype_bank.d_model:
+                raise ValueError("base embedding and prototype bank dimensions differ")
+            if not torch.equal(base_embedding.dictionary_codes, prototype_bank.dictionary_codes):
+                raise ValueError("base embedding and prototype bank codebooks differ")
+            self.base_embedding = base_embedding
+            self.prototype_bank = prototype_bank
+            self.context_gate = nn.Parameter(torch.tensor(-2.0))
+
+        def forward(self, codes, context_queries):
+            base = self.base_embedding(codes)
+            contextual, has_prototypes = self.prototype_bank(codes, context_queries)
+            return base + torch.sigmoid(self.context_gate) * contextual * has_prototypes.unsqueeze(-1).to(base.dtype)
+
 else:  # pragma: no cover
     class FixedWidthCodeEmbedding:  # type: ignore[no-redef]
         def __init__(self, *args, **kwargs):
             _require_torch()
 
     class FixedWidthCodeOutputHead:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
+    class ContextPrototypeBank:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
+    class ContextualCodeEmbedding:  # type: ignore[no-redef]
         def __init__(self, *args, **kwargs):
             _require_torch()
