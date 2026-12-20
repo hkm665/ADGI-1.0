@@ -52,6 +52,7 @@ on:
       - "adgi/streaming_jsonl.py"
       - "adgi/streaming_normalization.py"
       - "adgi/disk_backed_identity.py"
+      - "adgi/native_corpus_grouping.py"
       - "adgi/generation_lifecycle.py"
       - "adgi/codebook_registry.py"
       - "tests/test_adgi_codebook_registry.py"
