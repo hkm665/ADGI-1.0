@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from adgi.semantic_composition import induce_binary_connective  # noqa: E402
+from adgi.semantic_composition import induce_binary_connective, interpret_composition  # noqa: E402
 
 CLAUSE_LEFT = "ka dax mi"
 CLAUSE_RIGHT = "su lom ka"
@@ -67,7 +67,7 @@ def induce_family(dataset: dict[str, Any]) -> dict[str, Any]:
     for marker, rows in sorted(grouped.items()):
         single = induce_binary_connective({**dataset, "training": rows})
         if single["status"] == "connective_induced":
-            models[marker] = single["connective"]["truth_table"]
+            models[marker] = single
         else:
             failures[marker] = single["status"]
     return {
@@ -103,27 +103,44 @@ def evaluate() -> dict[str, Any]:
 
         # Verify all 16 independently induced truth tables, all 4 entries each.
         for marker, expected_table in expected.items():
-            actual = family["models"].get(marker)
+            actual_model = family["models"].get(marker)
+            actual_table = actual_model["connective"]["truth_table"] if actual_model else []
             observed = {
                 (item["left"], item["right"]): item["result"]
-                for item in (actual or [])
+                for item in actual_table
             }
-            ok = actual is not None and observed == expected_table
+            ok = actual_model is not None and observed == expected_table
             all_table_checks.append({"seed": seed, "marker": marker, "passed": ok})
 
-        # Hold out the original clause pairings and test unseen pairings of known clauses.
+        # True compositional transfer: use clause combinations absent from every
+        # connective-training utterance, and invoke ADGI's public interpreter.
+        heldout_clause_pairs = (
+            ("mi dax su", "ka lom mi"),
+            ("su lom mi", "mi dax ka"),
+            ("ka lom su", "su dax ka"),
+            ("mi lom su", "ka dax su"),
+        )
         for marker, table in expected.items():
-            for left, right in PAIRS:
-                actual = family["models"].get(marker)
-                observed = {
-                    (item["left"], item["right"]): item["result"]
-                    for item in (actual or [])
-                }
-                ok = actual is not None and observed.get((left, right)) is table[(left, right)]
-                cross_transfer_checks.append({
-                    "seed": seed, "marker": marker,
-                    "left_truth": left, "right_truth": right, "passed": ok,
-                })
+            model = family["models"].get(marker)
+            for left_clause, right_clause in heldout_clause_pairs:
+                for left_truth, right_truth in PAIRS:
+                    utterance = f"{left_clause} {marker} {right_clause}"
+                    actual = interpret_composition(
+                        utterance, model, left_truth, right_truth
+                    ) if model else {"status": "unknown", "result_truth": None}
+                    expected_truth = table[(left_truth, right_truth)]
+                    ok = (
+                        actual["status"] == "interpreted"
+                        and actual["result_truth"] is expected_truth
+                    )
+                    cross_transfer_checks.append({
+                        "seed": seed, "marker": marker,
+                        "left_clause": left_clause, "right_clause": right_clause,
+                        "left_truth": left_truth, "right_truth": right_truth,
+                        "expected_result": expected_truth,
+                        "actual_result": actual.get("result_truth"),
+                        "passed": ok,
+                    })
 
         # One marker with only 3 distinct rows must abstain, while the other 15 remain usable.
         partial_rows = [r for r in rows if r["utterance"].split()[3] != "op00"]
@@ -174,6 +191,8 @@ def evaluate() -> dict[str, Any]:
         "assurance_boundary": (
             "Exhaustive enumeration of all 16 binary Boolean truth functions, "
             "five deterministic row shuffles, and per-marker partial/conflict controls. "
+            "For transfer, ADGI interpret_composition is invoked on four clause pairings "
+            "absent from connective training, across all four truth-value inputs. "
             "The family learner is an isolated experiment wrapper around the existing "
             "single-connective inducer; this does not establish neural or open-domain "
             "language compositionality."
