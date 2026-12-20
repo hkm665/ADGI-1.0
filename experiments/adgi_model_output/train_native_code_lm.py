@@ -618,6 +618,14 @@ def train(
         model.objective.set_active_dictionary_codes(
             sorted(set(current_codes).union(activation_codes))
         )
+        if best_checkpoint is not None:
+            # Keep the best weights, but carry the explicitly expanded output
+            # support into the best artifact as well as the live last checkpoint.
+            best_checkpoint = copy.deepcopy(best_checkpoint)
+            best_checkpoint["model_state"]["objective.active_dictionary_mask"] = (
+                model.objective.active_dictionary_mask.detach().cpu().clone()
+            )
+            _atomic_torch_save(best_checkpoint, output / "best.pt")
 
     report_path = output / "training_report.json"
     report_path.unlink(missing_ok=True)
