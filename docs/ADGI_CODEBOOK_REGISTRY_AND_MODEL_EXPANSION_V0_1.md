@@ -571,3 +571,12 @@ model IDs or the model's training vocabulary. Symbol allocation policy,
 frequency optimization, codebook release lineage, and real-corpus compression
 benchmarks remain to be established. The fixed-width framing tests are part
 of the focused GitHub Actions workflow.
+
+
+The codec also exposes `measure_corpus(texts)`: it charges every document's
+stream header and block framing, then charges the serialized symbol table once
+for the corpus. It reports one-character, two-character and UTF-8 fallback
+unit counts separately. This is the first measurement level suitable for
+judging whether explicit short symbols actually reduce stored bytes across a
+corpus; it still excludes filesystem/container metadata and any external
+registry storage.
