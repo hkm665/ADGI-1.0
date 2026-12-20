@@ -91,7 +91,7 @@ def verify_source_to_shards(
                     {"document_id": document_id, **(provenance or {})},
                     ensure_ascii=False,
                     separators=(",", ":"),
-                ) + "\\n").encode("utf-8")
+                ) + "\n").encode("utf-8")
                 actual_provenance = provenance_handle.readline()
                 if actual_provenance != expected_provenance:
                     raise ValueError("source provenance sidecar differs from source corpus metadata")
