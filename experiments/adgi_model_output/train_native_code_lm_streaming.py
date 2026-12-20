@@ -19,7 +19,7 @@ import torch
 from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 from adgi.generation_lifecycle import pin_current_generation
 from adgi.natural_language_codec import PAD_CODE, FixedWidthNaturalLanguageCodec
-from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_runtime
+from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_runtime, evaluation_source_identity
 from adgi.native_code_checkpoint import load_native_code_checkpoint
 from experiments.adgi_model_output.iter_native_corpus_examples import iter_batches, iter_shard_examples
 
@@ -431,6 +431,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         "schema": EVIDENCE_SCHEMA,
         "evaluator_version": EVALUATOR_VERSION,
         "runtime": evaluation_runtime(device),
+        "evaluator_source": evaluation_source_identity(__file__),
         "status": "inputs-preserved-replay-pending",
         "split": "test",
         "data": {"file": test_data_path.name, "sha256": _sha256(test_data_path), "records": sum(1 for line in test_data_path.open("r", encoding="utf-8") if line.strip()), "bytes": test_data_path.stat().st_size},
