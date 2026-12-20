@@ -84,6 +84,12 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             tampered_report_path.write_text(json.dumps(tampered_report), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "replayed test metric mismatch: nll_per_code"):
                 replay_test_evaluation(tampered_report_path, device="cpu")
+            tampered_report = dict(continuous_report)
+            tampered_report["test"] = dict(continuous_report["test"])
+            tampered_report["test"]["nll_sum"] += 1.0
+            tampered_report_path.write_text(json.dumps(tampered_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "replayed test metric mismatch: nll_sum"):
+                replay_test_evaluation(tampered_report_path, device="cpu")
             original_save=streaming_module._atomic_save
             def save_then_interrupt(payload,path):
                 original_save(payload,path)
