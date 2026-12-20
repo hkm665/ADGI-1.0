@@ -494,6 +494,79 @@ class NativeCodeTrainingTests(unittest.TestCase):
                     resume_from=Path(temp) / "last.pt",
                 )
 
+    
+class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
+    def test_verifies_ordinary_and_streaming_artifact_manifests(self):
+        from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cases = (
+                ("training_report.json", "adgi-native-code-lm-training-report-v1",
+                 {"schema": "ordinary", "best_epoch": 1}),
+                ("stream_training_report.json", "adgi-native-code-lm-stream-report-v1",
+                 {"schema": "stream", "best_epoch": 1}),
+            )
+            for report_name, schema, details in cases:
+                last_name = "last.pt" if "stream" not in schema else "last_stream.pt"
+                best_name = "best.pt"
+                torch.save({"epoch": 2}, root / last_name)
+                torch.save({"best_epoch": 1}, root / best_name)
+                artifacts = {}
+                for key, filename, epoch in (
+                    ("last_checkpoint", last_name, 2),
+                    ("best_checkpoint", best_name, 1),
+                ):
+                    artifacts[key] = {
+                        "file": filename,
+                        "sha256": hashlib.sha256((root / filename).read_bytes()).hexdigest(),
+                        "epoch": epoch,
+                    }
+                report = {
+                    "schema": schema,
+                    "history": [{"epoch": 1}, {"epoch": 2}],
+                    "artifact_manifest": artifacts,
+                }
+                if schema == "adgi-native-code-lm-training-report-v1":
+                    report["best_epoch"] = details["best_epoch"]
+                else:
+                    report["best_checkpoint"] = {"best_epoch": details["best_epoch"]}
+                report_path = root / report_name
+                report_path.write_text(json.dumps(report), encoding="utf-8")
+                self.assertTrue(verify_training_report(report_path)["valid"])
+
+    def test_rejects_artifact_hash_and_epoch_mismatches(self):
+        from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            torch.save({"epoch": 2}, root / "last.pt")
+            torch.save({"best_epoch": 1}, root / "best.pt")
+            report = {
+                "schema": "adgi-native-code-lm-training-report-v1",
+                "history": [{"epoch": 1}, {"epoch": 2}],
+                "best_epoch": 1,
+                "artifact_manifest": {
+                    "last_checkpoint": {"file": "last.pt", "sha256": "0" * 64, "epoch": 2},
+                    "best_checkpoint": {
+                        "file": "best.pt",
+                        "sha256": hashlib.sha256((root / "best.pt").read_bytes()).hexdigest(),
+                        "epoch": 1,
+                    },
+                },
+            }
+            report_path = root / "training_report.json"
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                verify_training_report(report_path)
+            report["artifact_manifest"]["last_checkpoint"]["sha256"] = hashlib.sha256(
+                (root / "last.pt").read_bytes()
+            ).hexdigest()
+            report["artifact_manifest"]["best_checkpoint"]["epoch"] = 2
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "artifact epoch mismatch"):
+                verify_training_report(report_path)
+
 
 if __name__ == "__main__":
     unittest.main()
