@@ -91,10 +91,17 @@ def run_study(replicates: int, seed: int, subsample: int, formal: bool, *, on_re
     if replicates < 5 or subsample < 64:
         raise ValueError("runner requires >=5 replicates and subsample >=64")
 
+    if progress is not None:
+        progress.clear()
+        progress.update({"phase": "preflight", "cell": None, "replicate": None, "data_seed": None})
     audit_against_frozen_dgp()
+    if progress is not None:
+        progress.clear()
+        progress.update({"phase": "replicate", "cell": None, "replicate": None, "data_seed": None})
     pilot = run_pilot(replicates=replicates, seed=seed, subsample=subsample, on_record=on_record, progress=progress)
     if progress is not None:
-        progress["phase"] = "runner_summary"
+        progress.clear()
+        progress.update({"phase": "runner_summary", "cell": None, "replicate": None, "data_seed": None})
     rows: list[dict] = []
     summaries: dict[str, dict] = {}
     for cell in EXPECTED_CELLS:
@@ -235,7 +242,10 @@ def main() -> None:
             "status": "FAILED_STOPPED_NO_COVERAGE_DECISION",
             "failure_count": 1,
             "failure": {
-                **progress,
+                "phase": progress.get("phase", "preflight"),
+                "cell": progress.get("cell"),
+                "replicate": progress.get("replicate"),
+                "data_seed": progress.get("data_seed"),
                 "exception_type": type(exc).__name__,
                 "message": str(exc),
             },
