@@ -54,8 +54,8 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             extended_checkpoint=torch.load(extended_dir/"last_stream.pt",map_location="cpu",weights_only=False)
             self.assertEqual(extended_checkpoint["scheduler_state"]["T_max"],2)
             self.assertEqual(extended_report["history"][-1]["epoch"],2)
-            self.assertAlmostEqual(extended_report["history"][-1]["learning_rate_used"],5e-4,places=7)
-            self.assertAlmostEqual(extended_report["history"][0]["learning_rate_used"],1e-3,places=7)
+            self.assertAlmostEqual(extended_report["history"][-1]["learning_rate_used"],common["learning_rate"]*0.5,places=7)
+            self.assertAlmostEqual(extended_report["history"][0]["learning_rate_used"],common["learning_rate"],places=7)
             changed_shards=root/"changed_shards"
             shutil.copytree(shard_dir,changed_shards)
             changed_train=changed_shards/"train.jsonl"
