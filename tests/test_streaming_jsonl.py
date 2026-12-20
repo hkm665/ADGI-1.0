@@ -53,6 +53,43 @@ class StreamingJsonlTests(unittest.TestCase):
                 raw_spool.close()
                 rows.close()
 
+    def test_optional_provenance_metadata_is_extracted_without_materializing_text(self):
+        record = {
+            "document_id": "doc-meta",
+            "source_document_id": "source-42",
+            "document_family_id": "family-7",
+            "canonical_url": None,
+            "text": "very long " * 2000,
+            "unrelated": {"ignored": [1, 2, 3]},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "metadata.jsonl"
+            path.write_text(json.dumps(record, ensure_ascii=False) + "\\n", encoding="utf-8")
+            rows = iter_document_text_spools(path, chunk_size=256, include_metadata=True)
+            doc_id, spool, count, metadata = next(rows)
+            try:
+                self.assertEqual(doc_id, "doc-meta")
+                self.assertEqual(metadata, {
+                    "source_document_id": "source-42",
+                    "document_family_id": "family-7",
+                })
+                self.assertEqual(count, len(record["text"]))
+                self.assertGreater(len(spool.read()), 0)
+            finally:
+                spool.close()
+                rows.close()
+
+    def test_rejects_non_string_provenance_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "bad-metadata.jsonl"
+            path.write_text(json.dumps({
+                "document_id": "doc-bad",
+                "text": "valid text",
+                "document_family_id": 123,
+            }) + "\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "document_family_id must be a JSON string"):
+                list(iter_document_text_spools(path, chunk_size=256, include_metadata=True))
+
     def test_streaming_shard_iterator_matches_in_memory_reference(self):
         text = ("人工智能 machine learning 🙂\\n" * 150)
         with tempfile.TemporaryDirectory() as temp:
