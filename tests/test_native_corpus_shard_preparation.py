@@ -647,6 +647,47 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             }
             self.assertEqual(emitted, expected)
 
+    def test_group_aware_digest_collisions_do_not_merge_distinct_content(self):
+        import experiments.adgi_model_output.prepare_native_corpus_shards as shard_module
+        from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
+
+        rows = [
+            {"document_id": f"collision-{i:04d}", "text": f"distinct-content-{i:04d}"}
+            for i in range(120)
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source.write_text(
+                "".join(json.dumps(row, separators=(",", ":")) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            original_iter = shard_module._iter_records
+
+            def colliding_iter(*args, **kwargs):
+                for record in original_iter(*args, **kwargs):
+                    values = list(record)
+                    values[2] = "0" * 64
+                    yield tuple(values)
+
+            with mock.patch.object(shard_module, "_iter_records", side_effect=colliding_iter):
+                result = prepare_shards(source, root / "out", split_strategy="group_aware")
+
+            manifest = json.loads(
+                (root / "out" / "generations" / result["generation_id"] / "manifest.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(manifest["split"]["component_count"], len(rows))
+            self.assertEqual(manifest["unique_normalized_content_groups"], len(rows))
+
+            # Replay uses the original source-derived digest and independently verifies
+            # that every distinct normalized body remains a separate component.
+            replay = verify_source_to_shards(source, root / "out")
+            self.assertEqual(replay["component_count"], len(rows))
+            self.assertTrue(replay["verified"])
+
+
     def test_rejects_duplicate_ids_and_empty_partition(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
