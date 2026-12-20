@@ -138,3 +138,8 @@ The domain classifier is trained on the source/target observations remaining aft
 ## Bootstrap resampling unit and treatment handling
 
 For each bootstrap draw, source-row indices are sampled with replacement from the full observed source sample and target-row indices are sampled independently with replacement from the full observed target sample. A source row carries its observed \((X,A,Y)\) tuple intact; treatment is not resampled independently and the source draw is not stratified by treatment arm. This is the ordinary two-sample nonparametric bootstrap for the observed source and target samples. Duplicate copies of one original source or target unit are kept in the same cross-fitting fold. This bootstrap targets repeated sampling of both empirical samples under the frozen DGP; its finite-sample behavior must not be conflated with a treatment-arm-stratified or fixed-allocation bootstrap.
+
+
+## Post-execution wording erratum (does not alter the frozen run)
+
+The original target-covariance shorthand above used “equicorrelation 0.45/0.30.” That label is inaccurate for the matrices constructed by the runner. The source matrix has unit marginal variances and off-diagonal covariance 0.35 (so it is also equicorrelation); the target matrices have marginal variances (1.2, 0.9, 1.1, 0.8) with constant off-diagonal covariance 0.45, and (1.8, 0.65, 1.5, 0.7) with constant off-diagonal covariance 0.30. Their pairwise correlations therefore differ. This is a documentation erratum: the executed matrices, runner and results are unchanged. See `causal-transportability-exp008-exp009-covariance-parameterization-audit-v1.md`.
