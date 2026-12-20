@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from adgi.generation_lifecycle import exclusive_generation_lock, _process_start_identity
+from adgi.generation_lifecycle import exclusive_generation_lock, pin_generation, _process_start_identity
 
 
 def _acquire_lock_after_release(output_dir, acquired):
@@ -43,6 +43,24 @@ class GenerationLifecycleLockTests(unittest.TestCase):
                         with exclusive_generation_lock(Path(temp)):
                             pass
                     close.assert_called_once()
+
+    def test_named_generation_lease_survives_current_pointer_advance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            generation = root / "generations" / "generation-original"
+            generation.mkdir(parents=True)
+            with pin_generation(root, "generation-original") as pinned:
+                self.assertEqual(pinned, generation)
+                leases = list((generation / ".leases").glob("*.json"))
+                self.assertEqual(len(leases), 1)
+                (root / "CURRENT").write_text("generation-new\\n", encoding="utf-8")
+            self.assertEqual(list((generation / ".leases").glob("*.json")), [])
+
+    def test_named_generation_lease_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(ValueError, "invalid generation id"):
+                with pin_generation(Path(temp), "../generation-escape"):
+                    pass
 
     def test_lock_serializes_processes_and_recovers_after_owner_exit(self):
         with tempfile.TemporaryDirectory() as temp:
