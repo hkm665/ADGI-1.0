@@ -23,6 +23,7 @@ from experiments.causal_transportability.run_mmd_exp010 import (
 )
 from experiments.causal_transportability.run_hilbert_eb_pilot import (
     _draw_subsample_indices,
+    _radius_diagnostics,
     PRESPECIFIED_SCENARIO_ORDER,
     PRESPECIFIED_BANDWIDTHS,
 )
@@ -647,6 +648,22 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             / (len(points) * c1)
         )
         self.assertGreaterEqual(result["radius"] + 1e-12, floor)
+
+    def test_radius_diagnostics_decompose_radius_and_report_cap_hits(self):
+        points = np.array([[0.0], [0.2], [0.7], [1.1], [1.8], [2.4]])
+        result = hilbert_empirical_bernstein_from_gram(
+            rbf_gram(points, bandwidth=1.0), 0.0125, c1=0.5
+        )
+        diagnostics = _radius_diagnostics(result, c1=0.5)
+        self.assertAlmostEqual(
+            diagnostics["radius_component_sum"], result["radius"], places=12
+        )
+        self.assertGreaterEqual(diagnostics["lambda_cap_hit_fraction"], 0.0)
+        self.assertLessEqual(diagnostics["lambda_cap_hit_fraction"], 1.0)
+        self.assertGreater(diagnostics["radius_log_component"], 0.0)
+        self.assertGreaterEqual(diagnostics["radius_residual_component"], 0.0)
+        self.assertLessEqual(diagnostics["lambda_min"], diagnostics["lambda_mean"])
+        self.assertLessEqual(diagnostics["lambda_mean"], diagnostics["lambda_max"])
 
     def test_hilbert_eb_output_is_a_finite_probability_weighted_mean(self):
         gram = rbf_gram(np.array([[0.0], [0.5], [1.0], [1.5]]), bandwidth=1.0)
