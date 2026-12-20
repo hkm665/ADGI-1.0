@@ -124,13 +124,16 @@ class CompactSymbolCodecTests(unittest.TestCase):
         self.assertEqual(result["compact_stream_bytes"], expected_stream_bytes)
         self.assertGreater(result["symbol_codebook_metadata_bytes"], 0)
         self.assertEqual(
-            result["total_storage_bytes_including_codebook"],
-            expected_stream_bytes + result["symbol_codebook_metadata_bytes"],
+            result["total_storage_bytes_including_codebooks"],
+            expected_stream_bytes + result["symbol_codebook_metadata_bytes"]
+            + result["lexical_codebook_metadata_bytes"],
         )
+        self.assertEqual(result["fixed_width_code_bytes"], result["information_unit_count"] * 4)
         self.assertEqual(result["information_unit_count"], sum(
             len(self.codec.encode(text, add_bos=False, add_eos=False)) for text in texts
         ))
         self.assertTrue(result["all_round_trips_exact"])
+        self.assertIn("compact_to_fixed_width_storage_ratio", result)
 
     def test_metadata_round_trip_and_digest_binding(self):
         metadata = self.compact.to_metadata()
