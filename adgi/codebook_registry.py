@@ -239,17 +239,25 @@ def initialize_new_dictionary_rows_from_composition(
     new_output,
     parent: CodebookRelease,
     child: CodebookRelease,
+    *,
+    strategy: str = "mean",
+    position_decay: float = 0.5,
 ) -> dict:
-    """Initialize only newly added rows from their parent-codec composition.
+    """Initialize newly added rows from parent-code composition.
 
-    The parent codec segments each new surface using only the old codebook and
-    Unicode fallback. New input embeddings are the mean of those constituent
-    embeddings. New output rows are initialized from the mean constituent
-    output rows where constituents are dictionary codes; Unicode constituents
-    use the mean of the existing dictionary output rows as a neutral fallback.
-    Old rows and all non-dictionary parameters are never modified.
+    mean is permutation-invariant. position_weighted applies normalized
+    geometric positional weighting so reversing constituents can change the
+    initialization. This is a deterministic warm-start heuristic, not a
+    learned semantic composition function.
     """
     import torch
+
+    if strategy not in {"mean", "position_weighted"}:
+        raise ValueError("strategy must be 'mean' or 'position_weighted'")
+    if isinstance(position_decay, bool) or not isinstance(position_decay, (int, float)):
+        raise TypeError("position_decay must be numeric")
+    if not 0.0 < float(position_decay) <= 1.0:
+        raise ValueError("position_decay must be in (0, 1]")
 
     if not verify_release_chain(parent, child):
         raise ValueError("parent/child codebook release chain is invalid")
@@ -284,14 +292,42 @@ def initialize_new_dictionary_rows_from_composition(
                 parts, dtype=torch.long,
                 device=old_embedding.dictionary_embedding.weight.device,
             )
-            composed = old_embedding(part_tensor).mean(dim=0)
+            constituent_vectors = old_embedding(part_tensor)
+            if strategy == "mean":
+                weights = torch.ones(
+                    len(parts), device=constituent_vectors.device,
+                    dtype=constituent_vectors.dtype,
+                )
+            else:
+                weights = torch.pow(
+                    torch.as_tensor(position_decay, device=constituent_vectors.device,
+                                    dtype=constituent_vectors.dtype),
+                    torch.arange(len(parts), device=constituent_vectors.device,
+                                 dtype=constituent_vectors.dtype),
+                )
+            weights = weights / weights.sum()
+            composed = (constituent_vectors * weights.unsqueeze(-1)).sum(dim=0)
             target_row = new_pos[entry.code]
             new_embedding.dictionary_embedding.weight[target_row].copy_(composed)
 
-            constituent_rows = [old_pos[code] for code in parts if code in old_pos]
-            if constituent_rows:
-                output_weight = old_output.dictionary_head.weight[constituent_rows].mean(dim=0)
-                output_bias = old_output.dictionary_head.bias[constituent_rows].mean(dim=0)
+            constituent_positions = [
+                (position, old_pos[code])
+                for position, code in enumerate(parts) if code in old_pos
+            ]
+            if constituent_positions:
+                rows = [row for _, row in constituent_positions]
+                output_weights = weights[
+                    torch.tensor([position for position, _ in constituent_positions],
+                                 device=weights.device)
+                ]
+                output_weights = output_weights / output_weights.sum()
+                output_weight = (
+                    old_output.dictionary_head.weight[rows]
+                    * output_weights.unsqueeze(-1)
+                ).sum(dim=0)
+                output_bias = (
+                    old_output.dictionary_head.bias[rows] * output_weights
+                ).sum(dim=0)
             elif old_codes:
                 output_weight = old_output.dictionary_head.weight.mean(dim=0)
                 output_bias = old_output.dictionary_head.bias.mean(dim=0)
@@ -307,7 +343,8 @@ def initialize_new_dictionary_rows_from_composition(
             entry.code: len(parent.codec.encode(entry.surface, add_bos=False, add_eos=False))
             for entry in additions
         },
-        "initialization": "mean_parent_code_embedding_and_output_rows",
+        "initialization": f"{strategy}_parent_code_embedding_and_output_rows",
+        "position_decay": float(position_decay) if strategy == "position_weighted" else None,
     }
 
 
