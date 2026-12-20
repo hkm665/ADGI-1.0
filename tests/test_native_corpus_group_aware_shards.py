@@ -23,9 +23,14 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
                     "document_id": f"doc-{index:04d}",
                     "text": f"unique natural language record {index}",
                     "document_family_id": f"family-{index // 2:04d}",
-                    "source_document_id": f"source-{index // 3:04d}",
-                    "canonical_url": f"https://example.test/items/{index // 5:04d}",
                 })
+            # Exercise the other namespaced identities without bridging the full corpus.
+            rows.extend([
+                {"document_id": "source-A", "text": "source identity A", "source_document_id": "same-source"},
+                {"document_id": "source-B", "text": "source identity B", "source_document_id": "same-source"},
+                {"document_id": "url-A", "text": "URL identity A", "canonical_url": "https://example.test/same"},
+                {"document_id": "url-B", "text": "URL identity B", "canonical_url": "https://example.test/same"},
+            ])
             # Exact normalized duplicate with distinct provenance joins both identity graphs.
             rows.extend([
                 {"document_id": "duplicate-A", "text": "same exact body", "document_family_id": "bridge-A"},
@@ -58,7 +63,9 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
                 self.assertEqual(partition_of[f"doc-{index:04d}"], partition_of[f"doc-{index + 1:04d}"])
             self.assertEqual(partition_of["duplicate-A"], partition_of["duplicate-B"])
             self.assertEqual(partition_of["duplicate-A"], partition_of["duplicate-C"])
-            self.assertEqual(manifest["split"]["component_count"], manifest["split"]["component_count"])
+            self.assertGreater(manifest["split"]["component_count"], 0)
+            self.assertEqual(partition_of["source-A"], partition_of["source-B"])
+            self.assertEqual(partition_of["url-A"], partition_of["url-B"])
             self.assertEqual(sum(manifest["document_counts"].values()), len(rows))
 
     def test_v4_default_remains_unchanged(self):
