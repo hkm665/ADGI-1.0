@@ -1,6 +1,6 @@
 # ADGI model-output experiments
 
-These PyTorch experiments and native model components consume stable ADGI codebook values directly. They do not invoke a conventional tokenizer or convert conventional Token IDs. The native Transformer path now lives in `adgi/native_code_transformer.py`; it is not yet connected to a corpus-scale pretraining runner.
+These PyTorch experiments and native model components consume stable ADGI codebook values directly. They do not invoke a conventional tokenizer or convert conventional Token IDs. The native Transformer path lives in `adgi/native_code_transformer.py`. A baseline in-memory corpus trainer and checkpoint lifecycle are available, but this is not yet a sharded or streaming large-corpus pretraining system.
 
 ## Experiments
 
