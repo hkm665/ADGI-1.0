@@ -154,6 +154,8 @@ jobs:
         run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 50000 --output-dir "$RUNNER_TEMP/adgi-v5-scale-50k"
       - name: Run 100k-document synthetic v5 scale and independent replay benchmark
         run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 100000 --output-dir "$RUNNER_TEMP/adgi-v5-scale-100k"
+      - name: Run 100k-document v5 mixed-component skew benchmark (5% giant component)
+        run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 100000 --giant-component-fraction 0.05 --output-dir "$RUNNER_TEMP/adgi-v5-scale-100k-5pct-giant"
       - name: Verify giant-component fail-closed behavior at scale
         run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 1000 --giant-component-fraction 1.0 --expect-fail-closed --output-dir "$RUNNER_TEMP/adgi-v5-giant-component"
       - name: Upload v5 scale benchmark reports
@@ -165,6 +167,7 @@ jobs:
             ${{ runner.temp }}/adgi-v5-scale-10k/benchmark_report.json
             ${{ runner.temp }}/adgi-v5-scale-50k/benchmark_report.json
             ${{ runner.temp }}/adgi-v5-scale-100k/benchmark_report.json
+            ${{ runner.temp }}/adgi-v5-scale-100k-5pct-giant/benchmark_report.json
             ${{ runner.temp }}/adgi-v5-giant-component/benchmark_report.json
           if-no-files-found: warn
       - name: Run disk-backed near-duplicate corpus audit tests
