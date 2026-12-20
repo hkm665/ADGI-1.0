@@ -7,10 +7,12 @@ conservatively; local leases are reclaimed only when their PID is provably dead.
 from __future__ import annotations
 
 from contextlib import contextmanager
+import errno
 import json
 import os
 from pathlib import Path
 import socket
+import time
 import uuid
 
 
@@ -43,8 +45,15 @@ def exclusive_generation_lock(output_dir: Path):
             os.write(fd, b"\0")
         if windows_lock:
             import msvcrt
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_RLCK, 1)
+            while True:
+                os.lseek(fd, 0, os.SEEK_SET)
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EDEADLK):
+                        raise
+                    time.sleep(0.05)
         else:
             import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX)
