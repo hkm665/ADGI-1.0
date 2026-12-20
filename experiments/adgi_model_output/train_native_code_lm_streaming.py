@@ -117,7 +117,26 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     start_epoch, best_nll, stale, history = 1, float("inf"), 0, []
     if resume_from:
         checkpoint = torch.load(resume_from, map_location=device, weights_only=False)
+        if not isinstance(checkpoint, dict):
+            raise ValueError("streaming checkpoint must contain a mapping")
+        required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "codebook_metadata", "codebook_sha256", "model_state", "optimizer_state", "scheduler_state", "torch_rng_state", "python_rng_state", "history")
+        missing = [key for key in required if key not in checkpoint]
+        if missing:
+            raise ValueError(f"streaming checkpoint is missing required fields: {', '.join(missing)}")
         if checkpoint.get("schema") != "adgi-native-code-lm-stream-checkpoint-v1": raise ValueError("unsupported streaming checkpoint")
+        saved_device_type = checkpoint.get("device_type")
+        if saved_device_type is None:
+            saved_device_type = "cuda" if checkpoint.get("cuda_rng_states") is not None else "cpu"
+        if saved_device_type != device.type:
+            raise ValueError(f"cannot resume {saved_device_type} checkpoint on {device.type}; exact epoch-boundary resume requires the same device type")
+        if not isinstance(checkpoint["model_state"], dict) or not isinstance(checkpoint["optimizer_state"], dict) or not isinstance(checkpoint["scheduler_state"], dict):
+            raise ValueError("streaming checkpoint model/optimizer/scheduler state must be mappings")
+        if not torch.is_tensor(checkpoint["torch_rng_state"]) or checkpoint["torch_rng_state"].dtype != torch.uint8:
+            raise ValueError("streaming checkpoint torch_rng_state must be a uint8 tensor")
+        if not isinstance(checkpoint["history"], list):
+            raise ValueError("streaming checkpoint history must be a list")
+        if not isinstance(checkpoint["best_validation_nll"], (int, float)) or isinstance(checkpoint["best_validation_nll"], bool) or not math.isfinite(checkpoint["best_validation_nll"]):
+            raise ValueError("streaming checkpoint best_validation_nll must be finite")
         completed_epoch = checkpoint.get("epoch")
         if isinstance(completed_epoch, bool) or not isinstance(completed_epoch, int) or completed_epoch < 1:
             raise ValueError("streaming checkpoint epoch must be a positive integer")
@@ -154,7 +173,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
             _atomic_save({"schema":"adgi-native-code-lm-best-v1","model_config":config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":model.state_dict(),"best_epoch":epoch,"best_validation":{"nll_per_code":best_nll}}, output / "best.pt")
         else: stale += 1
         history.append({"epoch":epoch,"train_nll_per_code":train_nll,"train_examples":train_examples,"validation_nll_per_code":validation["nll_per_code"],"validation_perplexity":validation["perplexity"],"learning_rate":optimizer.param_groups[0]["lr"]})
-        _atomic_save({"schema":"adgi-native-code-lm-stream-checkpoint-v1","epoch":epoch,"best_validation_nll":best_nll,"stale_epochs":stale,"model_config":config,"training_config":training_config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),"scheduler_state":scheduler.state_dict(),"torch_rng_state":torch.get_rng_state(),"cuda_rng_states":torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,"python_rng_state":random.getstate(),"history":history}, output / "last_stream.pt")
+        _atomic_save({"schema":"adgi-native-code-lm-stream-checkpoint-v1","device_type":device.type,"epoch":epoch,"best_validation_nll":best_nll,"stale_epochs":stale,"model_config":config,"training_config":training_config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),"scheduler_state":scheduler.state_dict(),"torch_rng_state":torch.get_rng_state(),"cuda_rng_states":torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,"python_rng_state":random.getstate(),"history":history}, output / "last_stream.pt")
         if stale >= patience: break
     if not (output / "best.pt").is_file(): raise RuntimeError("no best checkpoint was produced; check resume epoch/patience settings")
     best_model, best_info = load_native_code_checkpoint(output / "best.pt", codec, device=device)
