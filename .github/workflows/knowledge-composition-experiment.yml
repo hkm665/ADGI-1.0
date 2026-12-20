@@ -1,0 +1,41 @@
+name: Knowledge Composition Experiment
+
+on:
+  push:
+    branches:
+      - "experiments/**"
+    paths:
+      - "experiments/knowledge_composition/**"
+      - "adgi/semantic_composition.py"
+      - "adgi/relational_semantics.py"
+      - ".github/workflows/knowledge-composition-experiment.yml"
+  pull_request:
+    paths:
+      - "experiments/knowledge_composition/**"
+      - "adgi/semantic_composition.py"
+      - "adgi/relational_semantics.py"
+      - ".github/workflows/knowledge-composition-experiment.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-composition-experiment:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated experiment
+        run: python experiments/knowledge_composition/run_experiment.py
+      - name: Preserve experiment report
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowledge-composition-transfer-report
+          path: artifacts/knowledge_composition/opaque_connective_transfer.json
+          if-no-files-found: error
+          retention-days: 30
