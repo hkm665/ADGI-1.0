@@ -12,6 +12,7 @@ import torch
 from adgi.natural_language_codec import FixedWidthNaturalLanguageCodec
 from adgi.native_code_checkpoint import load_native_code_checkpoint
 from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
+from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION
 
 
 def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> dict[str, Any]:
@@ -19,6 +20,16 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
     verification = verify_training_report(report_file)
     report = json.loads(report_file.read_text(encoding="utf-8"))
     evidence = report["test_evaluation_evidence"]
+    if evidence.get("evaluator_version") != EVALUATOR_VERSION:
+        raise ValueError("test evaluation evaluator version is unsupported")
+    runtime = evidence.get("runtime")
+    if not isinstance(runtime, dict):
+        raise ValueError("test evaluation runtime identity is invalid")
+    requested_device = torch.device(device)
+    if runtime.get("device_type") != requested_device.type:
+        raise ValueError("replay device type does not match recorded evaluation runtime")
+    if runtime.get("torch_version") != str(torch.__version__):
+        raise ValueError("replay PyTorch version does not match recorded evaluation runtime")
     data_path = report_file.parent / evidence["data"]["file"]
     codebook_path = report_file.parent / evidence["codebook"]["file"]
     codec = FixedWidthNaturalLanguageCodec.from_metadata(
