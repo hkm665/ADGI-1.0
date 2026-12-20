@@ -46,7 +46,7 @@ Fitting modes:
 ## Repetitions and seed
 
 - 30 outer replicates per cell.
-- 30 stratified bootstrap resamples per outer replicate.
+- 30 two-sample nonparametric bootstrap resamples per outer replicate: resample source rows and target rows independently with replacement; source treatment assignments remain attached to their sampled source units and are not separately stratified by treatment arm.
 - Five folds.
 - Seed: 20261230.
 - Full bootstrap refits every nuisance model under the exact same estimator and fitting mode used by its point estimate.
@@ -89,7 +89,7 @@ Synthetic benchmark only. No confounding, concept shift, missingness, non-Gaussi
 
 ## Numerical handling clarification
 
-The primary runner uses clipped logits only to keep the logistic exponential numerically finite; it does not clip fitted probabilities, density-ratio weights, or the resulting raw ESS. No weight stabilization, trimming, or winsorization is applied. Any non-finite or failed bootstrap fit is counted as a failure and remains in the predeclared denominator.
+The primary runner does not clip or cap the domain-classifier linear predictor. Logistic probabilities used internally by Newton optimization are evaluated with a branch-stable sigmoid; density ratios are computed from raw exponentiated logits with the applicable source/target sample-count correction. No fitted-logit cap, probability clipping, weight clipping, stabilization, trimming, or winsorization is applied. Exponential overflow or any non-finite/non-positive raw weight is an explicit estimator/bootstrap-fit failure and remains in the predeclared denominator.
 
 ## Stable odds computation and overflow semantics
 
@@ -134,3 +134,7 @@ A point-estimator failure (linear algebra failure, raw density-ratio overflow, n
 ## Cross-fitted domain-classifier prior correction
 
 The domain classifier is trained on the source/target observations remaining after each held-out fold is removed. Its fitted posterior odds therefore encode that training subset's empirical class prior. For held-out source observations in fold k, convert odds to the source-to-target density ratio using the fold-specific multiplier \(n_{S,-k}/n_{T,-k}\), not the full-sample \(n_S/n_T\). In-sample fitting uses \(n_S/n_T\). This distinction matters when source and target sample sizes differ and fold allocations fluctuate. The runner records raw weights without clipping; non-finite results remain explicit estimator failures.
+
+## Bootstrap resampling unit and treatment handling
+
+For each bootstrap draw, source-row indices are sampled with replacement from the full observed source sample and target-row indices are sampled independently with replacement from the full observed target sample. A source row carries its observed \((X,A,Y)\) tuple intact; treatment is not resampled independently and the source draw is not stratified by treatment arm. This is the ordinary two-sample nonparametric bootstrap for the observed source and target samples. Duplicate copies of one original source or target unit are kept in the same cross-fitting fold. This bootstrap targets repeated sampling of both empirical samples under the frozen DGP; its finite-sample behavior must not be conflated with a treatment-arm-stratified or fixed-allocation bootstrap.
