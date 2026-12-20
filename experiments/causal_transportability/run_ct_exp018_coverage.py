@@ -29,6 +29,14 @@ EXPECTED_CELLS = (
 )
 FAMILY_ALPHA = 0.05
 COVERAGE_TOLERANCE = 0.01
+SOURCE_FILES = (
+    "experiments/causal_transportability/run_ct_exp018_coverage.py",
+    "experiments/causal_transportability/run_hilbert_eb_pilot.py",
+    "experiments/causal_transportability/hilbert_empirical_bernstein.py",
+    "experiments/causal_transportability/run_mmd_exp010.py",
+    "experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py",
+    "docs/research/causal-transportability-ct-exp018-preregistered-coverage-study-v1.md",
+)
 
 
 def clopper_pearson_lower(successes: int, trials: int, alpha: float) -> float:
@@ -157,7 +165,12 @@ def run_study(replicates: int, seed: int, subsample: int, formal: bool) -> tuple
         "candidate_all_cell_coverage_gate_passes": all_candidate_gates if formal else None,
         "results": summaries,
         "runtime": {"python": sys.version.split()[0], "numpy": np.__version__, "platform": platform.platform()},
+        "git_commit": __import__("os").environ.get("GITHUB_SHA"),
         "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "source_sha256": {
+            name: hashlib.sha256((Path(__file__).resolve().parents[2] / name).read_bytes()).hexdigest()
+            for name in SOURCE_FILES
+        },
         "limitations": [
             "Synthetic DGP only; exact conditional-effect invariance is planted by construction.",
             "Coverage of MMD does not establish causal effect invariance, overlap, or identification.",
