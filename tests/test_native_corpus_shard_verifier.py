@@ -34,6 +34,23 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             self.assertEqual(result["generation_id"], manifest["generation_id"])
             self.assertEqual(result["document_counts"], manifest["document_counts"])
 
+    def test_verifier_manifest_loader_rejects_duplicate_keys_and_nonfinite_constants(self):
+        for mutation in ("duplicate", "nonfinite"):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                source, output, manifest, _ = self._prepare(Path(temp))
+                generation = output / "generations" / manifest["generation_id"]
+                manifest_path = generation / "manifest.json"
+                raw = manifest_path.read_text(encoding="utf-8")
+                if mutation == "duplicate":
+                    marker = '"schema":'
+                    self.assertIn(marker, raw)
+                    raw = raw.replace(marker, '"schema": "adgi-native-corpus-shards-v4", ' + marker, 1)
+                else:
+                    raw = raw[:-1] + ', "unexpected_nonfinite": NaN}'
+                manifest_path.write_text(raw, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "invalid strict JSON"):
+                    shard_verifier.verify_source_to_shards(source, output)
+
     def test_verifier_does_not_call_training_manifest_loader(self):
         with tempfile.TemporaryDirectory() as temp:
             source, output, _, _ = self._prepare(Path(temp))
