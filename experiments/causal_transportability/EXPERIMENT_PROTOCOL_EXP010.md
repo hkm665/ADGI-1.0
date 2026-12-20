@@ -169,3 +169,10 @@ For \(\beta=0.20\), the population MMD transport allowances \(\beta D\) are resp
 At \(n_S=n_T=2400\), \(\alpha_M=0.025\), the McDiarmid correction added to empirical MMD is 0.161683 (before multiplying by \(B_\tau=0.20\)); hence it adds 0.032337 to the target ATE half-width. With \(n_S=700,n_T=2400\), the correction is approximately 0.2305 and adds approximately 0.0461 to the target half-width. The source ATE sub-Gaussian radius at 2,400 total source units with 1:1 allocation and \(\alpha_S=0.025\) is approximately 0.12116.
 
 These valid finite-sample bounds are expected to be conservative and may yield wide intervals at EXP-009-sized samples. The primary experiment therefore evaluates coverage and width separately; it must not claim practical precision merely because coverage is valid. A larger-sample scaling arm may be added only as a separately preregistered extension, not by silently changing these frozen cells.
+
+
+## 11. Computational implementation clarification
+
+The primary runner uses a prespecified random subsample of at most 512 source covariates and 512 target covariates for the empirical MMD calculation. The MMD concentration correction uses these actual subsample sizes, not the full trial sample sizes. The source ATE interval uses the full randomized source trial. This preserves the finite-sample validity of the MMD upper bound while keeping the 1,000-replicate exact-kernel simulation computationally tractable. The subsample size and random seed schedule are fixed before the run. The population MMD remains available as a synthetic analytic audit oracle only; it is never supplied to the estimator.
+
+The runner's primary formal outputs are per-replicate raw rows, summary coverage and width, analytic ATE/MMD truth, and a provenance manifest. It does not claim the empirical MMD subsample estimates the full-sample MMD without error; the confidence correction explicitly accounts for its sample size.
