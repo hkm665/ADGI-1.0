@@ -273,6 +273,12 @@ def extract_expression_context_vectors(
         if states.shape[0] != len(aligned):
             raise ValueError("hidden-state sequence length does not match parent-codec alignment")
         for entry in additions:
+            # The cap is global across the complete corpus, not per document.
+            if (
+                max_occurrences_per_code is not None
+                and len(collected[entry.code]) >= max_occurrences_per_code
+            ):
+                continue
             surface = entry.surface
             start = 0
             while True:
