@@ -202,6 +202,7 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
                     raw_spool.close()
                 raise ValueError(f"line {line_number} must contain a JSON object")
             if raw_spool is not None:
+                raw_spool.write(b"{")
                 reader.start_capture(raw_spool)
             document_id = None
             text_spool = tempfile.TemporaryFile(mode="w+b")
