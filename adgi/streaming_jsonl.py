@@ -226,17 +226,17 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
                             reader.horizontal_whitespace()
                             if key in metadata_fields and reader.peek() == "n":
                                 _skip_value(reader)
-                                continue
-                            if reader.peek() != '"':
-                                raise ValueError(f"{key} must be a JSON string")
-                            if key == "document_id":
-                                document_id = _read_json_string(reader)
-                            elif key == "text":
-                                text_count = _read_json_string(reader, text_spool)
                             else:
-                                value = _read_json_string(reader)
-                                if value.strip():
-                                    metadata[key] = value.strip()
+                                if reader.peek() != '"':
+                                    raise ValueError(f"{key} must be a JSON string")
+                                if key == "document_id":
+                                    document_id = _read_json_string(reader)
+                                elif key == "text":
+                                    text_count = _read_json_string(reader, text_spool)
+                                else:
+                                    value = _read_json_string(reader)
+                                    if value.strip():
+                                        metadata[key] = value.strip()
                         else:
                             _skip_value(reader)
                         reader.horizontal_whitespace()
