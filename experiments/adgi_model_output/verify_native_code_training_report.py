@@ -9,6 +9,8 @@ from typing import Any, Mapping
 
 import torch
 
+from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
+
 from experiments.adgi_model_output.native_code_evaluation_contract import (
     EVALUATOR_VERSION,
     EVIDENCE_SCHEMA,
@@ -18,7 +20,12 @@ from experiments.adgi_model_output.native_code_evaluation_contract import (
 )
 
 
-def verify_training_report(report_path: str | Path) -> dict[str, Any]:
+def verify_training_report(
+    report_path: str | Path,
+    *,
+    source_corpus_path: str | Path | None = None,
+    shard_dir: str | Path | None = None,
+) -> dict[str, Any]:
     report_file = Path(report_path)
     report = json.loads(report_file.read_text(encoding="utf-8"))
     if not isinstance(report, Mapping):
@@ -331,8 +338,27 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
             or source_test_shard_sha256 != report.get("shard_sha256", {}).get("test")
         ):
             raise ValueError("streaming test evaluation evidence source shard identity mismatch")
+    if (source_corpus_path is None) != (shard_dir is None):
+        raise ValueError("source corpus and shard directory must be supplied together")
+    source_to_shard_result = None
+    if source_corpus_path is not None:
+        if report["schema"] != "adgi-native-code-lm-stream-report-v1":
+            raise ValueError("source-to-shard replay is only supported for streaming training reports")
+        source_to_shard_result = verify_source_to_shards(source_corpus_path, shard_dir)
+        if (
+            source_to_shard_result["source_corpus_sha256"] != evidence.get("source_corpus_sha256")
+            or source_to_shard_result["generation_id"] != evidence.get("source_generation_id")
+            or source_to_shard_result["shard_sha256"].get("test") != evidence.get("source_test_shard_sha256")
+            or source_to_shard_result["shard_sha256"].get("test") != report.get("shard_sha256", {}).get("test")
+        ):
+            raise ValueError("source-to-shard replay does not match the training report evidence")
+        source_manifest_path = Path(shard_dir) / "generations" / source_to_shard_result["generation_id"] / "manifest.json"
+        if hashlib.sha256(source_manifest_path.read_bytes()).hexdigest() != evidence.get("source_shard_manifest_sha256"):
+            raise ValueError("source-to-shard replay manifest does not match the training report evidence")
     return {
         "valid": True,
+        "source_to_shard_replay_verified": source_to_shard_result is not None,
+        "source_to_shard_replay": source_to_shard_result,
         "verification_scope": "artifact-integrity-and-input-preservation",
         "test_metrics_replay_verified": False,
         "artifacts": verified,
@@ -348,8 +374,14 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", help="Path to training_report.json or stream_training_report.json")
+    parser.add_argument("--source-corpus", help="Original JSONL corpus for independent source-to-shard replay")
+    parser.add_argument("--shard-dir", help="Prepared immutable shard-generation root")
     args = parser.parse_args(argv)
-    result = verify_training_report(args.report)
+    result = verify_training_report(
+        args.report,
+        source_corpus_path=args.source_corpus,
+        shard_dir=args.shard_dir,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
