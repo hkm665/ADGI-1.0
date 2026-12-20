@@ -100,7 +100,7 @@ class FactorialNuisanceTests(unittest.TestCase):
     def test_all_unavailable_intervals_produce_json_safe_null_width(self):
         rows = [{"bias":0.2,"truth":0.0,"estimate":0.2,"ci":[None,None],"raw_ess":10.0,"max_raw_weight":20.0,"bootstrap_success":0} for _ in range(3)]
         summary = _summarize_cell(rows, 30)
-        self.assertEqual(summary["coverage95"], 0.0)
+        self.assertEqual(summary["coverage95_unconditional"], 0.0)
         self.assertEqual(summary["ci_valid_rate"], 0.0)
         self.assertIsNone(summary["mean_ci_width_valid_only"])
 
