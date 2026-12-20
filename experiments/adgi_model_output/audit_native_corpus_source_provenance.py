@@ -27,21 +27,31 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def audit_source_provenance_leakage(shard_dir, provenance_jsonl, *, generation_id=None):
+def audit_source_provenance_leakage(shard_dir, provenance_jsonl=None, *, generation_id=None):
     root = Path(shard_dir)
-    provenance = Path(provenance_jsonl)
-    if not provenance.is_file():
-        raise FileNotFoundError(provenance)
+    supplied_provenance = Path(provenance_jsonl) if provenance_jsonl is not None else None
+    if supplied_provenance is not None and not supplied_provenance.is_file():
+        raise FileNotFoundError(supplied_provenance)
     fd, db_name = tempfile.mkstemp(prefix="adgi-provenance-audit-", suffix=".sqlite")
     import os
     os.close(fd)
     db_path = Path(db_name)
-    provenance_sha = _sha256(provenance)
     try:
         generation_lease = pin_generation(root, generation_id) if generation_id is not None else pin_current_generation(root)
         with generation_lease as generation:
             manifest_path = generation / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            provenance_meta = manifest.get("source_provenance")
+            if supplied_provenance is None:
+                if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
+                    raise ValueError("generation does not contain a source provenance sidecar")
+                provenance = generation / provenance_meta["file"]
+                expected_provenance_sha = provenance_meta.get("sha256")
+                if not provenance.is_file() or _sha256(provenance) != expected_provenance_sha:
+                    raise ValueError("generation source provenance sidecar SHA-256 mismatch")
+            else:
+                provenance = supplied_provenance
+            provenance_sha = _sha256(provenance)
             if manifest.get("schema") != "adgi-native-corpus-shards-v4":
                 raise ValueError("unsupported shard manifest schema")
             selected_generation = manifest.get("generation_id")
@@ -154,7 +164,7 @@ def audit_source_provenance_leakage(shard_dir, provenance_jsonl, *, generation_i
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shard-dir", required=True)
-    parser.add_argument("--provenance-jsonl", required=True)
+    parser.add_argument("--provenance-jsonl", help="optional external provenance sidecar; defaults to the generation-preserved sidecar")
     parser.add_argument("--generation-id")
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
