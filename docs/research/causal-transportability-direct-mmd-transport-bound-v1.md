@@ -68,13 +68,18 @@ Given independent covariate samples \(X^S_1,\ldots,X^S_{n_S}\sim P_S\) and \(X^T
 \left\|\frac1{n_T}\sum_i k(X_i^T,\cdot)
 -\frac1{n_S}\sum_j k(X_j^S,\cdot)\right\|_{\mathcal H_k}.
 \]
-Each feature vector has norm at most \(\kappa\). A Hilbert-space Hoeffding/Pinelis bound and a union bound give, with probability at least \(1-\alpha\),
+Each feature vector has norm at most \(\kappa\). A transparent conservative bound can be derived using the Hilbert-space empirical mean embedding and McDiarmid's inequality, without relying on an ambiguous library-specific Pinelis convention. For one sample of size \(n\), let \(F=\|\widehat\mu-\mu\|_{\mathcal H_k}\). Since \(E[F^2]\le\kappa^2/n\), we have \(E[F]\le\kappa/\sqrt n\). Replacing one observation changes \(F\) by at most \(2\kappa/n\). McDiarmid therefore gives
+\[
+P\left(F>\frac{\kappa}{\sqrt n}+t\right)
+\le \exp\left(-\frac{nt^2}{2\kappa^2}\right).
+\]
+Split the total failure budget equally across source and target samples. With probability at least \(1-\alpha\),
 \[
 D\le D_U:=\widehat D+
-\kappa\sqrt{\frac{2\log(4/\alpha)}{n_T}}+
-\kappa\sqrt{\frac{2\log(4/\alpha)}{n_S}}.
+\kappa\left[\frac1{\sqrt{n_T}}+\sqrt{\frac{2\log(2/\alpha)}{n_T}}\right]+
+\kappa\left[\frac1{\sqrt{n_S}}+\sqrt{\frac{2\log(2/\alpha)}{n_S}}\right].
 \]
-The constants here use a two-sided Hilbert mean-deviation bound with the failure budget split equally between source and target samples. Implementations must verify the exact concentration theorem and convention used by the numerical library; a different valid Hilbert concentration inequality may yield different constants.
+This is deliberately conservative. It uses \(\|k(x,\\cdot)\|=\sqrt{k(x,x)}\le\kappa\), independent iid samples from the intended source and target covariate distributions, and a kernel fixed independently of these evaluation samples. The \(\kappa/\sqrt n\) terms bound the expected embedding error; the square-root terms bound deviations.
 
 If the source ATE interval has coverage \(1-\alpha_S\), and the MMD upper bound has coverage \(1-\alpha_M\), the combined target interval has coverage at least \(1-\alpha_S-\alpha_M\) by a union bound. Independence between these two intervals is not required for this coverage statement, though the sampling designs and conditioning must be correctly represented.
 
