@@ -186,6 +186,7 @@ def evaluate(model, examples, *, batch_size: int, device) -> dict[str, float | i
         raise ValueError("evaluation split contains no active target codes")
     return {
         "nll_per_code": total_nll / total_codes,
+        "nll_sum": total_nll,
         "perplexity": math.exp(min(total_nll / total_codes, 80.0)),
         "active_codes": total_codes,
         "examples": len(examples),
