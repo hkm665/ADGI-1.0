@@ -115,7 +115,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
             max_sequence_length=8,
         )
         input_codes = torch.tensor([[1, PAD_CODE]])
-        target_codes = torch.tensor([[self.code, PAD_CODE]])
+        target_codes = torch.tensor([[PAD_CODE, self.code]])
         with self.assertRaisesRegex(ValueError, "masked input positions"):
             model(input_codes, target_codes)
 
