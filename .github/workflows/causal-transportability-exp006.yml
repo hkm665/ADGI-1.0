@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: causal-transportability-exp006
+  group: causal-transportability-exp006-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
