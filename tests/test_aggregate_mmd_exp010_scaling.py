@@ -128,6 +128,7 @@ class TestScalingAggregator(unittest.TestCase):
             self.assertEqual(result["raw_row_count"], 240)
             self.assertEqual(result["unique_key_count"], 240)
             self.assertEqual(result["group_count"], 24)
+            self.assertTrue(any("post-hoc cap selection" in item for item in result["limitations"]))
             self.assertTrue(all(v["replicates"] == 10 for v in result["results"].values()))
             contrasts = result["paired_scaling_contrasts"]
             self.assertEqual(len(contrasts), 6)
