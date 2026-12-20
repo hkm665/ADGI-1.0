@@ -106,8 +106,8 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertEqual(len(locations), len(rows))
             self.assertTrue(all(first["document_counts"][key] > 0 for key in ("train", "validation", "test")))
             self.assertTrue((root / "out1" / "manifest.json").is_file())
-            self.assertEqual(json.loads((root / "out1" / "manifest.json").read_text(encoding="utf-8"))["schema"], "adgi-native-corpus-shards-v3")
-            self.assertEqual(_load_manifest(root / "out1")["schema"], "adgi-native-corpus-shards-v3")
+            self.assertEqual(json.loads((root / "out1" / "manifest.json").read_text(encoding="utf-8"))["schema"], "adgi-native-corpus-shards-v4")
+            self.assertEqual(_load_manifest(root / "out1")["schema"], "adgi-native-corpus-shards-v4")
             generation_id = (root / "out1" / "CURRENT").read_text(encoding="utf-8").strip()
             generation_dir = root / "out1" / "generations" / generation_id
             self.assertTrue(generation_dir.is_dir())
@@ -150,6 +150,22 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "source corpus changed during shard preparation"):
                     prepare_shards(source, root / "out")
             self.assertFalse((root / "out" / "CURRENT").exists())
+
+    def test_streaming_loader_rejects_invalid_v4_source_corpus_identity(self):
+        rows = [{"document_id": f"bad-source-{i}", "text": f"bad source identity text {i}"} for i in range(120)]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            prepare_shards(source, root / "out")
+            current = (root / "out" / "CURRENT").read_text(encoding="utf-8").strip()
+            generation = root / "out" / "generations" / current
+            manifest_path = generation / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["source_corpus_sha256"] = "invalid"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "source corpus SHA-256 is invalid"):
+                _load_manifest(root / "out")
 
     def test_current_pointer_rejects_path_traversal_and_missing_generation(self):
         with tempfile.TemporaryDirectory() as temp:
