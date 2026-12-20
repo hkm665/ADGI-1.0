@@ -186,7 +186,7 @@ def run() -> dict[str, Any]:
     noop_count = incremental.computed - before_count
     checks.append({"name": "no-op update reuses all derived cache entries",
                    "passed": affected_noop == 0 and noop_count == 0
-                   and all(inc_noop[k] == full_two[k] for k in full_two),
+                   and all(inc_noop[k] == full_two[k] for k in graph.rules),
                    "detail": {"invalidated_nodes": affected_noop,
                               "incremental_computations": noop_count}})
 
