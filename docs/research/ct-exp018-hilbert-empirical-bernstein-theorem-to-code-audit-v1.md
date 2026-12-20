@@ -108,6 +108,8 @@ so the two-sided radius is \(\sqrt{2v\log(2/\alpha_{source})}\). This matches so
 ## 5. Boundaries and remaining API hardening
 
 - The runner creates all Gram blocks through rbf_gram; the RBF construction supplies the positive-semidefinite Gram property. The generic Gram-input API checks shape, symmetry, finiteness, and diagonal norm bounds, but does not perform an \(O(n^3)\) full PSD eigendecomposition. External callers must therefore supply genuine Gram matrices; the current research runner satisfies this construction precondition.
+
+The numerical path now exposes the count and minimum raw value of residual-square roundoff clips, the count and minimum raw value of weighted-mean norm-square clips, and the raw weighted-center squared distance plus its clip flag. Materially negative residual or mean-norm squares below \(-10^{-9}\), and materially negative weighted-center squared distance below \(-10^{-8}\), fail closed rather than being silently clipped. Small negative residuals within tolerance are counted explicitly.
 - The theorem is for a fixed domain distribution (or the stated constant conditional-mean martingale condition). It does not cover adaptive domain drift unless the stochastic assumptions are separately established.
 - The two domain confidence balls and their union bound do not validate the causal assumptions in Section 4.
 - The pilot and five-replicate smoke are engineering checks only. The 30,000-replicate preregistered study has not run, and the candidate is not adopted.
@@ -126,3 +128,18 @@ The dedicated CT-EXP-018 workflow now runs the theorem implementation test modul
 - complete raw-row validation and Artifact upload.
 
 The formal 30,000-replicate job was SKIPPED. The passing tests establish agreement between the Gram implementation and explicit finite-dimensional calculations for the tested cases; they do not prove the theorem assumptions for arbitrary external Gram matrices or establish empirical coverage. The generic Gram API's positive-semidefinite input requirement remains a caller precondition, while the CT-EXP-018 runner constructs its Gram blocks using the RBF kernel routine.
+
+
+## 8. Near-duplicate/high-correlation numerical stress test
+
+The implementation now reports numerical clipping diagnostics rather than hiding them: residual-square clip count and minimum raw residual, weighted-mean norm-square clip count and minimum raw norm, and raw weighted-center squared distance plus its clip flag. It raises on materially negative residual/mean-norm squares below -1e-9 and materially negative weighted-center squared distance below -1e-8.
+
+GitHub Actions Run #52 (50614090079, tested commit 0d95c873ad8cbc66ecee10665a44e77f6060777e) passed all 23 tests, the 5×6 Smoke, full artifact validation, and upload; formal remained SKIPPED. The deterministic 96-observation stress test reported:
+
+| RBF bandwidth | Residual clips | Minimum raw residual square | Weighted mean norm clips | Raw weighted-center squared distance | Center clipped |
+|---:|---:|---:|---:|---:|---|
+| 1,000,000 | 20 / 96 | -8.881784197001252e-16 | 0 | 0.0 | no |
+| 1,000 | 0 / 96 | 3.433571660327317e-08 | 0 | 0.0 | no |
+| 0.001 | 0 / 96 | 1.0 | 0 | 0.0 | no |
+
+The 20 clips in the nearly rank-one, near-duplicate case are at machine-roundoff scale (about \(8.9\\times10^{-16}\)), far inside the \(10^{-9}\) fail-closed threshold. No weighted-mean norm was clipped, and no weighted-center distance was clipped in any case. The tests also enforce a maximum 25% residual-clip fraction in these stress cases. This is a targeted numerical stress test, not a proof of stability for arbitrary Gram matrices or all sample sizes.
