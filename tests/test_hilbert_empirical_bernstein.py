@@ -12,7 +12,11 @@ from experiments.causal_transportability.hilbert_empirical_bernstein import (
 from experiments.causal_transportability import hilbert_eb_streaming_prototype as streaming_module
 from experiments.causal_transportability.hilbert_eb_streaming_prototype import hilbert_empirical_bernstein_mmd_streaming
 from experiments.causal_transportability.run_mmd_exp010 import certification_gate, target_interval
-from experiments.causal_transportability.run_hilbert_eb_pilot import _draw_subsample_indices
+from experiments.causal_transportability.run_hilbert_eb_pilot import (
+    _draw_subsample_indices,
+    PRESPECIFIED_SCENARIO_ORDER,
+    PRESPECIFIED_BANDWIDTHS,
+)
 
 
 def gram_from_features(x, y=None):
@@ -21,6 +25,13 @@ def gram_from_features(x, y=None):
 
 
 class TestHilbertEmpiricalBernstein(unittest.TestCase):
+    def test_ct_exp018_cell_and_seed_schedule_is_explicitly_frozen(self):
+        self.assertEqual(
+            PRESPECIFIED_SCENARIO_ORDER,
+            ("moderate", "severe", "severe_small_source"),
+        )
+        self.assertEqual(PRESPECIFIED_BANDWIDTHS, (1.0, 2.0))
+
     def test_gram_residuals_match_explicit_finite_dimensional_features(self):
         x = np.array([[1., 0.], [0., 1.], [0.6, 0.8], [-0.5, 0.5]])
         result = hilbert_empirical_bernstein_from_gram(gram_from_features(x), 0.025)
