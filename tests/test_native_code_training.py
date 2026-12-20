@@ -143,6 +143,12 @@ class NativeCodeTrainingTests(unittest.TestCase):
             replay = replay_test_evaluation(report_path, device="cpu")
             self.assertTrue(replay["valid"])
             self.assertEqual(replay["mode"], "independent-test-evaluation-replay")
+            runtime_tampered = json.loads(report_path.read_text(encoding="utf-8"))
+            runtime_tampered["test_evaluation_evidence"]["runtime"]["torch_version"] = "0.0"
+            report_path.write_text(json.dumps(runtime_tampered), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "PyTorch version does not match"):
+                replay_test_evaluation(report_path, device="cpu")
+            report_path.write_text(json.dumps(report), encoding="utf-8")
             tampered_report = json.loads(report_path.read_text(encoding="utf-8"))
             tampered_report["test"]["nll_per_code"] += 1.0
             report_path.write_text(json.dumps(tampered_report), encoding="utf-8")
