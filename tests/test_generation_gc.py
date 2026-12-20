@@ -20,7 +20,7 @@ def _make_generations(root: Path):
     (current / ".published").write_text("current", encoding="utf-8")
     os.utime(old / ".published", ns=(1_000_000_000, 1_000_000_000))
     os.utime(current / ".published", ns=(2_000_000_000, 2_000_000_000))
-    (root / "CURRENT").write_text("generation-current\\n", encoding="utf-8")
+    (root / "CURRENT").write_text("generation-current\n", encoding="utf-8")
     return old, current
 
 
