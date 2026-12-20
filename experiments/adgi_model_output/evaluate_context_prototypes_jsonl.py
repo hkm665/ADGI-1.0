@@ -67,6 +67,10 @@ def load_jsonl(path: Path) -> List[dict]:
                 raise ValueError(f"line {line_number}: expression must be non-empty text")
             if not isinstance(item["sense_id"], str) or not item["sense_id"].strip():
                 raise ValueError(f"line {line_number}: sense_id must be non-empty text")
+            if "language" in item and (
+                not isinstance(item["language"], str) or not item["language"].strip()
+            ):
+                raise ValueError(f"line {line_number}: language must be non-empty text when supplied")
             if isinstance(item["code"], bool) or not isinstance(item["code"], int):
                 raise ValueError(f"line {line_number}: code must be an integer ADGI code")
             vector = item["context_vector"]
@@ -88,16 +92,19 @@ def load_jsonl(path: Path) -> List[dict]:
     if len(dimensions) != 1:
         raise ValueError(f"context-vector dimensions differ: {sorted(dimensions)}")
 
-    code_to_expression: Dict[int, str] = {}
-    expression_to_code: Dict[str, int] = {}
+    code_to_expression: Dict[int, Tuple[str, str]] = {}
+    expression_to_code: Dict[Tuple[str, str], int] = {}
     for row in records:
-        code, expression = row["code"], _normalize_text(row["expression"])
-        if code in code_to_expression and code_to_expression[code] != expression:
-            raise ValueError(f"ADGI code {code} maps to multiple expressions")
-        if expression in expression_to_code and expression_to_code[expression] != code:
-            raise ValueError(f"expression {expression!r} maps to multiple ADGI codes")
-        code_to_expression[code] = expression
-        expression_to_code[expression] = code
+        code = row["code"]
+        language = row.get("language", "und").strip().casefold()
+        expression = _normalize_text(row["expression"])
+        expression_key = (language, expression)
+        if code in code_to_expression and code_to_expression[code] != expression_key:
+            raise ValueError(f"ADGI code {code} maps to multiple language/expression pairs")
+        if expression_key in expression_to_code and expression_to_code[expression_key] != code:
+            raise ValueError(f"language/expression pair {expression_key!r} maps to multiple ADGI codes")
+        code_to_expression[code] = expression_key
+        expression_to_code[expression_key] = code
     return records
 
 
