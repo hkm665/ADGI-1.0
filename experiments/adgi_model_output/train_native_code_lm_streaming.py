@@ -377,8 +377,16 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
             raise ValueError("streaming checkpoint stale_epochs must be a non-negative integer")
         if checkpoint.get("codebook_release_binding") != codebook_binding:
             raise ValueError("resume codebook release identity mismatch")
-        for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config), ("training_config", training_config)):
+        for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config)):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
+        saved_training_config = checkpoint.get("training_config")
+        if not isinstance(saved_training_config, Mapping):
+            raise ValueError("resume training_config mismatch")
+        saved_training_config = dict(saved_training_config)
+        # Pre-registry streaming checkpoints omitted this optional key.
+        saved_training_config.setdefault("codebook_release_binding", None)
+        if saved_training_config != training_config:
+            raise ValueError("resume training_config mismatch")
         _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale)
         if "best_checkpoint" in checkpoint:
             best_checkpoint = checkpoint["best_checkpoint"]
