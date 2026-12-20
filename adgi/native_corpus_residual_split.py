@@ -22,8 +22,9 @@ def assign_components_residual_aware(
     """Assign components by projected normalized squared count residual.
 
     Components are sorted largest-first with a stable UTF-8 ID tie-break.
-    The three smallest components seed the partitions, in descending target
-    fraction order, to avoid reserving giant components for small splits.
+    The three smallest components seed the partitions using the best of all
+    six assignments under the same objective, avoiding giant-component seeds
+    in small partitions.
     Every remaining component is assigned to minimize the projected sum of
     squared relative deviations from target document counts.
 
