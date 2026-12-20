@@ -11,7 +11,8 @@ from adgi.natural_language_codec import (
     InformationUnit,
     PAD_CODE,
 )
-from adgi.native_code_transformer import (\n    ADGINativeCodeLanguageModel,\n    ADGINativeContextEncoder,\n)
+from adgi.native_code_transformer import (
+    ADGINativeCodeLanguageModel,\n    ADGINativeContextEncoder,\n)
 
 
 class ADGINativeContextEncoderTests(unittest.TestCase):
