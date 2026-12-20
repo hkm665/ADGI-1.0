@@ -396,11 +396,19 @@ def train(
     split_manifest_sha256 = hashlib.sha256(
         json.dumps(split_document_ids, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    canonical_corpus = sorted(
+        ({"document_id": row["document_id"], "text": row["text"]} for row in corpus),
+        key=lambda row: row["document_id"],
+    )
+    corpus_sha256 = hashlib.sha256(
+        json.dumps(canonical_corpus, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     report = {
         "schema": "adgi-native-code-lm-training-report-v1",
         "device": str(device),
         "split_document_ids": split_document_ids,
         "split_manifest_sha256": split_manifest_sha256,
+        "corpus_sha256": corpus_sha256,
         "model_config": config,
         "training_config": training_config,
         "codebook_sha256": codec.codebook_sha256,
@@ -418,6 +426,7 @@ def train(
             "The deterministic split groups exact NFC/whitespace-normalized duplicate documents together; near-duplicate and source-provenance audits remain the dataset curator's responsibility.",
             "Chunk boundaries reset context with BOS and EOS; no cross-chunk attention is retained.",
             "Perplexity is measured per ADGI code unit and is not directly comparable to conventional tokenizer perplexity.",
+            "The current loader and encoded examples are held in memory; this baseline is not yet a sharded or streaming large-corpus pipeline.",
             "No claim of semantic understanding or compression benefit follows from next-code NLL alone.",
         ],
     }
