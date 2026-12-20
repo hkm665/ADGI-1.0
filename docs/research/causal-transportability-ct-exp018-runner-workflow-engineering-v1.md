@@ -121,7 +121,7 @@ A deterministic injected-failure contract test checks preservation of a complete
 
 A separate module, `experiments/causal_transportability/analytic_truth_audit.py`, now derives the frozen source ATE, target ATE, and population RBF-MMD without calling the original `gaussian_ate` or `gaussian_rbf_mmd` helpers to produce the independent values.
 
-For a zero-mean Gaussian vector (X\sim N(0,\Sigma)), diagonalizing \(\Sigma\) gives the quadratic Gaussian integral
+For a zero-mean Gaussian vector \(X\sim N(0,\Sigma)\), diagonalizing \(\Sigma\) gives the quadratic Gaussian integral
 
 \[
 Q(\Sigma,s)=\mathbb E\left[\exp\left(-\frac{\|X\|^2}{2s}\right)\right]
@@ -157,4 +157,4 @@ Independent numerical values (rounded here for display):
 
 A useful structural check is now explicit: `severe_small_source` changes the source sample size, not the source/target population distributions, so its three analytic truths must equal the corresponding `severe` cell exactly (up to floating-point tolerance). The source ATE truth is also scenario-invariant because the source distribution is frozen across all cells.
 
-The first expanded CI attempt exposed a stale synthetic validator fixture that still hard-coded all three analytic truths to zero. The failure was inspected in Run #? and the fixtures were corrected to call the independent truth function. The latest corrected CI run is pending; no passing claim is made here until that run completes.
+The first expanded CI attempt exposed a stale synthetic validator fixture that still hard-coded all three analytic truths to zero. The failure was inspected in Run #41 and the fixtures were corrected to call the independent truth function. The latest corrected CI run is pending; no passing claim is made here until that run completes.
