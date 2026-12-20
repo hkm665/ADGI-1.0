@@ -147,6 +147,14 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
             best_checkpoint_payload = checkpoint
         verified[key] = {"file": filename, "sha256": digest, "epoch": epoch}
 
+    report_model_config = report.get("model_config")
+    report_training_config = report.get("training_config")
+    if not isinstance(report_model_config, Mapping) or not isinstance(report_training_config, Mapping):
+        raise ValueError("training report model_config and training_config must be objects")
+    checkpoint_model_config = best_checkpoint_payload.get("model_config") if isinstance(best_checkpoint_payload, Mapping) else None
+    if not isinstance(checkpoint_model_config, Mapping) or dict(checkpoint_model_config) != dict(report_model_config):
+        raise ValueError("report model_config does not match best checkpoint model_config")
+
     if report["schema"] == "adgi-native-code-lm-training-report-v1":
         report_best_validation = report.get("best_validation")
     else:
@@ -220,6 +228,18 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         return path, item
     data_path, data_info = verify_evidence_file("data")
     codebook_path, _ = verify_evidence_file("codebook")
+    evidence_batch_size = evidence.get("batch_size")
+    configured_batch_size = report_training_config.get("batch_size")
+    evidence_max_length = evidence.get("max_sequence_length")
+    configured_max_length = report_model_config.get("max_sequence_length")
+    for field, value in (("batch_size", evidence_batch_size), ("training_config.batch_size", configured_batch_size),
+                         ("max_sequence_length", evidence_max_length), ("model_config.max_sequence_length", configured_max_length)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"test evaluation {field} must be a positive integer")
+    if evidence_batch_size != configured_batch_size:
+        raise ValueError("test evaluation batch_size does not match training_config")
+    if evidence_max_length != configured_max_length:
+        raise ValueError("test evaluation max_sequence_length does not match model_config")
     records = []
     with data_path.open("r", encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, 1):
