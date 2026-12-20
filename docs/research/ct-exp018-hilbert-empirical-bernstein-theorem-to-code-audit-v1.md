@@ -1452,3 +1452,29 @@ The forced Haswell output reports actual OpenBLAS architecture Haswell, matching
 The SkylakeX crash demonstrates that the hosted runner does not safely support the forced SkylakeX instruction path. It is not evidence about the numerical behavior of a valid SkylakeX host. The workflow now checks `/proc/cpuinfo` for `avx512f`, `avx512cd`, `avx512bw`, `avx512dq`, and `avx512vl` before attempting the forced SkylakeX run. If any flag is absent, it writes an explicit `SKIPPED_UNSUPPORTED_HOST_ISA` diagnostic JSON and continues the engineering smoke. This guard prevents the known illegal-instruction failure; it is not a substitute for running on a genuinely AVX-512-capable host.
 
 Current causal conclusion remains: cross-runtime differences are localized to the SVD factorization/runtime path; same-runtime repeats are exact; OpenBLAS core dispatch as the unique cause is not yet demonstrated. A valid SkylakeX comparison requires a host exposing the full required ISA, and its actual `threadpool_runtime.architecture` must be checked before interpreting results. No formal coverage or sampler change is authorized.
+
+
+## 59. Same-host forced Haswell versus SkylakeX: dispatch is sufficient to change the SVD sample path
+
+The guarded workflow completed successfully on Run #50653325556 (workflow commit `5a0b2986195f2279b2b1675884b75b9acdf6a463`). Unlike the preceding hosted runner that crashed under forced SkylakeX, this runner exposed all required AVX-512 flags. The guard therefore allowed the SkylakeX process to execute. The three diagnostics report:
+- default dispatch: actual OpenBLAS architecture `SkylakeX`;
+- forced Haswell: actual architecture `Haswell`;
+- forced SkylakeX: actual architecture `SkylakeX`.
+
+All use the same Python 3.12.16, NumPy 2.5.5, OpenBLAS 0.3.34.237.2 binary, same host, same seed, covariance inputs, PCG64 state, and standard-normal matrices. This is the intended controlled same-host intervention.
+
+Comparing forced Haswell with forced SkylakeX:
+- For source, moderate, and severe, covariance hashes, PCG64 initial/post-draw state hashes, Z hashes, Cholesky factor hashes, and Cholesky sample hashes are identical.
+- The SVD factor/sample fingerprints differ in all three domains. The maximum absolute SVD-factor element difference is about 0.899228 for source, but only (7.22\times10^{-16}) for moderate and (2.22\times10^{-16}) for severe. The source covariance has a three-dimensional repeated-eigenvalue subspace at 0.65, so the large source basis change is a valid alternate orthonormal basis for the same covariance; reconstruction and orthogonality diagnostics remain at floating-point scale.
+- The default dispatch is bitwise identical to forced SkylakeX for all SVD factor, sample, and singular-value hashes in all three domains. This confirms that the unforced host dispatch selected SkylakeX on this run.
+
+Empirical RBF MMD changes under the same underlying covariance and Z:
+- source–moderate: forced Haswell 0.06388141660726669; SkylakeX 0.0655595457106326 (+0.0016781291, +2.63%);
+- source–severe: forced Haswell 0.10061484005032449; SkylakeX 0.10356076654921681 (+0.0029459265, +2.93%).
+The Cholesky comparator MMDs remain exactly 0.07555941774821293 and 0.10773602720312421.
+
+**Causal conclusion strengthened:** on this same host and same OpenBLAS binary, changing only the effective OpenBLAS core dispatch from Haswell to SkylakeX is sufficient to change the SVD factor/sample path and the finite-sample empirical MMD, while leaving the random stream, covariance, and Cholesky path unchanged. This establishes dispatch as a sufficient cause for the observed numerical discrepancy in this controlled environment. It does not claim that all historical cross-environment differences have no other contributors, nor that the population distribution or statistical coverage changes. The large source factor change is expected from the non-unique basis in its repeated-eigenvalue subspace.
+
+Run #50653325556: engineering-smoke SUCCESS; compile and 70 unit tests passed; default, forced Haswell and guarded forced SkylakeX diagnostics passed; full-parent resource smoke passed; 5-replicate-per-cell engineering smoke passed; independent artifact validation returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 rows / 6 cells; formal-coverage-study SKIPPED. Artifact `17377082112`, ZIP SHA256 `f6e761a51c21323cdce6bf9f59363d9994fcffd0dffbe99f909169944478da77`.
+
+No production sampler was changed. Do not silently change the frozen sampler to Cholesky or a canonicalized SVD basis: either would be a distinct data-generation method and require explicit versioning and a fresh preregistered study. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate NOT ADOPTED; McDiarmid remains fallback.
