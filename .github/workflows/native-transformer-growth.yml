@@ -1,6 +1,15 @@
 name: ADGI Transformer Growth Experiment
 
 on:
+  push:
+    branches:
+      - "chatgpt/exp-48-to-49-function-preservation-20261220"
+    paths:
+      - "adgi/native_transformer.py"
+      - "tests/test_native_transformer_growth.py"
+      - "scripts/native_transformer_growth_experiment.py"
+      - "scripts/native_transformer_growth_formal_width.py"
+      - ".github/workflows/native-transformer-growth.yml"
   pull_request:
     paths:
       - "adgi/native_transformer.py"
