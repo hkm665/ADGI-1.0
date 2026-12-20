@@ -12,7 +12,9 @@ import hashlib
 import json
 from typing import Mapping
 
-from .natural_language_codec import FixedWidthNaturalLanguageCodec
+from .natural_language_codec import (
+    BOS_CODE, EOS_CODE, PAD_CODE, FixedWidthNaturalLanguageCodec
+)
 
 
 SCHEMA = "adgi-compact-symbol-codec-v1"
@@ -54,7 +56,9 @@ class ADGICompactSymbolCodec:
         used_symbols = set()
         for code, symbol in code_to_symbol.items():
             if isinstance(code, bool) or not isinstance(code, int):
-                raise TypeError("symbol mapping keys must be integer ADGI dictionary codes")
+                raise TypeError("symbol mapping keys must be integer ADGI code values")
+            if code in (PAD_CODE, BOS_CODE, EOS_CODE):
+                raise ValueError("sequence-control codes cannot receive compact text symbols")
             try:
                 codec.decode([code])
             except (TypeError, ValueError) as exc:
