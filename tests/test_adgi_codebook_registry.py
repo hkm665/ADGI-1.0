@@ -4,7 +4,7 @@ import torch
 from adgi.codebook_registry import (
     create_root_release, extend_release, verify_checkpoint_binding,
     verify_release_chain, migrate_dictionary_model_rows,
-    initialize_new_dictionary_rows_from_composition,
+    initialize_new_dictionary_rows_from_composition, migrate_adam_optimizer_state,
 )
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit,
@@ -190,6 +190,54 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
             initialize_new_dictionary_rows_from_composition(
                 old_e, new_e, old_o, new_o, unrelated, child,
             )
+
+    def test_adamw_state_migrates_by_code_and_zeros_new_rows(self):
+        torch.manual_seed(307)
+        old_codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 9]
+        new_codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 9, DICTIONARY_CODE_BASE + 50]
+        old_e = FixedWidthCodeEmbedding(old_codes, 8)
+        old_o = FixedWidthCodeOutputHead(old_codes, 8)
+        old_optimizer = torch.optim.AdamW(
+            list(old_e.parameters()) + list(old_o.parameters()), lr=1e-3,
+        )
+        target = torch.tensor([[old_codes[0], old_codes[1]]], dtype=torch.long)
+        hidden = old_e(target)
+        old_o.loss(hidden, target)["loss"].backward()
+        old_optimizer.step()
+
+        new_e, new_o, _ = migrate_dictionary_model_rows(old_e, old_o, new_codes)
+        new_optimizer = torch.optim.AdamW(
+            list(new_e.parameters()) + list(new_o.parameters()), lr=1e-3,
+        )
+        report = migrate_adam_optimizer_state(
+            old_optimizer, new_optimizer, old_e, new_e, old_o, new_o,
+        )
+        self.assertEqual(report["optimizer"], "AdamW")
+        self.assertEqual(report["new_code_rows_zero_initialized"], 1)
+
+        old_embedding_state = old_optimizer.state[old_e.dictionary_embedding.weight]
+        new_embedding_state = new_optimizer.state[new_e.dictionary_embedding.weight]
+        self.assertTrue(torch.equal(
+            old_embedding_state["exp_avg"], new_embedding_state["exp_avg"][:2]
+        ))
+        self.assertTrue(torch.equal(
+            old_embedding_state["exp_avg_sq"], new_embedding_state["exp_avg_sq"][:2]
+        ))
+        self.assertTrue(torch.equal(
+            new_embedding_state["exp_avg"][2], torch.zeros_like(new_embedding_state["exp_avg"][2])
+        ))
+        self.assertTrue(torch.equal(
+            old_embedding_state["step"], new_embedding_state["step"]
+        ))
+
+        old_output_state = old_optimizer.state[old_o.dictionary_head.weight]
+        new_output_state = new_optimizer.state[new_o.dictionary_head.weight]
+        self.assertTrue(torch.equal(
+            old_output_state["exp_avg"], new_output_state["exp_avg"][:2]
+        ))
+        self.assertTrue(torch.equal(
+            new_output_state["exp_avg"][2], torch.zeros_like(new_output_state["exp_avg"][2])
+        ))
 
     def test_migration_refuses_deletion(self):
         old_e = FixedWidthCodeEmbedding([DICTIONARY_CODE_BASE + 1], 8)
