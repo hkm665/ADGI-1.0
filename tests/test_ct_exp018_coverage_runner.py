@@ -85,6 +85,58 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             self.assertEqual(failure_result["status"], "VALIDATED_FAILURE_ARTIFACT_NO_COVERAGE_DECISION")
             self.assertFalse(rows_path.exists())
 
+    def test_failure_validator_rejects_duplicate_out_of_order_wrong_seed_and_cross_cell_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary_path, partial_path, failures_path = root / "summary.json", root / "partial.jsonl", root / "failures.json"
+            summary_path.write_text(json.dumps({
+                "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
+                "candidate_all_cell_coverage_gate_passes": None, "results": {},
+                "root_seed": 20261220, "replicates_per_cell": 5,
+                "subsample_per_domain": 512, "raw_row_count": 2,
+            }), encoding="utf-8")
+            failures_path.write_text(json.dumps({
+                "status": "FAILED_STOPPED_NO_COVERAGE_DECISION", "failure_count": 1,
+                "partial_row_count": 2, "formal": False, "root_seed": 20261220,
+                "replicates_per_cell_requested": 5, "subsample_per_domain": 512,
+                "failure": {"phase": "replicate", "cell": EXPECTED_CELLS[0],
+                    "replicate": 2, "data_seed": 30261222,
+                    "exception_type": "RuntimeError", "message": "stop"},
+            }), encoding="utf-8")
+            good = [
+                {"cell": EXPECTED_CELLS[0], "replicate": 0, "data_seed": 30261220},
+                {"cell": EXPECTED_CELLS[0], "replicate": 1, "data_seed": 30261221},
+            ]
+            for bad in (
+                [good[0], good[0]],
+                [good[1], good[0]],
+                [good[0], {**good[1], "data_seed": 999}],
+                [good[0], {**good[1], "cell": EXPECTED_CELLS[1], "data_seed": 40261220}],
+            ):
+                partial_path.write_text("".join(json.dumps(row) + "\\n" for row in bad), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    validate_failure(summary_path, partial_path, failures_path)
+
+    def test_failure_validator_accepts_preflight_failure_without_cell_position(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary_path, partial_path, failures_path = root / "summary.json", root / "partial.jsonl", root / "failures.json"
+            summary_path.write_text(json.dumps({
+                "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
+                "candidate_all_cell_coverage_gate_passes": None, "results": {},
+                "root_seed": 20261220, "replicates_per_cell": 5,
+                "subsample_per_domain": 512, "raw_row_count": 0,
+            }), encoding="utf-8")
+            partial_path.write_text("", encoding="utf-8")
+            failures_path.write_text(json.dumps({
+                "status": "FAILED_STOPPED_NO_COVERAGE_DECISION", "failure_count": 1,
+                "partial_row_count": 0, "formal": False, "root_seed": 20261220,
+                "replicates_per_cell_requested": 5, "subsample_per_domain": 512,
+                "failure": {"phase": "preflight", "cell": None, "replicate": None,
+                    "data_seed": None, "exception_type": "ArithmeticError", "message": "audit failed"},
+            }), encoding="utf-8")
+            self.assertEqual(validate_failure(summary_path, partial_path, failures_path)["phase"], "preflight")
+
     def test_failure_artifact_validator_rejects_coverage_decision(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
