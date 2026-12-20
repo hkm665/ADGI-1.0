@@ -265,6 +265,13 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
             "adgi-native-corpus-shards-v4",
         ):
             raise ValueError("preserved source shard manifest is invalid")
+        if source_manifest.get("schema") == "adgi-native-corpus-shards-v4":
+            source_digest = source_manifest.get("source_corpus_sha256")
+            source_bytes = source_manifest.get("source_corpus_bytes")
+            if not isinstance(source_digest, str) or len(source_digest) != 64 or any(ch not in "0123456789abcdef" for ch in source_digest):
+                raise ValueError("preserved source manifest corpus SHA-256 is invalid")
+            if isinstance(source_bytes, bool) or not isinstance(source_bytes, int) or source_bytes < 1:
+                raise ValueError("preserved source manifest corpus byte length is invalid")
         manifest_shards = source_manifest.get("shard_sha256")
         if not isinstance(manifest_shards, Mapping):
             raise ValueError("preserved source shard manifest is missing shard hashes")
