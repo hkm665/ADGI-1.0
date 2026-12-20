@@ -12,6 +12,7 @@ from adgi.natural_language_codec import (
 from experiments.adgi_model_output.benchmark_compact_symbol_codec import (
     benchmark,
     load_measurement_corpus,
+    main,
 )
 
 
@@ -99,6 +100,59 @@ class CompactSymbolBenchmarkTests(unittest.TestCase):
             path.write_text("", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "at least one document"):
                 load_measurement_corpus(path)
+
+
+    def test_cli_requires_heldout_calibration_unless_exploratory_flag_is_explicit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            corpus = root / "evaluation.jsonl"
+            codebook = root / "codebook.json"
+            output = root / "report.json"
+            corpus.write_text(
+                json.dumps({"document_id": "eval-1", "text": "bank river"}) + "\\n",
+                encoding="utf-8",
+            )
+            codebook.write_text(json.dumps(self.codec.to_metadata()), encoding="utf-8")
+            with self.assertRaises(SystemExit) as raised:
+                main(["--corpus", str(corpus), "--codebook", str(codebook), "--output", str(output)])
+            self.assertEqual(raised.exception.code, 2)
+            self.assertFalse(output.exists())
+            self.assertEqual(main([
+                "--corpus", str(corpus), "--codebook", str(codebook),
+                "--output", str(output), "--allow-in-sample",
+            ]), 0)
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(report["benchmark_mode"], "in_sample_exploratory")
+            self.assertFalse(report["formal_comparison_eligible"])
+            self.assertEqual(report["source_manifest"]["evaluation_corpus"]["records"], 1)
+            self.assertEqual(len(report["source_manifest"]["evaluation_corpus"]["sha256"]), 64)
+
+    def test_cli_formal_mode_records_disjoint_source_hashes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            evaluation = root / "evaluation.jsonl"
+            calibration = root / "calibration.jsonl"
+            codebook = root / "codebook.json"
+            output = root / "report.json"
+            evaluation.write_text(
+                json.dumps({"document_id": "eval-1", "text": "river and"}) + "\\n",
+                encoding="utf-8",
+            )
+            calibration.write_text(
+                json.dumps({"document_id": "cal-1", "text": "bank bank"}) + "\\n",
+                encoding="utf-8",
+            )
+            codebook.write_text(json.dumps(self.codec.to_metadata()), encoding="utf-8")
+            self.assertEqual(main([
+                "--corpus", str(evaluation), "--frequency-corpus", str(calibration),
+                "--codebook", str(codebook), "--output", str(output),
+            ]), 0)
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(report["benchmark_mode"], "held_out_calibration")
+            self.assertTrue(report["formal_comparison_eligible"])
+            manifest = report["source_manifest"]
+            self.assertNotEqual(manifest["evaluation_corpus"]["sha256"], manifest["frequency_corpus"]["sha256"])
+            self.assertEqual(manifest["frequency_corpus"]["records"], 1)
 
 
 if __name__ == "__main__":
