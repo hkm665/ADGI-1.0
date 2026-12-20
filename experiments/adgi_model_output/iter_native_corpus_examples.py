@@ -47,13 +47,13 @@ def iter_spooled_document_chunks(text_spool, scalar_count, codec, *, max_input_l
     elif chunk_index == 0:
         yield 0, [BOS_CODE, EOS_CODE]
 
-def iter_shard_examples(shard_path, codec, *, max_input_length: int, shuffle_buffer_size: int = 0, seed: int = 0) -> Iterator[dict]:
+def iter_shard_examples(shard_path, codec, *, max_input_length: int, shuffle_buffer_size: int = 0, seed: int = 0, json_chunk_size: int = 65536) -> Iterator[dict]:
     """Stream encoded chunks with optional deterministic bounded-buffer shuffle."""
     if isinstance(shuffle_buffer_size, bool) or not isinstance(shuffle_buffer_size, int) or shuffle_buffer_size < 0:
         raise ValueError("shuffle_buffer_size must be a non-negative integer")
     rng = random.Random(seed)
     buffer = []
-    for document_id, text_spool, scalar_count in iter_document_text_spools(shard_path):
+    for document_id, text_spool, scalar_count in iter_document_text_spools(shard_path, chunk_size=json_chunk_size):
         try:
             for chunk_index, sequence in iter_spooled_document_chunks(
                 text_spool, scalar_count, codec, max_input_length=max_input_length
