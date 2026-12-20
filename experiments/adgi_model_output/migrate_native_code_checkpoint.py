@@ -48,8 +48,8 @@ def _build_source_optimizer(model, checkpoint: dict, optimizer_name: str):
     saved_ids = groups[0].get("params")
     if not isinstance(saved_ids, list) or len(saved_ids) != len(parameters):
         raise ValueError("checkpoint optimizer parameter layout does not match model parameter order")
-    if len(set(saved_ids)) != len(saved_ids):
-        raise ValueError("checkpoint optimizer parameter IDs are duplicated")
+    if saved_ids != list(range(len(parameters))):
+        raise ValueError("CLI requires checkpoint optimizer IDs in native model parameter order")
     options = {key: value for key, value in groups[0].items() if key != "params"}
     if optimizer_name == "adam":
         optimizer = torch.optim.Adam([{"params": parameters, **options}])
