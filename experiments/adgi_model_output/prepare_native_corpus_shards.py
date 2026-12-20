@@ -19,6 +19,7 @@ import uuid
 import warnings
 
 from adgi.generation_lifecycle import exclusive_generation_lock
+from adgi.native_corpus_grouping import DiskBackedDocumentGroups, IDENTITY_FIELDS, IDENTITY_ALGORITHM
 
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
@@ -88,6 +89,70 @@ def _resolve_identity(db, identity_file, normalized_spool, digest_hex: str,
     return split, True
 
 
+
+
+def _resolve_content_group(db, identity_file, normalized_spool, digest_hex: str,
+                           byte_length: int, document_id: str,
+                           groups: DiskBackedDocumentGroups, *, insert: bool) -> bool:
+    """Connect exact normalized-content duplicates without trusting digest alone."""
+    rows = db.execute(
+        "SELECT byte_offset, representative_document_id FROM content_groups "
+        "WHERE digest = ? AND byte_length = ?",
+        (digest_hex, byte_length),
+    ).fetchall()
+    for offset, representative_id in rows:
+        if _spools_equal(normalized_spool, identity_file, offset, byte_length):
+            groups.union(document_id, representative_id)
+            return False
+    if not insert:
+        raise RuntimeError("normalized content identity disappeared during group-aware shard generation")
+    identity_file.seek(0, os.SEEK_END)
+    offset = identity_file.tell()
+    normalized_spool.seek(0)
+    remaining = byte_length
+    while remaining:
+        block = normalized_spool.read(min(65536, remaining))
+        if not block:
+            raise RuntimeError("normalized identity spool ended before its declared byte length")
+        identity_file.write(block)
+        remaining -= len(block)
+    db.execute(
+        "INSERT INTO content_groups(digest, byte_length, byte_offset, representative_document_id) "
+        "VALUES (?, ?, ?, ?)",
+        (digest_hex, byte_length, offset, document_id),
+    )
+    return True
+
+
+def _assign_component_splits(db, groups, train_fraction: float, validation_fraction: float):
+    """Persist deterministic component-level split assignments in SQLite."""
+    groups.compress_all()
+    db.execute(
+        "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
+        "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
+    )
+    component_count = 0
+    largest_component = 0
+    for root in groups.iter_component_roots():
+        component_digest, component_size = groups.component_digest(root)
+        split = _split_for_digest(component_digest, train_fraction, validation_fraction)
+        db.execute(
+            "INSERT INTO document_splits(document_id, split, component_sha256, component_size) "
+            "SELECT document_id, ?, ?, ? FROM corpus_group_nodes "
+            "WHERE parent_id = ? OR document_id = ?",
+            (split, component_digest, component_size, root, root),
+        )
+        component_count += 1
+        largest_component = max(largest_component, component_size)
+    counts = {
+        name: db.execute("SELECT COUNT(*) FROM document_splits WHERE split = ?", (name,)).fetchone()[0]
+        for name in ("train", "validation", "test")
+    }
+    if any(value == 0 for value in counts.values()):
+        raise ValueError("group-aware split did not populate all partitions; use a larger corpus or adjust fractions")
+    return component_count, largest_component, counts
+
+
 def _iter_records(path: Path, *, chunk_size: int, include_provenance: bool = False):
     for record in iter_document_text_spools(
         path, chunk_size=chunk_size, include_raw=True, include_metadata=include_provenance
@@ -119,7 +184,10 @@ def prepare_shards(
     train_fraction: float = 0.8,
     validation_fraction: float = 0.1,
     json_chunk_size: int = 65536,
+    split_strategy: str = "content_hash",
 ) -> dict:
+    if split_strategy not in ("content_hash", "group_aware"):
+        raise ValueError("split_strategy must be 'content_hash' or 'group_aware'")
     if not (0 < train_fraction < 1 and 0 < validation_fraction < 1
             and train_fraction + validation_fraction < 1):
         raise ValueError("split fractions must be positive and sum to less than one")
@@ -146,31 +214,55 @@ def prepare_shards(
         with sqlite3.connect(db_path) as db:
             db.execute(
                 "CREATE TABLE content_groups (digest TEXT NOT NULL, byte_length INTEGER NOT NULL, "
-                "byte_offset INTEGER NOT NULL, split TEXT NOT NULL, "
+                "byte_offset INTEGER NOT NULL, split TEXT, representative_document_id TEXT, "
                 "PRIMARY KEY(digest, byte_length, byte_offset))"
             )
             db.execute("CREATE INDEX content_digest_length ON content_groups(digest, byte_length)")
             db.execute("CREATE TABLE document_ids (document_id TEXT PRIMARY KEY)")
+            groups = DiskBackedDocumentGroups(db) if split_strategy == "group_aware" else None
             unique_count = 0
 
-            # Pass 1: store only compact identity metadata; normalized bytes live in a spool file.
-            for document_id, normalized, digest_hex, byte_length, raw_spool in _iter_records(
-                source, chunk_size=json_chunk_size
-            ):
-                try:
-                    db.execute("INSERT INTO document_ids(document_id) VALUES (?)", (document_id,))
-                except sqlite3.IntegrityError as exc:
-                    raise ValueError(f"duplicate document_id: {document_id}") from exc
-                _, inserted = _resolve_identity(
-                    db, identity_file, normalized, digest_hex, byte_length,
-                    train_fraction, validation_fraction, insert=True,
+            # Pass 1: persist compact identities; normalized bytes remain in a disk spool.
+            if split_strategy == "group_aware":
+                source_records = _iter_records(source, chunk_size=json_chunk_size, include_provenance=True)
+                for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in source_records:
+                    try:
+                        db.execute("INSERT INTO document_ids(document_id) VALUES (?)", (document_id,))
+                    except sqlite3.IntegrityError as exc:
+                        raise ValueError(f"duplicate document_id: {document_id}") from exc
+                    groups.add_document(document_id)
+                    for field in IDENTITY_FIELDS:
+                        value = (provenance or {}).get(field)
+                        if value is not None:
+                            if not isinstance(value, str) or not value.strip():
+                                raise ValueError(f"provenance identity {field} must be a non-empty string or null")
+                            groups.connect_identity(field, value, document_id)
+                    inserted = _resolve_content_group(
+                        db, identity_file, normalized, digest_hex, byte_length,
+                        document_id, groups, insert=True,
+                    )
+                    unique_count += int(inserted)
+                component_count, largest_component, component_counts = _assign_component_splits(
+                    db, groups, train_fraction, validation_fraction
                 )
-                unique_count += int(inserted)
+            else:
+                for document_id, normalized, digest_hex, byte_length, raw_spool in _iter_records(
+                    source, chunk_size=json_chunk_size
+                ):
+                    try:
+                        db.execute("INSERT INTO document_ids(document_id) VALUES (?)", (document_id,))
+                    except sqlite3.IntegrityError as exc:
+                        raise ValueError(f"duplicate document_id: {document_id}") from exc
+                    _, inserted = _resolve_identity(
+                        db, identity_file, normalized, digest_hex, byte_length,
+                        train_fraction, validation_fraction, insert=True,
+                    )
+                    unique_count += int(inserted)
+                populated = {row[0] for row in db.execute("SELECT DISTINCT split FROM content_groups")}
+                if populated != set(counts):
+                    raise ValueError("hash split did not populate all partitions; use a larger corpus or adjust fractions")
             if unique_count < 3:
                 raise ValueError("at least three distinct normalized document contents are required")
-            populated = {row[0] for row in db.execute("SELECT DISTINCT split FROM content_groups")}
-            if populated != set(counts):
-                raise ValueError("hash split did not populate all partitions; use a larger corpus or adjust fractions")
             if _sha256_file(source) != source_corpus_sha256:
                 raise RuntimeError("source corpus changed during shard preparation")
 
@@ -189,10 +281,18 @@ def prepare_shards(
                     for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in _iter_records(
                         source, chunk_size=json_chunk_size, include_provenance=True
                     ):
-                        name, inserted = _resolve_identity(
-                            db, identity_file, normalized, digest_hex, byte_length,
-                            train_fraction, validation_fraction, insert=False,
-                        )
+                        if split_strategy == "group_aware":
+                            row = db.execute(
+                                "SELECT split FROM document_splits WHERE document_id = ?", (document_id,)
+                            ).fetchone()
+                            if row is None:
+                                raise RuntimeError("document has no group-aware split assignment")
+                            name = row[0]
+                        else:
+                            name, inserted = _resolve_identity(
+                                db, identity_file, normalized, digest_hex, byte_length,
+                                train_fraction, validation_fraction, insert=False,
+                            )
                         raw_spool.seek(0)
                         while True:
                             block = raw_spool.read(65536)
@@ -223,7 +323,7 @@ def prepare_shards(
         for name, temp_path in temp_paths.items():
             os.replace(temp_path, staging_dir / f"{name}.jsonl")
         manifest = {
-            "schema": "adgi-native-corpus-shards-v4",
+            "schema": "adgi-native-corpus-shards-v5" if split_strategy == "group_aware" else "adgi-native-corpus-shards-v4",
             "source_name": source.name,
             "source_corpus_sha256": source_corpus_sha256,
             "source_corpus_bytes": source_stat_before.st_size,
@@ -238,14 +338,20 @@ def prepare_shards(
                 "identity_fields": ["source_document_id", "document_family_id", "canonical_url"],
             },
             "split": {
-                "method": "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000",
+                "method": ("sha256(connected-component document IDs) modulo 10000" if split_strategy == "group_aware" else "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000"),
+                "algorithm": IDENTITY_ALGORITHM if split_strategy == "group_aware" else "content-hash-v1",
+                "component_count": component_count if split_strategy == "group_aware" else None,
+                "largest_component_documents": largest_component if split_strategy == "group_aware" else None,
+                "component_document_counts": component_counts if split_strategy == "group_aware" else None,
+                "identity_fields": list(IDENTITY_FIELDS) if split_strategy == "group_aware" else [],
+                "component_digest_encoding": "sorted UTF-8 document IDs; each prefixed by 8-byte unsigned big-endian byte length" if split_strategy == "group_aware" else None,
                 "train_fraction": train_fraction,
                 "validation_fraction": validation_fraction,
                 "test_fraction": 1.0 - train_fraction - validation_fraction,
                 "duplicate_policy": "digest and byte length index candidates; exact normalized bytes are compared before grouping",
             },
             "limitations": [
-                "Near-duplicate and source-provenance leakage are not detected.",
+                *(["Near-duplicate and source-provenance leakage are not detected."] if split_strategy != "group_aware" else ["Semantic near-duplicates and identities absent from source metadata are not detected."]),
                 "Unicode normalization fails closed when a combining segment exceeds the configured safety limit.",
                 "Legacy top-level shard files are compatibility mirrors; readers using CURRENT are protected from mixed-generation reads.",
             ],
@@ -366,12 +472,14 @@ def main(argv=None):
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--train-fraction", type=float, default=0.8)
     parser.add_argument("--validation-fraction", type=float, default=0.1)
+    parser.add_argument("--split-strategy", choices=("content_hash", "group_aware"), default="content_hash")
     args = parser.parse_args(argv)
     import json
     result = prepare_shards(
         args.corpus, args.output_dir,
         train_fraction=args.train_fraction,
         validation_fraction=args.validation_fraction,
+        split_strategy=args.split_strategy,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
