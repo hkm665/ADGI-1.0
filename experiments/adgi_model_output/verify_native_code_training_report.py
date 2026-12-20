@@ -199,7 +199,54 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         or evaluated.get("epoch") != best_artifact["epoch"]
     ):
         raise ValueError("test metrics are not bound to the verified best checkpoint")
-    return {"valid": True, "artifacts": verified, "test_evaluated_checkpoint": dict(evaluated)}
+    evidence = report.get("test_evaluation_evidence")
+    if not isinstance(evidence, Mapping) or evidence.get("schema") != "adgi-native-code-test-evidence-v1":
+        raise ValueError("training report is missing versioned test evaluation evidence")
+    if evidence.get("status") != "inputs-preserved-replay-pending" or evidence.get("split") != "test":
+        raise ValueError("test evaluation evidence status or split is invalid")
+    def verify_evidence_file(key: str) -> tuple[Path, Mapping[str, Any]]:
+        item = evidence.get(key)
+        if not isinstance(item, Mapping):
+            raise ValueError(f"test evaluation evidence {key} must be an object")
+        filename = item.get("file")
+        if not isinstance(filename, str) or not filename or Path(filename).name != filename:
+            raise ValueError(f"test evaluation evidence {key} filename must be a plain filename")
+        path = report_file.parent / filename
+        if not path.is_file():
+            raise ValueError(f"test evaluation evidence file is missing: {filename}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if item.get("sha256") != digest:
+            raise ValueError(f"test evaluation evidence SHA-256 mismatch: {filename}")
+        return path, item
+    data_path, data_info = verify_evidence_file("data")
+    codebook_path, _ = verify_evidence_file("codebook")
+    records = []
+    with data_path.open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if not isinstance(row, Mapping) or not isinstance(row.get("document_id"), str) or not isinstance(row.get("text"), str):
+                raise ValueError(f"test evidence JSONL record {line_number} is invalid")
+            records.append({"document_id": row["document_id"], "text": row["text"]})
+    declared_records = data_info.get("records")
+    if isinstance(declared_records, bool) or not isinstance(declared_records, int) or declared_records != len(records) or data_info.get("bytes") != data_path.stat().st_size:
+        raise ValueError("test evaluation evidence data accounting mismatch")
+    codebook_metadata = json.loads(codebook_path.read_text(encoding="utf-8"))
+    if not isinstance(codebook_metadata, Mapping):
+        raise ValueError("test evaluation codebook metadata must be an object")
+    from adgi.natural_language_codec import FixedWidthNaturalLanguageCodec
+    codec = FixedWidthNaturalLanguageCodec.from_metadata(dict(codebook_metadata))
+    if codec.codebook_sha256 != report.get("codebook_sha256"):
+        raise ValueError("test evaluation evidence codebook does not match report")
+    if report["schema"] == "adgi-native-code-lm-training-report-v1":
+        canonical = json.dumps(records, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if hashlib.sha256(canonical).hexdigest() != evidence.get("source_corpus_sha256"):
+            raise ValueError("test evaluation evidence source corpus digest mismatch")
+    else:
+        if evidence.get("source_shard_manifest_sha256") != report.get("shard_manifest_sha256") or evidence.get("source_test_shard_sha256") != report.get("shard_sha256", {}).get("test"):
+            raise ValueError("streaming test evaluation evidence source shard identity mismatch")
+    return {"valid": True, "artifacts": verified, "test_evaluated_checkpoint": dict(evaluated), "test_evaluation_evidence": {"data_sha256": data_info["sha256"], "records": len(records), "status": evidence["status"]}}
 
 
 def main(argv: list[str] | None = None) -> int:
