@@ -1,0 +1,68 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import shutil
+
+from adgi.generation_lifecycle import collect_old_generations
+
+
+def _make_generations(root: Path):
+    generations = root / "generations"
+    generations.mkdir(parents=True)
+    old = generations / "generation-old"
+    current = generations / "generation-current"
+    old.mkdir()
+    current.mkdir()
+    (old / ".published").write_text("old", encoding="utf-8")
+    (current / ".published").write_text("current", encoding="utf-8")
+    os.utime(old / ".published", ns=(1_000_000_000, 1_000_000_000))
+    os.utime(current / ".published", ns=(2_000_000_000, 2_000_000_000))
+    (root / "CURRENT").write_text("generation-current\\n", encoding="utf-8")
+    return old, current
+
+
+class GenerationGarbageCollectionTests(unittest.TestCase):
+    def test_interrupted_tombstone_delete_is_recovered_on_next_gc(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old, current = _make_generations(root)
+            real_rmtree = shutil.rmtree
+
+            def fail_tombstone_delete(path, *args, **kwargs):
+                if Path(path).name.startswith(".gc-"):
+                    raise OSError("simulated interrupted tombstone deletion")
+                return real_rmtree(path, *args, **kwargs)
+
+            with mock.patch("shutil.rmtree", side_effect=fail_tombstone_delete):
+                first = collect_old_generations(root, keep_last=1)
+
+            self.assertFalse(old.exists())
+            self.assertTrue(current.is_dir())
+            self.assertEqual((root / "CURRENT").read_text(encoding="utf-8").strip(), current.name)
+            self.assertEqual(first["retained"], [])
+            self.assertEqual(len(first["pending"]), 1)
+            tombstone = root / "generations" / first["pending"][0]
+            self.assertTrue(tombstone.is_dir())
+
+            second = collect_old_generations(root, keep_last=1)
+            self.assertEqual(second["pending"], [])
+            self.assertFalse(tombstone.exists())
+            self.assertTrue(current.is_dir())
+            self.assertEqual((root / "CURRENT").read_text(encoding="utf-8").strip(), current.name)
+
+    def test_current_generation_is_never_moved_to_tombstone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old, current = _make_generations(root)
+            result = collect_old_generations(root, keep_last=1)
+            self.assertTrue(current.is_dir())
+            self.assertFalse(old.exists())
+            self.assertEqual(result["current"], current.name)
+            self.assertEqual(result["removed"], [old.name])
+
+
+if __name__ == "__main__":
+    unittest.main()
