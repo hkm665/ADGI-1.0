@@ -216,6 +216,14 @@ def prepare_shards(
         with exclusive_generation_lock(output):
             generation_dir = generations / generation_id
             os.replace(staging_dir, generation_dir)
+            # This marker is created under the same lifecycle lock as CURRENT.
+            # Its mtime records publication order and is not changed by readers
+            # creating or removing their .leases directory.
+            published_marker = generation_dir / ".published"
+            with published_marker.open("x", encoding="ascii") as marker:
+                marker.write(str(__import__("time").time_ns()) + "\\n")
+                marker.flush()
+                os.fsync(marker.fileno())
             try:
                 generations_fd = os.open(generations, os.O_RDONLY)
                 try:
