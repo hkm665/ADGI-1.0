@@ -39,12 +39,66 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
         batch_rows = [json.loads(line) for line in rfile.read_text(encoding="utf-8").splitlines() if line]
         expected_start = batch * (total_replicates // expected_batches)
         expected_stop = (batch + 1) * (total_replicates // expected_batches)
+        if prov.get("experiment") != "CT-EXP-017-MMD-subsample-scaling":
+            raise ValueError(f"unexpected experiment identity in batch {batch}")
         if int(prov["replicate_start_inclusive"]) != expected_start or int(prov["replicate_stop_exclusive"]) != expected_stop:
             raise ValueError(f"incorrect replicate range in batch {batch}")
+        if int(prov.get("raw_row_count", -1)) != len(batch_rows):
+            raise ValueError(f"provenance row count mismatch in batch {batch}")
         if any(int(r["batch_index"]) != batch or not expected_start <= int(r["replicate"]) < expected_stop for r in batch_rows):
             raise ValueError(f"row-to-batch assignment mismatch in batch {batch}")
         if len(batch_rows) != (expected_stop - expected_start) * 3 * 2 * 4:
             raise ValueError(f"unexpected row count in batch {batch}: {len(batch_rows)}")
+
+        # Validate each row's semantic cell identity, not merely the set of
+        # observed sample-size labels. A recomputed digest must not let a
+        # mislabeled cap_index or scenario sample size enter the aggregate.
+        for row in batch_rows:
+            scenario = row.get("scenario")
+            if scenario not in SCENARIOS:
+                raise ValueError(f"unknown scenario in batch {batch}: {scenario}")
+            cfg = SCENARIOS[scenario]
+            ell = float(row["ell"])
+            if ell not in (1.0, 2.0):
+                raise ValueError(f"unexpected bandwidth in batch {batch}: {ell}")
+            cap_index = int(row["cap_index"])
+            caps = scaling_caps(cfg["n_source"], cfg["n_target"])
+            if not 0 <= cap_index < len(caps):
+                raise ValueError(f"invalid cap_index in batch {batch}: {cap_index}")
+            if (int(row["n_source"]), int(row["n_target"])) != (cfg["n_source"], cfg["n_target"]):
+                raise ValueError(f"scenario sample-size mismatch in batch {batch}")
+            if (int(row["mmd_n_source"]), int(row["mmd_n_target"])) != caps[cap_index]:
+                raise ValueError(f"cap_index/sample-size mismatch in batch {batch}")
+            numeric_fields = (
+                "source_ate_truth", "target_ate_truth", "source_ate_estimate",
+                "source_ate_low", "source_ate_high", "source_ate_radius",
+                "population_mmd", "empirical_mmd", "mmd_upper",
+                "target_ate_low", "target_ate_high", "target_ate_width",
+            )
+            if not all(np.isfinite(float(row[field])) for field in numeric_fields):
+                raise ValueError(f"non-finite numeric result in batch {batch}")
+            if float(row["source_ate_low"]) > float(row["source_ate_high"]):
+                raise ValueError(f"invalid source interval in batch {batch}")
+            if float(row["target_ate_low"]) > float(row["target_ate_high"]):
+                raise ValueError(f"invalid target interval in batch {batch}")
+            if not np.isclose(float(row["target_ate_width"]),
+                              float(row["target_ate_high"]) - float(row["target_ate_low"]),
+                              rtol=0.0, atol=1e-12):
+                raise ValueError(f"target interval width mismatch in batch {batch}")
+            if float(row["empirical_mmd"]) < 0 or float(row["mmd_upper"]) + 1e-12 < float(row["empirical_mmd"]):
+                raise ValueError(f"invalid MMD bound ordering in batch {batch}")
+            if bool(row["source_interval_covers"]) != (
+                float(row["source_ate_low"]) <= float(row["source_ate_truth"]) <= float(row["source_ate_high"])
+            ):
+                raise ValueError(f"source coverage flag mismatch in batch {batch}")
+            if bool(row["target_interval_covers"]) != (
+                float(row["target_ate_low"]) <= float(row["target_ate_truth"]) <= float(row["target_ate_high"])
+            ):
+                raise ValueError(f"target coverage flag mismatch in batch {batch}")
+            if bool(row["mmd_bound_covers"]) != (
+                float(row["mmd_upper"]) + 1e-12 >= float(row["population_mmd"])
+            ):
+                raise ValueError(f"MMD coverage flag mismatch in batch {batch}")
         rows.extend(batch_rows)
     if batches != set(range(expected_batches)):
         raise ValueError(f"batch set incomplete: {sorted(batches)}")
@@ -55,7 +109,7 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
     expected = expected_batches * (total_replicates // expected_batches) * sum(len(scaling_caps(c["n_source"], c["n_target"])) for c in SCENARIOS.values()) * 2
     if len(rows) != expected:
         raise ValueError(f"raw row count {len(rows)} != expected {expected}")
-    keys = [(r["scenario"], r["ell"], r["replicate"], r["mmd_n_source"], r["mmd_n_target"]) for r in rows]
+    keys = [(r["scenario"], r["ell"], r["replicate"], r["cap_index"], r["mmd_n_source"], r["mmd_n_target"]) for r in rows]
     if len(keys) != len(set(keys)):
         raise ValueError("duplicate scenario/ell/replicate/cap key")
     groups = {}
