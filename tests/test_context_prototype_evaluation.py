@@ -119,7 +119,7 @@ class ContextPrototypeEvaluationTests(unittest.TestCase):
     def test_jsonl_loader_rejects_non_object_rows(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "occurrences.jsonl"
-            path.write_text("[1, 2, 3]\\n", encoding="utf-8")
+            path.write_text("[1, 2, 3]\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "must be an object"):
                 load_jsonl(path)
 
@@ -135,7 +135,7 @@ class ContextPrototypeEvaluationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "occurrences.jsonl"
             path.write_text(
-                "".join(json.dumps(row) + "\\n" for row in rows),
+                "".join(json.dumps(row) + "\n" for row in rows),
                 encoding="utf-8",
             )
             loaded = load_jsonl(path)
