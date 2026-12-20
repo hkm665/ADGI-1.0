@@ -154,6 +154,14 @@ class NativeCodeTrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "release binding|release identity"):
                 verify_training_report(report_path)
             report_path.write_text(json.dumps(report), encoding="utf-8")
+            wrong_release = create_root_release("different-native-training-release", self.codec).to_manifest()
+            with self.assertRaisesRegex(ValueError, "codebook release identity"):
+                train(
+                    self.corpus, self.codec, temp, d_model=8, n_heads=2, n_layers=1,
+                    ff_dim=16, dropout=0.0, max_sequence_length=16, batch_size=2,
+                    epochs=3, patience=2, learning_rate=1e-3, seed=19, device="cpu",
+                    resume_from=Path(temp) / "last.pt", codebook_release_manifest=wrong_release,
+                )
             self.assertEqual(report["model_config"]["d_model"], 8)
             self.assertEqual(report["training_config"]["epochs"], 2)
             replay = replay_test_evaluation(report_path, device="cpu")
