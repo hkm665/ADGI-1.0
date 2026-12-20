@@ -41,7 +41,7 @@ def audit_source_provenance_leakage(shard_dir, provenance_jsonl=None, *, generat
         with generation_lease as generation:
             manifest_path = generation / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if manifest.get("schema") != "adgi-native-corpus-shards-v4":
+            if manifest.get("schema") not in ("adgi-native-corpus-shards-v4", "adgi-native-corpus-shards-v5"):
                 raise ValueError("unsupported shard manifest schema")
             provenance_meta = manifest.get("source_provenance")
             if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
