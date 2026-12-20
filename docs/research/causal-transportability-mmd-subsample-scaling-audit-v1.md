@@ -169,3 +169,12 @@ Run `50596238465` completed with two remaining assertion failures: (i) summary r
 ## 21. Synthetic fixture coverage assertion correction (CI pending)
 
 The follow-up run `50596491289` reached 20 tests: 19 passed and the complete ten-batch fixture test failed only because the test still asserted target coverage must equal 1.0 in every synthetic cell. The fixture uses a fixed empirical-MMD value and does not guarantee universal target interval coverage; a perfect-coverage assertion was therefore an invalid fixture expectation, not a justified statistical invariant. The assertion is replaced with checks that each reported coverage lies in [0,1] and its Wilson interval contains the observed rate. Row-level tamper tests and batch-summary tamper tests all passed in that run. Formal simulation remains unrun.
+
+
+## 22. Synthetic fixture correction and workflow gate audit (cloud validation passed)
+
+Actions run `50596620390` completed SUCCESS on commit `c43151755e03c08f9a97917248721f930477e616`. The focused deterministic suite ran **20/20 tests successfully** (Python 3.12.16; 36.418 s); runtime benchmark SUCCESS; five-replicate pilot SUCCESS. The pilot emitted 120 raw rows across 24 cells and uploaded artifact `17354176076` (ZIP SHA-256 `9c81556a932622390e747b80223dd827611f43ec214a4f0729bfa7248e2f8506`). Formal scaling-batches and aggregate-formal-results were SKIPPED, as expected for a push event.
+
+The fixture's invalid universal-100%-target-coverage assertion was replaced with statistical consistency checks: each coverage rate is in [0,1] and the corresponding Wilson interval contains the observed rate. This changes only the synthetic test expectation; it does not change the preregistered DGP, estimator, interval formula, thresholds, or formal acceptance criteria. The row-level tamper gates and summary semantic-tamper gate all passed in this run.
+
+A static review of `.github/workflows/causal-transportability-exp010-scaling.yml` confirms that the 1,000-replicate extension is explicitly opt-in: `workflow_dispatch.inputs.run_formal` is boolean, required, and defaults to false; both the ten-batch matrix and formal aggregator require `event_name == workflow_dispatch && inputs.run_formal`. The matrix contains ten 100-replicate batches with at most five concurrent jobs; aggregation waits for all batch jobs and revalidates their artifacts. This run was a push and therefore provides no formal coverage result. Formal 1,000-replicate execution remains outstanding; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
