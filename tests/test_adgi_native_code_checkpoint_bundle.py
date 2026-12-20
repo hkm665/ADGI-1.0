@@ -239,6 +239,29 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                 [True, True, False],
             )
 
+            # Legacy layout: last.pt omits the embedded best snapshot and
+            # stores the independently authenticated best.pt beside it.
+            legacy_checkpoint = copy.deepcopy(checkpoint)
+            external_best = legacy_checkpoint.pop("best_checkpoint")
+            legacy_source = Path(temporary) / "legacy-last.pt"
+            legacy_best = Path(temporary) / "legacy-best.pt"
+            torch.save(legacy_checkpoint, legacy_source)
+            torch.save(external_best, legacy_best)
+            legacy_digest = hashlib.sha256(legacy_source.read_bytes()).hexdigest()
+            legacy_destination = Path(temporary) / "legacy-published"
+            legacy_result = migrate_native_checkpoint_file(
+                legacy_source, parent, child, model, optimizer, legacy_destination,
+                source_best_checkpoint_path=legacy_best,
+                generation_id="legacy-migrated-generation",
+            )
+            self.assertEqual(legacy_result["status"], "published")
+            legacy_migrated = verify_checkpoint_bundle(legacy_destination)["checkpoint"]
+            self.assertEqual(legacy_migrated["best_checkpoint"]["codebook_sha256"], child.digest)
+            self.assertEqual(legacy_migrated["best_checkpoint"]["best_epoch"], 1)
+            self.assertEqual(
+                hashlib.sha256(legacy_source.read_bytes()).hexdigest(), legacy_digest,
+            )
+
 
     def test_path_traversal_generation_id_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
