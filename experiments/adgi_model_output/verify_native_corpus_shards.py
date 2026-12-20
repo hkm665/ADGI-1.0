@@ -44,7 +44,7 @@ def _iter_source_records(path: Path, *, chunk_size: int, include_provenance: boo
             raw_spool.close()
 
 
-def _independent_independent_split_for_digest(digest_hex: str, train_fraction: float, validation_fraction: float) -> str:
+def _independent_split_for_digest(digest_hex: str, train_fraction: float, validation_fraction: float) -> str:
     """Verifier-owned implementation of the documented 10,000-bucket split rule."""
     bucket = int.from_bytes(bytes.fromhex(digest_hex)[:8], byteorder="big", signed=False) % 10_000
     train_cutoff = int(train_fraction * 10_000)
@@ -416,7 +416,7 @@ def verify_source_to_shards(
                     _, _, digest_hex, _, raw_spool = record
                     document_id = None
                     provenance = None
-                name = _split_for_digest(digest_hex, train_fraction, validation_fraction)
+                name = _independent_split_for_digest(digest_hex, train_fraction, validation_fraction)
                 raw_spool.seek(0)
                 while True:
                     block = raw_spool.read(65536)
