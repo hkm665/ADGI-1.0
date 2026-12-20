@@ -48,6 +48,11 @@ class _CharReader:
             self.get()
 
 
+class _DiscardSink:
+    def write(self, value):
+        return len(value)
+
+
 def _hex4(reader):
     digits = "".join(reader.get() or "" for _ in range(4))
     if len(digits) != 4:
@@ -107,7 +112,7 @@ def _skip_value(reader):
     reader.horizontal_whitespace()
     ch = reader.peek()
     if ch == '"':
-        _read_json_string(reader)
+        _read_json_string(reader, _DiscardSink())
         return
     if ch == "{":
         reader.get()
