@@ -242,7 +242,16 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
         ):
             raise ValueError("checkpoint child codebook release binding mismatch")
         metadata = checkpoint.get("codebook_metadata")
-        entries = metadata.get("entries") if isinstance(metadata, Mapping) else None
+        if not isinstance(metadata, Mapping):
+            raise ValueError("checkpoint child codebook metadata is malformed")
+        from .natural_language_codec import FixedWidthNaturalLanguageCodec
+        try:
+            verified_codec = FixedWidthNaturalLanguageCodec.from_metadata(metadata)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("checkpoint child codebook metadata failed codec verification") from exc
+        if verified_codec.codebook_sha256 != child_digest:
+            raise ValueError("checkpoint child codebook metadata digest mismatch")
+        entries = metadata.get("entries")
         if not isinstance(entries, list):
             raise ValueError("checkpoint child codebook metadata is malformed")
         codes = sorted(entry.get("code") for entry in entries if isinstance(entry, Mapping))
