@@ -88,7 +88,7 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
                  "document_family_id": f"family-{index // 2:04d}"}
                 for index in range(600)
             ]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             output = root / "shards"
             manifest = prepare_shards(
                 source, output, train_fraction=0.7, validation_fraction=0.15,
@@ -100,7 +100,7 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
             forged = json.loads(sidecar_rows[0])
             forged["document_family_id"] = "forged-family"
             sidecar_rows[0] = json.dumps(forged, ensure_ascii=False, separators=(",", ":"))
-            sidecar.write_text("\\n".join(sidecar_rows) + "\\n", encoding="utf-8")
+            sidecar.write_text("\n".join(sidecar_rows) + "\n", encoding="utf-8")
             manifest_path = generation / "manifest.json"
             changed = json.loads(manifest_path.read_text(encoding="utf-8"))
             import hashlib
@@ -117,7 +117,7 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
                 {"document_id": f"record-{index:04d}", "text": f"body {index}"}
                 for index in range(600)
             ]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             output = root / "shards"
             manifest = prepare_shards(
                 source, output, train_fraction=0.7, validation_fraction=0.15,
