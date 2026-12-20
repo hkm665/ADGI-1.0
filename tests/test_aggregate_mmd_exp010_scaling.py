@@ -325,6 +325,14 @@ class TestScalingAggregator(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unexpected batch artifact directory contents"):
                 aggregate(root)
 
+    def test_unexpected_empty_artifact_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            (root / "ct-exp017-scaling-batch-unexpected").mkdir()
+            with self.assertRaisesRegex(ValueError, "unexpected_dirs"):
+                aggregate(root)
+
     def test_artifact_directory_name_must_match_declared_batch_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
