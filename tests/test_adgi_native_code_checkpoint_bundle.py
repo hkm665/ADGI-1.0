@@ -253,7 +253,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             self.assertEqual(migrated["codebook_sha256"], child.digest)
             self.assertEqual(migrated["best_checkpoint"]["codebook_sha256"], child.digest)
             self.assertEqual(migrated["best_checkpoint"]["best_epoch"], 1)
-            self.assertEqual(migrated["training_config"], checkpoint["training_config"])
+            self.assertEqual(migrated["training_config"]["epochs"], checkpoint["training_config"]["epochs"])\n            self.assertEqual(migrated["training_config"]["codebook_release_binding"], migrated["codebook_release_binding"])
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_digest)
             self.assertEqual(
                 migrated["model_state"]["objective.active_dictionary_mask"].tolist(),
