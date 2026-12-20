@@ -725,3 +725,40 @@ itself prove the full historical parent chain. Parent-chain authenticity
 requires independently retained and verified parent manifests or a signed
 registry record. Existing checkpoints without this optional field remain
 loadable as legacy checkpoints.
+
+
+## Full native Transformer expansion and explicit code activation
+
+The registry now also has a migration path for the actual
+`ADGINativeCodeLanguageModel`, rather than only the earlier standalone
+embedding/output-interface modules:
+
+- `migrate_native_code_language_model(parent, child, old_model)` verifies the
+  append-only release chain and exact parent code IDs in both the encoder
+  embedding and joint objective.
+- Every non-dictionary model tensor is copied with exact shape checks.
+  Existing dictionary input rows and conditional output rows are copied by
+  stable code ID.
+- Newly added input rows are initialized from their parent-code composition
+  (mean or position-weighted); their conditional output rows are initialized
+  from constituent dictionary rows where available.
+- Newly added output rows remain inactive. The objective now has a persistent
+  `active_dictionary_mask`; inactive codes are excluded from dictionary
+  softmax and cannot be accepted as targets until explicitly activated with
+  `model.objective.set_active_dictionary_codes(...)`.
+- `migrate_native_adam_optimizer_state` migrates Adam/AdamW state by full model
+  parameter name. It remaps dictionary-row moments by stable code ID, zeros
+  moments for new rows, and requires unchanged optimizer parameter-group
+  layout and hyperparameters.
+
+The objective's new activation mask is backward-compatible with older model
+state dictionaries: strict loading synthesizes an all-active mask when the
+buffer is absent, matching the old behavior for pre-existing checkpoints.
+
+This is still a migration primitive, not an automatic production upgrade.
+The caller must decide when new dictionary entries are sufficiently reviewed
+and trained to activate. Model weights can be expanded independently from
+optimizer state, but exact continued optimization requires calling the
+optimizer migration helper with a correspondingly expanded optimizer.
+New-row composition is a deterministic warm start, not a learned semantic
+equivalence guarantee.
