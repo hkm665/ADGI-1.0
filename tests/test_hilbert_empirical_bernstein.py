@@ -271,6 +271,30 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertTrue(np.array_equal(np.diag(source_shifted), np.ones(len(source))))
         self.assertTrue(np.array_equal(np.diag(target_shifted), np.ones(len(target))))
 
+    def test_predictable_streaming_order_is_deterministic_but_not_permutation_invariant(self):
+        # The EB recursion is predictable in the supplied observation order.
+        # Reordering observations changes the prefix residuals and can change
+        # the resulting bound; callers must not sort by feature values.
+        source = np.array([[0.0], [0.1], [3.0], [4.0], [7.0]])
+        target = np.array([[0.2], [1.5], [3.5], [5.0]])
+        kwargs = dict(alpha_mmd=0.025, bandwidth=0.8, block_size=2)
+        first = hilbert_empirical_bernstein_mmd_streaming(
+            source, target, **kwargs
+        )
+        repeated = hilbert_empirical_bernstein_mmd_streaming(
+            source, target, **kwargs
+        )
+        permuted = hilbert_empirical_bernstein_mmd_streaming(
+            source[[0, 2, 1, 3, 4]], target, **kwargs
+        )
+        self.assertTrue(np.array_equal(first["source"]["lambdas"],
+                                       repeated["source"]["lambdas"]))
+        self.assertTrue(np.array_equal(first["source"]["residual_sq"],
+                                       repeated["source"]["residual_sq"]))
+        self.assertFalse(np.allclose(first["source"]["residual_sq"],
+                                     permuted["source"]["residual_sq"],
+                                     rtol=1e-10, atol=1e-12))
+
     def test_streaming_matches_full_gram_with_large_common_offset(self):
         rng = np.random.default_rng(20261228)
         source = rng.normal(size=(40, 6))
