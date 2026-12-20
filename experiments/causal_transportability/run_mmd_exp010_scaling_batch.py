@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import sys
 from pathlib import Path
@@ -127,6 +128,7 @@ def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1
         "replicate_stop_exclusive": stop, "seed": seed,
         "python": sys.version.split()[0], "numpy": np.__version__,
         "platform": platform.platform(), "runner_sha256": runner_sha,
+        "git_commit_sha": os.environ.get("GITHUB_SHA"),
         "rows_sha256": hashlib.sha256(rows_path.read_bytes()).hexdigest(),
         "summary_sha256": hashlib.sha256(summary_path.read_bytes()).hexdigest(),
         "raw_row_count": len(rows),
