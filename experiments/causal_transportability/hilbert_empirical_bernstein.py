@@ -230,7 +230,21 @@ def rbf_gram(x: np.ndarray, y: np.ndarray | None = None, *, bandwidth: float) ->
         raise ValueError("bandwidth must be finite and positive")
     a_norm = np.sum(a * a, axis=1)[:, None]
     b_norm = np.sum(b * b, axis=1)[None, :]
-    distance_sq = np.maximum(a_norm + b_norm - 2.0 * a @ b.T, 0.0)
+    cross = a @ b.T
+    distance_raw = a_norm + b_norm - 2.0 * cross
+    distance_sq = np.maximum(distance_raw, 0.0)
+
+    # The norm-expansion identity is fast but can catastrophically cancel when
+    # coordinates have a large common offset and pairwise distances are small.
+    # Recompute only numerically ill-conditioned pairs from direct differences.
+    scale = a_norm + b_norm + 2.0 * np.abs(cross)
+    cancellation_threshold = math.sqrt(np.finfo(float).eps) * scale
+    suspect_rows, suspect_cols = np.nonzero(distance_raw <= cancellation_threshold)
+    for row in np.unique(suspect_rows):
+        cols = suspect_cols[suspect_rows == row]
+        delta = b[cols] - a[row]
+        distance_sq[row, cols] = np.einsum("ij,ij->i", delta, delta)
+
     gram = np.exp(-distance_sq / (2.0 * bandwidth * bandwidth))
     if y is None:
         # The normalized RBF kernel has k(x, x)=1 exactly. Enforce the
