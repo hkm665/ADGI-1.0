@@ -169,13 +169,14 @@ class DerivedDAG:
         for node in sorted(self.rules):
             visit(node)
 
-    def evaluate(self, node: str, as_of: int, memo: dict[str, dict[str, Any]] | None = None):
+    def evaluate(self, node: str, as_of: int, memo: dict[tuple[int, str], dict[str, Any]] | None = None):
         memo = {} if memo is None else memo
-        if node in memo:
-            return memo[node]
+        memo_key = (as_of, node)
+        if memo_key in memo:
+            return memo[memo_key]
         if node not in self.rules:
             result = self.ledger.resolve(node, as_of)
-            memo[node] = result
+            memo[memo_key] = result
             return result
         left_key, right_key = self.rules[node]
         left = self.evaluate(left_key, as_of, memo)
@@ -193,7 +194,7 @@ class DerivedDAG:
             },
         }
         result["version"] = digest(result)
-        memo[node] = result
+        memo[memo_key] = result
         return result
 
 
