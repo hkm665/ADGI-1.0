@@ -602,3 +602,6 @@ CT-EXP-017 cloud benchmark completed successfully in Actions run 50587505198 (bo
 
 
 CT-EXP-017 formal scaling extension is now specified and implemented as a resumable 10-batch design: 1,000 replicate IDs per scenario/bandwidth, 100 per batch, four nested caps, 24,000 raw rows. Paired source/target replicate data are reused across caps; each batch writes JSONL, summary and SHA-256 provenance. An independent aggregator checks all batch identities/digests, key uniqueness, exact row count and 1,000 replicates per cell, then calculates coverage with Wilson Monte Carlo intervals. Formal execution requires an explicit workflow_dispatch input run_formal=true. The normal push workflow runs only deterministic tests, a five-replicate integration pilot and benchmark. This formal extension has not yet been executed; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+The batch implementation has passed an end-to-end five-replicate pilot in Actions run 50587840840. The focused suite passed 10/10 tests; the pilot generated 120 unique rows across 24 groups, and an independent artifact audit verified row/summary SHA-256 provenance. This is a pipeline integrity check, not a coverage claim. Formal 1,000-replicate execution remains opt-in and unrun.
