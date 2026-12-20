@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import tempfile
+import uuid
 
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
@@ -100,6 +103,10 @@ def prepare_shards(
     source = Path(corpus_path)
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
+    generations = output / "generations"
+    generations.mkdir(exist_ok=True)
+    generation_id = f"generation-{uuid.uuid4().hex}"
+    staging_dir = Path(tempfile.mkdtemp(prefix=".staging-", dir=generations))
     fd, db_name = tempfile.mkstemp(prefix="adgi-split-", suffix=".sqlite", dir=output)
     os.close(fd)
     db_path = Path(db_name)
@@ -138,7 +145,7 @@ def prepare_shards(
                 raise ValueError("hash split did not populate all partitions; use a larger corpus or adjust fractions")
 
             for name in counts:
-                fd, temp_name = tempfile.mkstemp(prefix=f".{name}-", suffix=".jsonl.tmp", dir=output)
+                fd, temp_name = tempfile.mkstemp(prefix=f".{name}-", suffix=".jsonl.tmp", dir=staging_dir)
                 os.close(fd)
                 temp_paths[name] = Path(temp_name)
             handles = {name: temp_paths[name].open("wb") for name in counts}
@@ -163,11 +170,11 @@ def prepare_shards(
                 for handle in handles.values():
                     handle.close()
 
-        # Publish only after every shard has been fully written and closed.
+        # Build a complete immutable generation before changing the active pointer.
         for name, temp_path in temp_paths.items():
-            os.replace(temp_path, output / f"{name}.jsonl")
+            os.replace(temp_path, staging_dir / f"{name}.jsonl")
         manifest = {
-            "schema": "adgi-native-corpus-shards-v2",
+            "schema": "adgi-native-corpus-shards-v3",
             "source_name": source.name,
             "unique_normalized_content_groups": unique_count,
             "document_counts": counts,
@@ -182,18 +189,51 @@ def prepare_shards(
             "limitations": [
                 "Near-duplicate and source-provenance leakage are not detected.",
                 "Unicode normalization fails closed when a combining segment exceeds the configured safety limit.",
-                "Publication replaces completed shard files one by one; crash-atomic multi-file generation switching is not yet implemented.",
+                "Legacy top-level shard files are compatibility mirrors; readers using CURRENT are protected from mixed-generation reads.",
             ],
+            "generation_id": generation_id,
         }
-        manifest_tmp = output / ".manifest.json.tmp"
-        manifest_tmp.write_text(__import__("json").dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(manifest_tmp, output / "manifest.json")
+        manifest_tmp = staging_dir / "manifest.json"
+        manifest_tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        for path in staging_dir.iterdir():
+            if path.is_file():
+                with path.open("rb") as handle:
+                    os.fsync(handle.fileno())
+        generation_dir = generations / generation_id
+        os.replace(staging_dir, generation_dir)
+        pointer_tmp = output / f".CURRENT.{uuid.uuid4().hex}.tmp"
+        with pointer_tmp.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(generation_id + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(pointer_tmp, output / "CURRENT")
+        try:
+            directory_fd = os.open(output, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+        # Maintain old flat paths as non-authoritative compatibility mirrors.
+        for name in (*counts.keys(), "manifest"):
+            source_path = generation_dir / (f"{name}.jsonl" if name != "manifest" else "manifest.json")
+            fd, mirror_tmp_name = tempfile.mkstemp(prefix=f".{name}-mirror-", suffix=".tmp", dir=output)
+            os.close(fd)
+            mirror_tmp = Path(mirror_tmp_name)
+            try:
+                shutil.copyfile(source_path, mirror_tmp)
+                os.replace(mirror_tmp, output / (f"{name}.jsonl" if name != "manifest" else "manifest.json"))
+            finally:
+                mirror_tmp.unlink(missing_ok=True)
         return manifest
     finally:
         for path in temp_paths.values():
             path.unlink(missing_ok=True)
         identity_file.close()
         db_path.unlink(missing_ok=True)
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def main(argv=None):
