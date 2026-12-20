@@ -161,6 +161,13 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed["history"][-1]["epoch"], 2)
             self.assertNotIn("learning_rate_used", resumed["history"][0])
             self.assertIn("learning_rate_used", resumed["history"][-1])
+            resumed_checkpoint = torch.load(Path(temp) / "last.pt", map_location="cpu", weights_only=False)
+            self.assertEqual(resumed_checkpoint["scheduler_state"]["T_max"], 2)
+            self.assertAlmostEqual(
+                resumed["history"][-1]["learning_rate_used"],
+                resumed_checkpoint["scheduler_state"]["base_lrs"][0] * 0.5,
+                places=7,
+            )
 
     def test_epoch_boundary_resume_matches_uninterrupted_training(self):
         common = dict(
