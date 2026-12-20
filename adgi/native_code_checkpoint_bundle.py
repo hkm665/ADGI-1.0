@@ -207,8 +207,19 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
     expected_optimizer_digest = migration.get("destination_optimizer_state_sha256")
     if expected_optimizer_digest is not None:
         parameter_groups = migration.get("optimizer_parameter_groups")
-        if _checkpoint_optimizer_digest(checkpoint.get("optimizer_state", {}), parameter_groups) != expected_optimizer_digest:
+        optimizer_state = checkpoint.get("optimizer_state", {})
+        if _checkpoint_optimizer_digest(optimizer_state, parameter_groups) != expected_optimizer_digest:
             raise ValueError("checkpoint destination optimizer-state digest mismatch")
+        expected_options = migration.get("optimizer_group_options")
+        actual_groups = optimizer_state.get("param_groups") if isinstance(optimizer_state, Mapping) else None
+        if not isinstance(expected_options, list) or not isinstance(actual_groups, list):
+            raise ValueError("checkpoint optimizer group options are missing")
+        actual_options = [
+            {key: value for key, value in group.items() if key != "params"}
+            for group in actual_groups
+        ]
+        if _canonical(actual_options) != _canonical(expected_options):
+            raise ValueError("checkpoint optimizer group hyperparameters mismatch")
     child_digest = migration.get("child_codebook_digest")
     if child_digest is not None and checkpoint.get("codebook_sha256") != child_digest:
         raise ValueError("checkpoint child codebook digest mismatch")
@@ -224,6 +235,10 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
             or binding.get("codebook_digest") != child_digest
             or binding_manifest.get("release_id") != migration.get("child_release_id")
             or binding_manifest.get("codebook_digest") != child_digest
+            or binding_manifest.get("parent_release_id") != migration.get("parent_release_id")
+            or binding_manifest.get("parent_digest") != migration.get("parent_codebook_digest")
+            or binding.get("codebook_version") != binding_manifest.get("codebook_version")
+            or binding.get("code_width_bits") != checkpoint.get("codebook_metadata", {}).get("code_width_bits")
         ):
             raise ValueError("checkpoint child codebook release binding mismatch")
         metadata = checkpoint.get("codebook_metadata")
