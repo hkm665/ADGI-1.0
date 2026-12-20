@@ -41,9 +41,33 @@ def _eb_radius_components(result: dict, bound: float, alpha: float, cap: float) 
         (-math.log1p(-lam) - lam) * residual
         for lam, residual in zip(lambdas, residuals)
     )
+    cap_flags = [lam >= cap - 1e-12 for lam in lambdas]
+    cap_run_lengths = []
+    current_run = 0
+    for hit in cap_flags:
+        if hit:
+            current_run += 1
+        elif current_run:
+            cap_run_lengths.append(current_run)
+            current_run = 0
+    if current_run:
+        cap_run_lengths.append(current_run)
+    raw_lambdas = np.asarray(result["raw_lambdas"], dtype=float)
+    residual_values = np.asarray(residuals, dtype=float)
+    quantiles = (0.10, 0.50, 0.90, 0.99)
     return {
-        "raw_lambda_first": float(result["raw_lambdas"][0]),
-        "cap_hit_fraction": sum(lam >= cap - 1e-12 for lam in lambdas) / len(lambdas),
+        "raw_lambda_first": float(raw_lambdas[0]),
+        "raw_lambda_quantiles": {
+            str(int(q * 100)): float(np.quantile(raw_lambdas, q)) for q in quantiles
+        },
+        "raw_lambda_max": float(np.max(raw_lambdas)),
+        "residual_sq_quantiles": {
+            str(int(q * 100)): float(np.quantile(residual_values, q)) for q in quantiles
+        },
+        "residual_sq_max": float(np.max(residual_values)),
+        "cap_hit_fraction": sum(cap_flags) / len(cap_flags),
+        "cap_hit_run_count": len(cap_run_lengths),
+        "max_cap_hit_run": max(cap_run_lengths, default=0),
         "residual_radius_component": psi_residual_sum / (4.0 * bound * total_lambda),
         "log_radius_component": 4.0 * bound * math.log(2.0 / alpha) / total_lambda,
     }
@@ -318,8 +342,20 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                         "c2": c2,
                         "raw_lambda_first_source": source_parts["raw_lambda_first"],
                         "raw_lambda_first_target": target_parts["raw_lambda_first"],
+                        "raw_lambda_quantiles_source": source_parts["raw_lambda_quantiles"],
+                        "raw_lambda_quantiles_target": target_parts["raw_lambda_quantiles"],
+                        "raw_lambda_max_source": source_parts["raw_lambda_max"],
+                        "raw_lambda_max_target": target_parts["raw_lambda_max"],
+                        "residual_sq_quantiles_source": source_parts["residual_sq_quantiles"],
+                        "residual_sq_quantiles_target": target_parts["residual_sq_quantiles"],
+                        "residual_sq_max_source": source_parts["residual_sq_max"],
+                        "residual_sq_max_target": target_parts["residual_sq_max"],
                         "source_cap_hit_fraction": source_parts["cap_hit_fraction"],
                         "target_cap_hit_fraction": target_parts["cap_hit_fraction"],
+                        "source_cap_hit_run_count": source_parts["cap_hit_run_count"],
+                        "target_cap_hit_run_count": target_parts["cap_hit_run_count"],
+                        "source_max_cap_hit_run": source_parts["max_cap_hit_run"],
+                        "target_max_cap_hit_run": target_parts["max_cap_hit_run"],
                         "source_residual_radius_component": source_parts["residual_radius_component"],
                         "target_residual_radius_component": target_parts["residual_radius_component"],
                         "source_log_radius_component": source_parts["log_radius_component"],
