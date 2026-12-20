@@ -337,3 +337,12 @@ python -m experiments.adgi_model_output.audit_native_corpus_source_provenance \\
 ```
 
 The audit pins the named generation with the lifecycle reader lease, so a concurrent `CURRENT` advance or garbage collection cannot silently switch the target generation. The report binds both the manifest digest and provenance-sidecar digest. It does not infer missing upstream provenance, prove publisher identity, or automatically move/delete documents. A clean result means only that the supplied identity fields show no cross-split group; it is not proof that no semantic or undisclosed-source leakage exists.
+
+
+### Generation-preserved source provenance intake (2026-12-20)
+
+The corpus JSONL reader now has an opt-in bounded-memory metadata path for three string fields: `source_document_id`, `document_family_id`, and `canonical_url`. It continues to spool the potentially large `text` value to disk and materializes only the small provenance identity strings. Null optional identity fields are treated as absent; non-string identity values and duplicate identity keys are rejected.
+
+During the shard preparer's second pass, it writes a deterministic compact JSONL sidecar named `source_provenance.jsonl` into the same immutable generation as the three data shards. Each sidecar row contains the original `document_id` and any supplied provenance fields. The generation manifest binds the sidecar SHA-256, row count, count of rows with at least one identity, and supported identity-field names. Thus the audit no longer needs a separately assembled sidecar: it defaults to the exact provenance sidecar preserved with the selected generation and requires its bytes to match the manifest digest. An explicitly supplied sidecar is accepted only when its digest matches that same manifest binding.
+
+This change makes provenance metadata available to downstream audits without loading full document text into memory or changing the original shard record bytes. It does **not** yet change the split algorithm: source-family identities are currently audited after the content-hash split, not used as a split-group assignment key. A cross-split family remains a reported leakage risk, not an automatically repaired partition. Existing corpora without provenance fields remain shardable, but the strict provenance leakage audit will reject documents lacking all three identities rather than declaring them clean.
