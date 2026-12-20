@@ -39,7 +39,7 @@ def _rss_high_water_bytes() -> int | None:
 
 def _sqlite_bytes(root: Path) -> int:
     total = 0
-    for path in root.glob("adgi-split-*"):
+    for path in root.rglob("adgi-split-*"):
         try:
             if path.is_file():
                 total += path.stat().st_size

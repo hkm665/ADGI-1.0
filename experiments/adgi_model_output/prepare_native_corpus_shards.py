@@ -376,7 +376,7 @@ def prepare_shards(
                 "identity_fields": ["source_document_id", "document_family_id", "canonical_url"],
             },
             "split": {
-                "method": ("smallest-seed largest-first multidimensional residual allocation over indivisible connected components" if residual_stats else ("sha256(connected-component document IDs) modulo 10000" if split_strategy == "group_aware" else "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000")),
+                "method": ("smallest-seed largest-first multidimensional residual allocation with deterministic local refinement over indivisible connected components" if residual_stats else ("sha256(connected-component document IDs) modulo 10000" if split_strategy == "group_aware" else "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000")),
                 "algorithm": residual_stats["algorithm"] if residual_stats else (IDENTITY_ALGORITHM if split_strategy == "group_aware" else "content-hash-v1"),
                 "component_count": component_count if split_strategy in ("group_aware", "group_aware_residual") else None,
                 "largest_component_documents": largest_component if split_strategy in ("group_aware", "group_aware_residual") else None,

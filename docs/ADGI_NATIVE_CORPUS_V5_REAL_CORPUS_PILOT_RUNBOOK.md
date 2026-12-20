@@ -246,3 +246,12 @@ For each run, the report records:
 The runner fails if document totals, byte totals, or measured shard sizes do not reconcile exactly. The independent verifier reconstructs connected components from the source and recomputes the residual allocation; it does not trust the preparer's component report.
 
 CI now runs this integrated strategy at 10k, 50k, and 100k documents, plus a 100k-document 5%-giant-component skew case and a one-component fail-closed case. These are synthetic engineering stress tests only. They do not establish private-corpus performance or an optimal byte weight. The strategy remains opt-in, v5 hash assignment is unchanged, and v4 remains the default. Real private-corpus pilot gates in Sections 1–9 remain mandatory.
+
+
+## 17. Residual allocator refinement and measurement correction
+
+The first integrated 10k/50k/100k reports exposed two issues that are now treated as blocking rather than hidden by a passing replay: the greedy weighted allocator could leave substantial avoidable byte imbalance, and the SQLite peak sampler searched only the output directory's top level while the database lives under `residual-shards/`. Consequently the earlier `peak_sqlite_file_bytes_sampled=0` values are invalid measurements and must not be used.
+
+The allocator now adds a deterministic, disk-backed single-component local-refinement phase after its largest-first greedy seed. In stable component-ID order, it tests moving each intact component to either other split and applies only strictly objective-reducing moves. It repeats until a no-move pass, with a bounded 16-pass fail-closed limit. This remains a heuristic, not a global optimum. The new algorithm identity is `smallest-seed-largest-first-multidimensional-residual-v4-local-refinement`; the independent verifier implements the refinement separately and checks the exact report and assignments. Existing v3 manifests remain verifiable.
+
+The benchmark sampler now searches recursively for the SQLite database below the shard root. Its focused test verifies nested database detection, and the integrated benchmark test requires a nonzero sampled database peak plus low document/byte residuals on the balanced synthetic fixture. Previous v3 scale reports are retained as historical evidence only; their zero SQLite peak field is explicitly invalid, and their large byte residuals demonstrate why the v3 greedy result is not suitable for promotion. CI must rerun the v4 strategy at 10k/50k/100k and the 5%-giant case before any further conclusion.

@@ -10,7 +10,7 @@ import math
 import sqlite3
 
 SPLIT_NAMES = ("train", "validation", "test")
-ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v3"
+ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement"
 
 
 def assign_sqlite_components(
@@ -96,6 +96,50 @@ def assign_sqlite_components(
         doc_counts[selected] += count
         byte_counts[selected] += byte_count
 
+    # Deterministic single-component local refinement repairs greedy LPT
+    # overshoot without splitting connected components or materializing them.
+    refinement_passes = 0
+    refinement_moves = 0
+    max_refinement_passes = 16
+    for _ in range(max_refinement_passes):
+        pass_moves = 0
+        for component_id, count, byte_count, current_split in db.execute(
+            "SELECT component_id, document_count, byte_count, split FROM component_stats "
+            "ORDER BY component_id COLLATE BINARY"
+        ):
+            current_loss = objective(doc_counts, byte_counts)
+            best_loss = current_loss
+            best_split = current_split
+            for candidate_split in SPLIT_NAMES:
+                if candidate_split == current_split:
+                    continue
+                projected_docs = dict(doc_counts)
+                projected_bytes = dict(byte_counts)
+                projected_docs[current_split] -= count
+                projected_bytes[current_split] -= byte_count
+                projected_docs[candidate_split] += count
+                projected_bytes[candidate_split] += byte_count
+                candidate_loss = objective(projected_docs, projected_bytes)
+                if candidate_loss < best_loss - 1e-18:
+                    best_loss = candidate_loss
+                    best_split = candidate_split
+            if best_split != current_split:
+                db.execute(
+                    "UPDATE component_stats SET split = ? WHERE component_id = ?",
+                    (best_split, component_id),
+                )
+                doc_counts[current_split] -= count
+                byte_counts[current_split] -= byte_count
+                doc_counts[best_split] += count
+                byte_counts[best_split] += byte_count
+                pass_moves += 1
+        refinement_passes += 1
+        refinement_moves += pass_moves
+        if pass_moves == 0:
+            break
+    else:
+        raise RuntimeError("residual local refinement did not converge within the pass limit")
+
     db.execute(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
         "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
@@ -124,6 +168,8 @@ def assign_sqlite_components(
     return {
         "algorithm": ALGORITHM,
         "byte_balance_weight": weight,
+        "refinement_passes": refinement_passes,
+        "refinement_moves": refinement_moves,
         "component_count": component_count,
         "largest_component_documents": largest_component,
         "component_document_counts": actual_docs,

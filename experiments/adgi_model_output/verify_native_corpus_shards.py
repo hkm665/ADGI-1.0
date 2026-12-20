@@ -154,6 +154,8 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
         expected_method = "sha256(connected-component document IDs) modulo 10000"
     elif algorithm == "smallest-seed-largest-first-multidimensional-residual-v3":
         expected_method = "smallest-seed largest-first multidimensional residual allocation over indivisible connected components"
+    elif algorithm == "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement":
+        expected_method = "smallest-seed largest-first multidimensional residual allocation with deterministic local refinement over indivisible connected components"
     else:
         raise ValueError("v5 source-to-shard grouping algorithm is unsupported")
     if split.get("method") != expected_method:
@@ -425,6 +427,48 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     doc_counts[selected] += count
                     byte_counts[selected] += byte_count
 
+                refinement_passes = 0
+                refinement_moves = 0
+                if algorithm == "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement":
+                    for _ in range(16):
+                        pass_moves = 0
+                        for component_id, count, byte_count, current_split in db.execute(
+                            "SELECT component_id, document_count, byte_count, split FROM replay_component_stats "
+                            "ORDER BY component_id COLLATE BINARY"
+                        ):
+                            current_loss = residual_objective(doc_counts, byte_counts)
+                            best_loss = current_loss
+                            best_split = current_split
+                            for candidate_split in split_names:
+                                if candidate_split == current_split:
+                                    continue
+                                projected_docs = dict(doc_counts)
+                                projected_bytes = dict(byte_counts)
+                                projected_docs[current_split] -= count
+                                projected_bytes[current_split] -= byte_count
+                                projected_docs[candidate_split] += count
+                                projected_bytes[candidate_split] += byte_count
+                                candidate_loss = residual_objective(projected_docs, projected_bytes)
+                                if candidate_loss < best_loss - 1e-18:
+                                    best_loss = candidate_loss
+                                    best_split = candidate_split
+                            if best_split != current_split:
+                                db.execute(
+                                    "UPDATE replay_component_stats SET split = ? WHERE component_id = ?",
+                                    (best_split, component_id),
+                                )
+                                doc_counts[current_split] -= count
+                                byte_counts[current_split] -= byte_count
+                                doc_counts[best_split] += count
+                                byte_counts[best_split] += byte_count
+                                pass_moves += 1
+                        refinement_passes += 1
+                        refinement_moves += pass_moves
+                        if pass_moves == 0:
+                            break
+                    else:
+                        raise ValueError("v5 residual local refinement did not converge within the pass limit")
+
                 for component_id, count, byte_count, name in db.execute(
                     "SELECT component_id, document_count, byte_count, split FROM replay_component_stats ORDER BY component_id COLLATE BINARY"
                 ):
@@ -453,6 +497,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                 residual_replay = {
                     "algorithm": algorithm,
                     "byte_balance_weight": weight,
+                    **({"refinement_passes": refinement_passes, "refinement_moves": refinement_moves} if algorithm == "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement" else {}),
                     "component_count": component_count,
                     "largest_component_documents": largest_component,
                     "component_document_counts": dict(component_counts),

@@ -2,10 +2,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from experiments.adgi_model_output.benchmark_native_corpus_residual_sharding import run_benchmark
+from experiments.adgi_model_output.benchmark_native_corpus_residual_sharding import _sqlite_bytes, run_benchmark
 
 
 class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
+    def test_sqlite_sampler_finds_nested_shard_database_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            nested = Path(temp) / "residual-shards"
+            nested.mkdir()
+            database = nested / "adgi-split-test.sqlite"
+            database.write_bytes(b"x" * 1234)
+            self.assertEqual(_sqlite_bytes(Path(temp)), 1234)
+
     def test_integrated_residual_benchmark_replays_and_conserves_docs_and_bytes(self):
         with tempfile.TemporaryDirectory() as temp:
             report = run_benchmark(
@@ -15,7 +23,11 @@ class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
             )
             self.assertEqual(report["status"], "VALIDATED")
             self.assertEqual(report["strategy"], "group_aware_residual")
-            self.assertEqual(report["algorithm"], "smallest-seed-largest-first-multidimensional-residual-v3")
+            self.assertEqual(report["algorithm"], "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement")
+            self.assertGreaterEqual(report["refinement_passes"], 1)
+            self.assertGreater(report["peak_sqlite_file_bytes_sampled"], 0)
+            self.assertLess(report["document_max_abs_residual_fraction"], 0.01)
+            self.assertLess(report["byte_max_abs_residual_fraction"], 0.01)
             self.assertTrue(report["independent_replay_verified"])
             self.assertEqual(report["replayed_component_count"], report["component_count"])
             self.assertEqual(sum(report["document_actual"].values()), 600)
