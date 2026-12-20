@@ -5,6 +5,7 @@ on:
     paths:
       - 'experiments/causal_transportability/run_mmd_exp010.py'
       - 'experiments/causal_transportability/hilbert_empirical_bernstein.py'
+      - 'experiments/causal_transportability/run_hilbert_eb_pilot.py'
       - 'tests/test_hilbert_empirical_bernstein.py'
       - 'experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP010.md'
       - 'tests/test_mmd_exp010.py'
@@ -34,8 +35,15 @@ jobs:
       - name: Verify source and tests
         # Includes the isolated CT-EXP-018 candidate; formal simulation remains separately gated.
         run: |
-          python -m py_compile experiments/causal_transportability/run_mmd_exp010.py experiments/causal_transportability/hilbert_empirical_bernstein.py
+          python -m py_compile experiments/causal_transportability/run_mmd_exp010.py experiments/causal_transportability/hilbert_empirical_bernstein.py experiments/causal_transportability/run_hilbert_eb_pilot.py
           python -m unittest tests.test_mmd_exp010 tests.test_hilbert_empirical_bernstein -v
+      - name: Run paired exploratory pilot (not formal coverage validation)
+        run: python -m experiments.causal_transportability.run_hilbert_eb_pilot --replicates 30 --seed 20261220 --subsample 512 --output artifacts/causal_transportability/ct_exp018_pilot.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: causal-transportability-ct-exp018-pilot-${{ github.sha }}
+          path: artifacts/causal_transportability/ct_exp018_pilot.json
+          retention-days: 30
   formal-simulation:
     if: github.event_name == 'workflow_dispatch' && inputs.run_formal == true
     needs: focused-tests
