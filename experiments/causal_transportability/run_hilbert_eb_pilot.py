@@ -26,6 +26,19 @@ from experiments.causal_transportability.run_mmd_exp010 import (
 )
 
 
+def _draw_subsample_indices(
+    n_source: int, n_target: int, subsample: int, data_seed: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Draw ordered, no-replacement indices using a value-independent PCG64 seed."""
+    if n_source < 1 or n_target < 1 or subsample < 1:
+        raise ValueError("sample sizes and subsample must be positive")
+    rng = np.random.Generator(np.random.PCG64(int(data_seed) + 91_337))
+    ns, nt = min(subsample, n_source), min(subsample, n_target)
+    source_indices = rng.choice(n_source, size=ns, replace=False)
+    target_indices = rng.choice(n_target, size=nt, replace=False)
+    return source_indices, target_indices
+
+
 def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, *, on_record=None, progress=None) -> dict:
     if replicates < 5 or subsample < 64:
         raise ValueError("pilot requires at least five replicates and subsample >=64")
@@ -43,10 +56,10 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, 
                     progress.clear()
                     progress.update({"cell": f"{scenario}|ell={ell:g}", "replicate": replicate, "data_seed": data_seed})
                 xs, xt, treatment, observed = draw_replicate(data_seed, cfg, ell)
-                rng = np.random.default_rng(data_seed + 91_337)
-                ns, nt = min(subsample, len(xs)), min(subsample, len(xt))
-                si = rng.choice(len(xs), size=ns, replace=False)
-                ti = rng.choice(len(xt), size=nt, replace=False)
+                si, ti = _draw_subsample_indices(
+                    len(xs), len(xt), subsample, data_seed
+                )
+                ns, nt = len(si), len(ti)
                 x_s, x_t = xs[si], xt[ti]
 
                 d_hat = empirical_rbf_mmd(x_s, x_t, ell)
