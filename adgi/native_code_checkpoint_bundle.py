@@ -106,6 +106,60 @@ def _load_checkpoint(path: Path):
     return torch.load(path, map_location="cpu", weights_only=False)
 
 
+
+def _checkpoint_model_digest(state: Mapping[str, object]) -> str:
+    import torch
+
+    digest = hashlib.sha256()
+    for name, value in sorted(state.items()):
+        if not torch.is_tensor(value):
+            raise ValueError(f"checkpoint model state entry is not a tensor: {name}")
+        tensor = value.detach().cpu().contiguous().clone()
+        digest.update(name.encode("utf-8") + bytes([0]))
+        digest.update(str(tensor.dtype).encode("ascii") + bytes([0]))
+        digest.update(_canonical(list(tensor.shape)) + bytes([0]))
+        digest.update(bytes(tensor.untyped_storage()))
+    return digest.hexdigest()
+
+
+def _checkpoint_optimizer_digest(optimizer_state: Mapping[str, object], parameter_groups) -> str:
+    import torch
+
+    groups = optimizer_state.get("param_groups")
+    states = optimizer_state.get("state")
+    if not isinstance(groups, list) or not isinstance(states, Mapping) or not isinstance(parameter_groups, list):
+        raise ValueError("checkpoint optimizer state or parameter-name groups are malformed")
+    if len(groups) != len(parameter_groups):
+        raise ValueError("checkpoint optimizer parameter-group count mismatch")
+    digest = hashlib.sha256()
+    seen_ids = set()
+    for group_index, (group, names) in enumerate(zip(groups, parameter_groups)):
+        params = group.get("params") if isinstance(group, Mapping) else None
+        if not isinstance(params, list) or not isinstance(names, list) or len(params) != len(names):
+            raise ValueError("checkpoint optimizer parameter-name layout mismatch")
+        digest.update(_canonical({"group_index": group_index, "parameter_count": len(params)}))
+        for parameter_id, name in zip(params, names):
+            if parameter_id in seen_ids:
+                raise ValueError("checkpoint optimizer parameter appears in multiple groups")
+            seen_ids.add(parameter_id)
+            if not isinstance(name, str) or not name:
+                raise ValueError("checkpoint optimizer parameter name is invalid")
+            digest.update(name.encode("utf-8") + bytes([0]))
+            state = states.get(parameter_id, states.get(str(parameter_id), {}))
+            if not isinstance(state, Mapping):
+                raise ValueError("checkpoint optimizer parameter state is malformed")
+            for state_name, value in sorted(state.items()):
+                digest.update(state_name.encode("utf-8") + bytes([0]))
+                if torch.is_tensor(value):
+                    tensor = value.detach().cpu().contiguous().clone()
+                    digest.update(str(tensor.dtype).encode("ascii") + bytes([0]))
+                    digest.update(_canonical(list(tensor.shape)) + bytes([0]))
+                    digest.update(bytes(tensor.untyped_storage()))
+                else:
+                    digest.update(_canonical(value))
+                digest.update(bytes([0]))
+    return digest.hexdigest()
+
 def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None) -> dict:
     """Verify all bundle file hashes and checkpoint/manifest identity."""
     root = Path(root)
@@ -146,6 +200,37 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
         raise ValueError("checkpoint generation identity mismatch")
     if checkpoint.get("migration_manifest_sha256") != migration_digest:
         raise ValueError("checkpoint migration manifest binding mismatch")
+    expected_model_digest = migration.get("destination_model_state_sha256")
+    if expected_model_digest is not None:
+        if _checkpoint_model_digest(checkpoint.get("model_state", {})) != expected_model_digest:
+            raise ValueError("checkpoint destination model-state digest mismatch")
+    expected_optimizer_digest = migration.get("destination_optimizer_state_sha256")
+    if expected_optimizer_digest is not None:
+        parameter_groups = migration.get("optimizer_parameter_groups")
+        if _checkpoint_optimizer_digest(checkpoint.get("optimizer_state", {}), parameter_groups) != expected_optimizer_digest:
+            raise ValueError("checkpoint destination optimizer-state digest mismatch")
+    child_digest = migration.get("child_codebook_digest")
+    if child_digest is not None and checkpoint.get("codebook_sha256") != child_digest:
+        raise ValueError("checkpoint child codebook digest mismatch")
+    if child_digest is not None:
+        metadata = checkpoint.get("codebook_metadata")
+        entries = metadata.get("entries") if isinstance(metadata, Mapping) else None
+        if not isinstance(entries, list):
+            raise ValueError("checkpoint child codebook metadata is malformed")
+        codes = sorted(entry.get("code") for entry in entries if isinstance(entry, Mapping))
+        if len(codes) != len(entries):
+            raise ValueError("checkpoint child codebook entries are malformed")
+        for state_key in ("encoder.code_embedding.dictionary_codes", "objective.dictionary_codes"):
+            values = checkpoint.get("model_state", {}).get(state_key)
+            if values is None or values.detach().cpu().tolist() != codes:
+                raise ValueError(f"checkpoint model dictionary identity mismatch: {state_key}")
+        best = checkpoint.get("best_checkpoint")
+        if best is not None and (
+            not isinstance(best, Mapping)
+            or best.get("codebook_sha256") != child_digest
+            or best.get("codebook_metadata") != metadata
+        ):
+            raise ValueError("embedded best checkpoint codebook identity mismatch")
     return {
         "generation_id": generation_id,
         "checkpoint_sha256": files["checkpoint.pt"]["sha256"],
