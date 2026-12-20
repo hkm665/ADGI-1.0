@@ -2,6 +2,7 @@ import unittest
 
 from adgi.compact_symbol_codec import (
     ADGICompactSymbolCodec,
+    build_frequency_symbol_mapping,
     HEADER_SIZE,
     MAGIC,
     MODE_ONE_CHAR,
@@ -29,6 +30,42 @@ class CompactSymbolCodecTests(unittest.TestCase):
             self.codec,
             {self.bank: "A", self.river: "AB", self.and_code: "!"},
         )
+
+    def test_frequency_assignment_prefers_one_character_for_frequent_units(self):
+        mapping = build_frequency_symbol_mapping(
+            self.codec,
+            {self.bank: 100, self.river: 20, self.and_code: 5},
+        )
+        self.assertEqual(len(mapping[self.bank]), 1)
+        self.assertEqual(len(mapping[self.river]), 1)
+        self.assertEqual(len(mapping[self.and_code]), 1)
+        self.assertLess(
+            mapping[self.bank],
+            mapping[self.river],
+        )
+        self.assertEqual(
+            ADGICompactSymbolCodec(self.codec, mapping).decode(
+                ADGICompactSymbolCodec(self.codec, mapping).encode("bankriverand")
+            ),
+            "bankriverand",
+        )
+
+    def test_frequency_extension_preserves_existing_symbols(self):
+        existing = {self.bank: "Q"}
+        mapping = build_frequency_symbol_mapping(
+            self.codec,
+            {self.bank: 1, self.river: 100, self.and_code: 50},
+            existing_mapping=existing,
+        )
+        self.assertEqual(mapping[self.bank], "Q")
+        self.assertEqual(len(mapping[self.river]), 1)
+        self.assertEqual(len(mapping[self.and_code]), 1)
+
+    def test_frequency_assignment_rejects_unknown_codes_and_invalid_counts(self):
+        with self.assertRaisesRegex(ValueError, "unknown ADGI"):
+            build_frequency_symbol_mapping(self.codec, {self.bank + 99: 1})
+        with self.assertRaisesRegex(ValueError, "non-negative integers"):
+            build_frequency_symbol_mapping(self.codec, {self.bank: -1})
 
     def test_round_trip_mixed_one_and_two_character_symbols(self):
         text = "bankriverand🙂bank"
