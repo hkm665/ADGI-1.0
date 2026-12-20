@@ -4,6 +4,7 @@ import torch
 from adgi.codebook_registry import (
     create_root_release, extend_release, verify_checkpoint_binding,
     verify_release_chain, migrate_dictionary_model_rows,
+    initialize_new_dictionary_rows_from_composition,
 )
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit,
@@ -134,6 +135,61 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
             expanded.loss(hidden, target)
         expanded.set_active_dictionary_codes(new_codes)
         self.assertTrue(torch.isfinite(expanded.loss(hidden, target)["loss"]))
+
+    def test_composition_initializes_only_new_rows_from_parent_codec(self):
+        torch.manual_seed(211)
+        old_codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 2]
+        parent_codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("人工智能", old_codes[0], "word", "zh", "ai"),
+            InformationUnit("机器学习", old_codes[1], "word", "zh", "ml"),
+        ], version="v1")
+        parent = create_root_release("compose-parent", parent_codec)
+        child = extend_release(
+            parent, release_id="compose-child", version="v2",
+            additions=[
+                InformationUnit("生成式人工智能", DICTIONARY_CODE_BASE + 77, "phrase", "zh", "gen-ai"),
+            ],
+        )
+        old_e = FixedWidthCodeEmbedding(old_codes, 10)
+        old_o = FixedWidthCodeOutputHead(old_codes, 10)
+        child_codes = [entry.code for entry in child.codec.entries]
+        new_e, new_o, _ = migrate_dictionary_model_rows(old_e, old_o, child_codes)
+
+        parts = parent.codec.encode("生成式人工智能", add_bos=False, add_eos=False)
+        expected_embedding = old_e(torch.tensor(parts, dtype=torch.long)).mean(dim=0)
+        old_embedding_snapshot = old_e.dictionary_embedding.weight.detach().clone()
+        old_output_snapshot = old_o.dictionary_head.weight.detach().clone()
+        report = initialize_new_dictionary_rows_from_composition(
+            old_e, new_e, old_o, new_o, parent, child,
+        )
+        new_row = child_codes.index(DICTIONARY_CODE_BASE + 77)
+        self.assertTrue(torch.allclose(new_e.dictionary_embedding.weight[new_row], expected_embedding))
+        self.assertEqual(report["composition_lengths"][DICTIONARY_CODE_BASE + 77], len(parts))
+        self.assertEqual(report["initialized_codes"], [DICTIONARY_CODE_BASE + 77])
+        self.assertTrue(torch.equal(old_e.dictionary_embedding.weight, old_embedding_snapshot))
+        self.assertTrue(torch.equal(old_o.dictionary_head.weight, old_output_snapshot))
+        self.assertTrue(torch.equal(new_e.dictionary_embedding.weight[:2], old_embedding_snapshot))
+        self.assertTrue(torch.equal(new_o.dictionary_head.weight[:2], old_output_snapshot))
+
+    def test_composition_initialization_rejects_unrelated_release(self):
+        old_codes = [DICTIONARY_CODE_BASE + 1]
+        parent = create_root_release("parent-a", FixedWidthNaturalLanguageCodec([
+            InformationUnit("词", old_codes[0], "word", "zh"),
+        ], version="v1"))
+        child = extend_release(
+            parent, release_id="child-a", version="v2",
+            additions=[InformationUnit("新词", DICTIONARY_CODE_BASE + 2, "word", "zh")],
+        )
+        unrelated = create_root_release("other-parent", parent.codec)
+        old_e = FixedWidthCodeEmbedding(old_codes, 8)
+        old_o = FixedWidthCodeOutputHead(old_codes, 8)
+        new_e, new_o, _ = migrate_dictionary_model_rows(
+            old_e, old_o, [entry.code for entry in child.codec.entries],
+        )
+        with self.assertRaisesRegex(ValueError, "release chain"):
+            initialize_new_dictionary_rows_from_composition(
+                old_e, new_e, old_o, new_o, unrelated, child,
+            )
 
     def test_migration_refuses_deletion(self):
         old_e = FixedWidthCodeEmbedding([DICTIONARY_CODE_BASE + 1], 8)
