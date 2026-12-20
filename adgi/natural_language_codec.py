@@ -159,6 +159,53 @@ class FixedWidthNaturalLanguageCodec:
             result.append((EOS_CODE, length, length))
         return result
 
+    def iter_encode_with_offsets(self, text: str, *, add_bos: bool = True, add_eos: bool = False):
+        """Yield exact globally-optimal codes with O(max-entry-length) RAM.
+
+        Dynamic-programming choices are spooled to a temporary file, allowing
+        the reverse DP pass to retain only a bounded suffix-cost ring. The
+        source string itself remains resident; this avoids O(document-length)
+        Python DP arrays and a full encoded-code list.
+        """
+        _validate_unicode_scalars(text)
+        import tempfile
+        length = len(text)
+        max_surface = max((len(entry.surface) for entry in self.entries), default=1)
+        ring_size = max_surface + 1
+        best = [0] * ring_size
+        with tempfile.TemporaryFile(mode="w+b") as choices:
+            choices.truncate(length * 12)
+            for start in range(length - 1, -1, -1):
+                end_choice = start + 1
+                code_choice = RAW_UNICODE_BASE + ord(text[start])
+                best_count = 1 + best[end_choice % ring_size]
+                node = self._trie
+                end = start
+                limit = min(length, start + max_surface)
+                while end < limit and text[end] in node:
+                    node = node[text[end]]
+                    end += 1
+                    code = node.get(None)
+                    if code is None:
+                        continue
+                    candidate = 1 + best[end % ring_size]
+                    if candidate < best_count or (candidate == best_count and (end - start > end_choice - start or (end == end_choice and code < code_choice))):
+                        best_count, end_choice, code_choice = candidate, end, code
+                best[start % ring_size] = best_count
+                choices.seek(start * 12)
+                choices.write(struct.pack(">QI", end_choice, code_choice))
+            if add_bos:
+                yield BOS_CODE, 0, 0
+            index = 0
+            while index < length:
+                choices.seek(index * 12)
+                end, code = struct.unpack(">QI", choices.read(12))
+                if end <= index or end > length:
+                    raise RuntimeError("spooled codec segmentation contains an invalid span")
+                yield code, index, end
+                index = end
+            if add_eos:
+                yield EOS_CODE, length, length
     def encode(self, text: str, *, add_bos: bool = True, add_eos: bool = False) -> list[int]:
         return [code for code, _, _ in self.encode_with_offsets(text, add_bos=add_bos, add_eos=add_eos)]
 
