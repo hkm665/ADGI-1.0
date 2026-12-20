@@ -98,3 +98,20 @@ GitHub Actions Run #23 (`50611685318`, commit `af6067edf20deff468ec047239bbe0ad8
 Artifact `17360531082` was downloaded after the run. The downloaded ZIP SHA-256 was `1d4496ea29cd847004e592749b5091d11b313fbd56cd7ef7df719e1e5447d167`, matching GitHub's artifact digest. The archive contained exactly `rows.jsonl`, `summary.json`, and `validation.json`. An independent post-download script checked all 30 rows, six cells, deterministic data seeds, all four coverage booleans reconstructed from interval endpoints and analytic truths, and candidate target interval endpoint formulas; it found zero discrepancies. The in-artifact validator reported `VALIDATED_COMPLETE_AND_RECOMPUTED`, with 30 unique keys and no formal coverage decision.
 
 This completes post-download review for the engineering smoke artifact only. It does not test the formal 30,000-row run, does not independently rederive the Gaussian analytic truths from the DGP parameters, and does not resolve failure-row persistence. Earlier runs #17 and #19 failed because the validator test fixtures had not yet been extended with the newly required endpoint/seed fields; those failures were inspected and the fixtures corrected. Run #23 is the first passing CI run after those corrections.
+
+
+## 9. Failure-safe replicate checkpointing (implementation under CI verification)
+
+The pilot now exposes a per-replicate callback and a mutable progress marker. The dedicated runner appends each completed replicate record to `partial_rows.jsonl` before proceeding. The progress marker identifies the active cell, replicate index, deterministic data seed, and whether an exception occurred during replicate execution or later runner summarization.
+
+If any exception escapes the pilot or runner:
+- execution stops immediately; no retry, resume, replacement seed, or later replicate is attempted;
+- the runner writes `failures.json` with the exact active cell/replicate/seed, exception class and message, requested settings, and partial-row count;
+- it writes a summary with status `FAILED_INCOMPLETE_NO_COVERAGE_DECISION`, empty results, and a null coverage gate;
+- the normal `rows.jsonl` final-result file is not written, and the process exits nonzero;
+- a separate failure-artifact validator checks consistency between the failure manifest, partial JSONL, and failed summary, and rejects any published coverage decision;
+- both smoke and formal workflow jobs upload their artifact directory under `if: always()`. A formal failed-run validator still exits nonzero after producing its diagnostic validation JSON.
+
+The checkpoint contains only fully completed replicate records; the failing replicate is identified separately and is never represented as a successful row. Partial records are diagnostic evidence only and cannot be passed as a complete coverage artifact. The smoke workflow remains the only automatically triggered execution; the formal job still requires an explicit `workflow_dispatch` with `run_formal=true`.
+
+A deterministic injected-failure contract test checks preservation of a completed replicate, exact failure position/seed, nonzero runner exit, and absence of a coverage decision. CI verification of the latest test commit is pending; this section describes the implemented contract, not yet a passing CI result.
