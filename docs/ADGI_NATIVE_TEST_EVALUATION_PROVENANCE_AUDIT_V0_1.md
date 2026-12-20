@@ -240,3 +240,16 @@ The streaming trainer now copies the exact input `manifest.json` bytes into `tes
 The regression fixtures now carry a real preserved manifest; a negative test mutates its bytes without updating the recorded digest and confirms rejection. Another negative test checks that matching forged report/evidence shard hashes cannot override the digest embedded in the preserved manifest.
 
 This binds the report to the exact manifest bytes and to the preserved test-shard bytes. It still does not cryptographically attest who created or published the original manifest/corpus, nor does it retain the train and validation shard contents in the evaluation bundle.
+
+## Original corpus byte identity and split-source binding (2026-12-20)
+
+The corpus shard preparer now emits manifest schema `adgi-native-corpus-shards-v4`. In addition to the three shard hashes and split configuration, it records:
+
+- `source_corpus_sha256`: SHA-256 of the original JSONL file bytes.
+- `source_corpus_bytes`: original source file byte length.
+
+Preparation computes the source digest before the first parsing pass, rechecks it between the identity/split pass and the shard-emission pass, and checks both source file identity/size and digest again after shard emission. If the source changes during preparation, publication aborts before updating `CURRENT`. The loader accepts legacy v1-v3 manifests for compatibility, but strictly validates the source digest and byte length for v4. The report verifier also validates these v4 fields in the preserved source manifest.
+
+Regression coverage checks exact source-byte digest/length propagation, rejects a source mutation after the second pass before publication, and rejects malformed v4 source identity metadata.
+
+This adds a stable identity for the exact source file bytes and a mutation guard across the two-pass preparation process. It does **not** retain the original corpus bytes in the evaluation bundle, independently recompute all train/validation/test membership from that corpus, or attest the publisher/origin of the source file. The source hash is an identity commitment, not proof of corpus authenticity. A concurrent writer that changes and restores the source between observations is also outside the guarantee; production preparation should use an immutable input snapshot or filesystem-level read-only source when stronger snapshot semantics are required.
