@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -125,7 +126,15 @@ class NativeCodeTrainingTests(unittest.TestCase):
             )
             self.assertTrue((Path(temp) / "best.pt").is_file())
             self.assertTrue((Path(temp) / "last.pt").is_file())
-            self.assertTrue((Path(temp) / "training_report.json").is_file())
+            report_path = Path(temp) / "training_report.json"
+            self.assertTrue(report_path.is_file())
+            artifacts = report["artifact_manifest"]
+            for key, filename in (("last_checkpoint", "last.pt"), ("best_checkpoint", "best.pt")):
+                artifact_path = Path(temp) / filename
+                self.assertEqual(artifacts[key]["file"], filename)
+                self.assertEqual(artifacts[key]["sha256"], hashlib.sha256(artifact_path.read_bytes()).hexdigest())
+            self.assertEqual(artifacts["last_checkpoint"]["epoch"], len(report["history"]))
+            self.assertEqual(artifacts["best_checkpoint"]["epoch"], report["best_epoch"])
             self.assertGreater(report["test"]["active_codes"], 0)
             self.assertEqual(report["codebook_sha256"], self.codec.codebook_sha256)
             self.assertEqual(report["model_config"]["d_model"], 8)
