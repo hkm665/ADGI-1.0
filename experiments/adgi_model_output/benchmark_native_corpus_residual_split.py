@@ -24,7 +24,7 @@ def _component_digest(index: int, document_count: int) -> str:
 def _fixtures():
     balanced = [10] * 1000
     long_tail = [1200, 600, 300, 150, 75, 40, 20, 10] + [1] * 597
-    giant = [5000] + [2] * 2475
+    giant = [5000] + [2] * 47_500
     return {"balanced": balanced, "long_tail": long_tail, "giant_5pct": giant}
 
 
