@@ -20,8 +20,11 @@ from experiments.causal_transportability.run_hilbert_eb_pilot import (
 )
 from experiments.causal_transportability.run_mmd_exp010 import (
     ALPHA_MMD,
+    BETA,
     SCENARIOS,
+    covariance,
     draw_replicate,
+    gaussian_rbf_mmd,
 )
 
 
@@ -59,6 +62,10 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
         )
         if not all(value >= 0.0 and value < float("inf") for value in values):
             raise ArithmeticError("finite-parent integration returned a non-finite bound")
+        inner = result["inner"]
+        truth = gaussian_rbf_mmd(
+            covariance("source"), covariance(config["target_cov"]), ell
+        )
         records.append(
             {
                 "scenario": scenario,
@@ -71,10 +78,19 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                 "peak_process_rss_mib": peak_rss_mib,
                 "gram_storage_bytes": result["gram_storage_bytes"],
                 "gram_storage_mib": result["gram_storage_mib"],
+                "weighted_empirical_mmd": inner["weighted_empirical_mmd"],
+                "source_inner_martingale_radius": inner["source"]["martingale_radius"],
+                "target_inner_martingale_radius": inner["target"]["martingale_radius"],
+                "source_inner_drift_envelope": inner["source"]["drift_envelope"],
+                "target_inner_drift_envelope": inner["target"]["drift_envelope"],
                 "finite_parent_mmd_upper": result["finite_parent_mmd_upper"],
                 "source_outer_parent_radius": result["source_outer_parent_radius"],
                 "target_outer_parent_radius": result["target_outer_parent_radius"],
+                "population_mmd_truth": truth,
                 "population_mmd_upper": result["population_mmd_upper"],
+                "population_mmd_upper_capped": result["population_mmd_upper_capped"],
+                "population_mmd_upper_gap": result["population_mmd_upper"] - truth,
+                "target_ate_one_sided_expansion_capped": BETA * result["population_mmd_upper_capped"],
             }
         )
     return {
