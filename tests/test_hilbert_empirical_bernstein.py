@@ -1,0 +1,87 @@
+import unittest
+
+import numpy as np
+
+from experiments.causal_transportability.hilbert_empirical_bernstein import (
+    hilbert_empirical_bernstein_from_gram,
+    hilbert_empirical_bernstein_mmd,
+    weighted_rkhs_distance_from_grams,
+)
+
+
+def gram_from_features(x, y=None):
+    y = x if y is None else y
+    return np.asarray(x) @ np.asarray(y).T
+
+
+class TestHilbertEmpiricalBernstein(unittest.TestCase):
+    def test_gram_residuals_match_explicit_finite_dimensional_features(self):
+        x = np.array([[1., 0.], [0., 1.], [0.6, 0.8], [-0.5, 0.5]])
+        result = hilbert_empirical_bernstein_from_gram(gram_from_features(x), 0.025)
+        weights = result["weights"]
+        explicit_residuals = []
+        running = np.zeros(2)
+        for i, vector in enumerate(x):
+            if i:
+                running = np.average(x[:i], axis=0, weights=result["lambdas"][:i])
+            explicit_residuals.append(float(np.sum((vector - running) ** 2)))
+        self.assertTrue(np.allclose(result["residual_sq"], explicit_residuals, atol=1e-12))
+        self.assertAlmostEqual(weights.sum(), 1.0, places=12)
+        explicit_mean = weights @ x
+        self.assertAlmostEqual(result["weighted_mean_norm_sq"], float(explicit_mean @ explicit_mean), places=12)
+
+    def test_predictable_weights_are_bounded_and_reproducible(self):
+        x = np.random.default_rng(7).normal(size=(30, 5))
+        gram = gram_from_features(x)
+        a = hilbert_empirical_bernstein_from_gram(gram, 0.01)
+        b = hilbert_empirical_bernstein_from_gram(gram, 0.01)
+        self.assertTrue(np.array_equal(a["lambdas"], b["lambdas"]))
+        self.assertTrue(np.all(a["lambdas"] > 0))
+        self.assertTrue(np.all(a["lambdas"] <= 0.8))
+        self.assertGreater(a["radius"], 0)
+
+    def test_zero_variance_and_single_observation_are_finite(self):
+        gram = np.ones((1, 1))
+        result = hilbert_empirical_bernstein_from_gram(gram, 0.025)
+        self.assertTrue(np.isfinite(result["radius"]))
+        self.assertTrue(np.all(np.isfinite(result["weights"])))
+        identical = hilbert_empirical_bernstein_from_gram(np.ones((8, 8)), 0.025)
+        self.assertTrue(np.isfinite(identical["radius"]))
+
+    def test_weighted_rkhs_distance_matches_explicit_features(self):
+        x = np.array([[1., 0.], [0., 1.], [0.5, 0.5]])
+        y = np.array([[0.2, 0.8], [-1., 0.]])
+        wx = np.array([0.2, 0.3, 0.5])
+        wy = np.array([0.7, 0.3])
+        d = weighted_rkhs_distance_from_grams(
+            gram_from_features(x), gram_from_features(y),
+            gram_from_features(x, y), wx, wy
+        )
+        expected = np.linalg.norm(wx @ x - wy @ y)
+        self.assertAlmostEqual(d, expected, places=12)
+
+    def test_two_domain_alpha_allocation_and_upper_bound(self):
+        rng = np.random.default_rng(9)
+        x = rng.normal(size=(12, 3))
+        y = rng.normal(loc=0.2, size=(10, 3))
+        result = hilbert_empirical_bernstein_mmd(
+            gram_from_features(x), gram_from_features(y), gram_from_features(x, y), 0.025
+        )
+        self.assertAlmostEqual(result["alpha_source"] + result["alpha_target"], 0.025)
+        self.assertAlmostEqual(
+            result["mmd_upper"],
+            result["weighted_empirical_mmd"] + result["source_radius"] + result["target_radius"]
+        )
+        self.assertGreaterEqual(result["mmd_upper"], result["weighted_empirical_mmd"])
+
+    def test_invalid_inputs_fail_closed(self):
+        with self.assertRaises(ValueError):
+            hilbert_empirical_bernstein_from_gram(np.ones((2, 2)), 1.0)
+        with self.assertRaises(ValueError):
+            hilbert_empirical_bernstein_from_gram(np.ones((2, 3)), 0.05)
+        with self.assertRaises(ValueError):
+            hilbert_empirical_bernstein_from_gram(np.eye(2), 0.05, c1=0.9)
+
+
+if __name__ == "__main__":
+    unittest.main()
