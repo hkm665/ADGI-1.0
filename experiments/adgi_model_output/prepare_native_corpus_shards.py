@@ -113,6 +113,8 @@ def prepare_shards(
     identity_file = tempfile.TemporaryFile(mode="w+b")
     temp_paths = {}
     pointer_tmp = None
+    generation_dir = None
+    published = False
     counts = {name: 0 for name in ("train", "validation", "test")}
     digesters = {name: hashlib.sha256() for name in counts}
     try:
@@ -224,6 +226,7 @@ def prepare_shards(
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(pointer_tmp, output / "CURRENT")
+        published = True
         try:
             directory_fd = os.open(output, os.O_RDONLY)
             try:
@@ -251,6 +254,9 @@ def prepare_shards(
         db_path.unlink(missing_ok=True)
         if staging_dir.exists():
             shutil.rmtree(staging_dir, ignore_errors=True)
+        # A generation that never became CURRENT is unreachable by readers.
+        if generation_dir is not None and not published and generation_dir.exists():
+            shutil.rmtree(generation_dir, ignore_errors=True)
         if pointer_tmp is not None:
             pointer_tmp.unlink(missing_ok=True)
 
