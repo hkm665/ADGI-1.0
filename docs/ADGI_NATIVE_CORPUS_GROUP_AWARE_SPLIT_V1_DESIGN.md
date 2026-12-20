@@ -250,4 +250,16 @@ Both sizes are deterministic synthetic corpora, not representative real-world co
 
 Added `test_group_aware_digest_collisions_do_not_merge_distinct_content` to force 120 equal-length, distinct normalized document bodies to share one synthetic digest value during preparation. The expected contract is that digest and byte length only select candidate rows; bounded byte-for-byte comparison must prevent false grouping. The test then invokes the independent source-to-shard verifier against the original source bytes and checks that all 120 components remain distinct.
 
-The first CI attempt exposed a fixture bug: the generated JSONL used a literal backslash-n instead of a line terminator. The fixture was corrected; the corrected commit's Push and PR CI runs are pending at the time of this documentation update. Do not treat this regression test as CI-verified until those runs complete.
+The first CI attempt exposed a fixture bug: the generated JSONL used a literal backslash-n instead of a line terminator. The fixture was corrected in commit `745ead8f6006d8c4d749a0c0bbd4f88e9b70b376`. PR run `50618473738` passed the disk-backed shard preparation suite and group-aware v5 preparation/independent replay suite, including this collision regression. The complete workflow was still running when this documentation update was made.
+
+
+### 14. Independent replay component-membership query optimization (2026-12-20)
+
+The 50k profile showed that preparation took 16.0 s but independent replay took 145.0 s. Code inspection identified a concrete avoidable cost in the independent verifier: it enumerated each component by issuing `WHERE parent_id = ? OR document_id = ?` membership queries without an index on `parent_id`. With mostly singleton components, this could repeatedly scan the entire nodes table.
+
+Commit `4df5a5f996eb43badade7c5bc311e9ce2e314387` changes the verifier to:
+- add a composite `(parent_id, document_id COLLATE BINARY)` index;
+- rely on the post-compression disjoint-set invariant that every root is self-parented, so `parent_id = root` includes the root and all members without the OR predicate;
+- use SQLite BINARY ordering for component roots and members, preserving UTF-8 byte-order semantics while allowing the index to satisfy ordered membership scans.
+
+This is an optimization of the independent verifier only; it does not change grouping edges, component digest encoding, split assignment, or shard bytes. The commit's Push and PR CI runs are pending. The 50k benchmark must be rerun on this revision before claiming an improvement; the previous 145 s measurement remains the only measured result so far.
