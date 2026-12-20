@@ -67,17 +67,18 @@ def prepare_shards(
     temp_paths = {}
     counts = {name: 0 for name in ("train", "validation", "test")}
     digesters = {name: hashlib.sha256() for name in counts}
-    seen_ids = set()
     try:
         with sqlite3.connect(db_path) as db:
             db.execute("CREATE TABLE content_groups (normalized TEXT PRIMARY KEY, split TEXT NOT NULL)")
+            db.execute("CREATE TABLE document_ids (document_id TEXT PRIMARY KEY)")
             # First pass: retain only unique normalized content identities on disk.
             unique_count = 0
             for row, normalized in _records(source):
                 doc_id = row["document_id"]
-                if doc_id in seen_ids:
-                    raise ValueError(f"duplicate document_id: {doc_id}")
-                seen_ids.add(doc_id)
+                try:
+                    db.execute("INSERT INTO document_ids(document_id) VALUES (?)", (doc_id,))
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError(f"duplicate document_id: {doc_id}") from exc
                 split = _split_for(normalized, train_fraction, validation_fraction)
                 cursor = db.execute(
                     "INSERT OR IGNORE INTO content_groups(normalized, split) VALUES (?, ?)",
