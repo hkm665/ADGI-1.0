@@ -6,7 +6,10 @@ from pathlib import Path
 
 from experiments.causal_transportability.aggregate_mmd_exp010_scaling import aggregate
 from experiments.causal_transportability.run_mmd_exp010_scaling import scaling_caps
-from experiments.causal_transportability.run_mmd_exp010 import SCENARIOS
+from experiments.causal_transportability.run_mmd_exp010 import (
+    ALPHA_MMD, BETA, SCENARIOS, covariance, gaussian_ate,
+    gaussian_rbf_mmd, mmd_upper_bound,
+)
 
 
 def make_fixture(root: Path):
@@ -24,11 +27,16 @@ def make_fixture(root: Path):
                             "batch_index": batch, "cap_index": cap_index,
                             "n_source": cfg["n_source"], "n_target": cfg["n_target"],
                             "mmd_n_source": ns, "mmd_n_target": nt,
-                            "source_ate_truth": 0.1, "target_ate_truth": 0.1,
+                            "source_ate_truth": gaussian_ate(covariance("source"), ell),
+                            "target_ate_truth": gaussian_ate(covariance(cfg["target_cov"]), ell),
                             "source_ate_estimate": 0.1, "source_ate_low": 0.0,
                             "source_ate_high": 0.2, "source_ate_radius": 0.1,
-                            "population_mmd": 0.04, "empirical_mmd": 0.05, "mmd_upper": 0.1,
-                            "target_ate_low": -0.05, "target_ate_high": 0.25, "target_ate_width": 0.3,
+                            "population_mmd": gaussian_rbf_mmd(covariance("source"), covariance(cfg["target_cov"]), ell),
+                            "empirical_mmd": 0.01,
+                            "mmd_upper": mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
+                            "target_ate_low": -BETA * mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
+                            "target_ate_high": 0.2 + BETA * mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
+                            "target_ate_width": 0.2 + 2 * BETA * mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
                             "target_interval_covers": True, "source_interval_covers": True,
                             "mmd_bound_covers": True,
                         })
@@ -92,6 +100,39 @@ class TestScalingAggregator(unittest.TestCase):
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "scenario sample-size mismatch"):
+                aggregate(root)
+
+
+    def test_mmd_upper_formula_tamper_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            p = root / "batch-0" / "rows.jsonl"
+            rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+            rows[0]["mmd_upper"] += 0.01
+            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            p.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "MMD upper bound formula mismatch"):
+                aggregate(root)
+
+    def test_analytic_truth_tamper_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            p = root / "batch-0" / "rows.jsonl"
+            rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+            rows[0]["target_ate_truth"] += 0.01
+            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            p.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "analytic DGP oracle"):
                 aggregate(root)
 
     def test_digest_mismatch_is_rejected(self):
