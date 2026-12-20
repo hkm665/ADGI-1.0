@@ -6,6 +6,7 @@ on:
       - "adgi/native_code_*.py"
       - "adgi/compact_symbol_codec.py"
       - "adgi/natural_language_codec.py"
+      - "adgi/streaming_jsonl.py"
       - "adgi/natural_language_model_interface.py"
       - "adgi/induced_language_grounding.py"
       - "experiments/adgi_model_output/**"
