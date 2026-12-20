@@ -9,7 +9,12 @@ from typing import Any, Mapping
 
 import torch
 
-from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA
+from experiments.adgi_model_output.native_code_evaluation_contract import (
+    EVALUATOR_VERSION,
+    EVIDENCE_SCHEMA,
+    evaluation_source_identity,
+    trainer_source_for_report_schema,
+)
 
 
 def verify_training_report(report_path: str | Path) -> dict[str, Any]:
@@ -216,6 +221,11 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         raise ValueError("test evaluation evidence status or split is invalid")
     if evidence.get("evaluator_version") != EVALUATOR_VERSION:
         raise ValueError("test evaluation evaluator version is unsupported")
+    expected_source = evaluation_source_identity(
+        trainer_source_for_report_schema(report.get("schema"))
+    )
+    if evidence.get("evaluator_source") != expected_source:
+        raise ValueError("test evaluation evaluator source identity mismatch")
     runtime = evidence.get("runtime")
     if not isinstance(runtime, Mapping):
         raise ValueError("test evaluation runtime identity must be an object")
