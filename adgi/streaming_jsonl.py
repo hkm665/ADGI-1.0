@@ -20,6 +20,21 @@ class _CharReader:
         self.chunk_size = chunk_size
         self.buffer = ""
         self.position = 0
+        self.capture = None
+        self._capture_chars = []
+
+    def start_capture(self, sink):
+        self.flush_capture()
+        self.capture = sink
+
+    def stop_capture(self):
+        self.flush_capture()
+        self.capture = None
+
+    def flush_capture(self):
+        if self.capture is not None and self._capture_chars:
+            self.capture.write("".join(self._capture_chars).encode("utf-8"))
+            self._capture_chars.clear()
 
     def get(self):
         if self.position >= len(self.buffer):
@@ -29,6 +44,10 @@ class _CharReader:
                 return None
         value = self.buffer[self.position]
         self.position += 1
+        if self.capture is not None:
+            self._capture_chars.append(value)
+            if len(self._capture_chars) >= self.chunk_size:
+                self.flush_capture()
         return value
 
     def peek(self):
@@ -157,8 +176,13 @@ def _skip_value(reader):
         raise ValueError("invalid JSON primitive")
 
 
-def iter_document_text_spools(path, *, chunk_size: int = 65536):
-    """Yield (document_id, seekable UTF-32LE spool, scalar_count) per JSONL row.
+def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: bool = False):
+    """Yield document text spools, optionally with a raw-record spool.
+
+    Default output remains (document_id, text_spool, scalar_count). With
+    include_raw=True output is (document_id, text_spool, scalar_count, raw_spool).
+    The raw spool contains the exact UTF-8 bytes for the JSON object and its
+    line terminator, excluding whitespace before the opening brace.
 
     The top-level row must be an object containing string fields document_id
     and text. Other JSON fields are validated and skipped. Text field order is
@@ -172,8 +196,13 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536):
             if reader.peek() is None:
                 return
             line_number += 1
+            raw_spool = tempfile.TemporaryFile(mode="w+b") if include_raw else None
             if reader.get() != "{":
+                if raw_spool is not None:
+                    raw_spool.close()
                 raise ValueError(f"line {line_number} must contain a JSON object")
+            if raw_spool is not None:
+                reader.start_capture(raw_spool)
             document_id = None
             text_spool = tempfile.TemporaryFile(mode="w+b")
             text_count = None
@@ -231,14 +260,26 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536):
                     reader.get()
                 elif reader.peek() is not None:
                     raise ValueError("expected newline after JSONL object")
+                reader.stop_capture()
+                if raw_spool is not None:
+                    raw_spool.flush()
+                    raw_spool.seek(0)
                 text_spool.flush()
                 text_spool.seek(0)
-                yield document_id, text_spool, text_count
+                if include_raw:
+                    yield document_id, text_spool, text_count, raw_spool
+                else:
+                    yield document_id, text_spool, text_count
             except Exception as exc:
+                reader.stop_capture()
                 text_spool.close()
+                if raw_spool is not None:
+                    raw_spool.close()
                 raise ValueError(f"invalid JSONL record at line {line_number}: {exc}") from exc
             finally:
                 # The consumer closes the spool after processing; close it if
                 # iteration resumes without an explicit close.
                 if not text_spool.closed:
                     text_spool.close()
+                if raw_spool is not None and not raw_spool.closed:
+                    raw_spool.close()
