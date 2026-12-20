@@ -61,11 +61,16 @@ def assign_components_residual_aware(
     assignments = {}
     ordered = sorted(normalized, key=lambda row: (-row[1], row[0].encode("utf-8")))
     seed_order = sorted(SPLITS, key=lambda name: (-fractions[name], name))
-    for index, (component_id, count) in enumerate(ordered):
-        empty = [name for name in seed_order if actual[name] == 0]
-        if empty:
-            chosen = empty[0]
-        else:
+    # Seed with the three smallest components, not the largest: reserving a
+    # giant component for validation/test can create avoidable severe skew.
+    seed_components = sorted(normalized, key=lambda row: (row[1], row[0].encode("utf-8")))[:3]
+    for (component_id, count), split in zip(seed_components, seed_order):
+        assignments[component_id] = split
+        actual[split] += count
+    seeded_ids = {component_id for component_id, _ in seed_components}
+    for component_id, count in ordered:
+        if component_id in seeded_ids:
+            continue
             def projected_loss(candidate: str) -> tuple[float, float, str]:
                 loss = 0.0
                 for name in SPLITS:
