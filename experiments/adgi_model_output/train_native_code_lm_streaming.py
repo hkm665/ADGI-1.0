@@ -67,7 +67,7 @@ def _resolve_shard_dir(shard_dir):
         raise ValueError("invalid corpus CURRENT generation pointer")
     generation = root / "generations" / generation_id
     if generation.is_symlink() or not generation.is_dir():
-        raise FileNotFoundError(f"CURRENT points to missing or unsafe corpus generation: {generation_id}")
+        raise FileNotFoundError(f"CURRENT points to missing corpus generation or unsafe path: {generation_id}")
     return generation
 
 
