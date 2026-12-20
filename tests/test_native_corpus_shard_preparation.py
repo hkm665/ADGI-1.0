@@ -437,5 +437,31 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                 prepare_shards(source, root / "out")
 
 
+    def test_gc_retention_order_is_not_changed_by_reading_an_old_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            output = root / "out"
+            rows = [{"document_id": f"old-{i}", "text": f"old retention text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            old = prepare_shards(source, output)
+            old_dir = output / "generations" / old["generation_id"]
+
+            # A reader touching an old generation changes its directory mtime.
+            with pin_current_generation(output):
+                pass
+            future_ns = time.time_ns() + 120_000_000_000
+            os.utime(old_dir, ns=(future_ns, future_ns))
+
+            rows = [{"document_id": f"new-{i}", "text": f"new retention text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            new = prepare_shards(source, output)
+
+            result = collect_old_generations(output, keep_last=1)
+            self.assertIn(new["generation_id"], result["retained"])
+            self.assertIn(old["generation_id"], result["removed"])
+            self.assertFalse(old_dir.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
