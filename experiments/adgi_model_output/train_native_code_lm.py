@@ -480,6 +480,8 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     if not isinstance(saved_training_config, Mapping):
         raise ValueError("checkpoint training_config must be a mapping")
     saved_immutable = {key: value for key, value in saved_training_config.items() if key != "epochs"}
+    # Pre-registry checkpoints did not carry this optional configuration key.
+    saved_immutable.setdefault("codebook_release_binding", None)
     requested_immutable = {key: value for key, value in training_config.items() if key != "epochs"}
     if saved_immutable != requested_immutable:
         raise ValueError("checkpoint training configuration does not match (only total epochs may be extended)")
