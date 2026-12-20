@@ -9,7 +9,7 @@ from collections.abc import Iterable, Mapping
 import math
 
 SPLITS = ("train", "validation", "test")
-ALGORITHM = "largest-first-normalized-residual-v1"
+ALGORITHM = "smallest-seed-largest-first-normalized-residual-v2"
 
 
 def assign_components_residual_aware(
@@ -20,13 +20,13 @@ def assign_components_residual_aware(
 ) -> dict:
     """Assign components by projected normalized squared count residual.
 
-    Each component has a unique non-empty component_id and positive integer
-    document_count. Components are processed largest-first with a stable ID
-    tie-break. Empty splits are seeded first when at least three components
-    exist. The remaining component is placed where the projected sum of
-    squared relative deviations from target document counts is smallest.
+    Components are sorted largest-first with a stable UTF-8 ID tie-break.
+    The three smallest components seed the partitions, in descending target
+    fraction order, to avoid reserving giant components for small splits.
+    Every remaining component is assigned to minimize the projected sum of
+    squared relative deviations from target document counts.
 
-    This planner balances document counts only, not bytes or semantic strata.
+    This deterministic greedy planner balances document counts only.
     """
     if not (math.isfinite(train_fraction) and math.isfinite(validation_fraction)
             and 0 < train_fraction < 1 and 0 < validation_fraction < 1
@@ -61,25 +61,25 @@ def assign_components_residual_aware(
     assignments = {}
     ordered = sorted(normalized, key=lambda row: (-row[1], row[0].encode("utf-8")))
     seed_order = sorted(SPLITS, key=lambda name: (-fractions[name], name))
-    # Seed with the three smallest components, not the largest: reserving a
-    # giant component for validation/test can create avoidable severe skew.
     seed_components = sorted(normalized, key=lambda row: (row[1], row[0].encode("utf-8")))[:3]
     for (component_id, count), split in zip(seed_components, seed_order):
         assignments[component_id] = split
         actual[split] += count
     seeded_ids = {component_id for component_id, _ in seed_components}
+
+    def projected_loss(candidate: str, count: int) -> tuple[float, float, str]:
+        loss = 0.0
+        for name in SPLITS:
+            projected = actual[name] + (count if name == candidate else 0)
+            relative_error = (projected - targets[name]) / targets[name]
+            loss += relative_error * relative_error
+        deficit = targets[candidate] - actual[candidate]
+        return loss, -deficit, candidate
+
     for component_id, count in ordered:
         if component_id in seeded_ids:
             continue
-            def projected_loss(candidate: str) -> tuple[float, float, str]:
-                loss = 0.0
-                for name in SPLITS:
-                    projected = actual[name] + (count if name == candidate else 0)
-                    relative_error = (projected - targets[name]) / targets[name]
-                    loss += relative_error * relative_error
-                deficit = targets[candidate] - actual[candidate]
-                return loss, -deficit, candidate
-            chosen = min(SPLITS, key=projected_loss)
+        chosen = min(SPLITS, key=lambda candidate: projected_loss(candidate, count))
         assignments[component_id] = chosen
         actual[chosen] += count
 
