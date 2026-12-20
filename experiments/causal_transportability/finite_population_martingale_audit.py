@@ -16,6 +16,7 @@ import numpy as np
 from experiments.causal_transportability.hilbert_empirical_bernstein import (
     hilbert_empirical_bernstein_from_gram,
     rbf_gram,
+    weighted_rkhs_distance_from_grams,
 )
 
 
@@ -364,6 +365,89 @@ def finite_population_martingale_population_mmd(
         "inner": inner,
         "source_outer_parent_eb": source_outer_parts["parent_eb"],
         "target_outer_parent_eb": target_outer_parts["parent_eb"],
+    }
+
+
+def full_parent_hilbert_eb_population_mmd_from_grams(
+    source_parent_gram: np.ndarray,
+    target_parent_gram: np.ndarray,
+    cross_parent_gram: np.ndarray,
+    alpha_mmd: float,
+    *,
+    bound: float = 1.0,
+    smoothness: float = 1.0,
+    c1: float = 0.5,
+    c2: float = 0.25,
+) -> dict:
+    """Bound population MMD directly from the complete iid parent samples.
+
+    This path does not subsample. It computes the unweighted full-parent
+    empirical MMD exactly, then bounds each parent mean's distance to its
+    population mean using Hilbert empirical-Bernstein plus the exact observed
+    shift between the EB-weighted mean and the unweighted parent mean.
+    """
+    try:
+        alpha_mmd = float(alpha_mmd)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("alpha_mmd must be a numeric scalar") from None
+    if not math.isfinite(alpha_mmd) or not 0.0 < alpha_mmd < 1.0:
+        raise ValueError("alpha_mmd must be finite and lie strictly between zero and one")
+    source_gram = np.asarray(source_parent_gram, dtype=float)
+    target_gram = np.asarray(target_parent_gram, dtype=float)
+    if source_gram.ndim != 2 or source_gram.shape[0] != source_gram.shape[1] or source_gram.shape[0] < 1:
+        raise ValueError("source parent Gram must be a nonempty square matrix")
+    if target_gram.ndim != 2 or target_gram.shape[0] != target_gram.shape[1] or target_gram.shape[0] < 1:
+        raise ValueError("target parent Gram must be a nonempty square matrix")
+    cross_gram = np.asarray(cross_parent_gram, dtype=float)
+    if cross_gram.shape != (source_gram.shape[0], target_gram.shape[0]):
+        raise ValueError("cross parent Gram dimensions do not match source and target parents")
+    if not np.all(np.isfinite(cross_gram)):
+        raise ValueError("cross parent Gram must contain only finite values")
+
+    alpha_domain = alpha_mmd / 2.0
+    source = hilbert_empirical_bernstein_from_gram(
+        source_gram, alpha_domain, bound=bound, smoothness=smoothness, c1=c1, c2=c2
+    )
+    target = hilbert_empirical_bernstein_from_gram(
+        target_gram, alpha_domain, bound=bound, smoothness=smoothness, c1=c1, c2=c2
+    )
+    source_uniform = np.full(source_gram.shape[0], 1.0 / source_gram.shape[0])
+    target_uniform = np.full(target_gram.shape[0], 1.0 / target_gram.shape[0])
+    source_shift_coeff = source["weights"] - source_uniform
+    target_shift_coeff = target["weights"] - target_uniform
+    source_shift_sq = float(source_shift_coeff @ source_gram @ source_shift_coeff)
+    target_shift_sq = float(target_shift_coeff @ target_gram @ target_shift_coeff)
+    if source_shift_sq < -1e-8 or target_shift_sq < -1e-8:
+        raise ArithmeticError("materially negative full-parent EB center-shift square")
+    source_shift = math.sqrt(max(0.0, source_shift_sq))
+    target_shift = math.sqrt(max(0.0, target_shift_sq))
+    source_radius = float(source["radius"] + source_shift)
+    target_radius = float(target["radius"] + target_shift)
+    empirical_mmd = weighted_rkhs_distance_from_grams(
+        source_gram,
+        target_gram,
+        cross_gram,
+        source_uniform,
+        target_uniform,
+    )
+    upper = empirical_mmd + source_radius + target_radius
+    return {
+        "population_mmd_upper": float(upper),
+        "full_parent_empirical_mmd": float(empirical_mmd),
+        "source_outer_radius": source_radius,
+        "target_outer_radius": target_radius,
+        "source_hilbert_eb_radius": float(source["radius"]),
+        "target_hilbert_eb_radius": float(target["radius"]),
+        "source_exact_weighted_center_shift": float(source_shift),
+        "target_exact_weighted_center_shift": float(target_shift),
+        "alpha_mmd": alpha_mmd,
+        "alpha_source": alpha_domain,
+        "alpha_target": alpha_domain,
+        "method": "FULL_PARENT_UNWEIGHTED_MMD_PLUS_HILBERT_EB_EXACT_CENTER_SHIFT",
+        "outer_parent_assumption": "IID_WITHIN_DOMAIN_AND_FEATURE_NORM_AT_MOST_BOUND",
+        "cross_domain_independence_required": False,
+        "source": source,
+        "target": target,
     }
 
 
