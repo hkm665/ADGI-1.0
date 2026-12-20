@@ -180,7 +180,8 @@ def _atomic_torch_save(payload, path: Path) -> None:
 
 
 def _checkpoint_payload(
-    model, optimizer, *, epoch, best_validation, stale_epochs, config, codec, history
+    model, optimizer, scheduler, *, epoch, best_validation, stale_epochs,
+    config, training_config, codec, history
 ):
     return {
         "schema": "adgi-native-code-lm-checkpoint-v1",
@@ -188,6 +189,8 @@ def _checkpoint_payload(
         "best_validation_nll": best_validation,
         "stale_epochs": stale_epochs,
         "model_config": config,
+        "training_config": training_config,
+        "scheduler_state": scheduler.state_dict(),
         "codebook_metadata": codec.to_metadata(),
         "codebook_sha256": codec.codebook_sha256,
         "model_state": model.state_dict(),
@@ -199,7 +202,7 @@ def _checkpoint_payload(
     }
 
 
-def _load_resume(path: Path, model, optimizer, codec, config, device):
+def _load_resume(path: Path, model, optimizer, scheduler, codec, config, training_config, device):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if checkpoint.get("schema") != "adgi-native-code-lm-checkpoint-v1":
         raise ValueError("unsupported native ADGI checkpoint schema")
@@ -209,11 +212,14 @@ def _load_resume(path: Path, model, optimizer, codec, config, device):
         raise ValueError("checkpoint codebook metadata does not match the supplied codec")
     if checkpoint.get("model_config") != config:
         raise ValueError("checkpoint model configuration does not match")
+    if checkpoint.get("training_config") != training_config:
+        raise ValueError("checkpoint training configuration does not match")
     model.load_state_dict(checkpoint["model_state"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer_state"])
+    scheduler.load_state_dict(checkpoint["scheduler_state"])
     torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
     if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None:
-        torch.cuda.set_rng_state_all(checkpoint["cuda_rng_states"])
+        torch.cuda.set_rng_state_all([state.cpu() for state in checkpoint["cuda_rng_states"]])
     random.setstate(checkpoint["python_rng_state"])
     return (
         int(checkpoint["epoch"]) + 1,
@@ -272,12 +278,24 @@ def train(
     ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    training_config = {
+        "batch_size": batch_size,
+        "epochs": epochs,
+        "learning_rate": learning_rate,
+        "weight_decay": weight_decay,
+        "patience": patience,
+        "seed": seed,
+    }
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     start_epoch, best_validation, stale_epochs, history = 1, float("inf"), 0, []
     if resume_from is not None:
+        best_path = output / "best.pt"
+        if not best_path.is_file():
+            raise FileNotFoundError("resume requires the matching best.pt in the same output directory")
         start_epoch, best_validation, stale_epochs, history = _load_resume(
-            Path(resume_from), model, optimizer, codec, config, device
+            Path(resume_from), model, optimizer, scheduler, codec,
+            config, training_config, device
         )
 
     for epoch in range(start_epoch, epochs + 1):
@@ -331,11 +349,12 @@ def train(
         })
         _atomic_torch_save(
             _checkpoint_payload(
-                model, optimizer,
+                model, optimizer, scheduler,
                 epoch=epoch,
                 best_validation=best_validation,
                 stale_epochs=stale_epochs,
                 config=config,
+                training_config=training_config,
                 codec=codec,
                 history=history,
             ),
