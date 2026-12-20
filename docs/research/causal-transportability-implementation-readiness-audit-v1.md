@@ -515,3 +515,8 @@ Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This isolated experim
 - The artifact's lack of per-replicate rows limits independent row-level recalculation. The exact source-to-run binding and aggregate provenance are verified, but a full independent reproduction from this artifact alone is not available.
 
 Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This branch-scoped experiment is not full-repository CI, real-world validation, or production certification.
+
+
+### Post-run implementation audit clarification
+
+The runner's `crossfit` flag is passed to `_weights()` only. The outcome regressions in `_outcomes()` are fitted once on the full source sample in every variant; they are not cross-fitted and their residuals are not out-of-fold. Therefore labels such as `linear_crossfit` and `quadratic_crossfit` mean **domain-classifier cross-fitting only**, not a fully cross-fitted augmented estimator. This does not invalidate the recorded execution or its descriptive metrics, but it narrows their interpretation further. The experiment provides no evidence about full nuisance cross-fitting or its orthogonality/inference benefits. Future protocols and result tables must name this factor explicitly and independently vary ratio-model fitting and outcome-model fitting. The report's primary results should be read with this clarification.
