@@ -85,9 +85,17 @@ def assign_components_residual_aware(
     target_bytes = ({name: total_bytes * fraction for name, fraction in fractions.items()}
                     if has_bytes else None)
     actual_bytes = ({name: 0 for name in SPLITS} if has_bytes else None)
+    def component_priority(row: tuple[str, int, int | None]) -> float:
+        _, count, byte_count = row
+        document_share = count / total_docs
+        if not has_bytes:
+            return document_share
+        byte_share = byte_count / total_bytes
+        return (1.0 - byte_balance_weight) * document_share + byte_balance_weight * byte_share
+
     assignments = {}
-    ordered = sorted(normalized, key=lambda row: (-row[1], row[0].encode("utf-8")))
-    seed_components = sorted(normalized, key=lambda row: (row[1], row[0].encode("utf-8")))[:3]
+    ordered = sorted(normalized, key=lambda row: (-component_priority(row), row[0].encode("utf-8")))
+    seed_components = sorted(normalized, key=lambda row: (component_priority(row), row[0].encode("utf-8")))[:3]
 
     def projected_loss(counts: dict, byte_counts: dict | None) -> float:
         doc_loss = sum(((counts[name] - target_docs[name]) / target_docs[name]) ** 2 for name in SPLITS)
