@@ -133,7 +133,7 @@ jobs:
         run: python -m unittest discover -s tests -p "test_native_code_training.py" -v
       - name: Run disk-backed streaming corpus shard preparation tests
         run: python -m unittest discover -s tests -p "test_native_corpus_shard_preparation.py" -v
-      - name: Run independent source-to-shard provenance verification tests
+      - name: Run source-to-shard replay, provenance binding, and legacy compatibility tests
         run: python -m unittest discover -s tests -p "test_native_corpus_shard_verifier.py" -v
       - name: Run disk-backed near-duplicate corpus audit tests
         run: python -m unittest discover -s tests -p "test_native_corpus_near_duplicate_audit.py" -v
