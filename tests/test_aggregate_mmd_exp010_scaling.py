@@ -263,11 +263,44 @@ class TestScalingAggregator(unittest.TestCase):
                 summary_path = p.parent / "summary.json"
                 summary = json.loads(summary_path.read_text(encoding="utf-8"))
                 summary["seed"] = 20261221
-                raw_summary = (json.dumps(summary, sort_keys=True) + "\\n").encode()
+                raw_summary = (json.dumps(summary, sort_keys=True) + "\n").encode()
                 summary_path.write_bytes(raw_summary)
                 prov["summary_sha256"] = hashlib.sha256(raw_summary).hexdigest()
                 p.write_text(json.dumps(prov), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "preregistered seed"):
+                aggregate(root)
+
+
+    def test_batch_summary_alpha_metadata_tamper_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            summary_path = root / "batch-0" / "summary.json"
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            summary["alpha_mmd"] = 0.25
+            raw = (json.dumps(summary, sort_keys=True) + "\n").encode()
+            summary_path.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["summary_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "batch summary alpha_mmd mismatch"):
+                aggregate(root)
+
+    def test_batch_summary_replicate_range_tamper_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            summary_path = root / "batch-0" / "summary.json"
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            summary["replicate_stop_exclusive"] = 99
+            raw = (json.dumps(summary, sort_keys=True) + "\n").encode()
+            summary_path.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["summary_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "batch summary replicate_stop_exclusive mismatch"):
                 aggregate(root)
 
     def test_digest_mismatch_is_rejected(self):
