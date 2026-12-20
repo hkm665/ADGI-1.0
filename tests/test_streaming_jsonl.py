@@ -90,6 +90,17 @@ class StreamingJsonlTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "document_family_id must be a JSON string"):
                 list(iter_document_text_spools(path, chunk_size=256, include_metadata=True))
 
+    def test_rejects_oversized_provenance_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "oversized-metadata.jsonl"
+            path.write_text(json.dumps({
+                "document_id": "doc-large",
+                "text": "valid text",
+                "source_document_id": "x" * 4097,
+            }) + "\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "exceeds the 4096-character metadata limit"):
+                list(iter_document_text_spools(path, chunk_size=256, include_metadata=True))
+
     def test_streaming_shard_iterator_matches_in_memory_reference(self):
         text = ("人工智能 machine learning 🙂\n" * 150)
         with tempfile.TemporaryDirectory() as temp:
