@@ -479,11 +479,11 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     saved_training_config = checkpoint.get("training_config")
     if not isinstance(saved_training_config, Mapping):
         raise ValueError("checkpoint training_config must be a mapping")
-    saved_immutable = {key: value for key, value in saved_training_config.items() if key not in {"epochs", "activated_dictionary_codes"}}
+    saved_immutable = {key: value for key, value in saved_training_config.items() if key not in {"epochs", "activation_request_dictionary_codes"}}
     # Activation is an explicit per-resume operation, not a model-identity mismatch.
     # Pre-registry checkpoints did not carry this optional configuration key.
     saved_immutable.setdefault("codebook_release_binding", None)
-    requested_immutable = {key: value for key, value in training_config.items() if key not in {"epochs", "activated_dictionary_codes"}}
+    requested_immutable = {key: value for key, value in training_config.items() if key not in {"epochs", "activation_request_dictionary_codes"}}
     if saved_immutable != requested_immutable:
         raise ValueError("checkpoint training configuration does not match (only total epochs may be extended)")
     completed_epoch = checkpoint.get("epoch")
@@ -597,7 +597,7 @@ def train(
         "patience": patience,
         "seed": seed,
         "codebook_release_binding": codebook_binding,
-        "activated_dictionary_codes": list(activation_codes),
+        "activation_request_dictionary_codes": list(activation_codes),
     }
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
