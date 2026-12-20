@@ -2,6 +2,7 @@ import multiprocessing
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from adgi.generation_lifecycle import exclusive_generation_lock, _process_start_identity
@@ -23,6 +24,25 @@ class GenerationLifecycleLockTests(unittest.TestCase):
         identity = _process_start_identity(os.getpid())
         self.assertIsInstance(identity, str)
         self.assertTrue(identity)
+
+    @unittest.skipIf(os.name == "nt", "POSIX flock finalizer behavior")
+    def test_lock_descriptor_closes_when_unlock_raises(self):
+        import fcntl
+
+        real_flock = fcntl.flock
+
+        def fail_unlock(fd, operation):
+            if operation == fcntl.LOCK_UN:
+                raise OSError("simulated unlock failure")
+            return real_flock(fd, operation)
+
+        with tempfile.TemporaryDirectory() as temp:
+            with mock.patch("fcntl.flock", side_effect=fail_unlock):
+                with mock.patch("adgi.generation_lifecycle.os.close", wraps=os.close) as close:
+                    with self.assertRaisesRegex(OSError, "simulated unlock failure"):
+                        with exclusive_generation_lock(Path(temp)):
+                            pass
+                    close.assert_called_once()
 
     def test_lock_serializes_processes_and_recovers_after_owner_exit(self):
         with tempfile.TemporaryDirectory() as temp:
