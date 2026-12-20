@@ -262,7 +262,7 @@ class NativeCodeTrainingTests(unittest.TestCase):
             invalid_lr = dict(checkpoint)
             invalid_lr["optimizer_state"] = dict(checkpoint["optimizer_state"])
             invalid_lr["optimizer_state"]["param_groups"] = [dict(group) for group in checkpoint["optimizer_state"]["param_groups"]]
-            invalid_lr["optimizer_state"]["param_groups"][0]["lr"] *= 2
+            invalid_lr["optimizer_state"]["param_groups"][0]["lr"] += 0.123
             invalid_lr_path = Path(temp) / "invalid_lr.pt"
             torch.save(invalid_lr, invalid_lr_path)
             with self.assertRaisesRegex(ValueError, "optimizer/scheduler learning rate mismatch"):
