@@ -426,19 +426,12 @@ def train(
     split_manifest_sha256 = hashlib.sha256(
         json.dumps(split_document_ids, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
-    canonical_corpus = sorted(
-        ({"document_id": row["document_id"], "text": row["text"]} for row in corpus),
-        key=lambda row: row["document_id"],
-    )
-    corpus_sha256 = hashlib.sha256(
-        json.dumps(canonical_corpus, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
     report = {
         "schema": "adgi-native-code-lm-training-report-v1",
         "device": str(device),
         "split_document_ids": split_document_ids,
         "split_manifest_sha256": split_manifest_sha256,
-        "corpus_sha256": corpus_sha256,
+        "best_epoch": best["best_epoch"],
         "model_config": config,
         "training_config": training_config,
         "codebook_sha256": codec.codebook_sha256,
