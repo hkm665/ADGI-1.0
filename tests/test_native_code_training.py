@@ -136,6 +136,23 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(len(report["corpus_sha256"]), 64)
             self.assertEqual(set(report["split_document_counts"]), {"train", "validation", "test"})
 
+
+    def test_resume_can_extend_total_epochs_without_changing_other_training_settings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            common = dict(
+                d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                dropout=0.0, max_sequence_length=16, batch_size=2,
+                patience=3, learning_rate=1e-3, seed=19, device="cpu",
+            )
+            first = train(self.corpus, self.codec, temp, epochs=1, **common)
+            self.assertEqual(len(first["history"]), 1)
+            resumed = train(
+                self.corpus, self.codec, temp, epochs=2,
+                resume_from=Path(temp) / "last.pt", **common,
+            )
+            self.assertEqual(len(resumed["history"]), 2)
+            self.assertEqual(resumed["history"][-1]["epoch"], 2)
+
     def test_resume_rejects_changed_codebook(self):
         with tempfile.TemporaryDirectory() as temp:
             train(
