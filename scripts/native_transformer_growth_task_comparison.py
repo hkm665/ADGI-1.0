@@ -97,6 +97,8 @@ def main() -> None:
         for name, tensor in initial_model.state_dict().items()
     }
     initial_validation_loss = evaluate(initial_model, validation_batch)
+    with torch.no_grad():
+        initial_logits = initial_model(train_batch["input_ids"])["logits"].detach().clone()
 
     baseline = initial_model
     baseline_optimizer = torch.optim.AdamW(
@@ -124,11 +126,10 @@ def main() -> None:
         raise AssertionError("grown candidate config and module depth must both equal 49")
 
     with torch.no_grad():
-        parent_logits = build_model(config)(train_batch["input_ids"])["logits"]
         child_logits = child(train_batch["input_ids"])["logits"]
-    if not torch.equal(parent_logits, child_logits):
+    if not torch.equal(initial_logits, child_logits):
         raise AssertionError("candidate must preserve the initial 48-layer function exactly")
-    del parent_logits
+    del initial_logits, child_logits
 
     output_parameters = [
         new_block.attention.o_proj.weight,
