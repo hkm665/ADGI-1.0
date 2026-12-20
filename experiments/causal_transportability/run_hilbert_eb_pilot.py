@@ -1,0 +1,134 @@
+"""Small paired CT-EXP-018 versus McDiarmid pilot; not a formal coverage study."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from experiments.causal_transportability.hilbert_empirical_bernstein import (
+    hilbert_empirical_bernstein_mmd,
+    rbf_gram,
+)
+from experiments.causal_transportability.run_mmd_exp010 import (
+    ALPHA_MMD,
+    BETA,
+    SCENARIOS,
+    covariance,
+    draw_replicate,
+    empirical_rbf_mmd,
+    gaussian_ate,
+    gaussian_rbf_mmd,
+    mmd_upper_bound,
+    source_ate_interval,
+    target_interval,
+)
+
+
+def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512) -> dict:
+    if replicates < 5 or subsample < 64:
+        raise ValueError("pilot requires at least five replicates and subsample >=64")
+    source_cov = covariance("source")
+    groups = {}
+    for scenario_index, (scenario, cfg) in enumerate(SCENARIOS.items()):
+        for ell in (1.0, 2.0):
+            source_truth = gaussian_ate(source_cov, ell)
+            target_truth = gaussian_ate(covariance(cfg["target_cov"]), ell)
+            mmd_truth = gaussian_rbf_mmd(source_cov, covariance(cfg["target_cov"]), ell)
+            records = []
+            for replicate in range(replicates):
+                data_seed = seed + scenario_index * 1_000_000 + int(ell * 1000) * 10_000 + replicate
+                xs, xt, treatment, observed = draw_replicate(data_seed, cfg, ell)
+                rng = np.random.default_rng(data_seed + 91_337)
+                ns, nt = min(subsample, len(xs)), min(subsample, len(xt))
+                si = rng.choice(len(xs), size=ns, replace=False)
+                ti = rng.choice(len(xt), size=nt, replace=False)
+                x_s, x_t = xs[si], xt[ti]
+
+                d_hat = empirical_rbf_mmd(x_s, x_t, ell)
+                old_upper = mmd_upper_bound(d_hat, ns, nt, alpha=ALPHA_MMD)
+                candidate = hilbert_empirical_bernstein_mmd(
+                    rbf_gram(x_s, bandwidth=ell),
+                    rbf_gram(x_t, bandwidth=ell),
+                    rbf_gram(x_s, x_t, bandwidth=ell),
+                    ALPHA_MMD,
+                )
+                new_upper = candidate["mmd_upper"]
+
+                _, source_low, source_high, _ = source_ate_interval(observed, treatment)
+                old_low, old_high = target_interval(
+                    source_low, source_high, old_upper, BETA, drift_bound=0.0
+                )
+                new_low, new_high = target_interval(
+                    source_low, source_high, new_upper, BETA, drift_bound=0.0
+                )
+                records.append({
+                    "replicate": replicate,
+                    "population_mmd": mmd_truth,
+                    "old_mmd_upper": old_upper,
+                    "candidate_mmd_upper": new_upper,
+                    "old_mmd_covers": old_upper >= mmd_truth,
+                    "candidate_mmd_covers": new_upper >= mmd_truth,
+                    "old_target_covers": old_low <= target_truth <= old_high,
+                    "candidate_target_covers": new_low <= target_truth <= new_high,
+                    "old_target_width": old_high - old_low,
+                    "candidate_target_width": new_high - new_low,
+                    "weighted_empirical_mmd": candidate["weighted_empirical_mmd"],
+                    "candidate_source_radius": candidate["source_radius"],
+                    "candidate_target_radius": candidate["target_radius"],
+                })
+
+            old_cov = np.mean([r["old_mmd_covers"] for r in records])
+            new_cov = np.mean([r["candidate_mmd_covers"] for r in records])
+            groups[f"{scenario}|ell={ell:g}"] = {
+                "replicates": replicates,
+                "population_mmd": mmd_truth,
+                "old_mmd_coverage": float(old_cov),
+                "candidate_mmd_coverage": float(new_cov),
+                "old_target_coverage": float(np.mean([r["old_target_covers"] for r in records])),
+                "candidate_target_coverage": float(np.mean([r["candidate_target_covers"] for r in records])),
+                "mean_old_mmd_upper": float(np.mean([r["old_mmd_upper"] for r in records])),
+                "mean_candidate_mmd_upper": float(np.mean([r["candidate_mmd_upper"] for r in records])),
+                "mean_old_target_width": float(np.mean([r["old_target_width"] for r in records])),
+                "mean_candidate_target_width": float(np.mean([r["candidate_target_width"] for r in records])),
+                "mean_paired_width_change_candidate_minus_old": float(np.mean([
+                    r["candidate_target_width"] - r["old_target_width"] for r in records
+                ])),
+                "records": records,
+            }
+    return {
+        "experiment": "CT-EXP-018-PILOT",
+        "status": "EXPLORATORY_NOT_FORMAL_COVERAGE_VALIDATION",
+        "seed": seed,
+        "replicates_per_cell": replicates,
+        "subsample_per_domain": subsample,
+        "alpha_mmd": ALPHA_MMD,
+        "kernel": "fixed RBF bandwidth ell per prespecified cell",
+        "results": groups,
+        "limitations": [
+            "Small pilot is for implementation and comparative signal only.",
+            "Monte Carlo coverage estimates at this replicate count are not coverage certification.",
+            "Synthetic DGP has exact conditional-effect invariance by construction.",
+            "No formal simulation or production-bound replacement is authorized.",
+        ],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--replicates", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=20261220)
+    parser.add_argument("--subsample", type=int, default=512)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    result = run_pilot(args.replicates, args.seed, args.subsample)
+    rendered = json.dumps(result, indent=2, allow_nan=False)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered + "\n", encoding="utf-8")
+    print(rendered)
+
+
+if __name__ == "__main__":
+    main()
