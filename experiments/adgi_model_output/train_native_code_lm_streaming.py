@@ -136,7 +136,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         for group, scheduled_lr in zip(optimizer.param_groups, scheduler._get_closed_form_lr()):
             group["lr"] = scheduled_lr
         start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
-    for epoch in range(start_epoch, epochs + 1):
+    for epoch in (range(start_epoch, epochs + 1) if stale < patience else ()):
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
         stream = iter_shard_examples(shard_root / "train.jsonl", codec, max_input_length=max_sequence_length, shuffle_buffer_size=shuffle_buffer_size, seed=seed + epoch)
         for examples in iter_batches(stream, batch_size):
