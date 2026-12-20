@@ -508,7 +508,7 @@ fields, plus serialized codec metadata. It encodes each original text directly
 with `FixedWidthNaturalLanguageCodec`; no conventional tokenizer is involved.
 
 The pipeline currently provides:
-- deterministic SHA-256 document-level train/validation/test splitting;
+- deterministic SHA-256 content-group train/validation/test splitting, keeping exact NFC/whitespace-normalized duplicate documents in one partition;
 - per-document chunking with explicit BOS/EOS context resets, preventing
   cross-document attention and bounding sequence length;
 - padded batches and next-code training with AdamW, gradient clipping and
