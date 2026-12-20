@@ -162,6 +162,35 @@ def _variants():
                                 "ratio_crossfit":rcf, "outcome_crossfit":ocf})
     return out
 
+def _summarize_cell(rows, bootstraps):
+    """Summarize a cell without dropping replicates whose bootstrap CI is unavailable."""
+    err = np.asarray([r["bias"] for r in rows], dtype=float)
+    truth = np.asarray([r["truth"] for r in rows], dtype=float)
+    ess = np.asarray([r["raw_ess"] for r in rows], dtype=float)
+    valid = np.asarray([r["ci"][0] is not None and r["ci"][1] is not None for r in rows], dtype=bool)
+    covered = np.zeros(len(rows), dtype=bool)
+    if np.any(valid):
+        lo = np.asarray([r["ci"][0] if ok else 0.0 for r, ok in zip(rows, valid)], dtype=float)
+        hi = np.asarray([r["ci"][1] if ok else 0.0 for r, ok in zip(rows, valid)], dtype=float)
+        covered[valid] = (lo[valid] <= truth[valid]) & (truth[valid] <= hi[valid])
+        widths = hi[valid] - lo[valid]
+        mean_width = float(np.mean(widths))
+    else:
+        mean_width = None
+    return {
+        "bias": float(np.mean(err)),
+        "rmse": float(np.sqrt(np.mean(err**2))),
+        # Unavailable intervals count as non-coverage; denominator is every outer replicate.
+        "coverage95": float(np.mean(covered)),
+        "ci_valid_rate": float(np.mean(valid)),
+        "mean_ci_width_valid_only": mean_width,
+        "median_raw_ess": float(np.median(ess)),
+        "max_raw_weight_median": float(np.median([r["max_raw_weight"] for r in rows])),
+        "ess_lt_100_rate": float(np.mean(ess < 100)),
+        "bootstrap_success_rate": float(np.mean([r["bootstrap_success"] / bootstraps for r in rows])),
+    }
+
+
 def run(reps=30, bootstraps=30, seed=20261230):
     if reps < 30 or bootstraps < 30: raise ValueError("formal run requires >=30 outer and bootstrap replicates")
     variants = _variants(); scenarios = {}; raw_rows = []
@@ -182,17 +211,8 @@ def run(reps=30, bootstraps=30, seed=20261230):
         for v in variants:
             key = f'{v["estimator"]}|{v["ratio_model"]}|{v["outcome_model"]}|Rcf={int(v["ratio_crossfit"])}|Ocf={int(v["outcome_crossfit"])}'
             rows = cells[key]
-            err = np.array([r["bias"] for r in rows]); lo = np.array([np.nan if r["ci"][0] is None else r["ci"][0] for r in rows])
-            hi = np.array([np.nan if r["ci"][1] is None else r["ci"][1] for r in rows])
-            truth = np.array([r["truth"] for r in rows]); est = np.array([r["estimate"] for r in rows])
-            ess = np.array([r["raw_ess"] for r in rows]); widths = hi-lo
-            cells[f'{v["estimator"]}|{v["ratio_model"]}|{v["outcome_model"]}|Rcf={int(v["ratio_crossfit"])}|Ocf={int(v["outcome_crossfit"])}'] = {
-                "bias":float(np.mean(err)), "rmse":float(np.sqrt(np.mean(err**2))),
-                "coverage95":float(np.nanmean((lo<=truth)&(truth<=hi))),
-                "mean_ci_width":float(np.nanmean(widths)), "median_raw_ess":float(np.median(ess)),
-                "max_raw_weight_median":float(np.median([r["max_raw_weight"] for r in rows])),
-                "ess_lt_100_rate":float(np.mean(ess<100)),
-                "bootstrap_success_rate":float(np.mean([r["bootstrap_success"]/bootstraps for r in rows]))}
+            cell_summary = _summarize_cell(rows, bootstraps)
+            cells[f'{v["estimator"]}|{v["ratio_model"]}|{v["outcome_model"]}|Rcf={int(v["ratio_crossfit"])}|Ocf={int(v["outcome_crossfit"])}'] = cell_summary
         scenarios[name] = {"n_source":cfg["n_source"], "n_target":cfg["n_target"], "cells":cells}
     summary = {"experiment":"ADGI-CT-EXP-009","seed":seed,"outer_replicates":reps,"bootstrap_resamples":bootstraps,
                "folds":FOLDS,"runtime":{"python":sys.version.split()[0],"numpy":np.__version__,"platform":platform.platform()},
