@@ -6,6 +6,7 @@ a corpus-sized example list or a mid-epoch shuffle-buffer snapshot.
 """
 from __future__ import annotations
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -118,6 +119,16 @@ def _validate_rng_checkpoint(checkpoint, device):
             except (RuntimeError, TypeError) as exc:
                 raise ValueError(f"checkpoint CUDA RNG state {index} is invalid") from exc
 
+
+def _preflight_training_state(model, optimizer, scheduler, checkpoint):
+    """Dry-run state loading on deep copies before mutating live training objects."""
+    try:
+        probe_model, probe_optimizer, probe_scheduler = copy.deepcopy((model, optimizer, scheduler))
+        probe_model.load_state_dict(checkpoint["model_state"], strict=True)
+        probe_optimizer.load_state_dict(checkpoint["optimizer_state"])
+        probe_scheduler.load_state_dict(checkpoint["scheduler_state"])
+    except Exception as exc:
+        raise ValueError("checkpoint model/optimizer/scheduler state is incompatible") from exc
 def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir, *,
                     d_model=128, n_heads=4, n_layers=4, ff_dim=None, dropout=0.1,
                     max_sequence_length=256, batch_size=16, epochs=20, learning_rate=3e-4,
@@ -171,6 +182,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
             raise ValueError("streaming checkpoint stale_epochs must be a non-negative integer")
         for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config), ("training_config", training_config)):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
+        _preflight_training_state(model, optimizer, scheduler, checkpoint)
         model.load_state_dict(checkpoint["model_state"], strict=True); optimizer.load_state_dict(checkpoint["optimizer_state"]); scheduler.load_state_dict(checkpoint["scheduler_state"])
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
         if device.type == "cuda": torch.cuda.set_rng_state_all([x.cpu() for x in checkpoint["cuda_rng_states"]])
