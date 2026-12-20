@@ -676,3 +676,7 @@ The aggregator now recomputes per-row analytic Gaussian source/target ATE truths
 ### Cloud validation update: semantic and analytic-oracle checks pass
 
 Actions run `50595242781` completed SUCCESS. Focused suite 16/16 passed, including all four digest-recomputed semantic/formula tamper tests. Runtime benchmark and five-replicate end-to-end pilot passed; pilot artifact `17352579380` ZIP digest `da7e92c74b56afd786258424729ce534cec693218185a20f0ea6c521db8e0e86`. Formal batch and aggregate jobs were SKIPPED because no explicit `run_formal=true` dispatch occurred. This validates the aggregator and pilot pipeline, not formal statistical coverage. Formal 1,000-replicate experiment remains unexecuted; NOT READY FOR IMPLEMENTATION FREEZE.
+
+### Additional pre-formal provenance binding (pending)
+
+The previous aggregator only required runner digests to be equal across batches. It now recomputes the runner file SHA-256 from the aggregation checkout and requires every batch provenance digest to match; batch provenance also records `GITHUB_SHA`, which is checked against the aggregation workflow checkout SHA. A regression test rejects a uniformly forged runner digest. The test fixture uses the environment's actual `GITHUB_SHA` to remain valid in GitHub Actions. This revision is awaiting cloud validation; do not count it as passed. Formal 1,000-replicate run remains unexecuted.
