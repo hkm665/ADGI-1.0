@@ -129,9 +129,14 @@ def source_ate_interval(y: np.ndarray, treatment: np.ndarray, alpha: float = ALP
 
 
 def target_interval(source_low: float, source_high: float, d_upper: float,
-                    effect_norm_bound: float = BETA, drift_bound: float = 0.0):
-    if effect_norm_bound < 0 or drift_bound < 0:
+                    effect_norm_bound: float = BETA, drift_bound: float | None = None):
+    if effect_norm_bound < 0 or (drift_bound is not None and drift_bound < 0):
         raise ValueError("norm and drift bounds must be nonnegative")
+    # No supplied drift bound means the target effect shift is unrestricted.
+    # Returning the whole real line is conservative and prevents an omitted
+    # invariance premise from silently becoming a zero-drift certificate.
+    if drift_bound is None:
+        return float("-inf"), float("inf")
     expansion = effect_norm_bound * d_upper + drift_bound
     return float(source_low - expansion), float(source_high + expansion)
 
@@ -195,7 +200,7 @@ def run(replicates: int = 1000, seed: int = 20261231, mmd_subsample: int = MMD_S
                 d_hat = empirical_rbf_mmd(xs[si], xt[ti], ell)
                 d_upper = mmd_upper_bound(d_hat, ms, mt)
                 source_est, source_low, source_high, source_radius = source_ate_interval(observed, treatment)
-                low, high = target_interval(source_low, source_high, d_upper, BETA)
+                low, high = target_interval(source_low, source_high, d_upper, BETA, drift_bound=0.0)
                 row = {
                     "scenario": scenario,
                     "ell": ell,
