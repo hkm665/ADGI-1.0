@@ -237,7 +237,7 @@ def _validate_checkpoint_history(history, epoch, best_validation, stale_epochs):
     for index, entry in enumerate(history, start=1):
         if not isinstance(entry, Mapping):
             raise ValueError("checkpoint history entries must be mappings")
-        if isinstance(entry.get("epoch"), bool) or entry.get("epoch") != index:
+        if isinstance(entry.get("epoch"), bool) or not isinstance(entry.get("epoch"), int) or entry.get("epoch") != index:
             raise ValueError("checkpoint history epochs must be contiguous from one")
         for field in ("train_nll_per_code", "validation_nll_per_code", "validation_perplexity", "learning_rate"):
             value = entry.get(field)
