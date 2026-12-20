@@ -1,14 +1,16 @@
-"""Controlled toy-task comparison: continue 48 layers vs staged 48->49 growth.
+"""Three-seed toy-task comparison: continue 48 layers vs staged 48->49 growth.
 
-This is a small, fixed synthetic next-token task used to test whether a newly
-inserted layer can contribute during training without changing the initial
-function. It is not a general language-capability benchmark.
+This fixed synthetic next-token task tests whether a newly inserted layer can
+contribute during training while preserving the initial 48-layer function.
+It is exploratory evidence, not a general language-capability benchmark.
 """
 from __future__ import annotations
 
+import gc
 import json
 import platform
 import resource
+import statistics
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -18,7 +20,7 @@ import torch
 from adgi.native_transformer import NativeTransformerConfig, TransformerBlock, build_model
 
 
-SEED = 20261222
+SEEDS = (20261222, 20261223, 20261224)
 TRAIN_STEPS = 8
 LEARNING_RATE = 2e-4
 WEIGHT_DECAY = 0.01
@@ -81,16 +83,10 @@ def make_config() -> NativeTransformerConfig:
     return config
 
 
-def main() -> None:
-    torch.set_num_threads(2)
-    torch.manual_seed(SEED)
+def run_seed(seed: int, config: NativeTransformerConfig, train_batch, validation_batch) -> dict:
+    torch.manual_seed(seed)
     started = time.perf_counter()
-    config = make_config()
-    train_batch = make_batch([0, 2, 4, 6, 8, 10, 12, 14])
-    validation_batch = make_batch([1, 3, 5, 7, 9, 11, 13, 15])
 
-    # Capture one shared initialization, then train the two candidates in
-    # separate lifetimes to bound peak CPU memory.
     initial_model = build_model(config)
     initial_state = {
         name: tensor.detach().cpu().clone()
@@ -100,6 +96,7 @@ def main() -> None:
     with torch.no_grad():
         initial_logits = initial_model(train_batch["input_ids"])["logits"].detach().clone()
 
+    # 48-layer baseline: ordinary full-model continuation.
     baseline = initial_model
     baseline_optimizer = torch.optim.AdamW(
         baseline.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
@@ -110,13 +107,12 @@ def main() -> None:
     ]
     baseline_validation_loss = evaluate(baseline, validation_batch)
     baseline_parameters = sum(p.numel() for p in baseline.parameters())
-    del baseline_optimizer, baseline
+    del baseline_optimizer, baseline, initial_model
+    gc.collect()
 
-    # Rebuild the exact same 48-layer initialization and insert a zero-output
-    # residual block at layer boundary 24.
-    parent = build_model(config)
-    parent.load_state_dict(initial_state, strict=True)
-    child = parent
+    # Rebuild the exact shared initialization and insert a zero-output block.
+    child = build_model(config)
+    child.load_state_dict(initial_state, strict=True)
     child.config = replace(config, n_layers=49)
     new_block = TransformerBlock(child.config)
     torch.nn.init.zeros_(new_block.attention.o_proj.weight)
@@ -131,6 +127,10 @@ def main() -> None:
         raise AssertionError("candidate must preserve the initial 48-layer function exactly")
     del initial_logits, child_logits
 
+    candidate_initial_validation_loss = evaluate(child, validation_batch)
+    if candidate_initial_validation_loss != initial_validation_loss:
+        raise AssertionError("initial 48/49 validation losses must match exactly")
+
     output_parameters = [
         new_block.attention.o_proj.weight,
         new_block.feed_forward.down_proj.weight,
@@ -143,22 +143,20 @@ def main() -> None:
     for parameter in stage_b_parameters:
         parameter.requires_grad_(False)
 
-    # Parent backbone + the new block's two residual output projections train
-    # first. The new block's upstream weights are excluded from AdamW entirely.
+    # Stage A: train the 48-layer backbone and only the new block's two output
+    # projections. Frozen upstream weights are excluded from AdamW.
     optimizer = torch.optim.AdamW(
         [p for p in child.parameters() if p.requires_grad],
         lr=LEARNING_RATE,
         weight_decay=WEIGHT_DECAY,
     )
-    candidate_train_losses = []
-    candidate_train_losses.append(train_step(child, optimizer, train_batch))
+    candidate_train_losses = [train_step(child, optimizer, train_batch)]
     if not all(p.grad is None for p in stage_b_parameters):
         raise AssertionError("stage-A upstream parameters must remain grad=None")
-
-    # Once both zero output projections have moved, add the upstream block
-    # parameters to the same optimizer without resetting existing Adam state.
     if not all(float(p.detach().norm().item()) > 0.0 for p in output_parameters):
         raise AssertionError("stage A failed to move both output projections")
+
+    # Stage B: add upstream parameters without resetting optimizer state.
     for parameter in stage_b_parameters:
         parameter.requires_grad_(True)
     optimizer.add_param_group({"params": stage_b_parameters})
@@ -193,34 +191,9 @@ def main() -> None:
 
     candidate_validation_loss = evaluate(child, validation_batch)
     candidate_parameters = sum(p.numel() for p in child.parameters())
-    payload = {
-        "experiment": "48-layer continuation vs staged 48-to-49 growth",
-        "scope": (
-            "one fixed synthetic modular-next-token task; same initialization, "
-            "same eight training batches/updates, same validation set; short sequence"
-        ),
-        "seed": SEED,
-        "task": {
-            "rule": "next token increments by one modulo 16 over token IDs 4..19",
-            "train_starts": [0, 2, 4, 6, 8, 10, 12, 14],
-            "validation_starts": [1, 3, 5, 7, 9, 11, 13, 15],
-            "sequence_length": 8,
-        },
-        "controls": {
-            "optimizer": "AdamW",
-            "learning_rate": LEARNING_RATE,
-            "weight_decay": WEIGHT_DECAY,
-            "updates_per_candidate": TRAIN_STEPS,
-            "training_sequences_per_update": 8,
-            "tokens_per_update": 64,
-            "initialization_shared": True,
-            "initial_logits_bitwise_equal": True,
-            "compute_budget_note": (
-                "Updates and tokens are matched; 49-layer candidate performs "
-                "approximately one additional block of forward/backward compute "
-                "per update, so this is not an exact FLOP-matched comparison."
-            ),
-        },
+    new_block_parameters = sum(p.numel() for p in new_block.parameters())
+    result = {
+        "seed": seed,
         "baseline_48_layer": {
             "parameters": baseline_parameters,
             "initial_validation_loss": initial_validation_loss,
@@ -230,24 +203,82 @@ def main() -> None:
         },
         "grown_49_layer": {
             "parameters": candidate_parameters,
-            "new_block_parameters": sum(p.numel() for p in new_block.parameters()),
+            "new_block_parameters": new_block_parameters,
             "insertion_position": 24,
             "stage_a_updates": 1,
             "stage_b_updates": TRAIN_STEPS - 1,
+            "initial_validation_loss": candidate_initial_validation_loss,
             "train_loss_by_update": candidate_train_losses,
             "final_validation_loss": candidate_validation_loss,
-            "validation_loss_delta": candidate_validation_loss - initial_validation_loss,
+            "validation_loss_delta": candidate_validation_loss - candidate_initial_validation_loss,
             "stage_b_upstream_gradient_norms": stage_b_grad_norms,
         },
-        "difference": {
-            "grown_minus_baseline_final_validation_loss": (
-                candidate_validation_loss - baseline_validation_loss
+        "grown_minus_baseline_final_validation_loss": (
+            candidate_validation_loss - baseline_validation_loss
+        ),
+        "elapsed_seconds": time.perf_counter() - started,
+    }
+    del optimizer, child, new_block
+    gc.collect()
+    return result
+
+
+def main() -> None:
+    torch.set_num_threads(2)
+    started = time.perf_counter()
+    config = make_config()
+    train_batch = make_batch([0, 2, 4, 6, 8, 10, 12, 14])
+    validation_batch = make_batch([1, 3, 5, 7, 9, 11, 13, 15])
+    results = [run_seed(seed, config, train_batch, validation_batch) for seed in SEEDS]
+    differences = [row["grown_minus_baseline_final_validation_loss"] for row in results]
+    baseline_losses = [row["baseline_48_layer"]["final_validation_loss"] for row in results]
+    grown_losses = [row["grown_49_layer"]["final_validation_loss"] for row in results]
+    baseline_parameters = results[0]["baseline_48_layer"]["parameters"]
+    candidate_parameters = results[0]["grown_49_layer"]["parameters"]
+
+    payload = {
+        "experiment": "48-layer continuation vs staged 48-to-49 growth",
+        "scope": (
+            "three-seed fixed synthetic modular-next-token task; shared initialization "
+            "per seed; same eight training batches/updates and validation set"
+        ),
+        "task": {
+            "rule": "next token increments by one modulo 16 over token IDs 4..19",
+            "train_starts": [0, 2, 4, 6, 8, 10, 12, 14],
+            "validation_starts": [1, 3, 5, 7, 9, 11, 13, 15],
+            "sequence_length": 8,
+        },
+        "controls": {
+            "seeds": list(SEEDS),
+            "optimizer": "AdamW",
+            "learning_rate": LEARNING_RATE,
+            "weight_decay": WEIGHT_DECAY,
+            "updates_per_candidate": TRAIN_STEPS,
+            "training_sequences_per_update": 8,
+            "tokens_per_update": 64,
+            "initialization_shared_per_seed": True,
+            "initial_logits_bitwise_equal_per_seed": True,
+            "compute_budget_note": (
+                "Updates and tokens are matched; 49-layer candidate performs "
+                "approximately one additional block of forward/backward compute "
+                "per update, so this is not an exact FLOP-matched comparison."
             ),
-            "interpretation": (
-                "Negative favors the grown candidate on this toy holdout; "
-                "positive favors the 48-layer baseline. One seed and one toy task "
-                "are exploratory evidence only."
-            ),
+        },
+        "parameters": {
+            "baseline_48_layer": baseline_parameters,
+            "grown_49_layer": candidate_parameters,
+            "new_block": candidate_parameters - baseline_parameters,
+            "relative_parameter_increase": (
+                candidate_parameters - baseline_parameters
+            ) / baseline_parameters,
+        },
+        "per_seed": results,
+        "aggregate": {
+            "mean_baseline_final_validation_loss": statistics.mean(baseline_losses),
+            "mean_grown_final_validation_loss": statistics.mean(grown_losses),
+            "mean_grown_minus_baseline_final_validation_loss": statistics.mean(differences),
+            "stdev_grown_minus_baseline_final_validation_loss": statistics.stdev(differences),
+            "seed_count": len(SEEDS),
         },
         "runtime": {
             "python": platform.python_version(),
@@ -258,9 +289,9 @@ def main() -> None:
             "peak_rss_bytes": peak_rss_bytes(),
         },
         "decision_boundary": (
-            "A controlled toy-task pilot, not a general capability benchmark. "
-            "No claim of broad language improvement, old-task retention, "
-            "continual-learning safety, or exact FLOP parity."
+            "Three-seed exploratory toy-task comparison only. No claim of broad "
+            "language improvement, old-task retention, continual-learning safety, "
+            "or exact FLOP parity. A near-zero result means no demonstrated gain."
         ),
     }
     output = Path("artifacts/native_transformer_growth_task_comparison.json")
