@@ -1,4 +1,5 @@
 import json
+import multiprocessing
 import tempfile
 import threading
 import unittest
@@ -11,6 +12,18 @@ from pathlib import Path
 from adgi.generation_lifecycle import collect_old_generations, generation_host_identity, pin_current_generation
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
+
+
+
+
+
+def _hold_generation_lease_in_child(output_dir, ready, release, result_queue):
+    with pin_current_generation(output_dir) as generation:
+        ready.set()
+        if not release.wait(20):
+            result_queue.put(("timeout", False))
+            return
+        result_queue.put((generation.name, (generation / "train.jsonl").is_file()))
 
 
 class NativeCorpusShardPreparationTests(unittest.TestCase):
@@ -191,6 +204,49 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertIn(first["generation_id"], result["removed"])
             self.assertFalse((output / "generations" / first["generation_id"]).exists())
             self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
+
+    def test_cross_process_reader_lease_blocks_generation_collection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            output = root / "out"
+            rows = [{"document_id": f"a-{i}", "text": f"cross process first corpus {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            first = prepare_shards(source, output)
+
+            context = multiprocessing.get_context("spawn")
+            ready = context.Event()
+            release = context.Event()
+            result_queue = context.Queue()
+            reader = context.Process(
+                target=_hold_generation_lease_in_child,
+                args=(str(output), ready, release, result_queue),
+            )
+            reader.start()
+            try:
+                self.assertTrue(ready.wait(15), "child reader did not acquire its lease")
+                rows = [{"document_id": f"b-{i}", "text": f"cross process second corpus {i}"} for i in range(120)]
+                source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+                second = prepare_shards(source, output)
+                result = collect_old_generations(output, keep_last=1)
+                self.assertIn(first["generation_id"], result["retained"])
+                self.assertTrue((output / "generations" / first["generation_id"]).is_dir())
+                self.assertTrue((output / "generations" / first["generation_id"] / "train.jsonl").is_file())
+                self.assertEqual((output / "CURRENT").read_text(encoding="utf-8").strip(), second["generation_id"])
+                release.set()
+                reader.join(15)
+                self.assertEqual(reader.exitcode, 0)
+                self.assertEqual(result_queue.get(timeout=3), (first["generation_id"], True))
+                result = collect_old_generations(output, keep_last=1)
+                self.assertIn(first["generation_id"], result["removed"])
+                self.assertFalse((output / "generations" / first["generation_id"]).exists())
+            finally:
+                release.set()
+                if reader.is_alive():
+                    reader.terminate()
+                    reader.join(5)
+                result_queue.close()
+                result_queue.join_thread()
 
     def test_generation_gc_keeps_unverifiable_lease_conservatively(self):
         with tempfile.TemporaryDirectory() as temp:
