@@ -2,6 +2,7 @@ import json
 import io
 import multiprocessing
 import tempfile
+import time
 import threading
 import unittest
 import warnings
@@ -269,6 +270,51 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertIn(first["generation_id"], result["retained"])
             self.assertTrue(generation.is_dir())
             self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
+
+    def test_gc_cannot_remove_generation_between_rename_and_current_switch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            output = root / "out"
+            rows = [{"document_id": f"old-{i}", "text": f"old generation race text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            first = prepare_shards(source, output)
+            previous_generation = output / "generations" / first["generation_id"]
+
+            rows = [{"document_id": f"new-{i}", "text": f"new generation race text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            import experiments.adgi_model_output.prepare_native_corpus_shards as shard_module
+            real_replace = shard_module.os.replace
+            renamed = threading.Event()
+            allow_pointer = threading.Event()
+            gc_finished = threading.Event()
+
+            def pause_after_generation_rename(src, dst):
+                result = real_replace(src, dst)
+                if Path(dst).name.startswith("generation-"):
+                    renamed.set()
+                    if not allow_pointer.wait(15):
+                        raise TimeoutError("test did not release publisher after generation rename")
+                return result
+
+            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards.os.replace", side_effect=pause_after_generation_rename):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    publisher = pool.submit(prepare_shards, source, output)
+                    self.assertTrue(renamed.wait(15), "publisher did not reach immutable generation rename")
+                    future_ns = time.time_ns() + 60_000_000_000
+                    os.utime(previous_generation, ns=(future_ns, future_ns))
+                    collector = pool.submit(
+                        lambda: (collect_old_generations(output, keep_last=1), gc_finished.set())
+                    )
+                    self.assertFalse(gc_finished.wait(0.2), "collector bypassed publisher lifecycle lock")
+                    allow_pointer.set()
+                    published = publisher.result(timeout=30)
+                    result, _ = collector.result(timeout=30)
+
+            current = (output / "CURRENT").read_text(encoding="utf-8").strip()
+            self.assertEqual(current, published["generation_id"])
+            self.assertIn(current, result["retained"])
+            self.assertTrue((output / "generations" / current).is_dir())
 
     def test_generation_gc_benchmark_cli_reports_scan_metrics(self):
         output = io.StringIO()
