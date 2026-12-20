@@ -122,3 +122,7 @@ This identity assumes source conditional outcome mechanisms transport to the tar
 
 For asymptotic inference, cross-fitting alone is insufficient. The relevant nuisance-error product must be small (e.g. an appropriate product of L2 errors is \(o_p(n^{-1/2})\)), with finite variance, overlap, fold independence, and regularity conditions. The simulation assesses finite-sample behavior under its DGP; it does not prove these asymptotic conditions.
 
+
+## Bootstrap interval failure accounting
+
+Every outer replicate remains in the coverage denominator. If fewer than the prespecified minimum number of bootstrap refits succeed and no interval is produced, that replicate is counted as non-covered for the unconditional coverage95 metric. Report `ci_valid_rate` separately. Report `mean_ci_width_valid_only` only over replicates with a valid interval (null if none); it must never be presented without the valid-interval rate. Bootstrap success rate remains the mean successful refit fraction over all outer replicates. Failed fits are retained in raw rows and are not silently dropped. This conservative operational coverage measure is not a nominal-coverage guarantee; it intentionally penalizes estimator/interval unavailability.
