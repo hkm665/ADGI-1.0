@@ -180,3 +180,44 @@ Added tests cover offset-to-hidden-state alignment, multiple occurrences,
 misalignment rejection, occurrence thresholds, and preservation of old
 embedding/output rows. These tests are authored but have not yet been executed
 in a repository test run.
+
+
+## Context-selectable prototypes for polysemous expressions
+
+A stable ADGI code remains one codebook identity even when its surface has
+multiple contextual uses. To avoid averaging incompatible occurrences into a
+single vector, the model interface now includes:
+
+- `ContextPrototypeBank`: stores up to K representative parent-model
+  occurrence vectors per stable code. It selects a diverse subset with
+  deterministic farthest-first selection after canonicalizing input order.
+  This is representative selection, not learned clustering.
+- `ContextPrototypeBank.forward(codes, context_queries)`: scores a code's
+  prototypes against a contextual query using scaled dot-product attention,
+  returning the weighted prototype representation and a mask indicating
+  whether that code has any prototypes.
+- `ContextualCodeEmbedding`: combines the ordinary stable-code embedding
+  with the selected contextual representation through a learnable scalar
+  gate. Codes without prototypes fall back exactly to their base embedding.
+
+Important integration boundary: `context_queries` must come from an already
+contextualized representation (for example, a first Transformer layer or a
+separate context encoder). This module is not a drop-in replacement for the
+first token embedding lookup, because a context query does not exist before
+the sequence has been contextualized. The model integration must therefore
+place this refinement at a later layer and preserve the original sequence
+positions and code identities.
+
+The prototype vectors are stored as buffers and are not independently trained
+by this module. The attention selection is differentiable with respect to the
+query and the scalar gate, but prototype construction itself is deterministic.
+It does not prove sense disambiguation quality. Required experiments compare
+K=1 against K>1 on document-disjoint polysemy examples, measure sense
+classification/held-out NLL, and test whether unrelated contexts cause
+regressions. A single code still maps to one stable serialized ADGI code;
+multiple prototypes are internal model representations, not multiple codes.
+
+Tests added cover distinct context selection for the same code, permutation-
+invariant prototype construction, exact fallback for codes without prototypes,
+and rejection of malformed vectors or unknown code IDs. Tests are authored;
+no CI run is claimed.
