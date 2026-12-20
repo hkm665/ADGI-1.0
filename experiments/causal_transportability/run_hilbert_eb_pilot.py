@@ -45,6 +45,28 @@ def _draw_subsample_indices(
     return source_indices, target_indices
 
 
+def _radius_diagnostics(domain_result: dict, *, c1: float = 0.5) -> dict:
+    """Decompose the reported radius and summarize predictable-weight cap use."""
+    lambdas = np.asarray(domain_result["lambdas"], dtype=float)
+    residual_sq = np.asarray(domain_result["residual_sq"], dtype=float)
+    alpha = float(domain_result["alpha"])
+    bound = float(domain_result["bound"])
+    smoothness = float(domain_result["smoothness"])
+    total_lambda = float(np.sum(lambdas))
+    psi = -np.log1p(-lambdas) - lambdas
+    residual_component = smoothness * float(np.dot(psi, residual_sq)) / (4.0 * bound * total_lambda)
+    log_component = smoothness * 4.0 * bound * float(np.log(2.0 / alpha)) / total_lambda
+    return {
+        "lambda_cap_hit_fraction": float(np.mean(lambdas >= c1 - 1e-12)),
+        "lambda_mean": float(np.mean(lambdas)),
+        "lambda_min": float(np.min(lambdas)),
+        "lambda_max": float(np.max(lambdas)),
+        "radius_residual_component": residual_component,
+        "radius_log_component": log_component,
+        "radius_component_sum": residual_component + log_component,
+    }
+
+
 def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, *, on_record=None, progress=None) -> dict:
     if replicates < 5 or subsample < 64:
         raise ValueError("pilot requires at least five replicates and subsample >=64")
@@ -80,6 +102,8 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, 
                     ALPHA_MMD,
                 )
                 new_upper = candidate["mmd_upper"]
+                source_diag = _radius_diagnostics(candidate["source"])
+                target_diag = _radius_diagnostics(candidate["target"])
 
                 source_estimate, source_low, source_high, source_alpha = source_ate_interval(observed, treatment)
                 old_low, old_high = target_interval(
@@ -113,6 +137,8 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, 
                     "weighted_empirical_mmd": candidate["weighted_empirical_mmd"],
                     "candidate_source_radius": candidate["source_radius"],
                     "candidate_target_radius": candidate["target_radius"],
+                    "candidate_source_radius_diagnostics": source_diag,
+                    "candidate_target_radius_diagnostics": target_diag,
                 })
                 if on_record is not None:
                     on_record(f"{scenario}|ell={ell:g}", records[-1])
@@ -133,6 +159,12 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, 
                 "mean_paired_width_change_candidate_minus_old": float(np.mean([
                     r["candidate_target_width"] - r["old_target_width"] for r in records
                 ])),
+                "mean_source_lambda_cap_hit_fraction": float(np.mean([r["candidate_source_radius_diagnostics"]["lambda_cap_hit_fraction"] for r in records])),
+                "mean_target_lambda_cap_hit_fraction": float(np.mean([r["candidate_target_radius_diagnostics"]["lambda_cap_hit_fraction"] for r in records])),
+                "mean_source_radius_residual_component": float(np.mean([r["candidate_source_radius_diagnostics"]["radius_residual_component"] for r in records])),
+                "mean_source_radius_log_component": float(np.mean([r["candidate_source_radius_diagnostics"]["radius_log_component"] for r in records])),
+                "mean_target_radius_residual_component": float(np.mean([r["candidate_target_radius_diagnostics"]["radius_residual_component"] for r in records])),
+                "mean_target_radius_log_component": float(np.mean([r["candidate_target_radius_diagnostics"]["radius_log_component"] for r in records])),
                 "records": records,
             }
     return {
