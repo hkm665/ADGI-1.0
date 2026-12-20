@@ -16,6 +16,15 @@ def _features(x, degree):
     x=np.asarray(x,dtype=float).reshape(-1)
     return np.column_stack([x**k for k in range(degree+1)])
 
+def _ratio_features(x, model):
+    x=np.clip(np.asarray(x,dtype=float).reshape(-1),1e-8,1-1e-8)
+    if model=="exact_beta":
+        # The log density ratio between two Beta densities is linear in log(x), log(1-x).
+        return np.column_stack([np.ones(len(x)),np.log(x),np.log1p(-x)])
+    if model=="misspecified_linear":
+        return np.column_stack([np.ones(len(x)),x])
+    raise ValueError("unknown ratio model")
+
 def _logistic_fit(z,y):
     beta=np.zeros(z.shape[1])
     penalty=np.eye(z.shape[1])*1e-4; penalty[0,0]=0
@@ -39,10 +48,10 @@ def _group_fold_assignments(n,rng,groups=None):
     group_fold[order]=np.arange(unique_count)%FOLDS
     return group_fold[inverse]
 
-def _ratio_fit(xs,xt,degree,crossfit,rng,source_groups=None,target_groups=None):
+def _ratio_fit(xs,xt,model,crossfit,rng,source_groups=None,target_groups=None):
     ns,nt=len(xs),len(xt)
     x=np.concatenate([xs,xt]); domain=np.concatenate([np.zeros(ns),np.ones(nt)])
-    z=_features(x,degree)
+    z=_ratio_features(x,model)
     if not crossfit:
         p=1/(1+np.exp(-np.clip(z@_logistic_fit(z,domain),-25,25)))
     else:
@@ -67,8 +76,8 @@ def _outcome_fit(x,a,y,degree):
         out.append(np.linalg.solve(z[m].T@z[m]+np.eye(z.shape[1])*1e-5,z[m].T@y[m]))
     return out
 
-def _estimate(xs,a,y,xt,degree_ratio,ratio_crossfit,rng,source_groups=None,target_groups=None):
-    w=_ratio_fit(xs,xt,degree_ratio,ratio_crossfit,rng,source_groups,target_groups)
+def _estimate(xs,a,y,xt,ratio_model,ratio_crossfit,rng,source_groups=None,target_groups=None):
+    w=_ratio_fit(xs,xt,ratio_model,ratio_crossfit,rng,source_groups,target_groups)
     b0,b1=_outcome_fit(xs,a,y,4)
     m0s=_features(xs,4)@b0; m1s=_features(xs,4)@b1
     m0t=_features(xt,4)@b0; m1t=_features(xt,4)@b1
@@ -93,14 +102,14 @@ def _draw(seed,cfg):
     y=1+.8*xs+.5*xs*xs+a*tau+rng.normal(0,1,len(xs))
     return rng,xs,a,y,xt,_truth(ta,tb)
 
-def _one(seed,cfg,degree,crossfit,bootstraps):
+def _one(seed,cfg,ratio_model,crossfit,bootstraps):
     rng,xs,a,y,xt,truth=_draw(seed,cfg)
-    est,ess,w=_estimate(xs,a,y,xt,degree,crossfit,rng)
+    est,ess,w=_estimate(xs,a,y,xt,ratio_model,crossfit,rng)
     brng=np.random.default_rng(seed+77123); vals=[]
     for _ in range(bootstraps):
         si=brng.integers(0,len(xs),len(xs)); ti=brng.integers(0,len(xt),len(xt))
         try:
-            v,_,_=_estimate(xs[si],a[si],y[si],xt[ti],degree,True,brng,si,ti)
+            v,_,_=_estimate(xs[si],a[si],y[si],xt[ti],ratio_model,True,brng,si,ti)
             if np.isfinite(v): vals.append(v)
         except np.linalg.LinAlgError:
             continue
@@ -111,12 +120,13 @@ def _one(seed,cfg,degree,crossfit,bootstraps):
 def run(replicates=60,seed=20261227,bootstraps=BOOTSTRAPS):
     if replicates<30 or bootstraps<30: raise ValueError("formal run requires >=30 replicates and bootstrap resamples")
     summary={}; records={}
-    variants=[("correct_in_sample",4,False),("correct_crossfit",4,True),
-              ("misspecified_in_sample",1,False),("misspecified_crossfit",1,True)]
+    variants=[("exact_beta_in_sample","exact_beta",False),("exact_beta_crossfit","exact_beta",True),
+              ("misspecified_linear_in_sample","misspecified_linear",False),("misspecified_linear_crossfit","misspecified_linear",True)]
     for sn,cfg in SCENARIOS.items():
         rows={}; truth=_truth(*cfg["target_beta"])
-        for name,degree,cf in variants:
-            rr=[_one(seed+i+1009*len(sn)+degree*100+(1 if cf else 0),cfg,degree,cf,bootstraps) for i in range(replicates)]
+        for name,ratio_model,cf in variants:
+            model_offset=0 if ratio_model=="exact_beta" else 5000
+            rr=[_one(seed+i+1009*len(sn)+model_offset+(1 if cf else 0),cfg,ratio_model,cf,bootstraps) for i in range(replicates)]
             vals=np.array([r["estimate"] for r in rr]); lo=np.array([r["bootstrap_ci"][0] for r in rr]); hi=np.array([r["bootstrap_ci"][1] for r in rr])
             ess=np.array([r["raw_ess"] for r in rr])
             rows[name]={"bias":float(np.mean(vals-truth)),"rmse":float(np.sqrt(np.mean((vals-truth)**2))),
@@ -140,7 +150,7 @@ def run(replicates=60,seed=20261227,bootstraps=BOOTSTRAPS):
       "summaries":summary,"replicate_records":records,
       "limitations":["Synthetic one-dimensional Beta covariate shift and randomized source treatment only.",
        "No treatment confounding, high-dimensional covariates, concept shift, or real-world data.",
-       "Degree-4 classifier is not guaranteed to be exactly correctly specified; it is a flexible comparator, not oracle truth.",
+       "The exact_beta classifier feature family is correctly specified for this Beta-to-Beta density-ratio DGP; the linear classifier is deliberately misspecified.",
        "Bootstrap percentile coverage is descriptive at the chosen replicate/resample count.",
        "ESS threshold 100 is benchmark-specific; raw ESS gate remains independent of interval coverage.",
        "No clipping is applied; any future clipping must not replace raw-weight overlap diagnostics."]}
