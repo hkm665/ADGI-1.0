@@ -111,6 +111,32 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "best epoch does not match minimum validation NLL"):
                 verify_training_report(report_path)
 
+    def test_rejects_best_checkpoint_validation_loss_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, best_path = self._write_case(Path(temp))
+            torch.save(
+                {"best_epoch": 1, "best_validation": {"nll_per_code": 0.9}, "model_state": {}},
+                best_path,
+            )
+            report["artifact_manifest"]["best_checkpoint"]["sha256"] = hashlib.sha256(
+                best_path.read_bytes()
+            ).hexdigest()
+            report["test_evaluated_checkpoint"]["sha256"] = report["artifact_manifest"]["best_checkpoint"]["sha256"]
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "best checkpoint validation loss"):
+                verify_training_report(report_path)
+
+    def test_rejects_last_checkpoint_best_loss_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, last_path, _ = self._write_case(Path(temp))
+            torch.save({"epoch": 2, "best_validation_nll": 0.9, "model_state": {}}, last_path)
+            report["artifact_manifest"]["last_checkpoint"]["sha256"] = hashlib.sha256(
+                last_path.read_bytes()
+            ).hexdigest()
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "last checkpoint best validation loss"):
+                verify_training_report(report_path)
+
     def test_rejects_path_traversal_in_manifest_filename(self):
         with tempfile.TemporaryDirectory() as temp:
             report_path, report, _, _ = self._write_case(Path(temp))
