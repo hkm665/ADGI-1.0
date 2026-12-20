@@ -8,6 +8,7 @@ from experiments.causal_transportability.hilbert_empirical_bernstein import (
     weighted_rkhs_distance_from_grams,
     rbf_gram,
 )
+from experiments.causal_transportability.hilbert_eb_streaming_prototype import hilbert_empirical_bernstein_mmd_streaming
 from experiments.causal_transportability.run_mmd_exp010 import certification_gate, target_interval
 
 
@@ -131,6 +132,49 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             })
         print("RBF_GRAM_STRESS_DIAGNOSTICS=" + repr(diagnostics))
 
+
+
+    def test_streaming_blockwise_path_matches_full_gram_reference(self):
+        rng = np.random.default_rng(20261223)
+        source = rng.normal(size=(48, 8))
+        target = rng.normal(loc=0.25, size=(37, 8))
+        for bandwidth in (1.5, 1e6):
+            ks = rbf_gram(source, bandwidth=bandwidth)
+            kt = rbf_gram(target, bandwidth=bandwidth)
+            kst = rbf_gram(source, target, bandwidth=bandwidth)
+            reference = hilbert_empirical_bernstein_mmd(ks, kt, kst, 0.025)
+            for block_size in (1, 7, 64):
+                streamed = hilbert_empirical_bernstein_mmd_streaming(
+                    source, target, 0.025, bandwidth=bandwidth, block_size=block_size
+                )
+                for domain in ("source", "target"):
+                    self.assertTrue(np.allclose(
+                        streamed[domain]["lambdas"], reference[domain]["lambdas"],
+                        rtol=1e-10, atol=1e-10,
+                    ))
+                    self.assertTrue(np.allclose(
+                        streamed[domain]["residual_sq"], reference[domain]["residual_sq"],
+                        rtol=1e-9, atol=1e-9,
+                    ))
+                    self.assertTrue(np.allclose(
+                        streamed[domain]["weights"], reference[domain]["weights"],
+                        rtol=1e-10, atol=1e-10,
+                    ))
+                    self.assertAlmostEqual(
+                        streamed[domain]["radius"], reference[domain]["radius"], places=9
+                    )
+                    self.assertAlmostEqual(
+                        streamed[domain]["weighted_mean_norm_sq"],
+                        reference[domain]["weighted_mean_norm_sq"], places=9
+                    )
+                self.assertAlmostEqual(
+                    streamed["weighted_empirical_mmd"],
+                    reference["weighted_empirical_mmd"], places=8
+                )
+                self.assertAlmostEqual(
+                    streamed["mmd_upper"], reference["mmd_upper"], places=8
+                )
+                self.assertFalse(streamed["weighted_center_clipped"])
 
     def test_large_n_gram_recurrence_matches_direct_prefix_references(self):
         rng = np.random.default_rng(20261222)
