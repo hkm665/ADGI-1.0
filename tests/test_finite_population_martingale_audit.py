@@ -7,6 +7,7 @@ from experiments.causal_transportability.finite_population_martingale_audit impo
     finite_population_martingale_confidence_ball,
     finite_population_martingale_mmd,
     finite_population_martingale_population_mmd,
+    finite_population_martingale_population_mmd_from_features,
 )
 
 
@@ -210,6 +211,61 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             self.assertLessEqual(
                 result["exact_weighted_drift_diagnostic"],
                 result["drift_envelope"] + 1e-12,
+            )
+
+
+    def test_feature_adapter_matches_explicit_full_parent_rbf_gram_path(self):
+        source = np.asarray(
+            [[0.0, 0.0], [0.2, 0.1], [1.0, -0.5], [-0.4, 0.8], [0.7, 0.3]]
+        )
+        target = np.asarray(
+            [[0.1, 0.0], [0.5, 0.2], [-0.7, 0.4], [0.8, -0.2]]
+        )
+        source_indices = np.asarray([3, 0, 4])
+        target_indices = np.asarray([2, 1, 0])
+        from experiments.causal_transportability.hilbert_empirical_bernstein import rbf_gram
+
+        direct = finite_population_martingale_population_mmd(
+            rbf_gram(source, bandwidth=0.8),
+            rbf_gram(target, bandwidth=0.8),
+            rbf_gram(source, target, bandwidth=0.8),
+            source_indices,
+            target_indices,
+            0.05,
+            bound=1.0,
+        )
+        adapted = finite_population_martingale_population_mmd_from_features(
+            source,
+            target,
+            source_indices,
+            target_indices,
+            0.05,
+            bandwidth=0.8,
+            bound=1.0,
+        )
+        self.assertAlmostEqual(
+            adapted["population_mmd_upper"], direct["population_mmd_upper"]
+        )
+        self.assertEqual(adapted["kernel"], "normalized_rbf")
+        self.assertEqual(adapted["parent_sizes"], {"source": 5, "target": 4})
+        self.assertEqual(
+            adapted["gram_storage_bytes"],
+            8 * (5 * 5 + 4 * 4 + 5 * 4),
+        )
+
+    def test_feature_adapter_fails_closed_on_memory_and_feature_contracts(self):
+        source = np.asarray([[0.0], [1.0], [2.0]])
+        target = np.asarray([[0.5], [1.5], [2.5]])
+        with self.assertRaises(MemoryError):
+            finite_population_martingale_population_mmd_from_features(
+                source, target, np.asarray([0, 1]), np.asarray([1, 2]),
+                0.05, bandwidth=1.0, max_gram_storage_bytes=8,
+            )
+        with self.assertRaises(ValueError):
+            finite_population_martingale_population_mmd_from_features(
+                source, np.asarray([[1.0, 2.0]]),
+                np.asarray([0, 1]), np.asarray([0]),
+                0.05, bandwidth=1.0,
             )
 
 
