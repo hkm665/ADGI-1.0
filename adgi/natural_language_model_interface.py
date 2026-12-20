@@ -146,7 +146,7 @@ if torch is not None:
             if hidden_states.shape[-1] != self.kind_head.in_features:
                 raise ValueError("hidden-state width does not match code output head")
             kind_logits = self.kind_head(hidden_states)
-            if self.dictionary_size == 0:
+            if self.dictionary_size == 0 or not bool(self.active_dictionary_mask.any().item()):
                 kind_logits = kind_logits.clone()
                 kind_logits[..., self.KIND_DICTIONARY] = float("-inf")
             special_logits = self.special_head(hidden_states).clone()
