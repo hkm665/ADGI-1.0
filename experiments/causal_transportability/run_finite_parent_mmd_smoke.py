@@ -275,62 +275,67 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                 }
             )
 
-    # Asymmetric severe-domain sweep: hold the target parent fixed and
-    # take nested source prefixes to isolate source-size effects.
+    # Multi-seed asymmetric severe-domain sweep. Each seed gets an
+    # independently generated parent pair; source prefixes remain nested
+    # within that seed to isolate sample-size effects without cross-seed reuse.
     source_size_grid = (512, 700, 1024, 1536)
-    max_source_size = max(source_size_grid)
     target_size = 2816
-    imbalance_config = dict(SCENARIOS["severe_small_source"])
-    imbalance_config["n_source"] = max_source_size
-    imbalance_config["n_target"] = target_size
-    imbalance_seed = seed + 88_000_000
-    imbalance_source, imbalance_target, _, _ = draw_replicate(
-        imbalance_seed, imbalance_config, 1.0
-    )
-    imbalance_ktt = rbf_gram(imbalance_target, bandwidth=1.0)
+    imbalance_seed_offsets = tuple(index * 1_000_003 for index in range(5))
     imbalance_records = []
-    for n_source in source_size_grid:
-        source_prefix = imbalance_source[:n_source]
-        kss = rbf_gram(source_prefix, bandwidth=1.0)
-        kst = rbf_gram(source_prefix, imbalance_target, bandwidth=1.0)
-        for c2 in (0.125, 0.25, 0.5):
-            started = time.perf_counter()
-            result = full_parent_hilbert_eb_population_mmd_from_grams(
-                kss, imbalance_ktt, kst, ALPHA_MMD, bound=1.0, c1=0.5, c2=c2
-            )
-            elapsed = time.perf_counter() - started
-            source_parts = _eb_radius_components(
-                result["source"], 1.0, ALPHA_MMD / 2.0, 0.5
-            )
-            target_parts = _eb_radius_components(
-                result["target"], 1.0, ALPHA_MMD / 2.0, 0.5
-            )
-            imbalance_records.append(
-                {
-                    "scenario": "severe_imbalanced_nested_source_prefix",
-                    "n_source": n_source,
-                    "n_target": target_size,
-                    "c1": 0.5,
-                    "c2": c2,
-                    "raw_lambda_first_source": source_parts["raw_lambda_first"],
-                    "raw_lambda_first_target": target_parts["raw_lambda_first"],
-                    "source_cap_hit_fraction": source_parts["cap_hit_fraction"],
-                    "target_cap_hit_fraction": target_parts["cap_hit_fraction"],
-                    "source_residual_radius_component": source_parts["residual_radius_component"],
-                    "target_residual_radius_component": target_parts["residual_radius_component"],
-                    "source_log_radius_component": source_parts["log_radius_component"],
-                    "target_log_radius_component": target_parts["log_radius_component"],
-                    "source_eb_radius": result["source_hilbert_eb_radius"],
-                    "target_eb_radius": result["target_hilbert_eb_radius"],
-                    "source_exact_center_shift": result["source_exact_weighted_center_shift"],
-                    "target_exact_center_shift": result["target_exact_weighted_center_shift"],
-                    "empirical_mmd": result["full_parent_empirical_mmd"],
-                    "population_mmd_upper": result["population_mmd_upper"],
-                    "wall_seconds": elapsed,
-                    "peak_process_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
-                    "status": "ENGINEERING_IMBALANCE_SENSITIVITY_NOT_COVERAGE_EVIDENCE",
-                }
-            )
+    for seed_index, seed_offset in enumerate(imbalance_seed_offsets):
+        imbalance_config = dict(SCENARIOS["severe_small_source"])
+        imbalance_config["n_source"] = max(source_size_grid)
+        imbalance_config["n_target"] = target_size
+        imbalance_seed = seed + 88_000_000 + seed_offset
+        imbalance_source, imbalance_target, _, _ = draw_replicate(
+            imbalance_seed, imbalance_config, 1.0
+        )
+        imbalance_ktt = rbf_gram(imbalance_target, bandwidth=1.0)
+        for n_source in source_size_grid:
+            source_prefix = imbalance_source[:n_source]
+            kss = rbf_gram(source_prefix, bandwidth=1.0)
+            kst = rbf_gram(source_prefix, imbalance_target, bandwidth=1.0)
+            for c2 in (0.125, 0.25, 0.5):
+                started = time.perf_counter()
+                result = full_parent_hilbert_eb_population_mmd_from_grams(
+                    kss, imbalance_ktt, kst, ALPHA_MMD, bound=1.0, c1=0.5, c2=c2
+                )
+                elapsed = time.perf_counter() - started
+                source_parts = _eb_radius_components(
+                    result["source"], 1.0, ALPHA_MMD / 2.0, 0.5
+                )
+                target_parts = _eb_radius_components(
+                    result["target"], 1.0, ALPHA_MMD / 2.0, 0.5
+                )
+                imbalance_records.append(
+                    {
+                        "scenario": "severe_imbalanced_nested_source_prefix",
+                        "seed_index": seed_index,
+                        "parent_seed": imbalance_seed,
+                        "n_source": n_source,
+                        "n_target": target_size,
+                        "c1": 0.5,
+                        "c2": c2,
+                        "raw_lambda_first_source": source_parts["raw_lambda_first"],
+                        "raw_lambda_first_target": target_parts["raw_lambda_first"],
+                        "source_cap_hit_fraction": source_parts["cap_hit_fraction"],
+                        "target_cap_hit_fraction": target_parts["cap_hit_fraction"],
+                        "source_residual_radius_component": source_parts["residual_radius_component"],
+                        "target_residual_radius_component": target_parts["residual_radius_component"],
+                        "source_log_radius_component": source_parts["log_radius_component"],
+                        "target_log_radius_component": target_parts["log_radius_component"],
+                        "source_eb_radius": result["source_hilbert_eb_radius"],
+                        "target_eb_radius": result["target_hilbert_eb_radius"],
+                        "source_exact_center_shift": result["source_exact_weighted_center_shift"],
+                        "target_exact_center_shift": result["target_exact_weighted_center_shift"],
+                        "empirical_mmd": result["full_parent_empirical_mmd"],
+                        "population_mmd_upper": result["population_mmd_upper"],
+                        "wall_seconds": elapsed,
+                        "peak_process_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
+                        "status": "ENGINEERING_MULTI_SEED_IMBALANCE_SENSITIVITY_NOT_COVERAGE_EVIDENCE",
+                    }
+                )
+
 
     return {
         "status": "ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE",
@@ -344,6 +349,7 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
         "asymmetric_source_size_grid": list(source_size_grid),
         "asymmetric_target_size": target_size,
         "asymmetric_records": imbalance_records,
+        "asymmetric_seed_offsets": list(imbalance_seed_offsets),
         "method": "FULL_PARENT_HILBERT_EB_VS_NESTED_MARTINGALE_WITH_C1_C2_AND_PARENT_SIZE_SENSITIVITY",
         "records": records,
     }
