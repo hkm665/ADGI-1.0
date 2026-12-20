@@ -444,6 +444,7 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         self.assertIn("svd", metadata["multivariate_normal_method"])
         self.assertTrue(metadata["numpy_build_config"])
         self.assertTrue(metadata["numpy_runtime_config"])
+        self.assertIsInstance(metadata["threadpool_runtime"], list)
         self.assertEqual(
             set(metadata["covariance_provenance"]),
             {"source", "moderate", "severe"},
