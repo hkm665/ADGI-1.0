@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -37,10 +38,13 @@ def make_config(layers: int = 48) -> NativeTransformerConfig:
 
 def insert_identity_block(parent, position: int):
     child = copy.deepcopy(parent)
-    block = TransformerBlock(parent.config)
+    child.config = replace(parent.config, n_layers=len(parent.layers) + 1)
+    block = TransformerBlock(child.config)
     torch.nn.init.zeros_(block.attention.o_proj.weight)
     torch.nn.init.zeros_(block.feed_forward.down_proj.weight)
     child.layers.insert(position, block)
+    if child.config.n_layers != len(child.layers):
+        raise AssertionError("candidate config depth must match actual layer count")
     return child, block
 
 
@@ -106,6 +110,12 @@ def run_seed(seed: int) -> dict:
         "ffn_down": float(block.feed_forward.down_proj.weight.grad.norm().item()),
     }
     optimizer_a.step()
+    output_projection_norms_after_stage_a = {
+        "attention_o": float(block.attention.o_proj.weight.detach().norm().item()),
+        "ffn_down": float(block.feed_forward.down_proj.weight.detach().norm().item()),
+    }
+    if not all(value > 0.0 for value in output_projection_norms_after_stage_a.values()):
+        raise AssertionError("Stage A must move both residual output projections away from zero")
     upstream_unchanged_after_stage_a = all(
         torch.equal(upstream_before[name], dict(block.named_parameters())[name].detach())
         for name in upstream_names
@@ -134,6 +144,7 @@ def run_seed(seed: int) -> dict:
             "output_projection_grad_norms": stage_a_output_grad_norms,
             "upstream_grad_is_none": upstream_grad_none,
             "upstream_parameters_unchanged_after_adamw_step": upstream_unchanged_after_stage_a,
+            "output_projection_norms_after_stage_a": output_projection_norms_after_stage_a,
         },
         "stage_b": {
             "loss": float(stage_b_loss.item()),
@@ -142,6 +153,8 @@ def run_seed(seed: int) -> dict:
         "total_parameter_count_parent": sum(p.numel() for p in parent.parameters()),
         "total_parameter_count_candidate": sum(p.numel() for p in child.parameters()),
         "trainable_parameter_count_candidate_after_stage_b": sum(p.numel() for p in child.parameters() if p.requires_grad),
+        "candidate_config_layers": child.config.n_layers,
+        "candidate_actual_layers": len(child.layers),
     }
 
 
