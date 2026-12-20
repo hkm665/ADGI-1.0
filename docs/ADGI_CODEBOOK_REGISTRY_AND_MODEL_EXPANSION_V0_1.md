@@ -119,3 +119,23 @@ optimal. It discards constituent order and interaction, and it does not use
 corpus context. The next comparison should test mean, position-aware
 composition, and context-derived initialization on held-out expression
 recognition and old-task retention.
+
+
+## Adam/AdamW optimizer-state migration
+
+Added `migrate_adam_optimizer_state(...)`. The caller must first construct a
+new Adam or AdamW optimizer over the expanded modules with the intended
+parameter groups and hyperparameters. The helper then matches module
+parameters by stable module/parameter names:
+
+- Unchanged parameter-state tensors are copied.
+- Dictionary embedding rows and dictionary output weight/bias rows are copied
+  by stable ADGI code identity, not assumed row position.
+- New dictionary rows receive zero first- and second-moment tensors.
+- Scalar step counters retain their original device placement (important for
+  Adam configurations where the step tensor remains on CPU).
+- Unsupported optimizer classes or unknown state tensor shapes fail closed.
+
+This migrates optimizer state, not scheduler state, gradient-scaler state,
+parameter-group hyperparameters, or arbitrary custom optimizer metadata.
+Those remain the caller's responsibility and must be checkpointed separately.
