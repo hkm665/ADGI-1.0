@@ -127,15 +127,19 @@ def exclusive_generation_lock(output_dir: Path):
         locked = True
         yield
     finally:
-        if locked:
-            if windows_lock:
-                import msvcrt
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
+        try:
+            if locked:
+                if windows_lock:
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            # Even a failed unlock must not leak the descriptor. Closing it
+            # also releases the process-scoped advisory lock where applicable.
+            os.close(fd)
 
 
 def _resolve_current_locked(root: Path) -> Path:
