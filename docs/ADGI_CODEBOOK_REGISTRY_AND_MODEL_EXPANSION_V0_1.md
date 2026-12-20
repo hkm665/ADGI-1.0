@@ -61,8 +61,7 @@ project test suite before the feature is treated as merged or production-ready.
 
 This release registry does not infer that two language-specific surface forms
 are interchangeable. It does not merge meanings, rewrite training corpora,
-retrain the model, migrate optimizer state, or change the physical 32-bit
-wire format. It is an append-only identity and compatibility layer.
+or change the physical 32-bit wire format. It is an append-only identity and compatibility layer.
 
 
 ## Staged activation and old-distribution preservation
