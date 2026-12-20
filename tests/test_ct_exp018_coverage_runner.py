@@ -63,6 +63,12 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             root = Path(directory)
             summary_path = root / "summary.json"
             rows_path = root / "rows.jsonl"
+            partial_path = root / "partial_rows.jsonl"
+            failures_path = root / "failures.json"
+            summary_path.write_text('{"stale": true}', encoding="utf-8")
+            rows_path.write_text('{"stale": true}\\n', encoding="utf-8")
+            partial_path.write_text('{"stale": true}\\n', encoding="utf-8")
+            failures_path.write_text('{"stale": true}', encoding="utf-8")
 
             def injected_failure(*args, on_record=None, progress=None):
                 on_record(EXPECTED_CELLS[0], {"replicate": 0, "data_seed": 30261220})
@@ -84,6 +90,9 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             )
             self.assertEqual(failure_result["status"], "VALIDATED_FAILURE_ARTIFACT_NO_COVERAGE_DECISION")
             self.assertFalse(rows_path.exists())
+            self.assertNotIn("stale", summary_path.read_text(encoding="utf-8"))
+            self.assertNotIn("stale", partial_path.read_text(encoding="utf-8"))
+            self.assertNotIn("stale", failures_path.read_text(encoding="utf-8"))
 
     def test_failure_validator_rejects_duplicate_out_of_order_wrong_seed_and_cross_cell_rows(self):
         with tempfile.TemporaryDirectory() as directory:
