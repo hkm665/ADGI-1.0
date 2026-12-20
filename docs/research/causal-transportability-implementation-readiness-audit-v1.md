@@ -680,3 +680,7 @@ Actions run `50595242781` completed SUCCESS. Focused suite 16/16 passed, includi
 ### Additional pre-formal provenance binding (pending)
 
 The previous aggregator only required runner digests to be equal across batches. It now recomputes the runner file SHA-256 from the aggregation checkout and requires every batch provenance digest to match; batch provenance also records `GITHUB_SHA`, which is checked against the aggregation workflow checkout SHA. A regression test rejects a uniformly forged runner digest. The test fixture uses the environment's actual `GITHUB_SHA` to remain valid in GitHub Actions. This revision is awaiting cloud validation; do not count it as passed. Formal 1,000-replicate run remains unexecuted.
+
+### Cloud validation: runner/commit provenance binding passed
+
+Actions run `50595505677` SUCCESS on `df085b9f73a45a98c11da8474585872ff2fd5c66`: focused suite 17/17; runtime benchmark and five-replicate pilot SUCCESS; formal jobs SKIPPED. Pilot artifact `17353278473` ZIP SHA-256 `31d7a78fdfb55fcc8d40ded902ca6684b598197cc3cfbca6ba4c94cf0986f767`; independent inspection confirmed 120 rows/120 unique keys, 24 cells ×5 replicates, rows/summary digests match provenance, and provenance commit equals tested code commit. This validates pipeline integrity, not formal coverage. Formal 1,000-replicate scaling remains unexecuted; NOT READY FOR IMPLEMENTATION FREEZE.
