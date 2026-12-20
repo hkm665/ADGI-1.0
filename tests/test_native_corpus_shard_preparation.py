@@ -140,9 +140,9 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             original_iter = shard_module._iter_records
             calls = {"count": 0}
 
-            def mutate_after_second_pass(path, *, chunk_size):
+            def mutate_after_second_pass(path, *, chunk_size, include_provenance=False):
                 calls["count"] += 1
-                yield from original_iter(path, chunk_size=chunk_size)
+                yield from original_iter(path, chunk_size=chunk_size, include_provenance=include_provenance)
                 if calls["count"] == 2:
                     source.write_text("source changed after shard emission\n", encoding="utf-8")
 
