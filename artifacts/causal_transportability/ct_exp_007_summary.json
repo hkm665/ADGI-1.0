@@ -1,0 +1,117 @@
+{
+  "experiment": "ADGI-CT-EXP-007",
+  "seed": 20261228,
+  "outer_replicates": 50,
+  "bootstrap_resamples": 30,
+  "scenarios": {
+    "moderate_correlated_shift": {
+      "linear_in_sample": {
+        "bias": -0.0001,
+        "rmse": 0.048,
+        "coverage95": 0.88,
+        "mean_ci_width": 0.1707,
+        "median_raw_ess": 1861.1579,
+        "ess_lt_100_rate": 0
+      },
+      "linear_crossfit": {
+        "bias": 0.0007,
+        "rmse": 0.0482,
+        "coverage95": 0.92,
+        "mean_ci_width": 0.1653,
+        "median_raw_ess": 1851.9629,
+        "ess_lt_100_rate": 0
+      },
+      "quadratic_in_sample": {
+        "bias": 0.0005,
+        "rmse": 0.048,
+        "coverage95": 0.92,
+        "mean_ci_width": 0.1662,
+        "median_raw_ess": 1861.9993,
+        "ess_lt_100_rate": 0
+      },
+      "quadratic_crossfit": {
+        "bias": 0.0001,
+        "rmse": 0.0478,
+        "coverage95": 0.92,
+        "mean_ci_width": 0.169,
+        "median_raw_ess": 1830.4004,
+        "ess_lt_100_rate": 0
+      }
+    },
+    "severe_correlated_shift": {
+      "linear_in_sample": {
+        "bias": 0.0136,
+        "rmse": 0.1358,
+        "coverage95": 0.88,
+        "mean_ci_width": 0.4167,
+        "median_raw_ess": 284.4565,
+        "ess_lt_100_rate": 0.02
+      },
+      "linear_crossfit": {
+        "bias": 0.0146,
+        "rmse": 0.1362,
+        "coverage95": 0.88,
+        "mean_ci_width": 0.4391,
+        "median_raw_ess": 274.7392,
+        "ess_lt_100_rate": 0.02
+      },
+      "quadratic_in_sample": {
+        "bias": 0.0185,
+        "rmse": 0.1303,
+        "coverage95": 0.88,
+        "mean_ci_width": 0.4531,
+        "median_raw_ess": 280.2375,
+        "ess_lt_100_rate": 0
+      },
+      "quadratic_crossfit": {
+        "bias": 0.0165,
+        "rmse": 0.1408,
+        "coverage95": 0.88,
+        "mean_ci_width": 0.5393,
+        "median_raw_ess": 243.2843,
+        "ess_lt_100_rate": 0
+      }
+    },
+    "severe_small_source": {
+      "linear_in_sample": {
+        "bias": -0.038,
+        "rmse": 0.2242,
+        "coverage95": 0.92,
+        "mean_ci_width": 0.7796,
+        "median_raw_ess": 106.6974,
+        "ess_lt_100_rate": 0.46
+      },
+      "linear_crossfit": {
+        "bias": -0.0304,
+        "rmse": 0.2275,
+        "coverage95": 0.86,
+        "mean_ci_width": 0.7986,
+        "median_raw_ess": 101.3905,
+        "ess_lt_100_rate": 0.46
+      },
+      "quadratic_in_sample": {
+        "bias": -0.0031,
+        "rmse": 0.3135,
+        "coverage95": 0.94,
+        "mean_ci_width": 0.8771,
+        "median_raw_ess": 95.2178,
+        "ess_lt_100_rate": 0.52
+      },
+      "quadratic_crossfit": {
+        "bias": -0.0531,
+        "rmse": 0.5733,
+        "coverage95": 0.98,
+        "mean_ci_width": 1.9513,
+        "median_raw_ess": 85.2818,
+        "ess_lt_100_rate": 0.66
+      }
+    }
+  },
+  "bootstrap_success_rate": 1,
+  "execution": {
+    "run": 50577983816,
+    "commit": "eb4ea5e66b68469d05ccedae67a5f505880163bc",
+    "artifact": 17345739991,
+    "runner_blob": "615d967acc683ddb8b5bade6373413826a5bf141"
+  }
+}
