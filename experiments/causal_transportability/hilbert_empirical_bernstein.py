@@ -231,4 +231,9 @@ def rbf_gram(x: np.ndarray, y: np.ndarray | None = None, *, bandwidth: float) ->
     a_norm = np.sum(a * a, axis=1)[:, None]
     b_norm = np.sum(b * b, axis=1)[None, :]
     distance_sq = np.maximum(a_norm + b_norm - 2.0 * a @ b.T, 0.0)
-    return np.exp(-distance_sq / (2.0 * bandwidth * bandwidth))
+    gram = np.exp(-distance_sq / (2.0 * bandwidth * bandwidth))
+    if y is None:
+        # The normalized RBF kernel has k(x, x)=1 exactly. Enforce the
+        # mathematical diagonal instead of retaining cancellation error.
+        np.fill_diagonal(gram, 1.0)
+    return gram
