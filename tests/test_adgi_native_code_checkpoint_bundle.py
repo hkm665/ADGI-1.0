@@ -384,6 +384,26 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unknown parameter ID"):
                 verify_checkpoint_bundle(temporary)
 
+    def test_optimizer_digest_rejects_string_alias_and_invalid_parameter_ids(self):
+        from adgi.native_code_checkpoint_bundle import _checkpoint_optimizer_digest
+
+        base = {
+            "state": {0: {"step": torch.tensor(1)}},
+            "param_groups": [{"params": [0]}],
+        }
+        with self.assertRaisesRegex(ValueError, "unknown or invalid parameter ID"):
+            aliased = copy.deepcopy(base)
+            aliased["state"]["0"] = {"step": torch.tensor(9)}
+            _checkpoint_optimizer_digest(aliased, [["encoder.weight"]])
+        for bad_id in (True, "0", -1):
+            with self.subTest(parameter_id=bad_id):
+                malformed = {
+                    "state": {},
+                    "param_groups": [{"params": [bad_id]}],
+                }
+                with self.assertRaisesRegex(ValueError, "parameter ID is invalid"):
+                    _checkpoint_optimizer_digest(malformed, [["encoder.weight"]])
+
     def test_optimizer_state_digest_rejects_rehashed_checkpoint_tampering(self):
         from unittest.mock import patch
         from adgi.native_code_checkpoint_bundle import _checkpoint_optimizer_digest
