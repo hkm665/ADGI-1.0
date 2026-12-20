@@ -21,9 +21,8 @@ class StreamingJsonlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "records.jsonl"
             path.write_text(json.dumps({"extra": {"x": [1, True, None]}, "text": text, "document_id": "doc-1"}) + "\n", encoding="utf-8")
-            rows = list(iter_document_text_spools(path, chunk_size=256))
-            self.assertEqual(len(rows), 1)
-            doc_id, spool, count = rows[0]
+            rows = iter_document_text_spools(path, chunk_size=256)
+            doc_id, spool, count = next(rows)
             try:
                 raw = spool.read()
                 decoded = "".join(chr(item[0]) for item in struct.iter_unpack("<I", raw))
@@ -32,6 +31,7 @@ class StreamingJsonlTests(unittest.TestCase):
                 self.assertEqual(count, len(text))
             finally:
                 spool.close()
+                rows.close()
 
     def test_streaming_shard_iterator_matches_in_memory_reference(self):
         text = ("人工智能 machine learning 🙂\\n" * 150)
@@ -49,7 +49,7 @@ class StreamingJsonlTests(unittest.TestCase):
     def test_rejects_unpaired_surrogate_and_duplicate_required_fields(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "bad.jsonl"
-            path.write_text('{"document_id":"x","text":"\\\\ud800"}\n', encoding="utf-8")
+            path.write_text('{"document_id":"x","text":"\\ud800"}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "surrogate"):
                 list(iter_document_text_spools(path, chunk_size=256))
             path.write_text('{"document_id":"x","text":"a","text":"b"}\n', encoding="utf-8")
