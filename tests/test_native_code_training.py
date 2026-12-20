@@ -17,6 +17,7 @@ from adgi.natural_language_codec import (
 )
 import experiments.adgi_model_output.train_native_code_lm as trainer_module
 from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
+from experiments.adgi_model_output.native_code_evaluation_contract import evaluation_source_identity
 from experiments.adgi_model_output.train_native_code_lm import (
     build_examples,
     encode_document_chunks,
@@ -147,6 +148,12 @@ class NativeCodeTrainingTests(unittest.TestCase):
             runtime_tampered["test_evaluation_evidence"]["runtime"]["torch_version"] = "0.0"
             report_path.write_text(json.dumps(runtime_tampered), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "PyTorch version does not match"):
+                replay_test_evaluation(report_path, device="cpu")
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            source_tampered = json.loads(report_path.read_text(encoding="utf-8"))
+            source_tampered["test_evaluation_evidence"]["evaluator_source"]["sha256"] = "0" * 64
+            report_path.write_text(json.dumps(source_tampered), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "evaluator source identity"):
                 replay_test_evaluation(report_path, device="cpu")
             report_path.write_text(json.dumps(report), encoding="utf-8")
             tampered_report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -596,6 +603,10 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                     "schema": "adgi-native-code-test-evidence-v2",
                     "evaluator_version": "native-code-test-evaluator-v2",
                     "runtime": {"device_type": "cpu", "torch_version": str(torch.__version__)},
+                    "evaluator_source": evaluation_source_identity(
+                        trainer_module.__file__ if schema == "adgi-native-code-lm-training-report-v1"
+                        else __import__("experiments.adgi_model_output.train_native_code_lm_streaming", fromlist=["__file__"]).__file__
+                    ),
                     "status": "inputs-preserved-replay-pending",
                     "split": "test",
                     "data": {
