@@ -166,7 +166,10 @@ def _fsync_directory(path: Path) -> None:
     except OSError:
         pass
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def _write_lease_atomic(leases_dir: Path, payload: dict) -> Path:
