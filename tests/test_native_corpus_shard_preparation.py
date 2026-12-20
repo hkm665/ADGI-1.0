@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
@@ -63,6 +64,26 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                 prepare_shards(source, output)
             self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
             self.assertTrue(previous_generation.is_dir())
+
+    def test_failed_current_pointer_replace_keeps_previous_generation_active(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            rows = [{"document_id": f"stable-{i}", "text": f"stable unique text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
+            output = root / "out"
+            prepare_shards(source, output)
+            previous = (output / "CURRENT").read_text(encoding="utf-8")
+            real_replace = __import__("os").replace
+            def fail_current_replace(src, dst):
+                if Path(dst).name == "CURRENT":
+                    raise OSError("injected CURRENT publication failure")
+                return real_replace(src, dst)
+            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards.os.replace", side_effect=fail_current_replace):
+                with self.assertRaisesRegex(OSError, "injected CURRENT"):
+                    prepare_shards(source, output)
+            self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
+            self.assertTrue((output / "generations" / previous.strip()).is_dir())
 
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
