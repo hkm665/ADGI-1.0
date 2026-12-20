@@ -535,8 +535,12 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                 }
                 if schema == "adgi-native-code-lm-training-report-v1":
                     report["best_epoch"] = details["best_epoch"]
+                    report["best_validation"] = {"nll_per_code": 0.4}
                 else:
-                    report["best_checkpoint"] = {"best_epoch": details["best_epoch"]}
+                    report["best_checkpoint"] = {
+                        "best_epoch": details["best_epoch"],
+                        "best_validation": {"nll_per_code": 0.4},
+                    }
                 report_path = root / report_name
                 report_path.write_text(json.dumps(report), encoding="utf-8")
                 self.assertTrue(verify_training_report(report_path)["valid"])
