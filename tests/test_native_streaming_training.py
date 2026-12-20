@@ -18,7 +18,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                 shard.write_text(payload,encoding="utf-8"); hashes[split]=hashlib.sha256(shard.read_bytes()).hexdigest(); counts[split]=len(rows)
             manifest={"schema":"adgi-native-corpus-shards-v1","shard_sha256":hashes,"document_counts":counts}
             (shard_dir/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
-            common=dict(d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.2,max_sequence_length=16,batch_size=2,epochs=2,patience=5,shuffle_buffer_size=2,device="cpu",seed=41)
+            common=dict(d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.2,max_sequence_length=16,batch_size=2,epochs=2,patience=1,shuffle_buffer_size=2,device="cpu",seed=41)
             continuous_dir=root/"continuous"; resumed_dir=root/"resumed"
             continuous_report=train_streaming(shard_dir,codec,continuous_dir,**common)
             original_save=streaming_module._atomic_save
@@ -32,10 +32,17 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             early_stop_dir=root/"early_stop"; early_stop_dir.mkdir()
             shutil.copy2(resumed_dir/"best.pt",early_stop_dir/"best.pt")
             early_stop_checkpoint=torch.load(resumed_dir/"last_stream.pt",map_location="cpu",weights_only=False)
-            early_stop_checkpoint["stale_epochs"]=common["patience"]
+            early_stop_checkpoint["stale_epochs"]=1
+            early_stop_checkpoint["epoch"]=2
+            next_entry=dict(early_stop_checkpoint["history"][0]); next_entry["epoch"]=2
+            next_entry["validation_nll_per_code"]+=1.0; next_entry["validation_perplexity"]+=1.0
+            early_stop_checkpoint["history"].append(next_entry)
+            early_stop_checkpoint["scheduler_state"]=dict(early_stop_checkpoint["scheduler_state"])
+            early_stop_checkpoint["scheduler_state"]["last_epoch"]=2
+            early_stop_checkpoint["scheduler_state"]["_step_count"]=3
             torch.save(early_stop_checkpoint,early_stop_dir/"early_stop.pt")
             early_stop_report=train_streaming(shard_dir,codec,early_stop_dir,resume_from=early_stop_dir/"early_stop.pt",**common)
-            self.assertEqual(len(early_stop_report["history"]),1)
+            self.assertEqual(len(early_stop_report["history"]),2)
             self.assertFalse((early_stop_dir/"last_stream.pt").exists())
             resumed_report=train_streaming(shard_dir,codec,resumed_dir,resume_from=resumed_dir/"last_stream.pt",**common)
             self.assertFalse(continuous_report["memory_contract"]["corpus_materialized"])
