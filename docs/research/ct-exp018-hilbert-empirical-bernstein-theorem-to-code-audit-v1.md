@@ -1398,3 +1398,26 @@ The initial artifact is one-host evidence only. In particular, its `numpy_defaul
 Current fixed-draw artifact digest: `sha256:24ae3264a23a36a3ea77790641cb7953b555843ac2803ae2908f3c881aff4d6e`. Artifact status: `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; fixed-draw diagnostic status: `NON_FORMAL_FIXED_DRAW_FACTOR_DIAGNOSTIC`.
 
 Formal 30,000-replicate coverage remains unrun and unauthorized. Candidate remains NOT ADOPTED; McDiarmid remains fallback. No merge, release, or deployment is performed.
+
+
+## 56. Cross-runtime SVD divergence isolated; same-runtime repeat confirmed
+
+Two fresh Actions runs now execute the strengthened fixed-draw diagnostic and its same-process repeatability test:
+- Run #50651717701, commit `e721f875a4a84a813cf9485cde11d7fd2ede6aef`, artifact `17377005296`, ZIP SHA256 `29dc62537bf1dd545dfdc974abf55f2250fdbc4396229232f68385c1ccad9be3`.
+- Run #50652470521, commit `67380eeb8df660115d8222aa9155f1304f755027`, artifact `17376149198`, ZIP SHA256 `e8d6ea787e48d498ac38ced79edcc12183ad59155b1a99623c91d60eeb9f2de5`.
+
+Both runs completed `engineering-smoke=SUCCESS`; compile/tests, fixed-draw diagnostic, full-parent resource smoke, five-replicate-per-cell smoke, independent 30-row validation and artifact upload all passed. `formal-coverage-study=SKIPPED`. The added test calls `diagnose(seed=20261220,n=64,bandwidth=1.0)` twice and requires exact equality of all covariance diagnostics and pairwise MMD outputs. Across the two fresh Actions runs, all hashes and MMD outputs for source/moderate/severe matched exactly: covariance, PCG64 pre/post state, Z, SVD U/s/Vh, combined SVD factor, Cholesky factor, SVD/default samples, and Cholesky samples. The runtime was Python 3.12.16 / NumPy 2.5.5 / OpenBLAS 0.3.34.237.2, architecture SkylakeX, four threads, SIMD X86_V3/X86_V4/AVX512_ICL. This is repeatability evidence for this runtime configuration, not a universal determinism guarantee.
+
+A controlled comparison against the earlier run #50640591666 (artifact `17372415073`) is materially different:
+- Covariance hashes and standard-normal Z hashes match exactly for all three distributions.
+- Cholesky factor and Cholesky sample hashes match exactly for all three.
+- SVD factor and SVD sample hashes differ for all three; NumPy default samples equal the manual SVD samples within each run.
+- Runtime metadata changed from OpenBLAS architecture Haswell / SIMD X86_V3 only to OpenBLAS architecture SkylakeX / SIMD X86_V3, X86_V4, AVX512_ICL.
+
+The source-vs-moderate SVD/default empirical MMD changed from 0.06388141660726669 to 0.0655595457106326 (+0.0016781291; +2.63%); source-vs-severe changed from 0.10061484005032449 to 0.10356076654921681 (+0.0029459265; +2.93%). Cholesky comparator MMDs remained exactly 0.07555941774821293 and 0.10773602720312421. Singular values and covariance reconstruction/orthogonality errors remain numerically close and within the diagnostic's expected floating-point scale, while the actual SVD factor basis and generated finite samples change.
+
+**Conclusion (scoped):** the earlier cross-run discrepancy is localized to the NumPy/LAPACK SVD factorization/runtime path, not to the PCG64 random stream, covariance inputs, or Cholesky path. The evidence is consistent with the changed OpenBLAS architecture/CPU dispatch affecting SVD basis selection; it does not yet isolate the exact LAPACK routine, instruction path, or explain every historical 60-row feature/Gram discrepancy. The repeated source eigenvalue 0.65 makes its SVD basis non-unique; sign/basis choices can change the finite sample produced from the same Z even though the covariance is reconstructed correctly. Do not treat this as evidence that the underlying Gaussian distribution or inferential coverage changed.
+
+The workflow is push-triggered on the dedicated EXP-010 branch and path-filtered to the CT-EXP-018 runner/test inputs; a PR is not required for this engineering smoke. Earlier draft PRs #276/#277 were closed without merge because their comparison bases produced broad diffs. The new successful run #50651717701 demonstrates that direct push CI already works; the prior statement that no CI run existed was an incomplete query/result and is corrected here.
+
+No production sampler was changed. Do not silently switch to Cholesky, canonicalize SVD, pin a different BLAS, or alter the frozen data-generation path: any such change would require a separately preregistered method/version decision and fresh validation. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate NOT ADOPTED; McDiarmid remains fallback. No merge, release, or deployment is performed.
