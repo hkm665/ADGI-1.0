@@ -49,10 +49,10 @@ class StreamingJsonlTests(unittest.TestCase):
     def test_rejects_whitespace_only_and_multiline_jsonl_records(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "bad.jsonl"
-            path.write_text('{"document_id":"x","text":"   "}\\n', encoding="utf-8")
+            path.write_text('{"document_id":"x","text":"   "}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "non-whitespace"):
                 list(iter_document_text_spools(path, chunk_size=256))
-            path.write_text('{"document_id":"x",\\n"text":"value"}\\n', encoding="utf-8")
+            path.write_text('{"document_id":"x",\n"text":"value"}\\n', encoding="utf-8")
             with self.assertRaises(ValueError):
                 list(iter_document_text_spools(path, chunk_size=256))
 
