@@ -595,3 +595,10 @@ This route does not require finite density-ratio second moment, but its RKHS nor
 The direct MMD/RKHS experiment protocol is now preregistered at `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP010.md`. It uses a new bounded RBF-kernel-section effect function with exact Gaussian target ATE and population-MMD oracles, and compares a conservative MMD target interval against ratio-based AIPW in the severe infinite-second-moment setting. It specifies adversarial assumption-violation arms and independent reproduction requirements.
 
 This is protocol design only: no EXP-010 runner, code, cloud run or artifact exists yet. The EXP-009 runner/artifact remain unchanged. Before execution, independently verify the Hilbert-space concentration constants and source-ATE variance implementation. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### CT-EXP-015 independent mathematical preflight
+
+The MMD concentration expression was independently re-derived with McDiarmid, including the expected embedding error term \(\kappa/\sqrt n\); the earlier shorthand expression has been replaced in both theory and EXP-010 protocol. Deterministic Gaussian oracle checks confirm the source/target covariance matrices are positive definite, severe density-ratio second moment is infinite, and exact ATE/MMD values satisfy the population RKHS transport inequality for both fixed kernel bandwidths.
+
+A finite-sample width audit also exposes a limitation: at EXP-009-sized samples, the valid McDiarmid MMD correction alone contributes about 0.0323 to target ATE half-width (moderate/severe) and about 0.0461 in the severe-small-source design; the source ATE sub-Gaussian radius is about 0.1212. Coverage and practical precision must therefore be reported separately. EXP-010 is still protocol-only; no runner or cloud execution exists. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
