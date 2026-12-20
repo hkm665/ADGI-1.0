@@ -133,6 +133,7 @@ def _checkpoint_optimizer_digest(optimizer_state: Mapping[str, object], paramete
         raise ValueError("checkpoint optimizer parameter-group count mismatch")
     digest = hashlib.sha256()
     seen_ids = set()
+    normalized_ids = set()
     for group_index, (group, names) in enumerate(zip(groups, parameter_groups)):
         params = group.get("params") if isinstance(group, Mapping) else None
         if not isinstance(params, list) or not isinstance(names, list) or len(params) != len(names):
@@ -142,6 +143,7 @@ def _checkpoint_optimizer_digest(optimizer_state: Mapping[str, object], paramete
             if parameter_id in seen_ids:
                 raise ValueError("checkpoint optimizer parameter appears in multiple groups")
             seen_ids.add(parameter_id)
+            normalized_ids.add(str(parameter_id))
             if not isinstance(name, str) or not name:
                 raise ValueError("checkpoint optimizer parameter name is invalid")
             digest.update(name.encode("utf-8") + bytes([0]))
@@ -158,6 +160,9 @@ def _checkpoint_optimizer_digest(optimizer_state: Mapping[str, object], paramete
                 else:
                     digest.update(_canonical(value))
                 digest.update(bytes([0]))
+    state_ids = {str(key) for key in states}
+    if not state_ids.issubset(normalized_ids):
+        raise ValueError("checkpoint optimizer contains state for an unknown parameter ID")
     return digest.hexdigest()
 
 def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None) -> dict:
