@@ -8,7 +8,7 @@ from pathlib import Path
 from experiments.causal_transportability.aggregate_mmd_exp010_scaling import aggregate
 from experiments.causal_transportability.run_mmd_exp010_scaling import scaling_caps
 from experiments.causal_transportability.run_mmd_exp010 import (
-    ALPHA_MMD, BETA, SCENARIOS, covariance, gaussian_ate,
+    ALPHA_MMD, ALPHA_SOURCE, BETA, SCENARIOS, covariance, gaussian_ate,
     gaussian_rbf_mmd, mmd_upper_bound,
 )
 
@@ -27,11 +27,15 @@ def make_fixture(root: Path):
                             "scenario": scenario, "ell": ell, "replicate": replicate,
                             "batch_index": batch, "cap_index": cap_index,
                             "n_source": cfg["n_source"], "n_target": cfg["n_target"],
+                            "source_n_treated": cfg["n_source"] // 2,
+                            "source_n_control": cfg["n_source"] - cfg["n_source"] // 2,
                             "mmd_n_source": ns, "mmd_n_target": nt,
                             "source_ate_truth": gaussian_ate(covariance("source"), ell),
                             "target_ate_truth": gaussian_ate(covariance(cfg["target_cov"]), ell),
-                            "source_ate_estimate": 0.1, "source_ate_low": 0.0,
-                            "source_ate_high": 0.2, "source_ate_radius": 0.1,
+                            "source_ate_estimate": 0.1,
+                            "source_ate_radius": (2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * __import__("math").log(2.0 / ALPHA_SOURCE)) ** 0.5,
+                            "source_ate_low": 0.1 - (2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * __import__("math").log(2.0 / ALPHA_SOURCE)) ** 0.5,
+                            "source_ate_high": 0.1 + (2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * __import__("math").log(2.0 / ALPHA_SOURCE)) ** 0.5,
                             "population_mmd": gaussian_rbf_mmd(covariance("source"), covariance(cfg["target_cov"]), ell),
                             "empirical_mmd": 0.01,
                             "mmd_upper": mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
@@ -137,6 +141,25 @@ class TestScalingAggregator(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "analytic DGP oracle"):
                 aggregate(root)
 
+
+
+    def test_source_ate_radius_tamper_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            p = root / "batch-0" / "rows.jsonl"
+            rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+            rows[0]["source_ate_radius"] += 0.01
+            rows[0]["source_ate_low"] = rows[0]["source_ate_estimate"] - rows[0]["source_ate_radius"]
+            rows[0]["source_ate_high"] = rows[0]["source_ate_estimate"] + rows[0]["source_ate_radius"]
+            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            p.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "source ATE radius formula mismatch"):
+                aggregate(root)
 
     def test_uniform_forged_runner_digest_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
