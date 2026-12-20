@@ -54,6 +54,8 @@ def hilbert_empirical_bernstein_from_gram(
     cumulative_lambda = 0.0
     mean_norm_sq = 0.0
     residual_sum = 0.0
+    residual_clip_count = 0
+    min_raw_residual_sq = float("inf")
     log_term = math.log(2.0 / alpha)
 
     for t in range(n):
@@ -75,9 +77,12 @@ def hilbert_empirical_bernstein_from_gram(
             inner_prev = float(np.dot(previous_coeff, cross))
             residual = float(g[t, t] - 2.0 * inner_prev + mean_norm_sq)
 
+        min_raw_residual_sq = min(min_raw_residual_sq, residual)
         if residual < -1e-9:
             raise ArithmeticError(f"materially negative RKHS residual square: {residual}")
-        residual = max(0.0, residual)
+        if residual < 0.0:
+            residual_clip_count += 1
+            residual = 0.0
 
         new_total = cumulative_lambda + lam
         new_mean_norm_sq = (
@@ -105,6 +110,8 @@ def hilbert_empirical_bernstein_from_gram(
         "lambdas": lambdas,
         "residual_sq": residual_sq,
         "weighted_mean_norm_sq": mean_norm_sq,
+        "residual_clip_count": residual_clip_count,
+        "min_raw_residual_sq": float(min_raw_residual_sq),
         "radius": float(radius),
         "n": n,
         "alpha": float(alpha),
@@ -113,14 +120,14 @@ def hilbert_empirical_bernstein_from_gram(
     }
 
 
-def weighted_rkhs_distance_from_grams(
+def _weighted_rkhs_distance_diagnostic(
     source_gram: np.ndarray,
     target_gram: np.ndarray,
     cross_gram: np.ndarray,
     source_weights: np.ndarray,
     target_weights: np.ndarray,
-) -> float:
-    """Distance between two weighted feature means, using three Gram blocks."""
+) -> tuple[float, float, bool]:
+    """Return distance, raw squared distance, and whether roundoff was clipped."""
     ss = _validate_gram(source_gram)
     tt = _validate_gram(target_gram)
     st = np.asarray(cross_gram, dtype=float)
@@ -139,7 +146,22 @@ def weighted_rkhs_distance_from_grams(
     squared = float(ws @ ss @ ws + wt @ tt @ wt - 2.0 * ws @ st @ wt)
     if squared < -1e-8:
         raise ArithmeticError(f"negative squared weighted RKHS distance: {squared}")
-    return math.sqrt(max(0.0, squared))
+    clipped = squared < 0.0
+    return math.sqrt(max(0.0, squared)), squared, clipped
+
+
+def weighted_rkhs_distance_from_grams(
+    source_gram: np.ndarray,
+    target_gram: np.ndarray,
+    cross_gram: np.ndarray,
+    source_weights: np.ndarray,
+    target_weights: np.ndarray,
+) -> float:
+    """Distance between two weighted feature means, using three Gram blocks."""
+    distance, _, _ = _weighted_rkhs_distance_diagnostic(
+        source_gram, target_gram, cross_gram, source_weights, target_weights
+    )
+    return distance
 
 
 def hilbert_empirical_bernstein_mmd(
@@ -162,13 +184,15 @@ def hilbert_empirical_bernstein_mmd(
     target = hilbert_empirical_bernstein_from_gram(
         target_gram, alpha_domain, bound=bound, c1=c1, c2=c2
     )
-    center = weighted_rkhs_distance_from_grams(
+    center, center_squared_raw, center_clipped = _weighted_rkhs_distance_diagnostic(
         source_gram, target_gram, cross_gram,
         source["weights"], target["weights"],
     )
     upper = center + source["radius"] + target["radius"]
     return {
         "weighted_empirical_mmd": center,
+        "weighted_center_squared_raw": center_squared_raw,
+        "weighted_center_clipped": center_clipped,
         "source_radius": source["radius"],
         "target_radius": target["radius"],
         "mmd_upper": float(upper),
@@ -177,6 +201,8 @@ def hilbert_empirical_bernstein_mmd(
         "alpha_target": alpha_domain,
         "source": source,
         "target": target,
+        "source_residual_clip_count": source["residual_clip_count"],
+        "target_residual_clip_count": target["residual_clip_count"],
     }
 
 
