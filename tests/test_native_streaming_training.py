@@ -87,6 +87,12 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                     self.assertTrue(torch.equal(value,other),key) if torch.is_tensor(value) else self.assertEqual(value,other)
             self.assertTrue((continuous_dir/"best.pt").is_file())
             self.assertTrue((resumed_dir/"best.pt").is_file())
+            continuous_best=torch.load(continuous_dir/"best.pt",map_location="cpu",weights_only=False)
+            resumed_best=torch.load(resumed_dir/"best.pt",map_location="cpu",weights_only=False)
+            self.assertEqual(continuous_best["best_epoch"],resumed_best["best_epoch"])
+            self.assertEqual(continuous_best["best_validation"],resumed_best["best_validation"])
+            for key,value in continuous_best["model_state"].items():
+                self.assertTrue(torch.equal(value,resumed_best["model_state"][key]),key)
             with self.assertRaisesRegex(ValueError,"less than the checkpoint epoch"):
                 train_streaming(shard_dir,codec,resumed_dir,**{**common,"epochs":1},resume_from=resumed_dir/"last_stream.pt")
             invalid=dict(resumed); invalid["epoch"]=True
