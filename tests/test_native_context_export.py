@@ -74,6 +74,39 @@ class NativeContextExportTests(unittest.TestCase):
         self.assertEqual(exported[1]["sense_id"], "finance")
         self.assertTrue(all(torch.isfinite(torch.tensor(row["context_vector"])).all() for row in exported))
 
+    def test_long_document_uses_code_aligned_bounded_context_window(self):
+        short_model = ADGINativeContextEncoder(
+            [self.bank_code, self.phrase_code],
+            d_model=8,
+            n_heads=2,
+            n_layers=1,
+            ff_dim=16,
+            dropout=0.0,
+            max_sequence_length=8,
+        )
+        text = "bank bank bank bank bank bank bank bank"
+        record = {
+            "document_id": "doc-long",
+            "text": text,
+            "expression": "bank",
+            "start_char": 15,
+            "end_char": 19,
+            "code": self.bank_code,
+            "sense_id": "finance",
+        }
+        exported = export_native_context_vectors([record], short_model, self.codec)
+        self.assertEqual(len(exported), 1)
+        self.assertGreater(exported[0]["context_window_start_char"], 0)
+        self.assertLess(exported[0]["context_window_end_char"], len(text))
+        self.assertEqual(
+            exported[0]["context_text"],
+            text[
+                exported[0]["context_window_start_char"]:
+                exported[0]["context_window_end_char"]
+            ],
+        )
+        self.assertEqual(len(exported[0]["context_vector"]), 8)
+
     def test_export_rejects_expression_span_mismatch(self):
         record = {
             "document_id": "doc-1",
