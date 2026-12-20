@@ -185,16 +185,22 @@ The test suite compares the streaming implementation against the full-Gram imple
 
 ## 12. Streaming versus full-Gram benchmark
 
-EXP-010 focused workflow Run #38 (50614669799, tested commit 89c7f2062aa37d1d6c6add0a5520f3ce8561b169) passed 28 tests, the exploratory pilot, the scaling benchmark, and both Artifact uploads. The formal EXP-010 simulation was SKIPPED. Downloaded benchmark Artifact 17361137628 has ZIP SHA-256 f841ab5d71e922c5d8dbc87f8ad697b5fb0ec615c0cd4f131006029271cc79e4, matching the GitHub artifact digest.
+EXP-010 focused workflow Run #41 (50614961647, tested commit 13317d4ab6517ba61b67824f52ba4da5bb28bf21) passed 29 tests, the exploratory pilot, the scaling benchmark, and both Artifact uploads. The formal EXP-010 simulation was SKIPPED. Downloaded benchmark Artifact 17361557813 has ZIP SHA-256 a412309656a7de9f7e1effe4dbc012d8a64c0785f92c79010657d835b0b7f2d2, matching the GitHub artifact digest.
 
 For the same data, dimension 8, bandwidth 1.5, and block size 128:
 
 | Per-domain cap | Full Gram bytes | Streaming estimated feature + max block bytes | Estimated memory ratio | Full-Gram seconds | Streaming seconds | Center abs difference | Upper abs difference |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 512 | 6 MiB | 0.5625 MiB | 9.375% | 0.032071 | 0.046028 | \(1.80\times10^{-16}\) | \(2.22\times10^{-16}\) |
-| 1,024 | 24 MiB | 1.125 MiB | 4.6875% | 0.128666 | 0.127363 | \(1.67\times10^{-16}\) | \(2.22\times10^{-16}\) |
-| 2,048 | 96 MiB | 2.25 MiB | 2.34375% | 0.602541 | 0.275838 | \(1.47\times10^{-15}\) | \(1.50\times10^{-15}\) |
+| 512 | 6 MiB | 0.5625 MiB | 9.375% | 0.025584 | 0.032811 | \(1.80\times10^{-16}\) | \(1.67\times10^{-16}\) |
+| 1,024 | 24 MiB | 1.125 MiB | 4.6875% | 0.138262 | 0.078707 | 0 | 0 |
+| 2,048 | 96 MiB | 2.25 MiB | 2.34375% | 0.776354 | 0.223690 | \(1.47\times10^{-15}\) | \(1.50\times10^{-15}\) |
 
-At n=2,048, the prototype's estimated feature-plus-largest-kernel-block storage is about 42.7 times smaller than the three full Gram blocks, while the measured center and upper-bound differences remain at floating-point noise scale. In this one run, streaming was slightly slower at 512, approximately equal at 1,024, and faster at 2,048. Timings are hardware- and workload-specific; the memory figures are explicit array-size estimates, not measured peak RSS for the streaming path.
+At n=2,048, the prototype's estimated feature-plus-largest-kernel-block storage is about 42.7 times smaller than the three full Gram blocks, while the measured center and upper-bound differences remain at floating-point noise scale. In this run, streaming was slightly slower at 512, and faster at 1,024 and 2,048. Timings are hardware- and workload-specific; the memory figures are explicit array-size estimates, not measured peak RSS for the streaming path.
 
-This is evidence that the online recurrence and MMD triangle-bound can be computed without materializing full within-domain Gram matrices. It is not yet evidence for adoption: the prototype still needs broader random-seed/conditioning tests, independent code review, and a decision about whether its different floating-point accumulation order is acceptable for the frozen study. The formal CT-EXP-018 runner remains on the existing Gram path until a separately reviewed change is authorized.
+## 13. Small-bandwidth diagonal cancellation correction
+
+The first multi-seed/conditioning sweep exposed a real mismatch at very small RBF bandwidth: the streaming recurrence used the mathematical diagonal \(k(x,x)=1\), while the full-Gram routine could produce diagonal values slightly below one because of floating-point cancellation in \(\|x\|^2+\|x\|^2-2x^\top x\). At bandwidth \(10^{-4}\), this amplified residual differences to around \(10^{-6}\). The issue was not addressed by relaxing the equivalence tolerance.
+
+The full within-domain RBF Gram constructor now explicitly sets its diagonal to exactly 1 when called with one sample array. This is the exact normalized RBF kernel value and aligns the Gram path with the streaming recurrence. The test now requires exact unit diagonal. After this correction, the multi-seed/conditioning sweep passed, including bandwidths \(0.5\), \(10^6\), and \(10^{-4}\), across three deterministic seeds and block sizes 1, 7, and 16. CT-EXP-018 Run #59 (50614961673) passed 27 tests and its Smoke/validator/upload; EXP-010 Run #41 passed 29 tests, the 30-replicate exploratory pilot, and the updated benchmark. Both formal jobs remained SKIPPED.
+
+The streaming implementation remains a research prototype. It is not wired into the preregistered CT-EXP-018 runner, and the formal study's statistical design and sample-size parameters remain unchanged.
