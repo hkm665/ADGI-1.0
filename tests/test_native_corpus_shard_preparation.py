@@ -659,7 +659,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             root = Path(temp)
             source = root / "corpus.jsonl"
             source.write_text(
-                "".join(json.dumps(row, separators=(",", ":")) + "\\n" for row in rows),
+                "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows),
                 encoding="utf-8",
             )
             original_iter = shard_module._iter_records
