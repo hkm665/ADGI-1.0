@@ -60,7 +60,7 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
     for field in ("examples", "active_codes"):
         if isinstance(expected.get(field), bool) or not isinstance(expected.get(field), int) or actual[field] != expected[field]:
             raise ValueError(f"replayed test metric mismatch: {field}")
-    for field in ("nll_per_code", "perplexity"):
+    for field in ("nll_sum", "nll_per_code", "perplexity"):
         value = expected.get(field)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
             raise ValueError(f"reported test metric is invalid: {field}")
