@@ -115,6 +115,42 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             for split in ("train", "validation", "test"):
                 self.assertEqual((generation_dir / f"{split}.jsonl").read_bytes(), (root / "out1" / f"{split}.jsonl").read_bytes())
 
+    def test_manifest_binds_original_corpus_bytes(self):
+        rows = [{"document_id": f"source-{i}", "text": f"source identity text {i}"} for i in range(120)]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source_bytes = "".join(json.dumps(row) + "\\n" for row in rows).encode("utf-8")
+            source.write_bytes(source_bytes)
+            manifest = prepare_shards(source, root / "out")
+            self.assertEqual(manifest["source_corpus_sha256"], __import__("hashlib").sha256(source_bytes).hexdigest())
+            self.assertEqual(manifest["source_corpus_bytes"], len(source_bytes))
+            generation = root / "out" / "generations" / manifest["generation_id"]
+            stored = json.loads((generation / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(stored["source_corpus_sha256"], manifest["source_corpus_sha256"])
+            self.assertEqual(stored["source_corpus_bytes"], len(source_bytes))
+
+    def test_rejects_source_corpus_changed_during_second_pass(self):
+        rows = [{"document_id": f"mutation-{i}", "text": f"mutation guard text {i}"} for i in range(120)]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            import experiments.adgi_model_output.prepare_native_corpus_shards as shard_module
+            original_iter = shard_module._iter_records
+            calls = {"count": 0}
+
+            def mutate_after_second_pass(path, *, chunk_size):
+                calls["count"] += 1
+                yield from original_iter(path, chunk_size=chunk_size)
+                if calls["count"] == 2:
+                    source.write_text("source changed after shard emission\\n", encoding="utf-8")
+
+            with mock.patch.object(shard_module, "_iter_records", side_effect=mutate_after_second_pass):
+                with self.assertRaisesRegex(RuntimeError, "source corpus changed during shard preparation"):
+                    prepare_shards(source, root / "out")
+            self.assertFalse((root / "out" / "CURRENT").exists())
+
     def test_current_pointer_rejects_path_traversal_and_missing_generation(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
