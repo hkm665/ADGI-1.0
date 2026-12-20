@@ -62,9 +62,17 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
     for row in rows:
         key = f'{row["scenario"]}|ell={row["ell"]:g}|nS={row["mmd_n_source"]}|nT={row["mmd_n_target"]}'
         groups.setdefault(key, []).append(row)
-    expected_group_count = sum(len(scaling_caps(c["n_source"], c["n_target"])) for c in SCENARIOS.values()) * 2
-    if len(groups) != expected_group_count:
-        raise ValueError(f"group count {len(groups)} != expected {expected_group_count}")
+    expected_group_keys = {
+        f"{scenario}|ell={ell:g}|nS={ns}|nT={nt}"
+        for scenario, cfg in SCENARIOS.items()
+        for ell in (1.0, 2.0)
+        for ns, nt in scaling_caps(cfg["n_source"], cfg["n_target"])
+    }
+    if set(groups) != expected_group_keys:
+        missing = sorted(expected_group_keys - set(groups))
+        unexpected = sorted(set(groups) - expected_group_keys)
+        raise ValueError(f"unexpected scaling cells; missing={missing}, unexpected={unexpected}")
+    expected_group_count = len(expected_group_keys)
     results = {}
     for key, group in sorted(groups.items()):
         group.sort(key=lambda r: r["replicate"])
