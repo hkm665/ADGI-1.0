@@ -11,7 +11,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             hashes = {}; counts = {}
             for split, rows in texts.items():
                 path = shard_dir / f"{split}.jsonl"
-                payload = "".join(json.dumps({"document_id":doc_id,"text":text},separators=(",",":")) + "\\n" for doc_id,text in rows)
+                payload = "".join(json.dumps({"document_id":doc_id,"text":text},separators=(",",":")) + "\n" for doc_id,text in rows)
                 path.write_text(payload,encoding="utf-8"); hashes[split]=hashlib.sha256(path.read_bytes()).hexdigest(); counts[split]=len(rows)
             manifest={"schema":"adgi-native-corpus-shards-v1","shard_sha256":hashes,"document_counts":counts}
             (shard_dir/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
@@ -27,7 +27,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp); hashes={}; counts={}
             for split in ("train","validation","test"):
-                path=root/f"{split}.jsonl"; path.write_text("{}\\n",encoding="utf-8"); hashes[split]="bad"; counts[split]=1
+                path=root/f"{split}.jsonl"; path.write_text("{}\n",encoding="utf-8"); hashes[split]="bad"; counts[split]=1
             (root/"manifest.json").write_text(json.dumps({"schema":"adgi-native-corpus-shards-v1","shard_sha256":hashes,"document_counts":counts}),encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"SHA-256"):
                 train_streaming(root,codec,root/"out",d_model=16,n_heads=2,n_layers=1,epochs=1,device="cpu")
