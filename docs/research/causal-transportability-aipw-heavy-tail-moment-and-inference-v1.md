@@ -419,3 +419,21 @@ Only the first status can be inserted as a certified \(\varepsilon_w\) into Sect
 - On severe Gaussian EXP-009, verify global bounded-ratio certification is rejected; on a fixed compact Omega, permit only a domain-scoped certificate and preserve residual target mass.
 - Change the ratio domain, snapshot, classifier class, fitting split, or envelope version and verify the old certificate is invalidated.
 - Verify that local L1 certification cannot be silently promoted to global \(\delta_c\) certification or global causal transportability.
+
+
+### 18.1 Proof audit correction — ERM oracle inequality factor
+
+A line-by-line audit of the finite-class ERM argument found that the first displayed Hoeffding expression omitted the factor 2 from the standard empirical-risk-minimization oracle inequality. Since
+\[
+R(\widehat f)-R(f^*)\le
+2\sup_{f\in\mathcal F}|\widehat R(f)-R(f)|,
+\]
+the valid bound is
+\[
+\mathcal E_\alpha=\varepsilon_{app}
++2B\left[
+\sqrt{\frac{\log(4K/\alpha)}{2n_S}}+
+\sqrt{\frac{\log(4K/\alpha)}{2n_T}}
+\right].
+\]
+The downstream Pinsker and inverse-odds steps are unchanged; substitute this corrected, larger \(\mathcal E_\alpha\) into the L1 bound. This correction is conservative and does not alter EXP-009 data, results, or runner.
