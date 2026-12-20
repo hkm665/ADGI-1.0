@@ -12,6 +12,32 @@ EXPECTED_CELLS = (
 )
 
 
+def _reject_constant(value: str):
+    raise ValueError(f"non-standard JSON numeric constant is not permitted: {value}")
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key!r}")
+        result[key] = value
+    return result
+
+def _load_json(text: str):
+    return json.loads(text, parse_constant=_reject_constant, object_pairs_hook=_unique_object)
+
+def _load_jsonl(path: Path) -> list[dict]:
+    raw = path.read_text(encoding="utf-8")
+    lines = raw.splitlines()
+    if raw and not raw.endswith("\n"):
+        raise ValueError("JSONL must end with a complete newline-terminated record")
+    if any(not line.strip() for line in lines):
+        raise ValueError("blank JSONL record is not permitted")
+    rows = [_load_json(line) for line in lines]
+    if any(not isinstance(row, dict) for row in rows):
+        raise ValueError("every JSONL record must be an object")
+    return rows
+
 def expected_seed(root_seed: int, cell: str, replicate: int) -> int:
     try:
         cell_index = EXPECTED_CELLS.index(cell)
@@ -23,8 +49,23 @@ def expected_seed(root_seed: int, cell: str, replicate: int) -> int:
 
 
 def validate(summary_path: Path, partial_rows_path: Path, failures_path: Path) -> dict:
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    failures = json.loads(failures_path.read_text(encoding="utf-8"))
+    summary = _load_json(summary_path.read_text(encoding="utf-8"))
+    failures = _load_json(failures_path.read_text(encoding="utf-8"))
+    if not isinstance(summary, dict) or not isinstance(failures, dict):
+        raise ValueError("summary and failure manifest must be JSON objects")
+    for field in ("root_seed", "replicates_per_cell", "subsample_per_domain", "raw_row_count"):
+        if not isinstance(summary.get(field), int) or isinstance(summary.get(field), bool):
+            raise ValueError(f"summary.{field} must be an integer")
+    if not isinstance(summary.get("formal"), bool) or not isinstance(failures.get("formal"), bool):
+        raise ValueError("summary and failure manifest formal flags must be boolean")
+    if failures["formal"] is not summary["formal"]:
+        raise ValueError("failure and summary formal flags must agree")
+    for field in ("failure_count", "partial_row_count", "root_seed", "replicates_per_cell_requested", "subsample_per_domain"):
+        if not isinstance(failures.get(field), int) or isinstance(failures.get(field), bool):
+            raise ValueError(f"failure manifest {field} must be an integer")
+    if summary["replicates_per_cell"] < 1 or summary["subsample_per_domain"] < 1:
+        raise ValueError("replicate count and subsample cap must be positive")
+
     if summary.get("status") != "FAILED_INCOMPLETE_NO_COVERAGE_DECISION":
         raise ValueError("failed summary status is missing or unsafe")
     if summary.get("candidate_all_cell_coverage_gate_passes") is not None or summary.get("results") != {}:
@@ -50,13 +91,16 @@ def validate(summary_path: Path, partial_rows_path: Path, failures_path: Path) -
         for field in ("replicate", "data_seed"):
             if not isinstance(failure.get(field), int) or isinstance(failure.get(field), bool):
                 raise ValueError(f"replicate failure {field} must be an integer")
+    if phase == "replicate":
+        for field in ("replicate", "data_seed"):
+            if not isinstance(failure.get(field), int) or isinstance(failure.get(field), bool):
+                raise ValueError(f"replicate failure {field} must be an integer")
+        if not isinstance(failure.get("cell"), str):
+            raise ValueError("replicate failure cell must be a string")
     if failure.get("traceback") is not None and not isinstance(failure["traceback"], str):
         raise ValueError("failure traceback must be a string when present")
 
-    lines = partial_rows_path.read_text(encoding="utf-8").splitlines() if partial_rows_path.exists() else []
-    if any(not line.strip() for line in lines):
-        raise ValueError("partial JSONL contains a blank record")
-    partial = [json.loads(line) for line in lines]
+    partial = _load_jsonl(partial_rows_path) if partial_rows_path.exists() else []
     root_seed = int(summary["root_seed"])
     reps = int(summary["replicates_per_cell"])
     expected_prefix = [(cell, rep) for cell in EXPECTED_CELLS for rep in range(reps)]
@@ -69,6 +113,8 @@ def validate(summary_path: Path, partial_rows_path: Path, failures_path: Path) -
             raise ValueError(f"partial row {index} has an invalid cell or replicate ID")
         if not 0 <= replicate < reps:
             raise ValueError(f"partial row {index} replicate ID is outside the requested range")
+        if not isinstance(row["data_seed"], int) or isinstance(row["data_seed"], bool):
+            raise ValueError(f"partial row {index} data_seed must be an integer")
         if row["data_seed"] != expected_seed(root_seed, cell, replicate):
             raise ValueError(f"partial row {index} has a seed/cell mapping mismatch")
         observed_keys.append((cell, replicate))
