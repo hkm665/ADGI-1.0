@@ -15,6 +15,7 @@ import numpy as np
 from scipy.stats import beta as beta_dist
 from scipy.stats import t as student_t
 
+from experiments.causal_transportability.analytic_truth_audit import audit_against_frozen_dgp
 from experiments.causal_transportability.run_hilbert_eb_pilot import run_pilot
 
 ROOT_SEED = 20261220
@@ -31,6 +32,7 @@ FAMILY_ALPHA = 0.05
 COVERAGE_TOLERANCE = 0.01
 SOURCE_FILES = (
     "experiments/causal_transportability/run_ct_exp018_coverage.py",
+    "experiments/causal_transportability/analytic_truth_audit.py",
     "experiments/causal_transportability/run_hilbert_eb_pilot.py",
     "experiments/causal_transportability/hilbert_empirical_bernstein.py",
     "experiments/causal_transportability/run_mmd_exp010.py",
@@ -89,6 +91,7 @@ def run_study(replicates: int, seed: int, subsample: int, formal: bool, *, on_re
     if replicates < 5 or subsample < 64:
         raise ValueError("runner requires >=5 replicates and subsample >=64")
 
+    audit_against_frozen_dgp()
     pilot = run_pilot(replicates=replicates, seed=seed, subsample=subsample, on_record=on_record, progress=progress)
     if progress is not None:
         progress["phase"] = "runner_summary"
