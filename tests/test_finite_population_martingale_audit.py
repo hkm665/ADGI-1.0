@@ -6,6 +6,7 @@ import numpy as np
 from experiments.causal_transportability.finite_population_martingale_audit import (
     finite_population_martingale_confidence_ball,
     finite_population_martingale_mmd,
+    finite_population_martingale_population_mmd,
 )
 
 
@@ -122,6 +123,52 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             finite_population_martingale_mmd(
                 self.gram, self.gram, self.gram,
                 np.asarray([0, 1]), np.asarray([0, 1]), float("nan"),
+            )
+
+
+    def test_population_mmd_adds_two_outer_iid_parent_radii(self):
+        source = self.population.copy()
+        target = np.asarray(
+            [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
+        )
+        source_gram = source @ source.T
+        target_gram = target @ target.T
+        cross_gram = source @ target.T
+        alpha = 0.05
+        result = finite_population_martingale_population_mmd(
+            source_gram,
+            target_gram,
+            cross_gram,
+            np.asarray([0, 1, 2, 3]),
+            np.asarray([0, 1, 2, 3]),
+            alpha,
+            bound=1.0,
+        )
+        expected_outer = (
+            1.0 / np.sqrt(4.0)
+            + np.sqrt(2.0 * np.log(1.0 / (alpha / 4.0)) / 4.0)
+        )
+        self.assertAlmostEqual(result["source_outer_parent_radius"], expected_outer)
+        self.assertAlmostEqual(result["target_outer_parent_radius"], expected_outer)
+        self.assertAlmostEqual(result["alpha_inner_source"], alpha / 4.0)
+        self.assertAlmostEqual(result["alpha_inner_target"], alpha / 4.0)
+        self.assertAlmostEqual(result["alpha_outer_source"], alpha / 4.0)
+        self.assertAlmostEqual(result["alpha_outer_target"], alpha / 4.0)
+        self.assertAlmostEqual(
+            result["population_mmd_upper"],
+            result["finite_parent_mmd_upper"] + 2.0 * expected_outer,
+        )
+        self.assertFalse(result["cross_domain_independence_required"])
+
+    def test_population_mmd_rejects_non_iid_budget_inputs(self):
+        with self.assertRaises(ValueError):
+            finite_population_martingale_population_mmd(
+                self.gram,
+                self.gram,
+                self.gram,
+                np.asarray([0, 1]),
+                np.asarray([0, 1]),
+                1.0,
             )
 
 
