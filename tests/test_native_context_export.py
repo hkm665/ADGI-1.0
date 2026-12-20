@@ -81,7 +81,7 @@ class NativeContextExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match its original-text span"):
             export_native_context_vectors([record], self.model, self.codec)
 
-    def test_export_rejects_span_not_represented_by_one_code(self):
+    def test_export_rejects_code_not_matching_expression(self):
         record = {
             "document_id": "doc-1",
             "text": "bank river",
