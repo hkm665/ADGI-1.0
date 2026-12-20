@@ -143,6 +143,11 @@ class NativeCodeTrainingTests(unittest.TestCase):
             replay = replay_test_evaluation(report_path, device="cpu")
             self.assertTrue(replay["valid"])
             self.assertEqual(replay["mode"], "independent-test-evaluation-replay")
+            tampered_report = json.loads(report_path.read_text(encoding="utf-8"))
+            tampered_report["test"]["nll_per_code"] += 1.0
+            report_path.write_text(json.dumps(tampered_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "replayed test metric mismatch: nll_per_code"):
+                replay_test_evaluation(report_path, device="cpu")
             split_ids = report["split_document_ids"]
             self.assertFalse(set(split_ids["train"]) & set(split_ids["validation"]))
             self.assertFalse(set(split_ids["train"]) & set(split_ids["test"]))
