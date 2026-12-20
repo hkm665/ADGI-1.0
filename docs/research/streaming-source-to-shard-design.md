@@ -1,0 +1,125 @@
+# Streaming source-to-shard preparation: correctness-first design
+
+## Status
+
+Design note only. The current `prepare_native_corpus_shards.py` still calls
+`json.loads(line)` and materializes one complete source record. This document
+defines the next implementation boundary; it does not claim that source
+preparation is already streaming.
+
+## Existing contract that must not regress
+
+1. Reject malformed JSONL rows and non-object top-level values.
+2. Require a non-empty string `document_id` and non-empty, non-whitespace
+   string `text`.
+3. Reject duplicate document IDs across the complete source.
+4. Keep documents with equal normalized content in the same split.
+5. Preserve every original JSON field and its value in output shards.
+6. Keep deterministic split assignment and shard SHA-256 manifests.
+7. Do not retain the corpus, all rows, or all document texts in RAM.
+
+The current normalization contract is NFC followed by collapsing all
+whitespace runs to one ASCII space and trimming the ends. Split assignment is
+SHA-256 of that complete normalized UTF-8 text modulo 10,000.
+
+## Why replacing `json.loads` with the current text-spool reader is not enough
+
+`adgi.streaming_jsonl.iter_document_text_spools` can stream the required
+`text` value to a UTF-32LE temporary file and skip unrelated values, but it
+currently discards unrelated fields. The shard-preparation contract requires
+those fields to survive. Reconstructing rows from only `document_id` and
+`text` would silently corrupt existing datasets.
+
+Also, hashing the UTF-32 spool directly is not equivalent to the current
+normalization rule. NFC normalization can compose code points across input
+chunk boundaries; a naive per-chunk normalization can produce a different
+digest. A hash-only grouping key also weakens exact duplicate semantics unless
+digest collisions are verified.
+
+## Required implementation shape
+
+### A. One-pass streaming JSONL scanner
+
+Extend the chunk-fed JSON parser with an optional raw-record spool:
+
+- Capture every consumed source character for the current JSON object into a
+  disk-backed raw-record spool.
+- Continue streaming the `text` string into its UTF-32LE spool.
+- Parse and validate `document_id`; validate all other JSON values while
+  skipping their contents without materializing large strings.
+- Preserve original raw JSON bytes/characters exactly for second-pass output.
+- Track physical source line numbers, including blank lines, in diagnostics.
+- Yield a record handle containing document ID, text spool, scalar count, and
+  raw-record spool. The consumer owns and closes both spools.
+
+Do not change the existing three-field iterator contract used by training;
+introduce a separate iterator or an explicit opt-in result type.
+
+### B. Disk-backed normalized identity
+
+Do not bind a complete normalized document string into SQLite.
+
+For each document, stream its normalized UTF-8 representation into an
+append-only temporary identity file and compute SHA-256 plus byte length.
+Store only digest, length, split, and identity-file offset/length in SQLite.
+
+A digest match is only a candidate match. Verify candidate identity bytes in
+bounded chunks before grouping documents, so exact duplicate semantics do
+not depend solely on collision probability.
+
+The normalization stage must use a Unicode-correct incremental NFC algorithm
+with documented safe normalization boundaries. A fixed-size overlap or
+per-chunk `unicodedata.normalize` is not sufficient proof. If a proven
+incremental normalizer is unavailable, retain a clearly bounded fallback or
+version the split identity policy explicitly rather than silently changing
+the existing contract.
+
+### C. Two-pass shard emission
+
+First pass:
+- Stream-parse each record.
+- Check document ID uniqueness in SQLite.
+- Produce its normalized identity spool and deterministic split.
+- Insert or verify the exact content group.
+
+Second pass:
+- Stream-parse the source again.
+- Look up the already assigned split by normalized identity.
+- Copy the raw-record spool to the appropriate temporary shard in bounded
+  chunks. This preserves arbitrary metadata without creating a Python dict or
+  serialized JSON string for the whole record.
+- Update shard digest incrementally from the exact emitted bytes.
+
+Keep atomic rename of completed shard files and manifest publication.
+
+## Required tests before claiming completion
+
+- A multi-megabyte `text` field with a deliberately small parser chunk size.
+- A multi-megabyte unrelated nested string field; peak Python memory must not
+  scale with that field's size.
+- Metadata fields before and after `text`, including nested arrays/objects,
+  preserved byte-for-byte in output.
+- Escaped quotes, backslashes, control escapes, BMP and supplementary Unicode.
+- NFC-equivalent strings split across parser chunk boundaries group together.
+- Whitespace-equivalent strings group together.
+- Distinct normalized texts remain separate.
+- Forced digest-collision test double proves byte comparison prevents false
+  grouping.
+- Duplicate document IDs fail on either pass without publishing partial shards.
+- Malformed JSON, truncated escapes, multiline records, and invalid surrogate
+  pairs fail with physical line numbers.
+- Deterministic shard bytes and manifest hashes across repeated runs.
+- Failure injection during each pass leaves prior completed output untouched
+  and removes temporary files.
+- A memory regression test measures peak RSS or tracemalloc on increasing
+  record sizes; the target is bounded parser memory plus bounded chunk buffers,
+  not O(record length).
+
+## Acceptance gate
+
+The source-to-shard stage is considered streaming only when the parser,
+normalizer, identity comparison, raw-record preservation, and shard writer all
+operate with bounded in-memory buffers. A disk-backed text spool alone does
+not satisfy this gate. Run the focused shard-preparation and streaming-JSONL
+tests, then the full PR workflow on the resulting head. Until then, report this
+as an open implementation task, not a completed optimization.
