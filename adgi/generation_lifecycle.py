@@ -193,7 +193,11 @@ def _write_lease_atomic(leases_dir: Path, payload: dict) -> Path:
         _fsync_directory(leases_dir)
         return lease_path
     except BaseException:
-        temporary_path.unlink(missing_ok=True)
+        try:
+            temporary_path.unlink(missing_ok=True)
+        except OSError:
+            # Preserve the publication error; any leftover .tmp is never a lease.
+            pass
         raise
 
 
