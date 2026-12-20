@@ -108,9 +108,11 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
                     raise ValueError("last checkpoint history entries must be objects")
                 report_nll = report_entry["validation_nll_per_code"]
                 checkpoint_nll = checkpoint_entry.get("validation_nll_per_code")
+                checkpoint_epoch = checkpoint_entry.get("epoch")
                 if (
-                    checkpoint_entry.get("epoch") != report_entry["epoch"]
-                    or isinstance(checkpoint_entry.get("epoch"), bool)
+                    isinstance(checkpoint_epoch, bool)
+                    or not isinstance(checkpoint_epoch, int)
+                    or checkpoint_epoch != report_entry["epoch"]
                     or isinstance(checkpoint_nll, bool)
                     or not isinstance(checkpoint_nll, (int, float))
                     or not torch.isfinite(torch.tensor(float(checkpoint_nll))).item()
