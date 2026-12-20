@@ -382,6 +382,42 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     byte_loss = sum(((byte_counts[n] - targets_bytes[n]) / targets_bytes[n]) ** 2 for n in fractions)
                     return (1.0 - weight) * doc_loss + weight * byte_loss
 
+                def residual_objective_after_swap(current_split, partner_split, doc_delta, byte_delta):
+                    """Independently evaluate a swap without allocating projected dictionaries."""
+                    train_docs, validation_docs, test_docs = (
+                        doc_counts["train"], doc_counts["validation"], doc_counts["test"]
+                    )
+                    train_bytes, validation_bytes, test_bytes = (
+                        byte_counts["train"], byte_counts["validation"], byte_counts["test"]
+                    )
+                    if current_split == "train":
+                        train_docs += doc_delta
+                        train_bytes += byte_delta
+                    elif current_split == "validation":
+                        validation_docs += doc_delta
+                        validation_bytes += byte_delta
+                    else:
+                        test_docs += doc_delta
+                        test_bytes += byte_delta
+                    if partner_split == "train":
+                        train_docs -= doc_delta
+                        train_bytes -= byte_delta
+                    elif partner_split == "validation":
+                        validation_docs -= doc_delta
+                        validation_bytes -= byte_delta
+                    else:
+                        test_docs -= doc_delta
+                        test_bytes -= byte_delta
+                    doc_loss = 0.0
+                    doc_loss += ((train_docs - targets_docs["train"]) / targets_docs["train"]) ** 2
+                    doc_loss += ((validation_docs - targets_docs["validation"]) / targets_docs["validation"]) ** 2
+                    doc_loss += ((test_docs - targets_docs["test"]) / targets_docs["test"]) ** 2
+                    byte_loss = 0.0
+                    byte_loss += ((train_bytes - targets_bytes["train"]) / targets_bytes["train"]) ** 2
+                    byte_loss += ((validation_bytes - targets_bytes["validation"]) / targets_bytes["validation"]) ** 2
+                    byte_loss += ((test_bytes - targets_bytes["test"]) / targets_bytes["test"]) ** 2
+                    return (1.0 - weight) * doc_loss + weight * byte_loss
+
                 seed = list(db.execute(
                     "SELECT component_id, document_count, byte_count FROM replay_component_stats "
                     "ORDER BY ((1.0 - ?) * (document_count * 1.0 / ?) + ? * (byte_count * 1.0 / ?)) ASC, "
@@ -505,13 +541,10 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                                 partner_split = candidate_splits[partner_id]
                                 if partner_split == current_split:
                                     continue
-                                projected_docs = dict(doc_counts)
-                                projected_bytes = dict(byte_counts)
-                                projected_docs[current_split] += partner_count - count
-                                projected_bytes[current_split] += partner_bytes - byte_count
-                                projected_docs[partner_split] += count - partner_count
-                                projected_bytes[partner_split] += byte_count - partner_bytes
-                                candidate_loss = residual_objective(projected_docs, projected_bytes)
+                                candidate_loss = residual_objective_after_swap(
+                                    current_split, partner_split,
+                                    partner_count - count, partner_bytes - byte_count,
+                                )
                                 if candidate_loss < best_loss - 1e-18:
                                     best_loss = candidate_loss
                                     best_partner = (partner_id, partner_count, partner_bytes, partner_split)
