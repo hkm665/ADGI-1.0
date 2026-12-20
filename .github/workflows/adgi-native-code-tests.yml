@@ -130,6 +130,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_incremental_natural_language_codec.py" -v
       - name: Run existing model-interface tests
         run: python -m unittest discover -s tests -p "test_natural_language_model_interface.py" -v
+      - name: Run append-only codebook registry and optimizer migration tests
+        run: python -m unittest discover -s tests -p "test_adgi_codebook_registry.py" -v
       - name: Run document-disjoint context evaluation tests
         run: python -m unittest discover -s tests -p "test_context_prototype_evaluation.py" -v
       - name: Run native context-vector export tests
