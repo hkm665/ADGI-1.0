@@ -1,0 +1,119 @@
+import unittest
+
+from adgi.compact_symbol_codec import (
+    ADGICompactSymbolCodec,
+    HEADER_SIZE,
+    MAGIC,
+    MODE_ONE_CHAR,
+    MODE_TWO_CHAR,
+)
+from adgi.natural_language_codec import (
+    DICTIONARY_CODE_BASE,
+    FixedWidthNaturalLanguageCodec,
+    InformationUnit,
+)
+
+
+class CompactSymbolCodecTests(unittest.TestCase):
+    def setUp(self):
+        self.bank = DICTIONARY_CODE_BASE + 501
+        self.river = DICTIONARY_CODE_BASE + 502
+        self.and_code = DICTIONARY_CODE_BASE + 503
+        self.codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("bank", self.bank, language="en", kind="word"),
+            InformationUnit("river", self.river, language="en", kind="word"),
+            InformationUnit("and", self.and_code, language="en", kind="word"),
+        ])
+        # "A" is a prefix of "AB"; framed fixed-width runs keep this unambiguous.
+        self.compact = ADGICompactSymbolCodec(
+            self.codec,
+            {self.bank: "A", self.river: "AB", self.and_code: "!"},
+        )
+
+    def test_round_trip_mixed_one_and_two_character_symbols(self):
+        text = "bank river and 🙂 bank"
+        payload = self.compact.encode(text)
+        self.assertEqual(payload[:4], MAGIC)
+        self.assertEqual(len(payload[:HEADER_SIZE]), HEADER_SIZE)
+        self.assertEqual(self.compact.decode(payload), text)
+        modes = []
+        offset = HEADER_SIZE
+        while offset < len(payload):
+            control = payload[offset]
+            offset += 1
+            mode, count = control >> 6, control & 0x3F
+            modes.append(mode)
+            width = 1 if mode == MODE_ONE_CHAR else 2 if mode == MODE_TWO_CHAR else 0
+            offset += count * width if width else count
+        self.assertIn(MODE_ONE_CHAR, modes)
+        self.assertIn(MODE_TWO_CHAR, modes)
+
+    def test_unmapped_dictionary_and_unicode_use_reversible_utf8_fallback(self):
+        text = "bank river and 🧠"
+        compact = ADGICompactSymbolCodec(self.codec, {self.bank: "A"})
+        payload = compact.encode(text)
+        self.assertEqual(compact.decode(payload), text)
+        self.assertGreater(len(payload), HEADER_SIZE)
+
+    def test_empty_text_round_trips_with_header_only(self):
+        payload = self.compact.encode("")
+        self.assertEqual(len(payload), HEADER_SIZE)
+        self.assertEqual(self.compact.decode(payload), "")
+
+    def test_measurement_includes_header_and_block_overhead(self):
+        result = self.compact.measure("bank")
+        self.assertEqual(result["header_bytes"], HEADER_SIZE)
+        self.assertEqual(result["compact_stream_bytes"], len(self.compact.encode("bank")))
+        self.assertTrue(result["round_trip_exact"])
+        self.assertEqual(result["storage_bytes_saved"], result["source_utf8_bytes"] - result["compact_stream_bytes"])
+
+    def test_metadata_round_trip_and_digest_binding(self):
+        metadata = self.compact.to_metadata()
+        restored = ADGICompactSymbolCodec.from_metadata(self.codec, metadata)
+        self.assertEqual(restored.decode(restored.encode("bank river")), "bank river")
+        altered = dict(metadata)
+        altered["symbols"] = list(metadata["symbols"]) + [{"code": self.bank + 99, "symbol": "Z"}]
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            ADGICompactSymbolCodec.from_metadata(self.codec, altered)
+
+    def test_rejects_symbol_table_bound_to_another_codec(self):
+        other = FixedWidthNaturalLanguageCodec([
+            InformationUnit("different", DICTIONARY_CODE_BASE + 900, language="en")
+        ])
+        with self.assertRaisesRegex(ValueError, "different natural-language codebook"):
+            ADGICompactSymbolCodec.from_metadata(other, self.compact.to_metadata())
+
+    def test_rejects_duplicate_and_invalid_symbols(self):
+        with self.assertRaisesRegex(ValueError, "duplicate compact symbol"):
+            ADGICompactSymbolCodec(self.codec, {self.bank: "A", self.river: "A"})
+        with self.assertRaisesRegex(ValueError, "printable single-byte ASCII"):
+            ADGICompactSymbolCodec(self.codec, {self.bank: " "})
+        with self.assertRaisesRegex(ValueError, "one or two characters"):
+            ADGICompactSymbolCodec(self.codec, {self.bank: "ABC"})
+
+    def test_rejects_corrupt_digest_and_truncated_blocks(self):
+        payload = bytearray(self.compact.encode("bank"))
+        payload[5] ^= 0x01
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.compact.decode(payload)
+        payload = self.compact.encode("bank")[:-1]
+        with self.assertRaisesRegex(ValueError, "truncated one-character"):
+            self.compact.decode(payload)
+
+    def test_rejects_invalid_magic_version_and_reserved_mode(self):
+        payload = bytearray(self.compact.encode(""))
+        payload[0] = 0
+        with self.assertRaisesRegex(ValueError, "magic"):
+            self.compact.decode(payload)
+        payload = bytearray(self.compact.encode(""))
+        payload[4] = 99
+        with self.assertRaisesRegex(ValueError, "format version"):
+            self.compact.decode(payload)
+        payload = bytearray(self.compact.encode(""))
+        payload.extend([0xC1])
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            self.compact.decode(payload)
+
+
+if __name__ == "__main__":
+    unittest.main()
