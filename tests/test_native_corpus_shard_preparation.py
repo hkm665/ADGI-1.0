@@ -48,6 +48,22 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "missing corpus generation"):
                 _load_manifest(root)
 
+    def test_failed_preparation_keeps_previous_generation_active(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            rows = [{"document_id": f"good-{i}", "text": f"unique safe content {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
+            output = root / "out"
+            prepare_shards(source, output)
+            previous = (output / "CURRENT").read_text(encoding="utf-8")
+            previous_generation = output / "generations" / previous.strip()
+            source.write_text("{ malformed json" + chr(10), encoding="utf-8")
+            with self.assertRaises(Exception):
+                prepare_shards(source, output)
+            self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
+            self.assertTrue(previous_generation.is_dir())
+
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
             {"document_id": f"raw-{i}", "text": f"distinct raw text {i}", "metadata": {
