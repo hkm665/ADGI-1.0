@@ -117,6 +117,10 @@ def migrate_native_checkpoint_file(
         [reverse_names[id(parameter)] for parameter in group["params"]]
         for group in new_optimizer.param_groups
     ]
+    migration["optimizer_group_options"] = [
+        {key: copy.deepcopy(value) for key, value in group.items() if key != "params"}
+        for group in new_optimizer.param_groups
+    ]
     migration["manifest_payload_sha256"] = hashlib.sha256(
         __import__("json").dumps(
             {key: value for key, value in migration.items() if key != "manifest_payload_sha256"},
