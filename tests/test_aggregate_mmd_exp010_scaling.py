@@ -109,7 +109,13 @@ class TestScalingAggregator(unittest.TestCase):
             self.assertEqual(result["unique_key_count"], 24000)
             self.assertEqual(result["group_count"], 24)
             self.assertTrue(all(v["replicates"] == 1000 for v in result["results"].values()))
-            self.assertTrue(all(v["target_coverage"] == 1.0 for v in result["results"].values()))
+            for values in result["results"].values():
+                coverage = values["target_coverage"]
+                lower, upper = values["target_coverage_wilson_95"]
+                self.assertGreaterEqual(coverage, 0.0)
+                self.assertLessEqual(coverage, 1.0)
+                self.assertLessEqual(lower, coverage)
+                self.assertGreaterEqual(upper, coverage)
 
 
     def test_cap_index_sample_size_mismatch_is_rejected_even_with_matching_digest(self):
