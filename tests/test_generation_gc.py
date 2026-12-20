@@ -85,6 +85,30 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             self.assertEqual(result["pending"], [])
             self.assertEqual(result["removed"], [old.name])
 
+    def test_stale_tombstone_cleanup_does_not_follow_nested_symlink(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old, current = _make_generations(root)
+            generations = root / "generations"
+            outside = root / "outside"
+            outside.mkdir()
+            protected = outside / "keep.txt"
+            protected.write_text("must remain", encoding="utf-8")
+            tombstone = generations / ".gc-interrupted-directory"
+            tombstone.mkdir()
+            try:
+                (tombstone / "external").symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"directory symlinks unavailable: {exc}")
+
+            result = collect_old_generations(root, keep_last=1)
+
+            self.assertFalse(tombstone.exists())
+            self.assertTrue(protected.is_file())
+            self.assertEqual(protected.read_text(encoding="utf-8"), "must remain")
+            self.assertTrue(current.is_dir())
+            self.assertEqual(result["pending"], [])
+
     def test_current_generation_is_never_moved_to_tombstone(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
