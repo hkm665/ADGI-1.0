@@ -549,3 +549,35 @@ This is a lower floor on the algorithm's reported confidence radius, not a lower
 For CT-EXP-018's formal settings, each domain receives \(\alpha=0.0125\) (the total MMD budget 0.025 split equally), \(n=512\), \(B=D=1\), and \(c_1=0.5\). Therefore each domain's confidence radius is at least 0.07929959, and the sum of the two domain radii contributes at least 0.15859918 to the MMD upper bound, before adding the distance between the two weighted centers. With effect norm bound \(\beta=0.20\), this unavoidable floor contributes at least 0.03171984 to the one-sided target-ATE transport expansion (and twice that amount to interval width), before source-ATE uncertainty and center distance.
 
 This calculation exposes a concrete precision/efficiency tradeoff: increasing subsample size reduces the floor at order \(1/n\), while a more aggressive \(c_1\) can lower it only within the theorem's \(c_1\le0.8\) domain and would alter the frozen tuning choice. The preregistered candidate settings are not changed here. A regression test now verifies the general radius-floor inequality for a valid finite RBF Gram input. The formal study must still measure actual coverage and width; the deterministic floor alone neither adopts nor rejects the candidate.
+
+
+## 36. Radius-floor sensitivity: sample size versus tuning cap
+
+The §35 floor can be used to compare *mathematical lower floors* without changing the preregistered candidate. With the formal per-domain \(\alpha=0.0125\), \(B=D=1\), and effect norm bound \(\beta=0.20\),
+
+\[
+R_{\min}(n,c_1)=\frac{4\log(160)}{n c_1},\qquad
+\Delta_{\mathrm{ATE,min}}=2\beta R_{\min}.
+\]
+
+The second expression is the unavoidable one-sided target-ATE expansion contributed by the two domain radii alone; it excludes weighted-center distance and source-ATE uncertainty. The resulting sensitivity grid is:
+
+| Per-domain n | \(c_1\) | Per-domain radius floor | Two-radius MMD floor | Target-ATE expansion floor |
+|---:|---:|---:|---:|---:|
+| 256 | 0.5 | 0.15859918 | 0.31719836 | 0.06343967 |
+| 256 | 0.8 | 0.09912449 | 0.19824898 | 0.03964980 |
+| 512 | 0.5 | 0.07929959 | 0.15859918 | 0.03171984 |
+| 512 | 0.8 | 0.04956224 | 0.09912449 | 0.01982490 |
+| 1024 | 0.5 | 0.03964980 | 0.07929959 | 0.01585992 |
+| 1024 | 0.8 | 0.02478112 | 0.04956224 | 0.00991245 |
+| 2048 | 0.5 | 0.01982490 | 0.03964980 | 0.00792996 |
+| 2048 | 0.8 | 0.01239056 | 0.02478112 | 0.00495622 |
+
+Interpretation:
+
+1. Doubling \(n\) halves this deterministic floor exactly, because the denominator bound is \(n c_1\).
+2. Moving \(c_1\) from 0.5 to 0.8 multiplies the floor by 0.625 (a 37.5% reduction), but this is only a floor comparison. The actual predictable \(\lambda_t\) may be below the cap, and changing \(c_1\) also changes the weight/residual path. Hence actual radius need not scale by this factor.
+3. Increasing \(n\) changes compute and sample requirements and must not be silently substituted into the frozen formal design. Raising \(c_1\) likewise changes the candidate configuration and requires a separately preregistered comparison before interpreting coverage results.
+4. None of these rows are observed pilot results or coverage evidence. They are deterministic algebraic sensitivity values. The formal settings remain \(n=512,c_1=0.5\); no parameter has been changed.
+
+This separates three questions that must not be conflated: the unavoidable theorem-induced radius floor, the realized candidate interval width, and the empirical coverage probability. Only the latter two can be assessed by the appropriately authorized and preregistered simulation, with exact binomial uncertainty and multiplicity handling.
