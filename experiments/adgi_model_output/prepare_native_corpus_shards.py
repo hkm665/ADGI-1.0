@@ -24,6 +24,17 @@ from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
 
 
+def _sha256_file(path: Path, *, chunk_size: int = 1024 * 1024) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            block = handle.read(chunk_size)
+            if not block:
+                break
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _split_for_digest(digest_hex: str, train_fraction: float, validation_fraction: float) -> str:
     value = int.from_bytes(bytes.fromhex(digest_hex)[:8], "big") % 10_000
     if value < int(train_fraction * 10_000):
@@ -121,6 +132,8 @@ def prepare_shards(
     counts = {name: 0 for name in ("train", "validation", "test")}
     digesters = {name: hashlib.sha256() for name in counts}
     try:
+        source_stat_before = source.stat()
+        source_corpus_sha256 = _sha256_file(source)
         with sqlite3.connect(db_path) as db:
             db.execute(
                 "CREATE TABLE content_groups (digest TEXT NOT NULL, byte_length INTEGER NOT NULL, "
@@ -149,6 +162,8 @@ def prepare_shards(
             populated = {row[0] for row in db.execute("SELECT DISTINCT split FROM content_groups")}
             if populated != set(counts):
                 raise ValueError("hash split did not populate all partitions; use a larger corpus or adjust fractions")
+            if _sha256_file(source) != source_corpus_sha256:
+                raise RuntimeError("source corpus changed during shard preparation")
 
             for name in counts:
                 fd, temp_name = tempfile.mkstemp(prefix=f".{name}-", suffix=".jsonl.tmp", dir=staging_dir)
@@ -176,12 +191,20 @@ def prepare_shards(
                 for handle in handles.values():
                     handle.close()
 
+        source_stat_after = source.stat()
+        source_identity_before = (source_stat_before.st_dev, source_stat_before.st_ino, source_stat_before.st_size)
+        source_identity_after = (source_stat_after.st_dev, source_stat_after.st_ino, source_stat_after.st_size)
+        if source_identity_after != source_identity_before or _sha256_file(source) != source_corpus_sha256:
+            raise RuntimeError("source corpus changed during shard preparation")
+
         # Build a complete immutable generation before changing the active pointer.
         for name, temp_path in temp_paths.items():
             os.replace(temp_path, staging_dir / f"{name}.jsonl")
         manifest = {
             "schema": "adgi-native-corpus-shards-v3",
             "source_name": source.name,
+            "source_corpus_sha256": source_corpus_sha256,
+            "source_corpus_bytes": source_stat_before.st_size,
             "unique_normalized_content_groups": unique_count,
             "document_counts": counts,
             "shard_sha256": {name: digesters[name].hexdigest() for name in counts},
