@@ -247,7 +247,11 @@ def rbf_gram(x: np.ndarray, y: np.ndarray | None = None, *, bandwidth: float) ->
             delta = b[suspect_cols] - a[row]
             distance_sq[row, suspect_cols] = np.einsum("ij,ij->i", delta, delta)
 
-    gram = np.exp(-distance_sq / (2.0 * bandwidth * bandwidth))
+    # Scale the distance before squaring so tiny/huge finite bandwidths do
+    # not underflow/overflow in the intermediate bandwidth**2 expression.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        scaled_distance = np.sqrt(distance_sq) / bandwidth
+        gram = np.exp(-0.5 * scaled_distance * scaled_distance)
     if y is None:
         # The normalized RBF kernel has k(x, x)=1 exactly. Enforce the
         # mathematical diagonal instead of retaining cancellation error.
