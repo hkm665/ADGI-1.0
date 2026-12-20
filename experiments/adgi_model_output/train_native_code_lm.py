@@ -586,7 +586,9 @@ def train(
     report_path = output / "training_report.json"
     report_path.unlink(missing_ok=True)
 
+    trained_epoch = False
     for epoch in (range(start_epoch, epochs + 1) if stale_epochs < patience else ()):
+        trained_epoch = True
         epoch_learning_rate = float(optimizer.param_groups[0]["lr"])
         model.train()
         order = list(range(len(examples["train"])))
@@ -670,7 +672,7 @@ def train(
         json.dumps(split_document_ids, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     last_checkpoint_path = output / "last.pt"
-    if not last_checkpoint_path.is_file() and resume_from is not None:
+    if not trained_epoch and resume_from is not None:
         last_checkpoint_path = Path(resume_from)
     last_checkpoint = torch.load(last_checkpoint_path, map_location="cpu", weights_only=False)
     best_checkpoint_path = output / "best.pt"
