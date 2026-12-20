@@ -146,13 +146,13 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             output = root / "out"
             barrier = threading.Barrier(2)
             import experiments.adgi_model_output.prepare_native_corpus_shards as shard_module
-            real_lock = shard_module._exclusive_publish_lock
+            real_lock = shard_module.exclusive_generation_lock
             @contextmanager
             def synchronized_lock(output_dir):
                 barrier.wait(timeout=30)
                 with real_lock(output_dir):
                     yield
-            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards._exclusive_publish_lock", side_effect=synchronized_lock):
+            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards.exclusive_generation_lock", side_effect=synchronized_lock):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     futures = [pool.submit(prepare_shards, source, output) for _ in range(2)]
                     results = [future.result(timeout=120) for future in futures]
