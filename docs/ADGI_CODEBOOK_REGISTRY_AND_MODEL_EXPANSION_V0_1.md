@@ -836,3 +836,46 @@ is a complete peak-memory profiler. Synthetic data does not establish runtime
 or leakage behavior on a real private corpus. The v5 pilot runbook and
 identity-coverage gate remain prerequisites for real-corpus evaluation.
 
+
+
+## Latest transactional-migration CI and refreshed synthetic scale evidence
+
+The transactional model+optimizer migration change is now validated by both
+latest workflow runs on the PR head lineage:
+
+- Push run `50627788825`: both `native-code-model` and
+  `windows-generation-lock` jobs succeeded.
+- Pull-request run `50627820127`: both jobs succeeded.
+- The append-only codebook registry and optimizer migration test step passed
+  in both workflows. The full native-code-model job also passed the regular
+  and streaming trainer/resume, strict checkpoint, independent report,
+  provenance/group-aware shard, compact codec, and all synthetic scale steps.
+
+The latest Push scale artifact is `17367430418` (3,696 bytes), with ZIP
+SHA-256 `90537f0e81285f6b0c9004e04a0515e13768c92a8e57fc9cb76e29e8255ef726`.
+The latest PR scale artifact is `17367270442` (3,689 bytes), with ZIP
+SHA-256 `4ce289c6f4a83fa65e93fc19dbb343f80bf3a93f1ecae027911bb6f4e31033b9`.
+Both downloaded ZIP hashes were independently recomputed and match the
+corresponding Actions artifact digests. Both archives contain the same five
+benchmark report cases; measurements below are from the Push artifact:
+
+| Synthetic input | Preparation | Independent replay | Peak RSS (process high-water) | Peak SQLite file (sampled) | Components / largest component |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 docs | 7.76 s | 7.58 s | 33.9 MB | 7.80 MB | 5,000 / 2 docs |
+| 50,000 docs | 39.44 s | 38.77 s | 34.5 MB | 38.61 MB | 25,000 / 2 docs |
+| 100,000 docs | 79.19 s | 77.68 s | 34.5 MB | 77.50 MB | 50,000 / 2 docs |
+| 100,000 docs, 5% giant component | 79.55 s | 77.76 s | 34.4 MB | 77.12 MB | 47,501 / 5,000 docs |
+
+All four regular scale cases report `status=VALIDATED`,
+`independent_replay_verified=true`, and `input_kind=synthetic_only`.
+The separate 1,000-document all-giant case again reports
+`FAILED_CLOSED_EMPTY_PARTITION`, correctly refusing a split when the sole
+connected component cannot populate all partitions.
+
+The two workflow artifacts agree on corpus identities, component counts,
+partition counts, and SQLite sizes. Runtime measurements differ between
+runners (for example, 100k preparation was 79.19 s on Push and 52.64 s on
+PR), so timings are environment/run observations rather than stable
+performance claims. These remain synthetic engineering checks, not real
+private-corpus validation or a guarantee of production capacity.
+
