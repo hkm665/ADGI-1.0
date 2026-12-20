@@ -315,6 +315,24 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertTrue(generation.is_dir())
             self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
 
+    def test_generation_gc_retains_generation_with_dangling_lease_dir_symlink(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            output = root / "out"
+            rows = [{"document_id": f"a-{i}", "text": f"symlink lease test text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            first = prepare_shards(source, output)
+            generation = output / "generations" / first["generation_id"]
+            (generation / ".leases").symlink_to(root / "missing-leases", target_is_directory=True)
+            rows = [{"document_id": f"b-{i}", "text": f"new symlink lease test text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            second = prepare_shards(source, output)
+            result = collect_old_generations(output, keep_last=1)
+            self.assertIn(first["generation_id"], result["retained"])
+            self.assertTrue(generation.is_dir())
+            self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
+
     def test_gc_cannot_remove_generation_between_rename_and_current_switch(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
