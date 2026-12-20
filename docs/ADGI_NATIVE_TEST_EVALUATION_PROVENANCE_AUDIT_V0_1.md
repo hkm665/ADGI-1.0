@@ -291,3 +291,12 @@ The streaming report now records `source_corpus_bytes` alongside the original so
 The independent replay no longer relies on whichever generation happens to be named by `CURRENT`. It pins the exact generation recorded by the training run through the new `pin_generation(root, generation_id)` reader-lease API. This matters when another corpus preparation has advanced `CURRENT`: historical report verification must still inspect the exact immutable generation used for training, and the reader lease prevents concurrent garbage collection from removing it during replay.
 
 Regression coverage advances `CURRENT` to a later generation after constructing the report, then confirms replay still verifies the original generation; it also rejects report evidence whose source digest disagrees with the preserved v4 manifest.
+
+#### CI evidence for report-bound replay (2026-12-20)
+
+Push workflow `50612047602` for commit `05be36283c2b84edfba38aa5191ac822df544cd7` completed SUCCESS on both `native-code-model` and `windows-generation-lock`. The Linux job explicitly ran and passed:
+- named-generation lease tests: 5 tests;
+- source-to-shard replay tests: 3 tests;
+- native training report verifier: 34 tests, including exact-generation replay after `CURRENT` advances, wrong-source rejection, and report/manifest source-identity mismatch rejection.
+
+The report-bound replay implementation and these regression tests are therefore CI-verified on the Linux job; the Windows generation-lock job also passed. The PR workflow for the latest documentation-only head is still being monitored separately.
