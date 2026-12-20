@@ -333,7 +333,6 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         if "best_checkpoint" in checkpoint:
             best_checkpoint = checkpoint["best_checkpoint"]
             _validate_best_checkpoint_file(best_checkpoint, model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
-            _atomic_save(best_checkpoint, output / "best.pt")
         else:
             # Legacy v1 checkpoints rely on their separately saved best.pt artifact.
             _validate_best_checkpoint_file(output / "best.pt", model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
@@ -346,6 +345,8 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         scheduler.T_max = epochs
         for group, scheduled_lr in zip(optimizer.param_groups, scheduler._get_closed_form_lr()):
             group["lr"] = scheduled_lr
+        if "best_checkpoint" in checkpoint:
+            _atomic_save(best_checkpoint, output / "best.pt")
         start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
     for epoch in (range(start_epoch, epochs + 1) if stale < patience else ()):
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
