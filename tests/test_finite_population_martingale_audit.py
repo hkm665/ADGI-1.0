@@ -416,5 +416,20 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         self.assertEqual(set(telemetry["residual_sq_quantiles"]), {"10", "50", "90", "99"})
 
 
+    def test_array_sha256_is_shape_and_value_sensitive(self):
+        from experiments.causal_transportability.run_finite_parent_mmd_smoke import (
+            _array_sha256,
+        )
+
+        first = np.asarray([[1.0, 2.0], [3.0, 4.0]], dtype=np.float64)
+        same = np.asarray(first, dtype=np.float32)
+        changed = first.copy()
+        changed[0, 0] += 1e-8
+        reshaped = first.reshape(4, 1)
+        self.assertEqual(_array_sha256(first), _array_sha256(same))
+        self.assertNotEqual(_array_sha256(first), _array_sha256(changed))
+        self.assertNotEqual(_array_sha256(first), _array_sha256(reshaped))
+
+
 if __name__ == "__main__":
     unittest.main()
