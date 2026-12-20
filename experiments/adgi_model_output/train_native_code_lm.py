@@ -230,6 +230,26 @@ def _checkpoint_payload(
 
 def _load_resume(path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
+    if not isinstance(checkpoint, Mapping):
+        raise ValueError("native ADGI checkpoint must contain a mapping")
+    required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "scheduler_state", "codebook_metadata", "codebook_sha256", "corpus_sha256", "model_state", "optimizer_state", "torch_rng_state", "python_rng_state", "history")
+    missing = [key for key in required if key not in checkpoint]
+    if missing:
+        raise ValueError(f"native ADGI checkpoint is missing required fields: {', '.join(missing)}")
+    if not isinstance(checkpoint["history"], list):
+        raise ValueError("checkpoint history must be a list")
+    if not isinstance(checkpoint["model_state"], Mapping) or not isinstance(checkpoint["optimizer_state"], Mapping) or not isinstance(checkpoint["scheduler_state"], Mapping):
+        raise ValueError("checkpoint model/optimizer/scheduler state must be mappings")
+    if not torch.is_tensor(checkpoint["torch_rng_state"]) or checkpoint["torch_rng_state"].dtype != torch.uint8:
+        raise ValueError("checkpoint torch_rng_state must be a uint8 tensor")
+    if not isinstance(checkpoint["best_validation_nll"], (int, float)) or isinstance(checkpoint["best_validation_nll"], bool) or not math.isfinite(checkpoint["best_validation_nll"]):
+        raise ValueError("checkpoint best_validation_nll must be finite")
+    saved_device_type = checkpoint.get("device_type")
+    if saved_device_type is None:
+        saved_device_type = "cuda" if checkpoint.get("cuda_rng_states") is not None else "cpu"
+    target_device_type = torch.device(device).type
+    if saved_device_type != target_device_type:
+        raise ValueError(f"cannot resume {saved_device_type} checkpoint on {target_device_type}; exact epoch-boundary resume requires the same device type")
     if checkpoint.get("schema") != "adgi-native-code-lm-checkpoint-v1":
         raise ValueError("unsupported native ADGI checkpoint schema")
     if checkpoint.get("codebook_sha256") != codec.codebook_sha256:
