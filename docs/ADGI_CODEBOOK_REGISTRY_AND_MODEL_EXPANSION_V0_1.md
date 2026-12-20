@@ -762,3 +762,76 @@ optimizer state, but exact continued optimization requires calling the
 optimizer migration helper with a correspondingly expanded optimizer.
 New-row composition is a deterministic warm start, not a learned semantic
 equivalence guarantee.
+
+
+## Transactional native model + optimizer migration
+
+`migrate_native_code_training_state(parent, child, old_model, old_optimizer)`
+now composes the model-row expansion and Adam/AdamW state migration into one
+in-memory operation:
+
+- The source model and source optimizer are not mutated.
+- The destination model is created locally; the destination optimizer is
+  reconstructed with the source optimizer's parameter-group ordering and
+  options, then its moments are remapped by full parameter name and stable
+  dictionary code ID.
+- Optimizer-state migration stages all parameter states and commits them to
+  the destination optimizer only after every state tensor has validated.
+  A late invalid tensor therefore cannot leave a partially populated
+  destination optimizer.
+- The returned `adgi-native-code-training-migration-v1` manifest records the
+  parent/child release IDs and codebook digests, source/destination model
+  state SHA-256 digests, and both migration reports.
+
+This transaction is deliberately an in-memory transaction, not a filesystem
+transaction. The caller must atomically persist the returned model, optimizer,
+and manifest together; the manifest explicitly records this persistence
+obligation. It does not silently rewrite an existing checkpoint or upgrade a
+production model. A failed operation returns no destination bundle and leaves
+the source training state unchanged.
+
+Regression tests cover successful model+optimizer migration, preservation of
+source model tensors and optimizer state, release-bound manifest fields,
+optimizer group options, and a deliberately corrupted late optimizer tensor
+that must fail without committing any destination optimizer state.
+
+
+## Group-aware corpus scale CI evidence (synthetic only)
+
+The latest paired push/PR workflow runs for commit
+`ae1c763c9108b80abf1c1631cc518b9d955d834c` both completed successfully:
+
+- Push run `50626463125`: native-code-model and Windows generation-lock jobs
+  succeeded. Scale artifact `17366830872`, 3,687 bytes, SHA-256
+  `ee655bf530dd84aa5308156103cf494006fb5f642eb79befb3d0cca90ea79339`.
+- Pull-request run `50626467910`: both jobs succeeded. Scale artifact
+  `17366512463`, 3,685 bytes, SHA-256
+  `2f9c23c4020e44e564671b4588ed23e4959a5eef723e72bb35c85c7715258550`.
+- Both workflows passed the bounded-memory streaming trainer/resume tests,
+  strict native checkpoint loading, independent training-report verification,
+  joint-objective checks, all four scale/replay benchmarks, giant-component
+  fail-closed verification, and artifact upload.
+
+The push artifact was downloaded and its ZIP SHA-256 independently matched
+the Actions artifact digest. Its five JSON reports record:
+
+| Synthetic input | Preparation | Independent replay | Peak RSS (process high-water) | Peak SQLite file (sampled) | Components / largest component |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 docs | 5.47 s | 5.30 s | 34.2 MB | 7.80 MB | 5,000 / 2 docs |
+| 50,000 docs | 26.79 s | 26.04 s | 34.4 MB | 38.66 MB | 25,000 / 2 docs |
+| 100,000 docs | 54.25 s | 52.82 s | 34.5 MB | 77.50 MB | 50,000 / 2 docs |
+| 100,000 docs, 5% giant component | 54.50 s | 53.84 s | 34.2 MB | 77.12 MB | 47,501 / 5,000 docs |
+
+Every one of these four reports has `status=VALIDATED`,
+`independent_replay_verified=true`, and `input_kind=synthetic_only`. The
+separate 1,000-document all-giant-component case has
+`status=FAILED_CLOSED_EMPTY_PARTITION`, as expected when one connected
+component cannot populate all required partitions. It is not a successful
+split and must not be interpreted as one.
+
+These figures are CI-host measurements, not universal capacity guarantees.
+RSS is the process high-water mark and SQLite file size is sampled; neither
+is a complete peak-memory profiler. Synthetic data does not establish runtime
+or leakage behavior on a real private corpus. The v5 pilot runbook and
+identity-coverage gate remain prerequisites for real-corpus evaluation.
+
