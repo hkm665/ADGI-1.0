@@ -171,6 +171,50 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         self.assertTrue(torch.equal(new_e.dictionary_embedding.weight[:2], old_embedding_snapshot))
         self.assertTrue(torch.equal(new_o.dictionary_head.weight[:2], old_output_snapshot))
 
+    def test_position_weighted_composition_distinguishes_reversed_sequences(self):
+        codes = [DICTIONARY_CODE_BASE + 11, DICTIONARY_CODE_BASE + 12]
+        parent = create_root_release("ordered-parent", FixedWidthNaturalLanguageCodec([
+            InformationUnit("甲", codes[0], "word", "zh"),
+            InformationUnit("乙", codes[1], "word", "zh"),
+        ], version="v1"))
+        child = extend_release(
+            parent, release_id="ordered-child", version="v2",
+            additions=[
+                InformationUnit("甲乙", DICTIONARY_CODE_BASE + 101, "phrase", "zh"),
+                InformationUnit("乙甲", DICTIONARY_CODE_BASE + 102, "phrase", "zh"),
+            ],
+        )
+        old_e = FixedWidthCodeEmbedding(codes, 6)
+        old_o = FixedWidthCodeOutputHead(codes, 6)
+        with torch.no_grad():
+            old_e.dictionary_embedding.weight[0].copy_(torch.tensor([1., 2., 3., 4., 5., 6.]))
+            old_e.dictionary_embedding.weight[1].copy_(torch.tensor([6., 5., 4., 3., 2., 1.]))
+        child_codes = [entry.code for entry in child.codec.entries]
+        new_e, new_o, _ = migrate_dictionary_model_rows(old_e, old_o, child_codes)
+        report = initialize_new_dictionary_rows_from_composition(
+            old_e, new_e, old_o, new_o, parent, child,
+            strategy="position_weighted", position_decay=0.5,
+        )
+        row_ab = child_codes.index(DICTIONARY_CODE_BASE + 101)
+        row_ba = child_codes.index(DICTIONARY_CODE_BASE + 102)
+        self.assertFalse(torch.allclose(
+            new_e.dictionary_embedding.weight[row_ab],
+            new_e.dictionary_embedding.weight[row_ba],
+        ))
+        self.assertEqual(report["initialization"], "position_weighted_parent_code_embedding_and_output_rows")
+        self.assertEqual(report["position_decay"], 0.5)
+
+    def test_composition_strategy_validation(self):
+        with self.assertRaisesRegex(ValueError, "strategy"):
+            initialize_new_dictionary_rows_from_composition(
+                None, None, None, None, None, None, strategy="unknown",
+            )
+        with self.assertRaisesRegex(ValueError, "position_decay"):
+            initialize_new_dictionary_rows_from_composition(
+                None, None, None, None, None, None, strategy="position_weighted",
+                position_decay=0,
+            )
+
     def test_composition_initialization_rejects_unrelated_release(self):
         old_codes = [DICTIONARY_CODE_BASE + 1]
         parent = create_root_release("parent-a", FixedWidthNaturalLanguageCodec([
