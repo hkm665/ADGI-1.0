@@ -637,3 +637,8 @@ An empirical-Bernstein/Hilbert-space candidate was audited using a bounded RBF p
 ### CT-EXP-017 scaling audit and next validation gate
 
 A deterministic analysis evaluated the unchanged McDiarmid MMD correction at larger prespecified per-domain sample sizes. The added target half-width component falls from 0.0700 at n=512 to 0.0323 at n=2,400 (equal source/target), but complete exact-kernel pairwise work rises about 21.97-fold. For severe-small-source, actual unequal counts (700, 2,400) must be used. This does not reduce source ATE interval width, which remains a major limitation. The audit recommends a separately preregistered scaling extension with 512/1,024/2,048/full-available caps, blockwise exact MMD, benchmarked runtime, deterministic equivalence tests, 1,000 replicates and independent artifact audit. No such extension has yet been implemented or executed. EXP-010 primary results remain as previously audited; CT-EXP-016 candidate remains rejected. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### CT-EXP-017 implementation status update
+
+The deterministic scaling utility and five focused tests have been added in an isolated module and workflow. The module preserves nested sample prefixes across caps, handles unequal source/target sample counts separately, and reports exact correction and complete-kernel pair-count quantities. This is a utility/test vertical slice only. The dedicated Actions test is pending; no scaling simulation has run, and the original EXP-010 primary artifact remains unchanged. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
