@@ -481,7 +481,6 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
         raise ValueError("checkpoint training_config must be a mapping")
     saved_immutable = {key: value for key, value in saved_training_config.items() if key not in {"epochs", "activated_dictionary_codes"}}
     # Activation is an explicit per-resume operation, not a model-identity mismatch.
-    saved_immutable.setdefault("activated_dictionary_codes", [])
     # Pre-registry checkpoints did not carry this optional configuration key.
     saved_immutable.setdefault("codebook_release_binding", None)
     requested_immutable = {key: value for key, value in training_config.items() if key not in {"epochs", "activated_dictionary_codes"}}
