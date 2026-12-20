@@ -192,7 +192,7 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
                 for field in required_state - {"step"}:
                     value = state[field]
                     if not torch.is_tensor(value) or value.shape != parameter.shape:
-                        raise ValueError(f"checkpoint AdamW {field} must match its parameter shape")
+                        raise ValueError(f"checkpoint optimizer tensor shape mismatch: AdamW {field} must match its parameter shape")
             for name, value in state.items():
                 if torch.is_tensor(value) and value.ndim > 0 and value.shape != parameter.shape:
                     raise ValueError(f"checkpoint optimizer tensor shape mismatch for {name}")
