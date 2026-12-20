@@ -29,7 +29,11 @@ on:
       - "tests/test_native_corpus_shard_preparation.py"
       - "tests/test_native_corpus_shard_verifier.py"
       - "tests/test_native_corpus_grouping.py"
+      - "adgi/native_corpus_residual_split.py"
+      - "tests/test_native_corpus_residual_split.py"
       - "tests/test_native_corpus_group_aware_shards.py"
+      - "adgi/native_corpus_residual_split.py"
+      - "tests/test_native_corpus_residual_split.py"
       - "tests/test_native_corpus_scale_benchmark.py"
       - "tests/test_native_corpus_near_duplicate_audit.py"
       - "tests/test_native_corpus_source_provenance_audit.py"
@@ -159,6 +163,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_native_corpus_grouping.py" -v
       - name: Run group-aware v5 shard preparation and independent replay tests
         run: python -m unittest discover -s tests -p "test_native_corpus_group_aware_shards.py" -v
+      - name: Run experimental residual-aware indivisible component allocation tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_residual_split.py" -v
       - name: Run v5 corpus scale benchmark contract tests
         run: python -m unittest discover -s tests -p "test_native_corpus_scale_benchmark.py" -v
       - name: Run disk-backed near-duplicate corpus audit tests
