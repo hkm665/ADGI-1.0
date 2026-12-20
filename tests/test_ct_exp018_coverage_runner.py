@@ -57,7 +57,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             }), encoding="utf-8")
             partial_path.write_text(json.dumps({
                 "cell": EXPECTED_CELLS[0], "replicate": 0, "data_seed": 30261220,
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             failures_path.write_text(json.dumps({
                 "status": "FAILED_STOPPED_NO_COVERAGE_DECISION", "failure_count": 1,
                 "partial_row_count": 1, "formal": False,
