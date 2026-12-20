@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
-from adgi.generation_lifecycle import collect_old_generations, generation_host_identity, pin_current_generation
+from adgi.generation_lifecycle import collect_old_generations, exclusive_generation_lock, generation_host_identity, pin_current_generation
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.benchmark_generation_gc import main as benchmark_generation_gc_main
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
@@ -461,6 +461,16 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertIn(new["generation_id"], result["retained"])
             self.assertIn(old["generation_id"], result["removed"])
             self.assertFalse(old_dir.exists())
+
+
+    def test_generation_lock_uses_one_stable_lock_byte(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with exclusive_generation_lock(root):
+                lock_path = root / ".publish.lock"
+                self.assertTrue(lock_path.is_file())
+                self.assertEqual(lock_path.stat().st_size, 1)
+            self.assertEqual(lock_path.stat().st_size, 1)
 
 
 if __name__ == "__main__":
