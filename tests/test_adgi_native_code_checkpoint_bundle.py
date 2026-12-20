@@ -262,7 +262,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             "sha256": hashlib.sha256(data).hexdigest(),
             "size_bytes": len(data),
         }
-        bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\\n")
+        bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\n")
 
     def test_model_state_digest_rejects_rehashed_checkpoint_tampering(self):
         with tempfile.TemporaryDirectory() as temporary:
