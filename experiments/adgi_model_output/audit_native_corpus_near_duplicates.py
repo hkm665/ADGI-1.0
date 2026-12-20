@@ -84,11 +84,16 @@ def audit_near_duplicates(
                     "INSERT INTO documents(doc, document_id, digest, split) VALUES (?, ?, ?, ?)",
                     (document_count, document_id, digest_hex, split),
                 )
+                shingle_count = 0
                 for shingle in _iter_shingles(normalized, shingle_size):
-                    db.execute("INSERT OR IGNORE INTO shingles(doc, shingle) VALUES (?, ?)", (document_count, shingle))
+                    cursor = db.execute(
+                        "INSERT OR IGNORE INTO shingles(doc, shingle) VALUES (?, ?)",
+                        (document_count, shingle),
+                    )
+                    shingle_count += cursor.rowcount
                 db.execute(
-                    "UPDATE documents SET shingle_count=(SELECT COUNT(*) FROM shingles WHERE doc=?) WHERE doc=?",
-                    (document_count, document_count),
+                    "UPDATE documents SET shingle_count=? WHERE doc=?",
+                    (shingle_count, document_count),
                 )
                 if document_count % 256 == 0:
                     db.commit()
