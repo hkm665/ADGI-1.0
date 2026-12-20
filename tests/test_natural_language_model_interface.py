@@ -92,6 +92,34 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         self.assertFalse(torch.equal(result[0], base(codes)[0]))
         self.assertTrue(torch.equal(result[1], base(codes)[1]))
 
+    def test_contextual_embedding_projects_context_and_backpropagates(self):
+        base = FixedWidthCodeEmbedding(self.codes, d_model=4)
+        bank = ContextPrototypeBank(self.codes, d_model=4, max_prototypes=2)
+        bank.set_code_prototypes(self.codes[0], torch.tensor([[1., 0., 0., 0.], [0., 1., 0., 0.]]))
+        combined = ContextualCodeEmbedding(base, bank)
+        codes = torch.tensor([self.codes[0]])
+        queries = torch.tensor([[2., 0., 0., 0.]], requires_grad=True)
+        combined(codes, queries).sum().backward()
+        self.assertIsNotNone(queries.grad)
+        self.assertGreater(float(queries.grad.abs().sum()), 0.0)
+        self.assertIsNotNone(combined.context_projection.weight.grad)
+        self.assertGreater(float(combined.context_projection.weight.grad.abs().sum()), 0.0)
+        self.assertIsNotNone(combined.context_gate.grad)
+
+    def test_contextual_embedding_handles_special_and_unicode_fallback_codes(self):
+        base = FixedWidthCodeEmbedding(self.codes, d_model=4)
+        bank = ContextPrototypeBank(self.codes, d_model=4, max_prototypes=2)
+        combined = ContextualCodeEmbedding(base, bank)
+        codes = torch.tensor([0, 1, RAW_UNICODE_BASE + ord("中"), self.codes[0]])
+        queries = torch.randn(4, 4)
+        result = combined(codes, queries)
+        self.assertTrue(torch.equal(result[:3], base(codes)[:3]))
+        self.assertTrue(torch.equal(result[3], base(codes)[3]))
+
+    def test_context_prototype_bank_rejects_non_positive_dimension(self):
+        with self.assertRaisesRegex(ValueError, "d_model"):
+            ContextPrototypeBank(self.codes, d_model=0)
+
     def test_context_prototype_bank_rejects_bad_vectors_and_unknown_codes(self):
         bank = ContextPrototypeBank(self.codes, d_model=3, max_prototypes=2)
         with self.assertRaisesRegex(ValueError, "finite"):
