@@ -6,6 +6,24 @@ from pathlib import Path
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
 class NativeStreamingTrainerTests(unittest.TestCase):
+    def test_atomic_stream_report_write_preserves_previous_file_on_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "stream_training_report.json"
+            original = b"previous complete report\\n"
+            path.write_bytes(original)
+            with patch.object(streaming_module.os, "fsync", side_effect=OSError("simulated report fsync failure")):
+                with self.assertRaisesRegex(OSError, "simulated report fsync failure"):
+                    streaming_module._atomic_write_text("{\\"epoch\\": 2}\\n", path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("stream_training_report.json.*.tmp")), [])
+            with patch.object(streaming_module.os, "replace", side_effect=OSError("simulated report replace failure")):
+                with self.assertRaisesRegex(OSError, "simulated report replace failure"):
+                    streaming_module._atomic_write_text("{\\"epoch\\": 2}\\n", path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("stream_training_report.json.*.tmp")), [])
+            streaming_module._atomic_write_text("{\\"epoch\\": 2}\\n", path)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"epoch": 2})
+
     def test_atomic_stream_checkpoint_save_preserves_previous_file_on_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "last_stream.pt"
