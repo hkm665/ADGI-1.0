@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import random
 import tempfile
+import unicodedata
 from typing import Iterable, Mapping, Sequence
 
 try:
@@ -64,28 +65,41 @@ def split_documents(
     train_fraction: float = 0.8,
     validation_fraction: float = 0.1,
 ) -> dict[str, list[Mapping[str, str]]]:
-    """Deterministic document-disjoint split using stable SHA-256 ordering."""
+    """Deterministic content-group split; normalized exact duplicates stay together."""
     if not (0.0 < train_fraction < 1.0 and 0.0 < validation_fraction < 1.0):
         raise ValueError("split fractions must be in (0, 1)")
     if train_fraction + validation_fraction >= 1.0:
         raise ValueError("train_fraction + validation_fraction must be below 1")
-    if len(rows) < 3:
-        raise ValueError("at least three documents are required")
     ids = [row["document_id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise ValueError("document_id values must be unique before splitting")
-    ordered = sorted(rows, key=lambda row: hashlib.sha256(row["document_id"].encode("utf-8")).digest())
+    groups = {}
+    for row in rows:
+        normalized = unicodedata.normalize("NFC", " ".join(row["text"].split()))
+        if not normalized:
+            raise ValueError("documents must contain non-whitespace text")
+        groups.setdefault(normalized, []).append(row)
+    if len(groups) < 3:
+        raise ValueError("at least three distinct normalized document contents are required")
+    ordered = sorted(
+        groups.items(),
+        key=lambda item: hashlib.sha256(item[0].encode("utf-8")).digest(),
+    )
     n = len(ordered)
     n_train = max(1, int(n * train_fraction))
     n_validation = max(1, int(n * validation_fraction))
     if n_train + n_validation >= n:
         n_train = n - n_validation - 1
     if n_train < 1:
-        raise ValueError("not enough documents to populate all three splits")
+        raise ValueError("not enough distinct content groups to populate all three splits")
+    partitions = {
+        "train": ordered[:n_train],
+        "validation": ordered[n_train:n_train + n_validation],
+        "test": ordered[n_train + n_validation:],
+    }
     return {
-        "train": list(ordered[:n_train]),
-        "validation": list(ordered[n_train:n_train + n_validation]),
-        "test": list(ordered[n_train + n_validation:]),
+        name: [row for _, group_rows in groups_in_split for row in group_rows]
+        for name, groups_in_split in partitions.items()
     }
 
 
@@ -373,13 +387,17 @@ def train(
         "device": str(device),
         "codebook_sha256": codec.codebook_sha256,
         "split_document_counts": {name: len(rows) for name, rows in splits.items()},
+        "split_unique_content_counts": {
+            name: len({unicodedata.normalize("NFC", " ".join(row["text"].split())) for row in rows})
+            for name, rows in splits.items()
+        },
         "split_example_counts": {name: len(rows) for name, rows in examples.items()},
         "best_epoch": best["best_epoch"],
         "best_validation": best["best_validation"],
         "test": test_metrics,
         "history": history,
         "limitations": [
-            "The deterministic document split is a baseline protocol; corpus provenance and duplicate-document checks remain the dataset curator's responsibility.",
+            "The deterministic split groups exact NFC/whitespace-normalized duplicate documents together; near-duplicate and source-provenance audits remain the dataset curator's responsibility.",
             "Chunk boundaries reset context with BOS and EOS; no cross-chunk attention is retained.",
             "Perplexity is measured per ADGI code unit and is not directly comparable to conventional tokenizer perplexity.",
             "No claim of semantic understanding or compression benefit follows from next-code NLL alone.",
