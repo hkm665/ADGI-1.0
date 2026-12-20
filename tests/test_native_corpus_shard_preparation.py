@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+import warnings
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
@@ -113,6 +114,26 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                     (output / f"{split}.jsonl").read_bytes(),
                     (previous_generation / f"{split}.jsonl").read_bytes(),
                 )
+
+    def test_mirror_refresh_failure_keeps_canonical_generation_active(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            output = root / "out"
+            rows = [{"document_id": f"old-{i}", "text": f"old unique corpus text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
+            previous = prepare_shards(source, output)
+            rows = [{"document_id": f"new-{i}", "text": f"new unique corpus text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
+            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards.shutil.copyfile", side_effect=OSError("injected mirror failure")):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    published = prepare_shards(source, output)
+            current = (output / "CURRENT").read_text(encoding="utf-8").strip()
+            self.assertNotEqual(current, previous["generation_id"])
+            self.assertEqual(published["generation_id"], current)
+            self.assertEqual(_load_manifest(output)["generation_id"], current)
+            self.assertTrue(any("compatibility mirrors could not be fully refreshed" in str(item.message) for item in caught))
 
     def test_concurrent_publishers_leave_current_pointing_to_one_complete_generation(self):
         with tempfile.TemporaryDirectory() as temp:
