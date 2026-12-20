@@ -61,7 +61,7 @@ def _load_manifest(shard_dir):
     path = shard_dir / "manifest.json"
     if not path.is_file(): raise FileNotFoundError("prepared shard manifest.json is required")
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    if manifest.get("schema") != "adgi-native-corpus-shards-v1": raise ValueError("unsupported corpus shard manifest")
+    if manifest.get("schema") not in ("adgi-native-corpus-shards-v1", "adgi-native-corpus-shards-v2"): raise ValueError("unsupported corpus shard manifest")
     for name in ("train", "validation", "test"):
         shard = shard_dir / f"{name}.jsonl"
         if not shard.is_file(): raise FileNotFoundError(f"missing {name}.jsonl shard")
