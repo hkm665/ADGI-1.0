@@ -226,6 +226,18 @@ class ADGICompactSymbolCodec:
         """Measure complete framed storage, including stream and block headers."""
         payload = self.encode(text)
         source_bytes = len(text.encode("utf-8"))
+        codes = self.codec.encode(text, add_bos=False, add_eos=False)
+        one_char_units = sum(
+            1 for code in codes if code in self.code_to_symbol and len(self.code_to_symbol[code]) == 1
+        )
+        two_char_units = sum(
+            1 for code in codes if code in self.code_to_symbol and len(self.code_to_symbol[code]) == 2
+        )
+        fallback_units = len(codes) - one_char_units - two_char_units
+        fallback_utf8_bytes = sum(
+            len(self.codec.decode([code]).encode("utf-8"))
+            for code in codes if code not in self.code_to_symbol
+        )
         block_count = 0
         offset = HEADER_SIZE
         while offset < len(payload):
@@ -239,6 +251,11 @@ class ADGICompactSymbolCodec:
             block_count += 1
         return {
             "source_utf8_bytes": source_bytes,
+            "information_unit_count": len(codes),
+            "one_char_symbol_units": one_char_units,
+            "two_char_symbol_units": two_char_units,
+            "utf8_fallback_units": fallback_units,
+            "utf8_fallback_bytes": fallback_utf8_bytes,
             "compact_stream_bytes": len(payload),
             "header_bytes": HEADER_SIZE,
             "block_count": block_count,
@@ -246,5 +263,34 @@ class ADGICompactSymbolCodec:
             "compact_to_source_byte_ratio": (len(payload) / source_bytes) if source_bytes else 1.0,
             "storage_bytes_saved": source_bytes - len(payload),
             "round_trip_exact": self.decode(payload) == text,
+            "codebook_sha256": self.codebook_sha256,
+        }
+
+    def measure_corpus(self, texts) -> dict:
+        """Measure a corpus, charging symbol-table metadata once and each stream header."""
+        values = list(texts)
+        if any(not isinstance(text, str) for text in values):
+            raise TypeError("corpus texts must all be strings")
+        source_bytes = sum(len(text.encode("utf-8")) for text in values)
+        measurements = [self.measure(text) for text in values]
+        stream_bytes = sum(item["compact_stream_bytes"] for item in measurements)
+        metadata_bytes = len(_canonical(self.to_metadata()))
+        total_storage = stream_bytes + metadata_bytes
+        return {
+            "document_count": len(values),
+            "source_utf8_bytes": source_bytes,
+            "compact_stream_bytes": stream_bytes,
+            "symbol_codebook_metadata_bytes": metadata_bytes,
+            "total_storage_bytes_including_codebook": total_storage,
+            "compact_to_source_byte_ratio_including_codebook": (
+                total_storage / source_bytes if source_bytes else 1.0
+            ),
+            "storage_bytes_saved_including_codebook": source_bytes - total_storage,
+            "information_unit_count": sum(item["information_unit_count"] for item in measurements),
+            "one_char_symbol_units": sum(item["one_char_symbol_units"] for item in measurements),
+            "two_char_symbol_units": sum(item["two_char_symbol_units"] for item in measurements),
+            "utf8_fallback_units": sum(item["utf8_fallback_units"] for item in measurements),
+            "utf8_fallback_bytes": sum(item["utf8_fallback_bytes"] for item in measurements),
+            "all_round_trips_exact": all(item["round_trip_exact"] for item in measurements),
             "codebook_sha256": self.codebook_sha256,
         }
