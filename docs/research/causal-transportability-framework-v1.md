@@ -605,3 +605,6 @@ CT-EXP-017 formal scaling extension is now specified and implemented as a resuma
 
 
 The batch implementation has passed an end-to-end five-replicate pilot in Actions run 50587840840. The focused suite passed 10/10 tests; the pilot generated 120 unique rows across 24 groups, and an independent artifact audit verified row/summary SHA-256 provenance. This is a pipeline integrity check, not a coverage claim. Formal 1,000-replicate execution remains opt-in and unrun.
+
+
+CT-EXP-017 aggregator now has a passing full synthetic fixture test and tamper-rejection test. Actions run 50588015792 completed SUCCESS with 12/12 tests, the five-replicate batch pilot and runtime benchmark all successful. The aggregator's synthetic test validates the complete 10-batch/24,000-row/24-cell/1,000-replicate-per-cell contract; the real pilot independently validates row/provenance digests and 120 unique rows. Formal simulation remains opt-in and unrun.
