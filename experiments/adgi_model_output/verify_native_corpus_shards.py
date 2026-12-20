@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -146,9 +147,16 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
     and normalized content remain streamed/spooled on disk.
     """
     split = manifest.get("split")
-    if not isinstance(split, dict) or split.get("algorithm") != "connected-components-v1":
+    if not isinstance(split, dict):
+        raise ValueError("v5 source-to-shard grouping metadata is invalid")
+    algorithm = split.get("algorithm")
+    if algorithm == "connected-components-v1":
+        expected_method = "sha256(connected-component document IDs) modulo 10000"
+    elif algorithm == "smallest-seed-largest-first-multidimensional-residual-v3":
+        expected_method = "smallest-seed largest-first multidimensional residual allocation over indivisible connected components"
+    else:
         raise ValueError("v5 source-to-shard grouping algorithm is unsupported")
-    if split.get("method") != "sha256(connected-component document IDs) modulo 10000":
+    if split.get("method") != expected_method:
         raise ValueError("v5 source-to-shard split method is unsupported")
     fields = ("source_document_id", "document_family_id", "canonical_url")
     if split.get("identity_fields") != list(fields):
@@ -181,7 +189,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
         with sqlite3.connect(db_name) as db:
             db.execute("PRAGMA journal_mode=OFF")
             db.execute("PRAGMA synchronous=OFF")
-            db.execute("CREATE TABLE nodes (document_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, component_size INTEGER NOT NULL)")
+            db.execute("CREATE TABLE nodes (document_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, component_size INTEGER NOT NULL, document_bytes INTEGER NOT NULL)")
             # Component membership is queried once per component during replay.
             # Without this covering index, that loop degenerates into a full nodes
             # table scan for every component (quadratic on mostly-singleton corpora).
@@ -247,7 +255,10 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
             source_rows = 0
             for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in records():
                 try:
-                    db.execute("INSERT INTO nodes(document_id, parent_id, component_size) VALUES (?, ?, 1)", (document_id, document_id))
+                    raw_spool.seek(0, os.SEEK_END)
+                    raw_byte_count = raw_spool.tell()
+                    raw_spool.seek(0)
+                    db.execute("INSERT INTO nodes(document_id, parent_id, component_size, document_bytes) VALUES (?, ?, 1, ?)", (document_id, document_id, raw_byte_count))
                 except sqlite3.IntegrityError as exc:
                     raise ValueError(f"duplicate document_id in source corpus: {document_id}") from exc
                 for field in fields:
@@ -293,7 +304,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     db.execute("INSERT INTO content_keys(digest, byte_length, byte_offset, representative_id) VALUES (?, ?, ?, ?)", (digest_hex, byte_length, offset, document_id))
                 source_rows += 1
 
-            # Flatten all trees once, then hash each component's sorted document IDs.
+            # Flatten all trees once, then independently assign complete components.
             cursor = db.execute("SELECT document_id FROM nodes")
             while True:
                 node_row = cursor.fetchone()
@@ -304,38 +315,159 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
             component_count = 0
             largest_component = 0
             component_counts = {"train": 0, "validation": 0, "test": 0}
-            for (root_id,) in roots:
-                # Every root is self-parented after the flattening pass, so
-                # parent_id alone enumerates the complete component.
-                members = db.execute("SELECT document_id FROM nodes WHERE parent_id = ? ORDER BY document_id COLLATE BINARY", (root_id,))
-                digest = hashlib.sha256()
-                member_count = 0
-                for (member_id,) in members:
-                    encoded = member_id.encode("utf-8")
-                    digest.update(len(encoded).to_bytes(8, "big"))
-                    digest.update(encoded)
-                    member_count += 1
-                if member_count == 0:
-                    raise ValueError("v5 replay found an empty connected component")
-                component_sha = digest.hexdigest()
-                bucket = int.from_bytes(bytes.fromhex(component_sha)[:8], "big") % 10000
-                if bucket < int(train_fraction * 10000):
-                    name = "train"
-                elif bucket < int((train_fraction + validation_fraction) * 10000):
-                    name = "validation"
-                else:
-                    name = "test"
-                members_for_assignment = db.execute(
-                    "SELECT document_id FROM nodes WHERE parent_id = ? ORDER BY document_id COLLATE BINARY",
-                    (root_id,),
+            residual_replay = None
+
+            if algorithm == "connected-components-v1":
+                for (root_id,) in roots:
+                    members = db.execute("SELECT document_id FROM nodes WHERE parent_id = ? ORDER BY document_id COLLATE BINARY", (root_id,))
+                    digest = hashlib.sha256()
+                    member_count = 0
+                    for (member_id,) in members:
+                        encoded = member_id.encode("utf-8")
+                        digest.update(len(encoded).to_bytes(8, "big"))
+                        digest.update(encoded)
+                        member_count += 1
+                    if member_count == 0:
+                        raise ValueError("v5 replay found an empty connected component")
+                    component_sha = digest.hexdigest()
+                    bucket = int.from_bytes(bytes.fromhex(component_sha)[:8], "big") % 10000
+                    if bucket < int(train_fraction * 10000):
+                        name = "train"
+                    elif bucket < int((train_fraction + validation_fraction) * 10000):
+                        name = "validation"
+                    else:
+                        name = "test"
+                    members_for_assignment = db.execute(
+                        "SELECT document_id FROM nodes WHERE parent_id = ? ORDER BY document_id COLLATE BINARY",
+                        (root_id,),
+                    )
+                    db.executemany(
+                        "INSERT INTO assignments(document_id, split, component_sha256, component_size) VALUES (?, ?, ?, ?)",
+                        ((member_id, name, component_sha, member_count) for (member_id,) in members_for_assignment),
+                    )
+                    component_count += 1
+                    largest_component = max(largest_component, member_count)
+                    component_counts[name] += member_count
+            else:
+                weight = split.get("residual_allocation", {}).get("byte_balance_weight")
+                if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or not 0 <= weight <= 1:
+                    raise ValueError("v5 residual byte balance weight is invalid")
+                db.execute(
+                    "CREATE TABLE replay_component_stats (component_id TEXT PRIMARY KEY, document_count INTEGER NOT NULL, byte_count INTEGER NOT NULL, split TEXT)"
                 )
-                db.executemany(
-                    "INSERT INTO assignments(document_id, split, component_sha256, component_size) VALUES (?, ?, ?, ?)",
-                    ((member_id, name, component_sha, member_count) for (member_id,) in members_for_assignment),
+                db.execute(
+                    "INSERT INTO replay_component_stats(component_id, document_count, byte_count) "
+                    "SELECT parent_id, COUNT(*), SUM(document_bytes) FROM nodes GROUP BY parent_id"
                 )
-                component_count += 1
-                largest_component = max(largest_component, member_count)
-                component_counts[name] += member_count
+                totals = db.execute(
+                    "SELECT COUNT(*), SUM(document_count), SUM(byte_count) FROM replay_component_stats"
+                ).fetchone()
+                component_count, total_docs, total_bytes = totals
+                if component_count < 3 or total_docs <= 0 or total_bytes <= 0:
+                    raise ValueError("v5 residual replay requires at least three non-empty components")
+                fractions = {
+                    "train": train_fraction,
+                    "validation": validation_fraction,
+                    "test": 1.0 - train_fraction - validation_fraction,
+                }
+                targets_docs = {name: total_docs * fractions[name] for name in fractions}
+                targets_bytes = {name: total_bytes * fractions[name] for name in fractions}
+
+                def residual_objective(doc_counts, byte_counts):
+                    doc_loss = sum(((doc_counts[n] - targets_docs[n]) / targets_docs[n]) ** 2 for n in fractions)
+                    byte_loss = sum(((byte_counts[n] - targets_bytes[n]) / targets_bytes[n]) ** 2 for n in fractions)
+                    return (1.0 - weight) * doc_loss + weight * byte_loss
+
+                seed = list(db.execute(
+                    "SELECT component_id, document_count, byte_count FROM replay_component_stats "
+                    "ORDER BY ((1.0 - ?) * (document_count * 1.0 / ?) + ? * (byte_count * 1.0 / ?)) ASC, "
+                    "component_id COLLATE BINARY ASC LIMIT 3",
+                    (weight, total_docs, weight, total_bytes),
+                ))
+                best = None
+                split_names = ("train", "validation", "test")
+                for permutation in itertools.permutations(seed):
+                    doc_counts = {name: 0 for name in split_names}
+                    byte_counts = {name: 0 for name in split_names}
+                    seed_assignments = []
+                    for name, (component_id, count, byte_count) in zip(split_names, permutation):
+                        doc_counts[name] += count
+                        byte_counts[name] += byte_count
+                        seed_assignments.append((name, component_id))
+                    candidate = (residual_objective(doc_counts, byte_counts), tuple(seed_assignments), doc_counts, byte_counts)
+                    if best is None or candidate[0:2] < best[0:2]:
+                        best = candidate
+                _, seed_assignments, doc_counts, byte_counts = best
+                for name, component_id in seed_assignments:
+                    db.execute("UPDATE replay_component_stats SET split = ? WHERE component_id = ?", (name, component_id))
+                seed_ids = tuple(component_id for _, component_id in seed_assignments)
+                remaining = db.execute(
+                    "SELECT component_id, document_count, byte_count FROM replay_component_stats "
+                    "WHERE component_id NOT IN (?, ?, ?) "
+                    "ORDER BY ((1.0 - ?) * (document_count * 1.0 / ?) + ? * (byte_count * 1.0 / ?)) DESC, "
+                    "component_id COLLATE BINARY ASC",
+                    (*seed_ids, weight, total_docs, weight, total_bytes),
+                )
+                for component_id, count, byte_count in remaining:
+                    choices = []
+                    for name in split_names:
+                        projected_docs = dict(doc_counts)
+                        projected_bytes = dict(byte_counts)
+                        projected_docs[name] += count
+                        projected_bytes[name] += byte_count
+                        loss = residual_objective(projected_docs, projected_bytes)
+                        doc_deficit = (targets_docs[name] - doc_counts[name]) / targets_docs[name]
+                        byte_deficit = (targets_bytes[name] - byte_counts[name]) / targets_bytes[name]
+                        tie_deficit = (1.0 - weight) * doc_deficit + weight * byte_deficit
+                        choices.append((loss, -tie_deficit, name))
+                    _, _, selected = min(choices)
+                    db.execute("UPDATE replay_component_stats SET split = ? WHERE component_id = ?", (selected, component_id))
+                    doc_counts[selected] += count
+                    byte_counts[selected] += byte_count
+
+                for component_id, count, byte_count, name in db.execute(
+                    "SELECT component_id, document_count, byte_count, split FROM replay_component_stats ORDER BY component_id COLLATE BINARY"
+                ):
+                    digest = hashlib.sha256()
+                    members = db.execute(
+                        "SELECT document_id FROM nodes WHERE parent_id = ? ORDER BY document_id COLLATE BINARY",
+                        (component_id,),
+                    )
+                    member_count = 0
+                    for (member_id,) in members:
+                        encoded = member_id.encode("utf-8")
+                        digest.update(len(encoded).to_bytes(8, "big"))
+                        digest.update(encoded)
+                        member_count += 1
+                    if member_count != count:
+                        raise ValueError("v5 residual component size differs from independently reconstructed graph")
+                    component_sha = digest.hexdigest()
+                    db.execute(
+                        "INSERT INTO assignments(document_id, split, component_sha256, component_size) "
+                        "SELECT document_id, ?, ?, ? FROM nodes WHERE parent_id = ?",
+                        (name, component_sha, count, component_id),
+                    )
+                    component_counts[name] += count
+                    largest_component = max(largest_component, count)
+
+                residual_replay = {
+                    "algorithm": algorithm,
+                    "byte_balance_weight": weight,
+                    "component_count": component_count,
+                    "largest_component_documents": largest_component,
+                    "component_document_counts": dict(component_counts),
+                    "document_targets": targets_docs,
+                    "document_actual": dict(doc_counts),
+                    "document_residual": {n: doc_counts[n] - targets_docs[n] for n in split_names},
+                    "document_max_abs_residual_fraction": max(abs(doc_counts[n] - targets_docs[n]) / targets_docs[n] for n in split_names),
+                    "byte_targets": targets_bytes,
+                    "byte_actual": dict(byte_counts),
+                    "byte_residual": {n: byte_counts[n] - targets_bytes[n] for n in split_names},
+                    "byte_max_abs_residual_fraction": max(abs(byte_counts[n] - targets_bytes[n]) / targets_bytes[n] for n in split_names),
+                    "objective": residual_objective(doc_counts, byte_counts),
+                }
+                if residual_replay != split.get("residual_allocation"):
+                    raise ValueError("v5 residual allocation report differs from independently replayed component assignments")
 
             if component_count != split.get("component_count") or largest_component != split.get("largest_component_documents"):
                 raise ValueError("v5 component count/maximum size does not match source-derived graph")
