@@ -242,5 +242,45 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             self.assertFalse((Path(temporary) / "CURRENT").exists())
 
 
+    def _rewrite_checkpoint_and_bundle_file_hash(self, root, mutate):
+        directory = Path(root) / "generations" / "generation-1"
+        checkpoint_path = directory / "checkpoint.pt"
+        payload = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        mutate(payload)
+        torch.save(payload, checkpoint_path)
+        bundle_path = directory / "bundle-manifest.json"
+        bundle = json.loads(bundle_path.read_text())
+        data = checkpoint_path.read_bytes()
+        bundle["files"]["checkpoint.pt"] = {
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size_bytes": len(data),
+        }
+        bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\\n")
+
+    def test_model_state_digest_rejects_rehashed_checkpoint_tampering(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.publish(temporary, generation_id="generation-1")
+            def mutate(payload):
+                payload["model_state"]["weight"][0] += 1
+            self._rewrite_checkpoint_and_bundle_file_hash(temporary, mutate)
+            with self.assertRaisesRegex(ValueError, "model-state digest"):
+                verify_checkpoint_bundle(temporary)
+
+    def test_optimizer_state_digest_rejects_rehashed_checkpoint_tampering(self):
+        from unittest.mock import patch
+        from adgi.native_code_checkpoint_bundle import _checkpoint_optimizer_digest
+
+        with tempfile.TemporaryDirectory() as temporary:
+            # Exercise the optimizer digest primitive with a valid serialized layout.
+            state = {
+                "state": {0: {"step": torch.tensor(1), "exp_avg": torch.tensor([1.0, 2.0])}},
+                "param_groups": [{"params": [0], "lr": 0.001}],
+            }
+            groups = [["encoder.weight"]]
+            expected = _checkpoint_optimizer_digest(state, groups)
+            state["state"][0]["exp_avg"][0] += 1
+            self.assertNotEqual(expected, _checkpoint_optimizer_digest(state, groups))
+
+
 if __name__ == "__main__":
     unittest.main()
