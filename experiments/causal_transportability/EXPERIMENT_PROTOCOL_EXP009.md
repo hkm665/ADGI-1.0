@@ -98,3 +98,27 @@ The domain-classifier linear predictor is `eta(x)`. The density ratio is compute
 ## Paired outer-replicate reuse
 
 Within each scenario and outer-replicate index, generate source/target samples and the independent target-truth oracle exactly once. Reuse that immutable tuple across every factorial estimator/model/cross-fitting cell. Each cell retains its own deterministic fitting/bootstrap seed. This paired design avoids unnecessary repeated oracle simulation and ensures cell comparisons use exactly the same sampled data and target-truth realization. The reuse is computational only; it does not share fitted nuisance parameters or bootstrap resamples across cells.
+
+## Population-level double-robustness identity (frozen interpretation)
+
+Let \(\mu_a(x)=E[Y\mid A=a,X=x,S=1]\), \(m_a(x)\) be the probability limit of the fitted outcome nuisance, \(w^*(x)=dP_T(x)/dP_S(x)\) the true density ratio, and \(w_0(x)\) the probability limit of the fitted ratio. Treatment propensity \(e(x)\) is known and correctly fixed at 0.5. Define \(\delta_\tau(x)=[m_1(x)-m_0(x)]-[\mu_1(x)-\mu_0(x)]\).
+
+The population AIPW functional is
+\[
+\Psi(w_0,m)=E_T[m_1(X)-m_0(X)] + E_S\{w_0(X)[(\mu_1-m_1)- (\mu_0-m_0)]\}.
+\]
+Since \(E_T[g(X)]=E_S[w^*(X)g(X)]\), its exact nuisance-limit bias is
+\[
+\Psi(w_0,m)-\psi_T = E_S[(w^*(X)-w_0(X))\,\delta_\tau(X)].
+\]
+
+Consequences:
+- If the outcome contrast is correct (\(\delta_\tau=0\)), the population bias is zero for any integrable ratio limit, provided the target plug-in expectation is well-defined.
+- If the density ratio is correct (\(w_0=w^*\)), the population bias is zero for any integrable outcome limit.
+- If both are misspecified, bias is their signed product integrated over the source covariate distribution; cancellation can occur accidentally, so a near-zero estimate does not prove either nuisance correct.
+- IPW has no outcome-regression augmentation and does not inherit this double-robustness identity.
+
+This identity assumes source conditional outcome mechanisms transport to the target for the specified treatment versions, correct treatment propensity, source-target covariate absolute continuity on the target support, consistency, no interference, and finite expectations. It does not repair unmeasured effect modifiers, concept shift, treatment-version mismatch, positivity failure, or support gaps.
+
+For asymptotic inference, cross-fitting alone is insufficient. The relevant nuisance-error product must be small (e.g. an appropriate product of L2 errors is \(o_p(n^{-1/2})\)), with finite variance, overlap, fold independence, and regularity conditions. The simulation assesses finite-sample behavior under its DGP; it does not prove these asymptotic conditions.
+
