@@ -587,8 +587,10 @@ registry storage.
 
 
 A deterministic `build_frequency_symbol_mapping(codec, frequencies)` helper
-now assigns the most frequent registered information units to one-character
-symbols first, then uses two-character strings. It enumerates literal symbol
+now assigns the most frequent observed information units to one-character
+symbols first, then uses two-character strings. By default, entries absent
+from the frequency map are not assigned symbols, avoiding metadata cost for
+unused vocabulary; `include_unseen=True` explicitly opts into assigning them. It enumerates literal symbol
 strings from the printable-ASCII alphabet; it does not convert integer codes
 to a numeric base representation. When `existing_mapping` is supplied, all
 existing assignments remain unchanged and new units consume remaining
