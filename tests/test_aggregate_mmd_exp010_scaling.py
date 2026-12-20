@@ -10,7 +10,7 @@ from experiments.causal_transportability.aggregate_mmd_exp010_scaling import agg
 from experiments.causal_transportability.run_mmd_exp010_scaling import scaling_caps
 from experiments.causal_transportability.run_mmd_exp010 import (
     ALPHA_MMD, ALPHA_SOURCE, BETA, SCENARIOS, covariance, gaussian_ate,
-    gaussian_rbf_mmd, mmd_upper_bound,
+    draw_replicate, gaussian_rbf_mmd, mmd_upper_bound, source_ate_interval,
 )
 
 
@@ -23,9 +23,11 @@ def make_fixture(root: Path):
         for scenario, cfg in SCENARIOS.items():
             for ell in (1.0, 2.0):
                 for replicate in range(start, stop):
+                    data_seed = 20261220 + list(SCENARIOS).index(scenario) * 1_000_000 + int(ell * 1000) * 10_000 + replicate
+                    _, _, fixture_treatment, fixture_outcome = draw_replicate(data_seed, cfg, ell)
+                    fixture_estimate, fixture_low, fixture_high, fixture_radius = source_ate_interval(fixture_outcome, fixture_treatment)
                     for cap_index, (ns, nt) in enumerate(scaling_caps(cfg["n_source"], cfg["n_target"])):
                         source_radius = math.sqrt(2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * math.log(2.0 / ALPHA_SOURCE))
-                        source_low, source_high = 0.1 - source_radius, 0.1 + source_radius
                         mmd_upper = mmd_upper_bound(0.01, ns, nt, ALPHA_MMD)
                         target_low, target_high = source_low - BETA * mmd_upper, source_high + BETA * mmd_upper
                         rows.append({
@@ -37,9 +39,9 @@ def make_fixture(root: Path):
                             "mmd_n_source": ns, "mmd_n_target": nt,
                             "source_ate_truth": gaussian_ate(covariance("source"), ell),
                             "target_ate_truth": gaussian_ate(covariance(cfg["target_cov"]), ell),
-                            "source_ate_estimate": 0.1,
-                            "source_ate_radius": source_radius,
-                            "source_ate_low": source_low, "source_ate_high": source_high,
+                            "source_ate_estimate": fixture_estimate,
+                            "source_ate_radius": fixture_radius,
+                            "source_ate_low": fixture_low, "source_ate_high": fixture_high,
                             "population_mmd": gaussian_rbf_mmd(covariance("source"), covariance(cfg["target_cov"]), ell),
                             "empirical_mmd": 0.01,
                             "mmd_upper": mmd_upper,
@@ -146,6 +148,25 @@ class TestScalingAggregator(unittest.TestCase):
                 aggregate(root)
 
 
+
+
+    def test_source_ate_estimate_tamper_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            p = root / "batch-0" / "rows.jsonl"
+            rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+            rows[0]["source_ate_estimate"] += 0.01
+            rows[0]["source_ate_low"] += 0.01
+            rows[0]["source_ate_high"] += 0.01
+            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            p.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "source ATE estimate does not reproduce from frozen seed"):
+                aggregate(root)
 
     def test_source_ate_radius_tamper_is_rejected_even_with_matching_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
