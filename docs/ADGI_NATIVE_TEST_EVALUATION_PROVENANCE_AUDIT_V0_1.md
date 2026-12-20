@@ -120,3 +120,21 @@ After that green point, the branch added:
 - a negative streaming replay test for a tampered accumulated NLL.
 
 Those later additions are awaiting their own complete CI results. Thus the replay mechanism itself has passed regular and streaming end-to-end CI, while the newest accounting additions are still pending validation.
+
+
+## CI follow-up (2026-12-20, verified through PR head)
+
+The later accounting changes are no longer pending:
+
+- Both regular and streaming evaluators emit the accumulated `nll_sum`, and the replay compares it in addition to example count, active-code count, normalized NLL, and perplexity.
+- The streaming end-to-end test mutates the reported accumulated NLL and confirms replay rejects it.
+- GitHub Actions completed successfully for commit `43f927a306cf5540a2c358c0e70cd82f9227607d` on both Push and Pull Request events.
+- The subsequent PR workflow for `8a5efb90d263c0e9e928fe7b0cfe842b4458816f` also completed successfully. The PR remains Draft/Open/unmerged.
+
+Accordingly, the replay implementation and the accumulated-NLL additions are CI-validated on both training paths. This establishes deterministic replay within the tested environment and declared tolerance; it is not cross-device bitwise reproducibility or an external cryptographic attestation.
+
+## Remaining configuration-binding audit
+
+The current replay reads `training_config.batch_size` and `test_evaluation_evidence.max_sequence_length` from the report, then uses those values to rebuild/evaluate the test set. The evidence currently records `batch_size` as well, but replay does not compare the two declarations. The verifier also does not yet establish a complete equality contract between report-level `model_config` and the selected checkpoint's `model_config`, nor does the evidence schema carry an explicit evaluator implementation version/device-runtime identity.
+
+These are remaining provenance-hardening items, not failures of the already-green replay tests. Before treating the bundle as a fully frozen evaluation protocol, add strict type/range validation and equality checks for duplicated configuration fields, bind model configuration to the checkpoint, and version the evaluator semantics. Continue to label the existing verifier as integrity/input-preservation only; only successful independent replay may set `test_metrics_replay_verified=true`.
