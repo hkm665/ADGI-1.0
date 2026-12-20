@@ -112,3 +112,18 @@ benchmark, not a general hardware performance guarantee.
 The decreasing MMD upper across caps is an observed outcome for this one
 synthetic sample sequence. It is not evidence of improved coverage or a
 monotonicity theorem. The candidate remains NOT ADOPTED.
+
+### Independent finite-dimensional reference check
+
+A new deterministic test computes the same fixed-n theorem quantities directly
+from explicit Euclidean feature vectors, without using the Gram-recursion
+implementation for intermediate values. It independently reconstructs each
+predictable lambda from the prior residual sum, each residual against the
+previous lambda-weighted feature center, the final normalized weights, the
+weighted center norm, and the complete Corollary-1 radius. The test compares
+all five outputs against the Gram-only implementation to 1e-12 tolerance.
+
+This closes a stronger algebraic cross-check than comparing residuals and
+center norm alone. It is still a deterministic implementation-consistency
+test, not an independent proof of the cited theorem or a statistical coverage
+experiment. CI must pass before this check is treated as verified.
