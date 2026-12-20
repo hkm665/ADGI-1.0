@@ -1,0 +1,107 @@
+"""Non-formal full-parent RBF integration and resource smoke for CT-EXP-018.
+
+This runner exercises the research-only nested-sampling MMD adapter on two
+frozen synthetic scenarios. It is not a coverage study and never changes the
+preregistered candidate or production fallback.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import resource
+import time
+from pathlib import Path
+
+from experiments.causal_transportability.finite_population_martingale_audit import (
+    finite_population_martingale_population_mmd_from_features,
+)
+from experiments.causal_transportability.run_hilbert_eb_pilot import (
+    _draw_subsample_indices,
+)
+from experiments.causal_transportability.run_mmd_exp010 import (
+    ALPHA_MMD,
+    SCENARIOS,
+    draw_replicate,
+)
+
+
+def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
+    if subsample < 64:
+        raise ValueError("subsample must be at least 64")
+    scenario_names = ("moderate", "severe_small_source")
+    records = []
+    for scenario in scenario_names:
+        scenario_index = list(SCENARIOS).index(scenario)
+        config = SCENARIOS[scenario]
+        ell = 1.0
+        data_seed = seed + scenario_index * 1_000_000 + int(ell * 1000) * 10_000
+        source, target, _, _ = draw_replicate(data_seed, config, ell)
+        source_indices, target_indices = _draw_subsample_indices(
+            len(source), len(target), subsample, data_seed
+        )
+        started = time.perf_counter()
+        result = finite_population_martingale_population_mmd_from_features(
+            source,
+            target,
+            source_indices,
+            target_indices,
+            ALPHA_MMD,
+            bandwidth=ell,
+            bound=1.0,
+        )
+        elapsed = time.perf_counter() - started
+        peak_rss_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+        values = (
+            result["population_mmd_upper"],
+            result["finite_parent_mmd_upper"],
+            result["source_outer_parent_radius"],
+            result["target_outer_parent_radius"],
+        )
+        if not all(value >= 0.0 and value < float("inf") for value in values):
+            raise ArithmeticError("finite-parent integration returned a non-finite bound")
+        records.append(
+            {
+                "scenario": scenario,
+                "bandwidth": ell,
+                "n_source_parent": len(source),
+                "n_target_parent": len(target),
+                "n_source_selected": len(source_indices),
+                "n_target_selected": len(target_indices),
+                "wall_seconds": elapsed,
+                "peak_process_rss_mib": peak_rss_mib,
+                "gram_storage_bytes": result["gram_storage_bytes"],
+                "gram_storage_mib": result["gram_storage_mib"],
+                "finite_parent_mmd_upper": result["finite_parent_mmd_upper"],
+                "source_outer_parent_radius": result["source_outer_parent_radius"],
+                "target_outer_parent_radius": result["target_outer_parent_radius"],
+                "population_mmd_upper": result["population_mmd_upper"],
+            }
+        )
+    return {
+        "status": "ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE",
+        "seed": seed,
+        "subsample_per_domain": subsample,
+        "alpha_mmd": ALPHA_MMD,
+        "method": "FINITE_PARENT_MARTINGALE_INNER_PLUS_IID_PARENT_MCDIARMID_OUTER",
+        "records": records,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seed", type=int, default=20261220)
+    parser.add_argument("--subsample", type=int, default=512)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("artifacts/ct_exp018/finite_parent_mmd_smoke.json"),
+    )
+    args = parser.parse_args()
+    result = run_smoke(args.seed, args.subsample)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    print(json.dumps({"status": result["status"], "records": len(result["records"]), "output": str(args.output)}))
+
+
+if __name__ == "__main__":
+    main()
