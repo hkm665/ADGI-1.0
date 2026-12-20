@@ -1139,3 +1139,49 @@ The full-parent radius decomposition moves only slightly. For example, the sever
 Conclusion: c2 is not a meaningful leverage point for the nested inner bound in these scenarios because the predictable lambda sequence remains fully capped. For the full-parent outer bound, c2 changes the radius components and center shift, but the final MMD bound changes by only about 0.06–0.15% across the tested range. The smoke does not establish a universally best c2. Keep c2=0.25 as the current frozen research baseline; do not change preregistered settings based on these two single-seed engineering cases. A future useful study should focus on scenarios where the raw proposal repeatedly crosses the cap, and separately on parent sizes large enough that c2 changes a material fraction of the full-parent lambda sequence.
 
 This remains an engineering sensitivity result, not coverage evidence or a candidate adoption decision. The full-parent and nested routes remain research-only; CT-EXP-018's preregistered candidate and McDiarmid fallback are unchanged.
+
+
+## 47. Parent-size sweep for c2 cap-hit behavior, with corrected threshold arithmetic
+
+Section 46 showed that c2 has little effect in the two fixed-parent-size smoke cases. This section varies parent size while holding the maximum generated source/target samples fixed and using nested prefixes, so each smaller parent is the prefix of the same maximum parent. The full-parent route uses the exact RBF Gram sub-blocks for each prefix, with c1=0.50 and c2 in {0.125, 0.25, 0.50}. This is a one-seed engineering sensitivity, not a coverage experiment.
+
+**Correction to the previous section's follow-up arithmetic.** With per-domain alpha=0.0125, B=1 and c1=0.50, the initial raw proposal is
+\[
+\lambda_0^{raw}=\sqrt{\frac{32\log(2/0.0125)}{n c_2}},
+\]
+so the exact initial-cap crossing size is
+\[
+n_{crit}=\frac{32\log(160)}{0.25c_2}.
+\]
+The corrected values are 5196.98 (c2=0.125), 2598.49 (c2=0.25), and 1299.24 (c2=0.50), not the smaller values stated in Section 46. The crossing only describes the first raw proposal; it does not imply that a large fraction of the full predictable sequence is capped.
+
+GitHub Actions Run #50637066145 passed on code commit ff0e12043b9cb16cdf19e378eb09647371704c5d:
+- Python compile and focused unit tests passed;
+- full-parent resource smoke passed;
+- 5-replicate-per-cell engineering smoke passed;
+- independent CT-EXP-018 artifact validation passed (30 raw rows, 6 cells, 5 replicates/cell; all flags and summaries recomputed);
+- formal-coverage-study remained SKIPPED.
+The engineering artifact is ID 17370218968. The sample-size sweep produced 12 additional records (4 parent sizes × 3 c2 values).
+
+| Parent size per domain | c2 | Initial raw lambda | Source/target cap-hit fraction | Source EB radius | Target EB radius | Full-parent MMD upper |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1024 | 0.125 | 1.126407 | 2/1024 | 0.112904 | 0.112112 | 0.282300 |
+| 1024 | 0.25 | 0.796490 | 2/1024 | 0.112874 | 0.112093 | 0.282267 |
+| 1024 | 0.50 | 0.563204 | 1/1024 | 0.112815 | 0.112030 | 0.282147 |
+| 1536 | 0.125 | 0.919708 | 1/1536 | 0.088057 | 0.087717 | 0.230243 |
+| 1536 | 0.25 | 0.650332 | 1/1536 | 0.088042 | 0.087699 | 0.230188 |
+| 1536 | 0.50 | 0.459854 | 0/1536 | 0.088006 | 0.087660 | 0.230025 |
+| 2048 | 0.125 | 0.796490 | 1/2048 | 0.074435 | 0.074142 | 0.202453 |
+| 2048 | 0.25 | 0.563204 | 1/2048 | 0.074427 | 0.074131 | 0.202421 |
+| 2048 | 0.50 | 0.398245 | 0/2048 | 0.074391 | 0.074094 | 0.202137 |
+| 2816 | 0.125 | 0.679249 | 1/2816 | 0.062026 | 0.061946 | 0.174024 |
+| 2816 | 0.25 | 0.480302 | 0/2816 | 0.062016 | 0.061935 | 0.173952 |
+| 2816 | 0.50 | 0.339625 | 0/2816 | 0.061986 | 0.061905 | 0.173637 |
+
+Interpretation:
+1. The raw first-step proposal crosses the c1 cap at the expected c2-dependent sample sizes, but observed cap hits are only one or two initial steps in these moderate-domain sequences. The empirical cap-hit fractions are at most 2/1024 and quickly fall to zero.
+2. The full-parent EB radii are almost insensitive to c2 over this range. At n=1024, changing c2 from 0.125 to 0.50 changes the source radius by about 0.000088; at n=2816 the change is about 0.000039.
+3. The final MMD upper changes by 0.000153 at n=1024 and 0.000387 at n=2816 between c2 endpoints. These small shifts do not justify changing c2 or selecting a universally best value.
+4. Parent-size growth itself reduces the observed EB radii and MMD upper in this one fixed nested-prefix sample, but this is not evidence of coverage or a population-level monotonicity guarantee. It is an engineering path observation.
+
+The previous hypothesis that c2 might materially alter many steps near the initial crossing is not supported in this moderate-domain sweep: only the earliest one or two proposals hit the cap. A more informative next study would inspect smaller source domains (where Section 46 observed high cap-hit fractions) and jointly vary source/target parent sizes, rather than spending more compute on large balanced domains. Keep c2=0.25 as the frozen research baseline; no candidate adoption or preregistration change is warranted.
