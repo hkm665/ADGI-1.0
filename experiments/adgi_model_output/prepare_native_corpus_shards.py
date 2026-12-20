@@ -28,6 +28,7 @@ def _exclusive_publish_lock(output_dir: Path):
     lock_path = output_dir / ".publish.lock"
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     windows_lock = os.name == "nt"
+    locked = False
     try:
         if windows_lock:
             import msvcrt
@@ -38,15 +39,17 @@ def _exclusive_publish_lock(output_dir: Path):
         else:
             import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX)
+        locked = True
         yield
     finally:
-        if windows_lock:
-            import msvcrt
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_UN)
+        if locked:
+            if windows_lock:
+                import msvcrt
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
 
 
