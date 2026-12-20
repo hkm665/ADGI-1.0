@@ -20,6 +20,7 @@ class NativeCorpusResidualSplitTests(unittest.TestCase):
         ])
         self.assertEqual(set(result["actual_documents"]), {"train", "validation", "test"})
         self.assertTrue(all(value > 0 for value in result["actual_documents"].values()))
+        self.assertEqual(result["component_assignments"]["large"], "train")
         self.assertEqual(len(set(result["component_assignments"].values())), 3)
 
     def test_largest_first_residual_allocation_is_deterministic(self):
