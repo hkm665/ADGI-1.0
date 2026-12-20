@@ -139,3 +139,21 @@ This is a documentation correction only. The executed runner and DGP are not ret
 ## Reproducibility
 
 The cloud artifact contains the complete 1,800-row output and provenance. The ZIP digest was checked against the GitHub artifact metadata. The analytic truth re-scoring is deterministic from the documented DGP and the raw artifact rows.
+
+
+## 9. Second cloud execution audit (documentation-triggered rerun)
+
+A later documentation-only commit triggered a second Actions execution of the same frozen EXP-009 runner. This run is recorded separately and does not replace the original accepted run:
+
+- Workflow run: `50584710487` — SUCCESS.
+- Executed commit: `768e1576d1d534b134b41c1b2ec2c992fea5f49e`.
+- Runner Git blob: `afaa94ecac43b84769d383b504f9276c212ebfba` (same frozen runner blob).
+- Artifact ID: `17349277656`.
+- Artifact SHA-256: `8ac09ec3c6a85f057213e6e60b70223f3b4b15633fc400b46316902e536f8b47`.
+- Provenance declares experiment CT-EXP-009, exact commit and runner blob, with `verified=true`.
+- Artifact contains summary, 1,800 raw outer rows and cloud provenance; ZIP digest independently recomputed and matches GitHub artifact metadata.
+- All 1,800 point estimates and intervals are present; all bootstrap refits succeeded; three scenarios each contain 600 rows and every outer replicate has the expected 20 unique factorial cells.
+
+The runner's per-replicate Monte Carlo truth values were not treated as exact. The raw point estimates and intervals were rescored deterministically against the analytic target truths (moderate 0.477; severe and severe-small-source 0.503). The resulting key in-sample bias/RMSE/coverage values reproduce the previously reported results to displayed precision. This is an independent reproducibility check of the same frozen runner and seed, not a new DGP or a higher-powered experiment.
+
+As before, 30 outer replicates give coarse coverage resolution (3.33 percentage points), and 30 bootstrap resamples do not establish bootstrap validity under the severe infinite-second-moment design. The rerun does not change any inference limitation or readiness status.
