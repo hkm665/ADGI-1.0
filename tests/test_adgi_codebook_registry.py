@@ -5,6 +5,7 @@ from adgi.codebook_registry import (
     create_root_release, extend_release, verify_checkpoint_binding,
     verify_release_chain, migrate_dictionary_model_rows,
     initialize_new_dictionary_rows_from_composition, initialize_new_dictionary_rows_from_contexts,
+    extract_expression_context_vectors,
     migrate_adam_optimizer_state,
 )
 from adgi.natural_language_codec import (
@@ -215,6 +216,38 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
                 None, None, None, None, None, None, strategy="position_weighted",
                 position_decay=0,
             )
+
+    def test_context_extraction_aligns_character_spans_to_parent_code_states(self):
+        codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 2]
+        parent = create_root_release("extract-parent", FixedWidthNaturalLanguageCodec([
+            InformationUnit("人工", codes[0], "word", "zh"),
+            InformationUnit("智能", codes[1], "word", "zh"),
+        ], version="v1"))
+        new_code = DICTIONARY_CODE_BASE + 82
+        child = extend_release(parent, release_id="extract-child", version="v2", additions=[
+            InformationUnit("人工智能体", new_code, "phrase", "zh"),
+        ])
+        corpus = "我喜欢人工智能体，也研究人工智能体。"
+        aligned = parent.codec.encode_with_offsets(corpus, add_bos=True, add_eos=False)
+        states = torch.arange(len(aligned) * 3, dtype=torch.float32).reshape(len(aligned), 3)
+        extracted = extract_expression_context_vectors(parent, child, [(corpus, states)])
+        self.assertIn(new_code, extracted)
+        self.assertEqual(extracted[new_code].shape, (2, 3))
+        start = corpus.index("人工智能体")
+        end = start + len("人工智能体")
+        positions = [i for i, (_, a, b) in enumerate(aligned) if b > a and a < end and b > start]
+        expected = states[positions].mean(dim=0)
+        self.assertTrue(torch.equal(extracted[new_code][0], expected))
+
+    def test_context_extraction_rejects_misaligned_hidden_states(self):
+        parent = create_root_release("extract-bad-parent", FixedWidthNaturalLanguageCodec([
+            InformationUnit("词", DICTIONARY_CODE_BASE + 1, "word", "zh"),
+        ], version="v1"))
+        child = extend_release(parent, release_id="extract-bad-child", version="v2", additions=[
+            InformationUnit("新词", DICTIONARY_CODE_BASE + 83, "word", "zh"),
+        ])
+        with self.assertRaisesRegex(ValueError, "sequence length"):
+            extract_expression_context_vectors(parent, child, [("新词", torch.zeros(1, 4))])
 
     def test_context_initialization_uses_occurrence_vectors_and_preserves_old_rows(self):
         codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 2]
