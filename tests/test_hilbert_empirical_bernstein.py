@@ -8,6 +8,7 @@ from experiments.causal_transportability.hilbert_empirical_bernstein import (
     weighted_rkhs_distance_from_grams,
     rbf_gram,
 )
+from experiments.causal_transportability.run_mmd_exp010 import certification_gate, target_interval
 
 
 def gram_from_features(x, y=None):
@@ -89,6 +90,30 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
     def test_declared_norm_bound_is_enforced(self):
         with self.assertRaises(ValueError):
             hilbert_empirical_bernstein_from_gram(np.array([[4.0]]), 0.05, bound=1.0)
+
+    def test_zero_covariate_mmd_does_not_certify_effect_invariance(self):
+        x = np.random.default_rng(23).normal(size=(20, 3))
+        k = rbf_gram(x, bandwidth=1.0)
+        result = hilbert_empirical_bernstein_mmd(k, k, k, 0.025)
+        self.assertAlmostEqual(result["weighted_empirical_mmd"], 0.0, places=10)
+        # Construct a target conditional effect shifted by a nonzero constant.
+        source_ate = 0.20
+        target_ate = source_ate + 0.15
+        self.assertAlmostEqual(target_ate - source_ate, 0.15)
+        gate = certification_gate(
+            source_identified=True, rkhs_norm_certified=True,
+            conditional_effect_invariant=False, drift_bound=None,
+        )
+        self.assertFalse(gate["certified"])
+        self.assertIn("TARGET_EFFECT_DRIFT_UNBOUNDED", gate["reasons"])
+        low, high = target_interval(source_ate - 0.02, source_ate + 0.02,
+                                    result["mmd_upper"], 0.20)
+        self.assertEqual((low, high), (float("-inf"), float("inf")))
+        # An explicit drift bound yields a sensitivity interval, not a proof of invariance.
+        low_b, high_b = target_interval(source_ate - 0.02, source_ate + 0.02,
+                                        result["mmd_upper"], 0.20, drift_bound=0.15)
+        self.assertLessEqual(low_b, target_ate)
+        self.assertGreaterEqual(high_b, target_ate)
 
     def test_invalid_inputs_fail_closed(self):
         with self.assertRaises(ValueError):
