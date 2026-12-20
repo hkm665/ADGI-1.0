@@ -396,5 +396,25 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             )
 
 
+    def test_eb_radius_telemetry_reports_quantiles_and_cap_run_lengths(self):
+        from experiments.causal_transportability.run_finite_parent_mmd_smoke import (
+            _eb_radius_components,
+        )
+
+        result = {
+            "lambdas": [0.5, 0.5, 0.4, 0.5, 0.5, 0.5],
+            "raw_lambdas": [0.6, 0.7, 0.4, 0.8, 0.9, 0.3],
+            "residual_sq": [1.0, 4.0, 9.0, 16.0, 25.0, 36.0],
+        }
+        telemetry = _eb_radius_components(result, 1.0, 0.025, 0.5)
+        self.assertAlmostEqual(telemetry["cap_hit_fraction"], 5.0 / 6.0)
+        self.assertEqual(telemetry["cap_hit_run_count"], 2)
+        self.assertEqual(telemetry["max_cap_hit_run"], 3)
+        self.assertEqual(telemetry["raw_lambda_max"], 0.9)
+        self.assertEqual(telemetry["residual_sq_max"], 36.0)
+        self.assertEqual(set(telemetry["raw_lambda_quantiles"]), {"10", "50", "90", "99"})
+        self.assertEqual(set(telemetry["residual_sq_quantiles"]), {"10", "50", "90", "99"})
+
+
 if __name__ == "__main__":
     unittest.main()
