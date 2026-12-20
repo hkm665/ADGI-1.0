@@ -30,11 +30,16 @@ def _sha256(path: Path) -> str:
 
 def _atomic_save(payload, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent); os.close(fd)
+    fd, temp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     try:
-        torch.save(payload, temp); os.replace(temp, path)
+        with os.fdopen(fd, "wb") as handle:
+            torch.save(payload, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
     finally:
-        if os.path.exists(temp): os.unlink(temp)
+        if os.path.exists(temp):
+            os.unlink(temp)
 
 def _batch(examples, device):
     width = max(len(x["input"]) for x in examples)
