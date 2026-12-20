@@ -1421,3 +1421,23 @@ The source-vs-moderate SVD/default empirical MMD changed from 0.0638814166072666
 The workflow is push-triggered on the dedicated EXP-010 branch and path-filtered to the CT-EXP-018 runner/test inputs; a PR is not required for this engineering smoke. Earlier draft PRs #276/#277 were closed without merge because their comparison bases produced broad diffs. The new successful run #50651717701 demonstrates that direct push CI already works; the prior statement that no CI run existed was an incomplete query/result and is corrected here.
 
 No production sampler was changed. Do not silently switch to Cholesky, canonicalize SVD, pin a different BLAS, or alter the frozen data-generation path: any such change would require a separately preregistered method/version decision and fresh validation. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate NOT ADOPTED; McDiarmid remains fallback. No merge, release, or deployment is performed.
+
+
+## 57. Controlled OpenBLAS core-dispatch experiment (pending CI)
+
+The cross-runtime comparison in Section 56 localizes the sample-path difference to SVD factorization, with OpenBLAS architecture/SIMD metadata changing between Haswell and SkylakeX runs. The next single experiment tests whether OpenBLAS core dispatch itself is sufficient to reproduce that change on the same hosted runner.
+
+The non-formal engineering workflow now runs the same fixed seed, covariance matrices, sample size (512), NumPy/SciPy installation, and diagnostic code in separate Python processes with:
+- default OpenBLAS dispatch (existing diagnostic);
+- `OPENBLAS_CORETYPE=Haswell`;
+- `OPENBLAS_CORETYPE=SkylakeX`.
+
+The diagnostic JSON now retains the small 4x4 SVD U, Vh, combined SVD factor, and Cholesky factor matrices alongside their hashes. This permits basis/sign and matrix comparison rather than hash-only localization. Unit tests check the retained matrix shapes and SVD orthogonality. Separate processes are required because OpenBLAS dispatch is selected at library initialization; setting the variable after NumPy/OpenBLAS has loaded would not be a valid intervention.
+
+Decision rule:
+1. First inspect `threadpool_runtime.architecture` in each output. If the requested core type is not reflected, the intervention did not take effect and the run is inconclusive.
+2. If Haswell and SkylakeX outputs reproduce the respective historical factor/sample hashes (or their numerical equivalents), while Z/covariance/Cholesky remain fixed, this supports core dispatch as a sufficient cause for the observed SVD path difference on this binary.
+3. If dispatch changes but SVD outputs do not, or requested dispatch is ignored, the difference remains attributable to a broader LAPACK/runtime/host environment, not proven to be core dispatch alone.
+4. No sampler selection, data generator, formal coverage, alpha allocation, or inferential conclusion changes under this diagnostic.
+
+The workflow commit is `1926c4c79c844e6121d8f1aa6bca52cd7ca654c5`; runner commit `8bef1903d75985a5511dadec36266815d6f07755`; test commit `5dbe2d21bc7ddb30f8cddb5b79b13b38da69b210`. Run #50652809989 was observed pending at documentation time. Results must be read from its uploaded artifact before drawing any conclusion. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate NOT ADOPTED; McDiarmid remains fallback.
