@@ -293,8 +293,11 @@ def collect_old_generations(output_dir: Path, *, keep_last: int = 1) -> dict:
         for generation in candidates:
             leases_dir = generation / ".leases"
             live_lease = False
-            if leases_dir.exists():
-                if leases_dir.is_symlink() or not leases_dir.is_dir():
+            if leases_dir.is_symlink():
+                # Even a dangling symlink is an unverifiable lease location.
+                live_lease = True
+            elif leases_dir.exists():
+                if not leases_dir.is_dir():
                     live_lease = True
                 else:
                     for lease in leases_dir.glob("*.json"):
