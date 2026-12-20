@@ -259,6 +259,14 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_scheduler_progress, invalid_scheduler_progress_path)
             with self.assertRaisesRegex(ValueError, "scheduler progress does not match completed epoch"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_scheduler_progress_path)
+            invalid_lr = dict(checkpoint)
+            invalid_lr["optimizer_state"] = dict(checkpoint["optimizer_state"])
+            invalid_lr["optimizer_state"]["param_groups"] = [dict(group) for group in checkpoint["optimizer_state"]["param_groups"]]
+            invalid_lr["optimizer_state"]["param_groups"][0]["lr"] *= 2
+            invalid_lr_path = Path(temp) / "invalid_lr.pt"
+            torch.save(invalid_lr, invalid_lr_path)
+            with self.assertRaisesRegex(ValueError, "optimizer/scheduler learning rate mismatch"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_lr_path)
             invalid_history = dict(checkpoint)
             invalid_history["history"] = [dict(item) for item in checkpoint["history"]]
             invalid_history["history"][0]["epoch"] = 2
