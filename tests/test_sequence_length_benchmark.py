@@ -24,8 +24,8 @@ class FakeTokenizer:
 
 def _codec():
     return FixedWidthNaturalLanguageCodec([
-        InformationUnit(surface="hello", code=100, kind="word", language="en"),
-        InformationUnit(surface="world", code=101, kind="word", language="en"),
+        InformationUnit(surface="hello", code=4194304, kind="word", language="en"),
+        InformationUnit(surface="world", code=4194305, kind="word", language="en"),
     ])
 
 
