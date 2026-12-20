@@ -104,7 +104,8 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                 with self.assertRaisesRegex(OSError, "injected CURRENT"):
                     prepare_shards(source, output)
             self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
-            self.assertTrue((output / "generations" / previous.strip()).is_dir())
+            previous_generation = output / "generations" / previous.strip()
+            self.assertTrue(previous_generation.is_dir())
             generations = list((output / "generations").glob("generation-*"))
             self.assertEqual([path.name for path in generations], [previous.strip()])
             previous_manifest = json.loads((previous_generation / "manifest.json").read_text(encoding="utf-8"))
