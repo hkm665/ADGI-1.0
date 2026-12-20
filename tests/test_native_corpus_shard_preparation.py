@@ -1,0 +1,63 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
+
+
+class NativeCorpusShardPreparationTests(unittest.TestCase):
+    def test_streaming_shards_are_deterministic_and_keep_duplicates_together(self):
+        rows = [{"document_id": f"d{i}", "text": f"unique document content {i}"} for i in range(120)]
+        rows += [{"document_id": "duplicate", "text": "  " + rows[0]["text"] + "  "}]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            first = prepare_shards(source, root / "out1")
+            second = prepare_shards(source, root / "out2")
+            self.assertEqual(first["shard_sha256"], second["shard_sha256"])
+            locations = {}
+            for split in ("train", "validation", "test"):
+                shard = root / "out1" / f"{split}.jsonl"
+                for line in shard.read_text(encoding="utf-8").splitlines():
+                    row = json.loads(line)
+                    locations[row["document_id"]] = split
+            self.assertEqual(locations["d0"], locations["duplicate"])
+            self.assertEqual(len(locations), len(rows))
+            self.assertTrue(all(first["document_counts"][key] > 0 for key in ("train", "validation", "test")))
+            self.assertTrue((root / "out1" / "manifest.json").is_file())
+
+    def test_rejects_duplicate_ids_and_empty_partition(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source.write_text(
+                json.dumps({"document_id": "x", "text": "one"}) + "\n" +
+                json.dumps({"document_id": "x", "text": "two"}) + "\n" +
+                json.dumps({"document_id": "z", "text": "three"}) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate document_id"):
+                prepare_shards(source, root / "out")
+            source.write_text("".join(
+                json.dumps({"document_id": f"x{i}", "text": f"one unique {i}"}) + "\n"
+                for i in range(3)
+            ), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "did not populate"):
+                prepare_shards(source, root / "out", train_fraction=0.999, validation_fraction=0.0005)
+
+    def test_rejects_normalized_duplicate_only_corpus(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source.write_text("".join(
+                json.dumps({"document_id": f"x{i}", "text": "same  text"}) + "\n"
+                for i in range(4)
+            ), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "three distinct"):
+                prepare_shards(source, root / "out")
+
+
+if __name__ == "__main__":
+    unittest.main()
