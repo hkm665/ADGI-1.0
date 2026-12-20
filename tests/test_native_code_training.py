@@ -169,6 +169,24 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 places=7,
             )
 
+    def test_atomic_training_report_write_preserves_previous_file_on_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "training_report.json"
+            original = b"previous complete report\\n"
+            path.write_bytes(original)
+            with patch.object(trainer_module.os, "fsync", side_effect=OSError("simulated report fsync failure")):
+                with self.assertRaisesRegex(OSError, "simulated report fsync failure"):
+                    trainer_module._atomic_write_text("{\\"epoch\\": 2}\\n", path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("training_report.json.*.tmp")), [])
+            with patch.object(trainer_module.os, "replace", side_effect=OSError("simulated report replace failure")):
+                with self.assertRaisesRegex(OSError, "simulated report replace failure"):
+                    trainer_module._atomic_write_text("{\\"epoch\\": 2}\\n", path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("training_report.json.*.tmp")), [])
+            trainer_module._atomic_write_text("{\\"epoch\\": 2}\\n", path)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"epoch": 2})
+
     def test_atomic_checkpoint_save_preserves_previous_file_on_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "last.pt"
