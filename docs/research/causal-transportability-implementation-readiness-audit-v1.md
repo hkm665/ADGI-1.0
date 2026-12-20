@@ -602,3 +602,17 @@ This is protocol design only: no EXP-010 runner, code, cloud run or artifact exi
 The MMD concentration expression was independently re-derived with McDiarmid, including the expected embedding error term \(\kappa/\sqrt n\); the earlier shorthand expression has been replaced in both theory and EXP-010 protocol. Deterministic Gaussian oracle checks confirm the source/target covariance matrices are positive definite, severe density-ratio second moment is infinite, and exact ATE/MMD values satisfy the population RKHS transport inequality for both fixed kernel bandwidths.
 
 A finite-sample width audit also exposes a limitation: at EXP-009-sized samples, the valid McDiarmid MMD correction alone contributes about 0.0323 to target ATE half-width (moderate/severe) and about 0.0461 in the severe-small-source design; the source ATE sub-Gaussian radius is about 0.1212. Coverage and practical precision must therefore be reported separately. EXP-010 is still protocol-only; no runner or cloud execution exists. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+## CT-EXP-010 first executable vertical slice
+
+Added the first isolated EXP-010 runner, deterministic tests and GitHub Actions workflow on branch `chatgpt/causal-transportability-exp010-20261220`.
+
+- Runner: `experiments/causal_transportability/run_mmd_exp010.py`.
+- Tests: `tests/test_mmd_exp010.py`.
+- Workflow: `.github/workflows/causal-transportability-exp010.yml`.
+- Protocol clarification: empirical MMD uses a prespecified random subsample (default 512 per domain); the McDiarmid correction uses the actual subsample sizes. Source ATE interval uses the full randomized source trial.
+- Two bandwidths are separate DGPs; outcome generation and analytic truth use the same bandwidth within each replicate.
+- Formal outputs include raw replicate rows, summary coverage/width, analytic Gaussian ATE/MMD audit values and exact runner provenance.
+
+The focused deterministic workflow job passed on the first cloud run. The formal 1,000-replicate simulation job is/was tracked separately and must be audited before interpreting coverage. The first runner does not yet implement AIPW comparison or the full adversarial DGP matrix. These are explicit remaining items, not completed features. No EXP-009 files were changed. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
