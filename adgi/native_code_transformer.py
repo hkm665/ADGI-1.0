@@ -1,0 +1,206 @@
+"""Native Transformer encoder for ADGI fixed-width natural-language codes.
+
+The model consumes ADGI uint32 code values directly. It does not call a
+conventional tokenizer or accept conventional Token IDs. The encoder exposes
+one contextual hidden state per ADGI code position, preserving alignment with
+the codec's original-text character spans.
+"""
+from __future__ import annotations
+
+from typing import Sequence
+
+try:
+    import torch
+    from torch import nn
+except ImportError as exc:  # pragma: no cover
+    torch = nn = None
+    _TORCH_IMPORT_ERROR = exc
+else:
+    _TORCH_IMPORT_ERROR = None
+
+from .natural_language_codec import (
+    PAD_CODE,
+    FixedWidthNaturalLanguageCodec,
+)
+from .natural_language_model_interface import FixedWidthCodeEmbedding
+
+
+def _require_torch() -> None:
+    if torch is None:
+        raise RuntimeError("PyTorch is required for ADGI native code Transformer") from _TORCH_IMPORT_ERROR
+
+
+if torch is not None:
+    class ADGINativeContextEncoder(nn.Module):
+        """Pre-norm Transformer encoder over ADGI information-unit codes.
+
+        Args:
+            dictionary_codes: Stable dictionary codes admitted by the codec.
+            d_model: Transformer hidden width.
+            n_heads: Attention heads; d_model must be divisible by n_heads.
+            n_layers: Number of Transformer encoder layers.
+            ff_dim: Feed-forward hidden width (defaults to 4*d_model).
+            dropout: Transformer dropout.
+            max_sequence_length: Maximum number of ADGI code positions.
+            causal: If true, each position can attend only to itself and its
+                left context. If false, use bidirectional contextualization.
+        """
+
+        def __init__(
+            self,
+            dictionary_codes: Sequence[int],
+            d_model: int = 256,
+            n_heads: int = 8,
+            n_layers: int = 6,
+            ff_dim: int | None = None,
+            dropout: float = 0.1,
+            max_sequence_length: int = 2048,
+            causal: bool = True,
+        ):
+            super().__init__()
+            for name, value in (
+                ("d_model", d_model),
+                ("n_heads", n_heads),
+                ("n_layers", n_layers),
+                ("max_sequence_length", max_sequence_length),
+            ):
+                if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                    raise ValueError(f"{name} must be a positive integer")
+            if d_model % n_heads:
+                raise ValueError("d_model must be divisible by n_heads")
+            if ff_dim is None:
+                ff_dim = 4 * d_model
+            if isinstance(ff_dim, bool) or not isinstance(ff_dim, int) or ff_dim <= 0:
+                raise ValueError("ff_dim must be a positive integer")
+            if not isinstance(dropout, (int, float)) or not 0.0 <= dropout < 1.0:
+                raise ValueError("dropout must be in [0, 1)")
+            if not isinstance(causal, bool):
+                raise TypeError("causal must be bool")
+
+            self.dictionary_codes = tuple(sorted(dictionary_codes))
+            self.d_model = d_model
+            self.max_sequence_length = max_sequence_length
+            self.causal = causal
+            self.code_embedding = FixedWidthCodeEmbedding(self.dictionary_codes, d_model)
+            self.position_embedding = nn.Embedding(max_sequence_length, d_model)
+            layer = nn.TransformerEncoderLayer(
+                d_model=d_model,
+                nhead=n_heads,
+                dim_feedforward=ff_dim,
+                dropout=float(dropout),
+                activation="gelu",
+                batch_first=True,
+                norm_first=True,
+            )
+            self.transformer = nn.TransformerEncoder(layer, num_layers=n_layers)
+            self.final_norm = nn.LayerNorm(d_model)
+
+        def forward(self, code_ids, *, valid_mask=None):
+            """Return [batch, code_position, d_model] contextual states.
+
+            code_ids must be an int32/int64 tensor of ADGI code values.
+            valid_mask, when supplied, is boolean with True for real positions.
+            PAD positions are always masked, even if a caller marks them valid.
+            """
+            if not isinstance(code_ids, torch.Tensor):
+                raise TypeError("code_ids must be a torch.Tensor of ADGI code values")
+            if code_ids.ndim != 2 or code_ids.shape[0] == 0 or code_ids.shape[1] == 0:
+                raise ValueError("code_ids must have non-empty [batch, sequence] dimensions")
+            if code_ids.dtype not in (torch.int32, torch.int64) or code_ids.dtype == torch.bool:
+                raise TypeError("code_ids must use int32 or int64 ADGI code values")
+            batch, sequence = code_ids.shape
+            if sequence > self.max_sequence_length:
+                raise ValueError(
+                    f"sequence length {sequence} exceeds max_sequence_length {self.max_sequence_length}"
+                )
+            inferred_valid = code_ids.ne(PAD_CODE)
+            if valid_mask is None:
+                valid = inferred_valid
+            else:
+                if not isinstance(valid_mask, torch.Tensor) or valid_mask.dtype != torch.bool:
+                    raise TypeError("valid_mask must be a boolean tensor")
+                if valid_mask.shape != code_ids.shape:
+                    raise ValueError("valid_mask shape must match code_ids")
+                if valid_mask.device != code_ids.device:
+                    raise ValueError("valid_mask and code_ids must be on the same device")
+                valid = valid_mask & inferred_valid
+            if not bool(valid.any(dim=1).all().item()):
+                raise ValueError("each batch row must contain at least one non-padding code")
+
+            positions = torch.arange(sequence, device=code_ids.device).unsqueeze(0).expand(batch, -1)
+            hidden = self.code_embedding(code_ids) + self.position_embedding(positions)
+            attention_mask = None
+            if self.causal:
+                attention_mask = torch.triu(
+                    torch.ones(sequence, sequence, device=code_ids.device, dtype=torch.bool),
+                    diagonal=1,
+                )
+            hidden = self.transformer(
+                hidden,
+                mask=attention_mask,
+                src_key_padding_mask=~valid,
+            )
+            hidden = self.final_norm(hidden)
+            return hidden * valid.unsqueeze(-1).to(hidden.dtype)
+
+        @torch.no_grad()
+        def encode_texts(self, codec: FixedWidthNaturalLanguageCodec, texts: Sequence[str], *, device=None):
+            """Encode original strings, run this ADGI model, and retain source spans.
+
+            Returns a dict containing code_ids, valid_mask, hidden_states and
+            per-row (code, start_char, end_char) offset tuples. Padding has no
+            offset. The codec's dictionary code identity must match the model.
+            """
+            if not isinstance(codec, FixedWidthNaturalLanguageCodec):
+                raise TypeError("codec must be FixedWidthNaturalLanguageCodec")
+            if tuple(sorted(entry.code for entry in codec.entries)) != self.dictionary_codes:
+                raise ValueError("codec dictionary codes do not match model dictionary codes")
+            values = list(texts)
+            if not values or any(not isinstance(text, str) for text in values):
+                raise ValueError("texts must be a non-empty sequence of strings")
+            encoded = [
+                codec.encode_with_offsets(text, add_bos=True, add_eos=True)
+                for text in values
+            ]
+            max_length = max(len(row) for row in encoded)
+            if max_length > self.max_sequence_length:
+                raise ValueError(
+                    f"encoded sequence length {max_length} exceeds max_sequence_length {self.max_sequence_length}"
+                )
+            codes = torch.full((len(encoded), max_length), PAD_CODE, dtype=torch.long, device=device)
+            valid = torch.zeros((len(encoded), max_length), dtype=torch.bool, device=device)
+            offsets = []
+            for row_index, row in enumerate(encoded):
+                offsets.append(tuple(row))
+                codes[row_index, :len(row)] = torch.tensor(
+                    [item[0] for item in row], dtype=torch.long, device=device
+                )
+                valid[row_index, :len(row)] = True
+            hidden = self.forward(codes, valid_mask=valid)
+            return {
+                "code_ids": codes,
+                "valid_mask": valid,
+                "hidden_states": hidden,
+                "offsets": tuple(offsets),
+            }
+
+        @staticmethod
+        def pool_character_span(hidden_states, offsets, batch_index: int, start_char: int, end_char: int):
+            """Mean-pool ADGI positions whose source spans overlap [start_char,end_char)."""
+            if start_char < 0 or end_char <= start_char:
+                raise ValueError("character span must satisfy 0 <= start < end")
+            if not 0 <= batch_index < hidden_states.shape[0]:
+                raise IndexError("batch_index is outside hidden-state batch")
+            positions = [
+                index for index, (_, start, end) in enumerate(offsets[batch_index])
+                if end > start_char and start < end_char
+            ]
+            if not positions:
+                raise ValueError("character span does not overlap any ADGI code position")
+            index = torch.tensor(positions, device=hidden_states.device, dtype=torch.long)
+            return hidden_states[batch_index].index_select(0, index).mean(dim=0)
+
+else:  # pragma: no cover
+    class ADGINativeContextEncoder:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs):
+            _require_torch()
