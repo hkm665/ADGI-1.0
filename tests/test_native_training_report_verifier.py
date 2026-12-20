@@ -74,7 +74,9 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["shard_manifest_sha256"] = "manifest-digest"
             report["shard_sha256"] = {"test": "test-shard-digest"}
         report["test_evaluation_evidence"] = {
-            "schema": "adgi-native-code-test-evidence-v1",
+            "schema": "adgi-native-code-test-evidence-v2",
+            "evaluator_version": "native-code-test-evaluator-v2",
+            "runtime": {"device_type": "cpu", "torch_version": str(torch.__version__)},
             "status": "inputs-preserved-replay-pending",
             "split": "test",
             "data": {"file": evidence_data.name, "sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest(), "records": 1, "bytes": evidence_data.stat().st_size},
@@ -102,6 +104,22 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             )
             result = verify_training_report(report_path)
             self.assertTrue(result["valid"])
+
+    def test_rejects_unsupported_evaluator_version(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"]["evaluator_version"] = "unknown"
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "evaluator version is unsupported"):
+                verify_training_report(report_path)
+
+    def test_rejects_missing_runtime_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"].pop("runtime")
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "runtime identity must be an object"):
+                verify_training_report(report_path)
 
     def test_rejects_evidence_batch_size_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:
