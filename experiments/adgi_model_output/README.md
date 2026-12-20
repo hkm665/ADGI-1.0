@@ -193,3 +193,28 @@ document-ID set. The shard preparer is responsible for unique document IDs.
 This iterator and batching helper are ready for integration, but the existing
 trainer has not yet been converted to consume them; no claim of end-to-end
 streaming training is made.
+
+
+## Formal compact-symbol benchmark protocol
+
+The CLI now requires a separate `--frequency-corpus calibration.jsonl` for
+formal evaluation. Calibration and evaluation document IDs and normalized
+exact text must be disjoint. The report records SHA-256, byte size, record
+count, and filename for the evaluation corpus, calibration corpus, and
+lexical codebook. It also marks `formal_comparison_eligible=true` only for
+held-out calibration.
+
+For a deliberately exploratory in-sample run, pass `--allow-in-sample`
+explicitly. Such a report is labeled `in_sample_exploratory` and
+`formal_comparison_eligible=false`; it must not be used as evidence of
+generalization or as a headline compression result.
+
+Example formal command:
+
+```bash
+python -m experiments.adgi_model_output.benchmark_compact_symbol_codec \
+  --corpus evaluation.jsonl \
+  --frequency-corpus calibration.jsonl \
+  --codebook codebook.json \
+  --output report.json
+```
