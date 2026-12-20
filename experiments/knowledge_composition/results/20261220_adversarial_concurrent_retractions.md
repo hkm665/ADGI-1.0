@@ -2,10 +2,10 @@
 
 - Date: 2026-12-20
 - Branch: `experiments/composition-generalization-20261220`
-- Tested revision: `6a587605f0892f70a6193b66fb58e2c15edcefe1`
-- CI run: [#45](https://github.com/hkm665/ADGI-1.0/actions/runs/50654301064)
-- Artifact: [17376269780](https://github.com/hkm665/ADGI-1.0/actions/runs/50654301064/artifacts/17376269780)
-- Artifact SHA-256: `39072b0bcebccdab941dfd7283833bd95b3b9aa8cc47175c71f29f7689fd2ef9`
+- Tested revision: `000258d885cb1fc00e4110fc98b67c0f6cf3100f`
+- CI run: [#52](https://github.com/hkm665/ADGI-1.0/actions/runs/50654602322)
+- Artifact: [17377357675](https://github.com/hkm665/ADGI-1.0/actions/runs/50654602322/artifacts/17377357675)
+- Artifact SHA-256: `4492697d2fe389669194b495bfda0cd9f55774617435211fd1bb2e967903cc53`
 
 ## Scope
 
@@ -35,4 +35,4 @@ Stress the current synthetic append-only ledger under same-time evidence from in
 
 This is a finite synthetic test with fixed source weights and a two-layer implication DAG. Event-order permutation is not a test of concurrent database transactions, distributed consensus, linearizability, or crash recovery. It does not establish cryptographic provenance, automatic reliability learning, production-grade storage, natural-language extraction, or neural learning.
 
-## Follow-up correction: reversible retraction chains\n\nThe initial prototype rejected retraction-of-retraction. The event algebra was extended to allow a retraction event to target an earlier assertion or retraction event, with strict causal time (`retract.event_time > target.event_time`). Evaluation proceeds newest-first so an inactive retraction cannot cancel its target. The adversarial test now exhausts all 24 arrival permutations of a three-level chain: the assertion is inactive at time 2, restored at time 3, and inactive again at time 4.\n\nThe same CI run also re-runs the complete prior experiment suite. Artifact ZIP SHA-256: `60477ca6efbdfe4f08128b047c69a00cf05b40241820b3b51b0b80ecae542558`.\n\nThe experiment remains isolated on the research branch; the production API and main branch are unchanged.
+## Follow-up correction: reversible retraction chains\n\nThe initial prototype rejected retraction-of-retraction. The event algebra was extended to allow a retraction event to target an earlier assertion or retraction event, with strict causal time (`retract.event_time > target.event_time`). Evaluation proceeds newest-first so an inactive retraction cannot cancel its target. The adversarial test now exhausts all 24 arrival permutations of a three-level chain: the assertion is inactive at time 2, restored at time 3, and inactive again at time 4.\n\nThe final documented CI run also re-runs the complete prior experiment suite. Artifact ZIP SHA-256: `4492697d2fe389669194b495bfda0cd9f55774617435211fd1bb2e967903cc53`.\n\nThe experiment remains isolated on the research branch; the production API and main branch are unchanged.
