@@ -45,6 +45,11 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
         if abs(row["paired_width_difference"] -
                (row["candidate_target_width"] - row["mcdiarmid_target_width"])) > 1e-10:
             raise ValueError("paired width arithmetic mismatch")
+        expected_width_delta = 2.0 * BETA * (
+            row["candidate_mmd_upper"] - row["mcdiarmid_mmd_upper"]
+        )
+        if abs(row["paired_width_difference"] - expected_width_delta) > 1e-9:
+            raise ValueError("target-width delta does not match shared source interval and MMD expansion")
         if row["mcdiarmid_target_width"] <= 0 or row["candidate_target_width"] <= 0:
             raise ValueError("non-positive target interval width")
     for cell, cell_rows in by_cell.items():
