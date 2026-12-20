@@ -324,7 +324,8 @@ def run() -> dict[str, Any]:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if report["status"] != "passed":
-        failed = [item for item in checks if not item["passed"]]\n        raise RuntimeError(f"Deterministic propagation failed: {passed}/{len(checks)}; failed={json.dumps(failed, ensure_ascii=False, sort_keys=True)}")
+        failed = [item for item in checks if not item["passed"]]
+        raise RuntimeError(f"Deterministic propagation failed: {passed}/{len(checks)}; failed={json.dumps(failed, ensure_ascii=False, sort_keys=True)}")
     return report
 
 
