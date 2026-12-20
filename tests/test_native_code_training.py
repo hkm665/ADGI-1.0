@@ -215,6 +215,12 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 **common, resume_from=early_stop_path,
             )
             self.assertEqual(len(early_stop_report["history"]), 1)
+            invalid_rng = dict(checkpoint)
+            invalid_rng["python_rng_state"] = None
+            invalid_rng_path = Path(temp) / "invalid_rng.pt"
+            torch.save(invalid_rng, invalid_rng_path)
+            with self.assertRaisesRegex(ValueError, "python_rng_state is invalid"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_rng_path)
             invalid_stale = dict(checkpoint)
             invalid_stale["stale_epochs"] = True
             invalid_stale_path = Path(temp) / "invalid_stale.pt"
