@@ -235,5 +235,12 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             )
 
 
+    def test_path_traversal_generation_id_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "generation_id"):
+                self.publish(temporary, generation_id="..")
+            self.assertFalse((Path(temporary) / "CURRENT").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
