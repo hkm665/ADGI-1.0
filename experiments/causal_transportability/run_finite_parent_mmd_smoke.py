@@ -32,6 +32,7 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
     if subsample < 64:
         raise ValueError("subsample must be at least 64")
     scenario_names = ("moderate", "severe_small_source")
+    c1_grid = (0.5, 0.75, 0.8)
     records = []
     for scenario in scenario_names:
         scenario_index = list(SCENARIOS).index(scenario)
@@ -42,85 +43,90 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
         source_indices, target_indices = _draw_subsample_indices(
             len(source), len(target), subsample, data_seed
         )
-        started = time.perf_counter()
-        result = finite_population_martingale_population_mmd_from_features(
-            source,
-            target,
-            source_indices,
-            target_indices,
-            ALPHA_MMD,
-            bandwidth=ell,
-            bound=1.0,
-        )
-        elapsed = time.perf_counter() - started
-        peak_rss_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
-        values = (
-            result["population_mmd_upper"],
-            result["finite_parent_mmd_upper"],
-            result["source_outer_parent_radius"],
-            result["target_outer_parent_radius"],
-        )
-        if not all(value >= 0.0 and value < float("inf") for value in values):
-            raise ArithmeticError("finite-parent integration returned a non-finite bound")
-        inner = result["inner"]
-        full_parent = result["full_parent_empirical_mmd_alternative"]
         truth = gaussian_rbf_mmd(
             covariance("source"), covariance(config["target_cov"]), ell
         )
-        records.append(
-            {
-                "scenario": scenario,
-                "bandwidth": ell,
-                "n_source_parent": len(source),
-                "n_target_parent": len(target),
-                "n_source_selected": len(source_indices),
-                "n_target_selected": len(target_indices),
-                "wall_seconds": elapsed,
-                "peak_process_rss_mib": peak_rss_mib,
-                "gram_storage_bytes": result["gram_storage_bytes"],
-                "gram_storage_mib": result["gram_storage_mib"],
-                "weighted_empirical_mmd": inner["weighted_empirical_mmd"],
-                "source_inner_martingale_radius": inner["source"]["martingale_radius"],
-                "target_inner_martingale_radius": inner["target"]["martingale_radius"],
-                "source_inner_drift_envelope": inner["source"]["drift_envelope"],
-                "target_inner_drift_envelope": inner["target"]["drift_envelope"],
-                "source_exact_weighted_drift": inner["source"]["exact_weighted_drift_diagnostic"],
-                "target_exact_weighted_drift": inner["target"]["exact_weighted_drift_diagnostic"],
-                "source_drift_correction_method": inner["source"]["drift_correction_method"],
-                "target_drift_correction_method": inner["target"]["drift_correction_method"],
-                "finite_parent_mmd_upper": result["finite_parent_mmd_upper"],
-                "outer_method": result["outer_method"],
-                "source_outer_parent_radius": result["source_outer_parent_radius"],
-                "target_outer_parent_radius": result["target_outer_parent_radius"],
-                "source_outer_parent_radius_mcdiarmid": result["source_outer_parent_radius_mcdiarmid"],
-                "target_outer_parent_radius_mcdiarmid": result["target_outer_parent_radius_mcdiarmid"],
-                "source_outer_parent_radius_hilbert_eb": result["source_outer_parent_radius_hilbert_eb"],
-                "target_outer_parent_radius_hilbert_eb": result["target_outer_parent_radius_hilbert_eb"],
-                "source_outer_exact_weighted_center_shift": result["source_outer_exact_weighted_center_shift"],
-                "target_outer_exact_weighted_center_shift": result["target_outer_exact_weighted_center_shift"],
-                "population_mmd_truth": truth,
-                "population_mmd_upper": result["population_mmd_upper"],
-                "population_mmd_upper_mcdiarmid": result["population_mmd_upper_mcdiarmid"],
-                "population_mmd_upper_hilbert_eb_exact_shift": result["population_mmd_upper_hilbert_eb_exact_shift"],
-                "population_mmd_upper_capped": result["population_mmd_upper_capped"],
-                "population_mmd_upper_gap": result["population_mmd_upper"] - truth,
-                "target_ate_one_sided_expansion_capped": BETA * result["population_mmd_upper_capped"],
-                "full_parent_empirical_mmd": full_parent["full_parent_empirical_mmd"],
-                "full_parent_population_mmd_upper": full_parent["population_mmd_upper"],
-                "full_parent_population_mmd_upper_gap": full_parent["population_mmd_upper"] - truth,
-                "full_parent_source_outer_radius": full_parent["source_outer_radius"],
-                "full_parent_target_outer_radius": full_parent["target_outer_radius"],
-                "full_parent_source_center_shift": full_parent["source_exact_weighted_center_shift"],
-                "full_parent_target_center_shift": full_parent["target_exact_weighted_center_shift"],
-                "full_parent_target_ate_one_sided_expansion": BETA * full_parent["population_mmd_upper"],
-            }
-        )
+        for c1 in c1_grid:
+            started = time.perf_counter()
+            result = finite_population_martingale_population_mmd_from_features(
+                source,
+                target,
+                source_indices,
+                target_indices,
+                ALPHA_MMD,
+                bandwidth=ell,
+                bound=1.0,
+                c1=c1,
+            )
+            elapsed = time.perf_counter() - started
+            peak_rss_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            values = (
+                result["population_mmd_upper"],
+                result["finite_parent_mmd_upper"],
+                result["source_outer_parent_radius"],
+                result["target_outer_parent_radius"],
+                result["full_parent_empirical_mmd_alternative"]["population_mmd_upper"],
+            )
+            if not all(value >= 0.0 and value < float("inf") for value in values):
+                raise ArithmeticError("finite-parent integration returned a non-finite bound")
+            inner = result["inner"]
+            full_parent = result["full_parent_empirical_mmd_alternative"]
+            records.append(
+                {
+                    "scenario": scenario,
+                    "c1": c1,
+                    "bandwidth": ell,
+                    "n_source_parent": len(source),
+                    "n_target_parent": len(target),
+                    "n_source_selected": len(source_indices),
+                    "n_target_selected": len(target_indices),
+                    "wall_seconds": elapsed,
+                    "peak_process_rss_mib": peak_rss_mib,
+                    "gram_storage_bytes": result["gram_storage_bytes"],
+                    "gram_storage_mib": result["gram_storage_mib"],
+                    "weighted_empirical_mmd": inner["weighted_empirical_mmd"],
+                    "source_inner_martingale_radius": inner["source"]["martingale_radius"],
+                    "target_inner_martingale_radius": inner["target"]["martingale_radius"],
+                    "source_inner_drift_envelope": inner["source"]["drift_envelope"],
+                    "target_inner_drift_envelope": inner["target"]["drift_envelope"],
+                    "source_exact_weighted_drift": inner["source"]["exact_weighted_drift_diagnostic"],
+                    "target_exact_weighted_drift": inner["target"]["exact_weighted_drift_diagnostic"],
+                    "source_drift_correction_method": inner["source"]["drift_correction_method"],
+                    "target_drift_correction_method": inner["target"]["drift_correction_method"],
+                    "finite_parent_mmd_upper": result["finite_parent_mmd_upper"],
+                    "outer_method": result["outer_method"],
+                    "source_outer_parent_radius": result["source_outer_parent_radius"],
+                    "target_outer_parent_radius": result["target_outer_parent_radius"],
+                    "source_outer_parent_radius_mcdiarmid": result["source_outer_parent_radius_mcdiarmid"],
+                    "target_outer_parent_radius_mcdiarmid": result["target_outer_parent_radius_mcdiarmid"],
+                    "source_outer_parent_radius_hilbert_eb": result["source_outer_parent_radius_hilbert_eb"],
+                    "target_outer_parent_radius_hilbert_eb": result["target_outer_parent_radius_hilbert_eb"],
+                    "source_outer_exact_weighted_center_shift": result["source_outer_exact_weighted_center_shift"],
+                    "target_outer_exact_weighted_center_shift": result["target_outer_exact_weighted_center_shift"],
+                    "population_mmd_truth": truth,
+                    "population_mmd_upper": result["population_mmd_upper"],
+                    "population_mmd_upper_mcdiarmid": result["population_mmd_upper_mcdiarmid"],
+                    "population_mmd_upper_hilbert_eb_exact_shift": result["population_mmd_upper_hilbert_eb_exact_shift"],
+                    "population_mmd_upper_capped": result["population_mmd_upper_capped"],
+                    "population_mmd_upper_gap": result["population_mmd_upper"] - truth,
+                    "target_ate_one_sided_expansion_capped": BETA * result["population_mmd_upper_capped"],
+                    "full_parent_empirical_mmd": full_parent["full_parent_empirical_mmd"],
+                    "full_parent_population_mmd_upper": full_parent["population_mmd_upper"],
+                    "full_parent_population_mmd_upper_gap": full_parent["population_mmd_upper"] - truth,
+                    "full_parent_source_outer_radius": full_parent["source_outer_radius"],
+                    "full_parent_target_outer_radius": full_parent["target_outer_radius"],
+                    "full_parent_source_center_shift": full_parent["source_exact_weighted_center_shift"],
+                    "full_parent_target_center_shift": full_parent["target_exact_weighted_center_shift"],
+                    "full_parent_target_ate_one_sided_expansion": BETA * full_parent["population_mmd_upper"],
+                }
+            )
     return {
         "status": "ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE",
         "seed": seed,
         "subsample_per_domain": subsample,
         "alpha_mmd": ALPHA_MMD,
-        "method": "FINITE_PARENT_MARTINGALE_INNER_PLUS_IID_PARENT_HILBERT_EB_OUTER",
+        "c1_grid": list(c1_grid),
+        "method": "FULL_PARENT_HILBERT_EB_VS_NESTED_MARTINGALE_WITH_C1_SENSITIVITY",
         "records": records,
     }
 
