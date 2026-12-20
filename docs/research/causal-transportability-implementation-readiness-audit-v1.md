@@ -661,3 +661,6 @@ The formal scaling extension is implemented as 10 independent 100-replicate batc
 
 
 Latest integration validation: Actions run 50587840840 SUCCESS; 10/10 deterministic tests, five-replicate end-to-end batch pilot and benchmark all passed. Pilot artifact independently checked: 120 rows, 120 unique keys, 24 groups × five replicates, correct batch range, matching row/summary digests and matching artifact ZIP digest. This establishes batch pipeline integrity only; it is not formal coverage evidence. The 1,000-replicate scaling extension remains unexecuted; NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+Latest CT-EXP-017 Actions run 50588015792 SUCCESS: 12/12 deterministic tests, including synthetic complete 10-batch aggregation and digest-tamper rejection; five-replicate batch pilot and runtime benchmark also passed. Pilot artifact independently verified (120 unique rows, 24 groups×5, row/summary digests and ZIP digest all match). This is pipeline/integrity validation, not formal coverage evidence. The 1,000-replicate scaling extension remains unexecuted; NOT READY FOR IMPLEMENTATION FREEZE.
