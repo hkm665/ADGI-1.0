@@ -39,6 +39,22 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "source corpus SHA-256 does not match"):
                 verify_source_to_shards(other, output)
 
+    def test_rejects_forged_source_provenance_even_if_manifest_digest_is_updated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, output, manifest, _ = self._prepare(Path(temp))
+            generation = output / "generations" / manifest["generation_id"]
+            sidecar = generation / "source_provenance.jsonl"
+            lines = sidecar.read_text(encoding="utf-8").splitlines()
+            forged = json.loads(lines[0])
+            forged["document_family_id"] = "forged-family"
+            lines[0] = json.dumps(forged, ensure_ascii=False, separators=(",", ":"))
+            sidecar.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+            updated = json.loads((generation / "manifest.json").read_text(encoding="utf-8"))
+            updated["source_provenance"]["sha256"] = hashlib.sha256(sidecar.read_bytes()).hexdigest()
+            (generation / "manifest.json").write_text(json.dumps(updated), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "source provenance sidecar differs from source corpus metadata"):
+                verify_source_to_shards(source, output)
+
     def test_rejects_shard_membership_tampering_even_if_manifest_hash_is_updated(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
