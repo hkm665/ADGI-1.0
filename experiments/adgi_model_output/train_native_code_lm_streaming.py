@@ -85,7 +85,7 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
     if torch.cuda.is_available(): torch.cuda.manual_seed_all(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     config = {"d_model": d_model, "n_heads": n_heads, "n_layers": n_layers, "ff_dim": ff_dim, "dropout": dropout, "max_sequence_length": max_sequence_length, "causal": True}
-    training_config = {"batch_size": batch_size, "epochs": epochs, "learning_rate": learning_rate, "weight_decay": weight_decay, "patience": patience, "seed": seed, "shuffle_buffer_size": shuffle_buffer_size, "shard_sha256": shard_hashes}
+    training_config = {"batch_size": batch_size, "learning_rate": learning_rate, "weight_decay": weight_decay, "patience": patience, "seed": seed, "shuffle_buffer_size": shuffle_buffer_size, "shard_sha256": shard_hashes}
     model = ADGINativeCodeLanguageModel(dictionary_codes=[entry.code for entry in codec.entries], **config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
@@ -100,7 +100,7 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
         if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None: torch.cuda.set_rng_state_all([x.cpu() for x in checkpoint["cuda_rng_states"]])
         random.setstate(checkpoint["python_rng_state"])
-        start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
+        scheduler.T_max = epochs\n        start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
     for epoch in range(start_epoch, epochs + 1):
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
         stream = iter_shard_examples(shard_root / "train.jsonl", codec, max_input_length=max_sequence_length, shuffle_buffer_size=shuffle_buffer_size, seed=seed + epoch)
@@ -125,7 +125,7 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
     best_model, best_info = load_native_code_checkpoint(output / "best.pt", codec, device=device)
     test = _evaluate(best_model, shard_root / "test.jsonl", codec, max_length=max_sequence_length, batch_size=batch_size, shuffle_buffer=0, seed=seed, device=device)
     report = {"schema":"adgi-native-code-lm-stream-report-v1","device":str(device),"shard_manifest_sha256":hashlib.sha256((shard_root/"manifest.json").read_bytes()).hexdigest(),"shard_sha256":shard_hashes,"model_config":config,"training_config":training_config,"codebook_sha256":codec.codebook_sha256,"best_checkpoint":best_info,"test":test,"history":history,"memory_contract":{"corpus_materialized":False,"encoded_corpus_materialized":False,"batch_size":batch_size,"shuffle_buffer_size":shuffle_buffer_size},"limitations":["One source document is encoded into a complete list of chunks before those chunks enter the bounded shuffle buffer; exceptionally long single documents can still create a large transient allocation.","Shards are hashed before training starts; concurrent mutation during a run is not locked out.","Resume is exact at completed epoch boundaries, not mid-epoch.","The split preparer detects normalized exact duplicates, not near-duplicates or source-provenance leakage.","Next-code NLL/perplexity alone does not establish language understanding or net compression benefit."]}
-    (output / "stream_training_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\\n",encoding="utf-8")
+    (output / "stream_training_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     return report
 
 def main(argv=None):
