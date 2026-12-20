@@ -75,6 +75,11 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_optimizer,resumed_dir/"invalid_optimizer.pt")
             with self.assertRaisesRegex(ValueError,"optimizer tensor shape mismatch"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_optimizer.pt")
+            invalid_scheduler=dict(resumed); invalid_scheduler["scheduler_state"]=dict(resumed["scheduler_state"])
+            invalid_scheduler["scheduler_state"]["last_epoch"]=True
+            torch.save(invalid_scheduler,resumed_dir/"invalid_scheduler.pt")
+            with self.assertRaisesRegex(ValueError,"scheduler last_epoch must be an integer"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_scheduler.pt")
             invalid_rng=dict(resumed); invalid_rng["python_rng_state"]=None
             torch.save(invalid_rng,resumed_dir/"invalid_rng.pt")
             with self.assertRaisesRegex(ValueError,"python_rng_state is invalid"):
