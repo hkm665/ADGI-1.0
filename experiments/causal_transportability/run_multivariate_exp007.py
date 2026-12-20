@@ -78,7 +78,7 @@ def _one(seed,cfg,model,cf,B):
    if np.isfinite(v): vals.append(v)
   except np.linalg.LinAlgError: pass
  ci=np.quantile(vals,[.025,.975]) if len(vals)>=max(20,B//2) else [np.nan,np.nan]
- return {"truth":truth,"estimate":est,"raw_ess":ess,"max_raw_weight":mw,"ci":ci,"bootstrap_success":len(vals)}
+ return {"truth":truth,"estimate":est,"raw_ess":ess,"max_raw_weight":mw,"ci":np.asarray(ci,dtype=float).tolist(),"bootstrap_success":len(vals)}
 def run(reps=50,bootstraps=30,seed=20261228):
  if reps<30 or bootstraps<30: raise ValueError("formal run requires >=30 outer and bootstrap replicates")
  variants=[("linear_in_sample","linear",False),("linear_crossfit","linear",True),("quadratic_in_sample","quadratic",False),("quadratic_crossfit","quadratic",True)]
