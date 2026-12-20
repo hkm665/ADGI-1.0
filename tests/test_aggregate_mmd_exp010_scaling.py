@@ -49,7 +49,8 @@ def make_fixture(root: Path):
             "raw_row_count": len(rows),
             "batch_index": batch, "replicate_start_inclusive": start,
             "replicate_stop_exclusive": stop, "seed": 20261220,
-            "runner_sha256": "a" * 64,
+            "runner_sha256": hashlib.sha256(Path("experiments/causal_transportability/run_mmd_exp010_scaling_batch.py").read_bytes()).hexdigest(),
+            "git_commit_sha": "test-fixture",
             "rows_sha256": hashlib.sha256(rb).hexdigest(),
             "summary_sha256": hashlib.sha256(sb).hexdigest(),
         }
@@ -133,6 +134,18 @@ class TestScalingAggregator(unittest.TestCase):
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "analytic DGP oracle"):
+                aggregate(root)
+
+
+    def test_uniform_forged_runner_digest_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            for p in root.glob("batch-*/provenance.json"):
+                prov = json.loads(p.read_text(encoding="utf-8"))
+                prov["runner_sha256"] = "b" * 64
+                p.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "runner digest does not match aggregator checkout"):
                 aggregate(root)
 
     def test_digest_mismatch_is_rejected(self):
