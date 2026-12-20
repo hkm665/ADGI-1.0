@@ -375,8 +375,6 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         saved_stale = checkpoint.get("stale_epochs")
         if isinstance(saved_stale, bool) or not isinstance(saved_stale, int) or saved_stale < 0:
             raise ValueError("streaming checkpoint stale_epochs must be a non-negative integer")
-        if checkpoint.get("codebook_release_binding") != codebook_binding:
-            raise ValueError("resume codebook release identity mismatch")
         for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config)):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
         saved_training_config = checkpoint.get("training_config")
@@ -387,6 +385,8 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         saved_training_config.setdefault("codebook_release_binding", None)
         if saved_training_config != training_config:
             raise ValueError("resume training_config mismatch")
+        if checkpoint.get("codebook_release_binding") != codebook_binding:
+            raise ValueError("resume codebook release identity mismatch")
         _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale)
         if "best_checkpoint" in checkpoint:
             best_checkpoint = checkpoint["best_checkpoint"]
@@ -451,6 +451,8 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     _atomic_write_bytes((shard_root / "manifest.json").read_bytes(), source_manifest_path)
     codebook_path = output / "test_evaluation_codebook.json"
     _atomic_write_text(json.dumps(codec.to_metadata(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", codebook_path)
+    with test_data_path.open("r", encoding="utf-8") as test_data_stream:
+        test_record_count = sum(1 for line in test_data_stream if line.strip())
     test_evaluation_evidence = {
         "schema": EVIDENCE_SCHEMA,
         "evaluator_version": EVALUATOR_VERSION,
@@ -458,7 +460,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         "evaluator_source": evaluation_source_identity(__file__),
         "status": "inputs-preserved-replay-pending",
         "split": "test",
-        "data": {"file": test_data_path.name, "sha256": _sha256(test_data_path), "records": sum(1 for line in test_data_path.open("r", encoding="utf-8") if line.strip()), "bytes": test_data_path.stat().st_size},
+        "data": {"file": test_data_path.name, "sha256": _sha256(test_data_path), "records": test_record_count, "bytes": test_data_path.stat().st_size},
         "codebook": {"file": codebook_path.name, "sha256": _sha256(codebook_path)},
         "source_manifest": {"file": source_manifest_path.name, "sha256": _sha256(source_manifest_path)},
         "source_shard_manifest_sha256": hashlib.sha256((shard_root / "manifest.json").read_bytes()).hexdigest(),
