@@ -38,6 +38,7 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             legacy = json.loads(manifest_path.read_text(encoding="utf-8"))
             legacy.pop("source_provenance", None)
             manifest_path.write_text(json.dumps(legacy), encoding="utf-8")
+            (generation / "source_provenance.jsonl").unlink()
             result = verify_source_to_shards(source, output)
             self.assertTrue(result["valid"])
             self.assertFalse(result["source_provenance_verified"])
