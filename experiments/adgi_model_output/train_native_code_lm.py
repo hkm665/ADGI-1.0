@@ -228,6 +228,31 @@ def _checkpoint_payload(
     }
 
 
+def _validate_rng_checkpoint(checkpoint, device):
+    """Validate RNG payloads before mutating model, optimizer, or scheduler state."""
+    torch_state = checkpoint.get("torch_rng_state")
+    if not torch.is_tensor(torch_state) or torch_state.dtype != torch.uint8:
+        raise ValueError("checkpoint torch_rng_state must be a uint8 tensor")
+    try:
+        torch.Generator(device="cpu").set_state(torch_state.cpu())
+    except (RuntimeError, TypeError) as exc:
+        raise ValueError("checkpoint torch_rng_state is invalid") from exc
+    try:
+        random.Random().setstate(checkpoint.get("python_rng_state"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("checkpoint python_rng_state is invalid") from exc
+    if torch.device(device).type == "cuda":
+        cuda_states = checkpoint.get("cuda_rng_states")
+        if not isinstance(cuda_states, (list, tuple)) or len(cuda_states) != torch.cuda.device_count():
+            raise ValueError("checkpoint CUDA RNG state count does not match the available CUDA devices")
+        for index, state in enumerate(cuda_states):
+            if not torch.is_tensor(state) or state.dtype != torch.uint8:
+                raise ValueError(f"checkpoint CUDA RNG state {index} must be a uint8 tensor")
+            try:
+                torch.Generator(device=f"cuda:{index}").set_state(state.cpu())
+            except (RuntimeError, TypeError) as exc:
+                raise ValueError(f"checkpoint CUDA RNG state {index} is invalid") from exc
+
 def _load_resume(path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if not isinstance(checkpoint, Mapping):
@@ -243,8 +268,7 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
         raise ValueError("checkpoint stale_epochs must be a non-negative integer")
     if not isinstance(checkpoint["model_state"], Mapping) or not isinstance(checkpoint["optimizer_state"], Mapping) or not isinstance(checkpoint["scheduler_state"], Mapping):
         raise ValueError("checkpoint model/optimizer/scheduler state must be mappings")
-    if not torch.is_tensor(checkpoint["torch_rng_state"]) or checkpoint["torch_rng_state"].dtype != torch.uint8:
-        raise ValueError("checkpoint torch_rng_state must be a uint8 tensor")
+    _validate_rng_checkpoint(checkpoint, device)
     if not isinstance(checkpoint["best_validation_nll"], (int, float)) or isinstance(checkpoint["best_validation_nll"], bool) or not math.isfinite(checkpoint["best_validation_nll"]):
         raise ValueError("checkpoint best_validation_nll must be finite")
     saved_device_type = checkpoint.get("device_type")
@@ -282,7 +306,7 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
     for group, scheduled_lr in zip(optimizer.param_groups, scheduler._get_closed_form_lr()):
         group["lr"] = scheduled_lr
     torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
-    if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None:
+    if torch.device(device).type == "cuda":
         torch.cuda.set_rng_state_all([state.cpu() for state in checkpoint["cuda_rng_states"]])
     random.setstate(checkpoint["python_rng_state"])
     return (
