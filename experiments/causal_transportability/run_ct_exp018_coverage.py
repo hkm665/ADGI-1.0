@@ -82,13 +82,13 @@ def coverage_summary(records: list[dict], key: str, nominal: float) -> dict:
     }
 
 
-def run_study(replicates: int, seed: int, subsample: int, formal: bool) -> tuple[dict, list[dict]]:
+def run_study(replicates: int, seed: int, subsample: int, formal: bool, *, on_record=None, progress=None) -> tuple[dict, list[dict]]:
     if formal and (replicates != FORMAL_REPLICATES_PER_CELL or seed != ROOT_SEED or subsample != 512):
         raise ValueError("formal run must use exactly 5000/cell, seed 20261220, and subsample 512")
     if replicates < 5 or subsample < 64:
         raise ValueError("runner requires >=5 replicates and subsample >=64")
 
-    pilot = run_pilot(replicates=replicates, seed=seed, subsample=subsample)
+    pilot = run_pilot(replicates=replicates, seed=seed, subsample=subsample, on_record=on_record, progress=progress)
     rows: list[dict] = []
     summaries: dict[str, dict] = {}
     for cell in EXPECTED_CELLS:
@@ -201,9 +201,61 @@ def main() -> None:
     parser.add_argument("--summary", type=Path, required=True)
     parser.add_argument("--rows", type=Path, required=True)
     args = parser.parse_args()
-    summary, rows = run_study(args.replicates, args.seed, args.subsample, args.formal)
     args.summary.parent.mkdir(parents=True, exist_ok=True)
     args.rows.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = args.rows.with_name("partial_rows.jsonl")
+    failures_path = args.rows.with_name("failures.json")
+    if partial_path.exists():
+        partial_path.unlink()
+    progress = {}
+
+    def checkpoint(cell, record):
+        payload = {"cell": cell, **record}
+        with partial_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, allow_nan=False, sort_keys=True) + "\\n")
+
+    try:
+        summary, rows = run_study(
+            args.replicates, args.seed, args.subsample, args.formal,
+            on_record=checkpoint, progress=progress,
+        )
+    except Exception as exc:
+        partial_count = sum(1 for line in partial_path.open(encoding="utf-8") if line.strip()) if partial_path.exists() else 0
+        failure = {
+            "status": "FAILED_STOPPED_NO_COVERAGE_DECISION",
+            "failure_count": 1,
+            "failure": {
+                **progress,
+                "exception_type": type(exc).__name__,
+                "message": str(exc),
+            },
+            "partial_row_count": partial_count,
+            "formal": args.formal,
+            "root_seed": args.seed,
+            "replicates_per_cell_requested": args.replicates,
+            "subsample_per_domain": args.subsample,
+        }
+        failures_path.write_text(json.dumps(failure, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+        failed_summary = {
+            "experiment": "CT-EXP-018-PREREGISTERED-PAIRED-COVERAGE",
+            "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
+            "formal": args.formal,
+            "root_seed": args.seed,
+            "replicates_per_cell": args.replicates,
+            "subsample_per_domain": args.subsample,
+            "raw_row_count": partial_count,
+            "results": {},
+            "candidate_all_cell_coverage_gate_passes": None,
+            "failure_artifact": failures_path.name,
+            "partial_rows_artifact": partial_path.name,
+        }
+        args.summary.write_text(json.dumps(failed_summary, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+        raise SystemExit(1) from exc
+
+    if partial_path.exists():
+        partial_path.unlink()
+    if failures_path.exists():
+        failures_path.unlink()
     args.summary.write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     with args.rows.open("w", encoding="utf-8") as handle:
         for row in rows:
