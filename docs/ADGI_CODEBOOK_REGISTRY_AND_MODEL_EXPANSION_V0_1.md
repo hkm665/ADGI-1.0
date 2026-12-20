@@ -124,8 +124,13 @@ recognition and old-task retention.
 
 Added `migrate_adam_optimizer_state(...)`. The caller must first construct a
 new Adam or AdamW optimizer over the expanded modules with the intended
-parameter groups and hyperparameters. The helper then matches module
-parameters by stable module/parameter names:
+parameter groups and hyperparameters. The helper matches module parameters by stable module/parameter names.
+The embedding and output modules are always included. Every other optimized
+module (for example the Transformer encoder) must be passed as an
+`additional_module_pairs` triple of `(prefix, old_module, new_module)`.
+The helper checks that every parameter in both optimizer parameter groups is
+covered by the supplied module pairs and fails closed if any are omitted; it
+never silently reports a partial migration as complete.
 
 - Unchanged parameter-state tensors are copied.
 - Dictionary embedding rows and dictionary output weight/bias rows are copied
