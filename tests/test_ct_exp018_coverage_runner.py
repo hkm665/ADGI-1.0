@@ -67,8 +67,8 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             partial_path = root / "partial_rows.jsonl"
             failures_path = root / "failures.json"
             summary_path.write_text('{"stale": true}', encoding="utf-8")
-            rows_path.write_text('{"stale": true}\\n', encoding="utf-8")
-            partial_path.write_text('{"stale": true}\\n', encoding="utf-8")
+            rows_path.write_text('{"stale": true}\n', encoding="utf-8")
+            partial_path.write_text('{"stale": true}\n', encoding="utf-8")
             failures_path.write_text('{"stale": true}', encoding="utf-8")
 
             def injected_failure(*args, on_record=None, progress=None):
@@ -123,7 +123,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                 [good[0], {**good[1], "data_seed": 999}],
                 [good[0], {**good[1], "cell": EXPECTED_CELLS[1], "data_seed": 40261220}],
             ):
-                partial_path.write_text("".join(json.dumps(row) + "\\n" for row in bad), encoding="utf-8")
+                partial_path.write_text("".join(json.dumps(row) + "\n" for row in bad), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     validate_failure(summary_path, partial_path, failures_path)
 
@@ -350,31 +350,31 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             summary_path.write_text(json.dumps(summary), encoding="utf-8")
 
             valid_lines = [json.dumps(row, allow_nan=False) for row in rows]
-            rows_path.write_text("\\n".join(valid_lines) + "\\n", encoding="utf-8")
+            rows_path.write_text("\n".join(valid_lines) + "\n", encoding="utf-8")
             self.assertEqual(validate(summary_path, rows_path)["raw_row_count"], 30)
 
-            rows_path.write_text("\\n".join(valid_lines), encoding="utf-8")
+            rows_path.write_text("\n".join(valid_lines), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "newline-terminated"):
                 validate(summary_path, rows_path)
 
             duplicate_line = valid_lines[0].replace('{"cell":', '{"cell":"duplicate","cell":', 1)
-            rows_path.write_text(duplicate_line + "\\n", encoding="utf-8")
+            rows_path.write_text(duplicate_line + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
                 validate(summary_path, rows_path)
 
             corrupted = [dict(row) for row in rows]
             corrupted[0]["data_seed"] = True
-            rows_path.write_text("".join(json.dumps(row) + "\\n" for row in corrupted), encoding="utf-8")
+            rows_path.write_text("".join(json.dumps(row) + "\n" for row in corrupted), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "data_seed must be an integer"):
                 validate(summary_path, rows_path)
 
             reordered = list(rows)
             reordered[0], reordered[1] = reordered[1], reordered[0]
-            rows_path.write_text("".join(json.dumps(row) + "\\n" for row in reordered), encoding="utf-8")
+            rows_path.write_text("".join(json.dumps(row) + "\n" for row in reordered), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "exact ordered cell/replicate schedule"):
                 validate(summary_path, rows_path)
 
-            rows_path.write_text('{"value":NaN}\\n', encoding="utf-8")
+            rows_path.write_text('{"value":NaN}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "non-standard JSON numeric constant"):
                 load_complete_jsonl(rows_path)
 
