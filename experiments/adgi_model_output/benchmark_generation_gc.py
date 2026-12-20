@@ -41,7 +41,7 @@ def main(argv=None):
                     json.dumps(payload, sort_keys=True), encoding="utf-8"
                 )
         current = f"generation-{args.generations - 1:08d}"
-        (root / "CURRENT").write_text(current + "\\n", encoding="utf-8")
+        (root / "CURRENT").write_text(current + "\n", encoding="utf-8")
 
         started = time.perf_counter()
         result = collect_old_generations(root, keep_last=1)
