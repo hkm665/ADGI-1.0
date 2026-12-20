@@ -253,3 +253,15 @@ Preparation computes the source digest before the first parsing pass, rechecks i
 Regression coverage checks exact source-byte digest/length propagation, rejects a source mutation after the second pass before publication, and rejects malformed v4 source identity metadata.
 
 This adds a stable identity for the exact source file bytes and a mutation guard across the two-pass preparation process. It does **not** retain the original corpus bytes in the evaluation bundle, independently recompute all train/validation/test membership from that corpus, or attest the publisher/origin of the source file. The source hash is an identity commitment, not proof of corpus authenticity. A concurrent writer that changes and restores the source between observations is also outside the guarantee; production preparation should use an immutable input snapshot or filesystem-level read-only source when stronger snapshot semantics are required.
+
+### Independent source-to-shard replay verifier (2026-12-20)
+
+Added `experiments/adgi_model_output/verify_native_corpus_shards.py` and `tests/test_native_corpus_shard_verifier.py`. The verifier requires a v4 immutable generation and a caller-supplied original corpus file. It pins the active generation with a reader lease, validates the manifest and shard hashes, checks the original corpus SHA-256 and byte length, then streams every original record through the same deterministic normalized-content hash split rule. Each original raw JSONL record is compared byte-for-byte, in source order within its assigned partition, against the corresponding shard stream. It independently recomputes per-shard hashes and document counts and rejects missing, extra, altered, or misassigned records. No full corpus or shard is materialized in memory.
+
+Negative coverage includes:
+- a different source corpus with the same general shape;
+- a shard record changed while its manifest shard hash is also updated, proving that matching hashes alone cannot bypass the source-derived byte comparison.
+
+The verifier is wired into the native-code CI workflow and its push/PR path filters. The source-manifest v4 validation suite completed successfully in PR workflow `50611396972` (Linux and Windows jobs SUCCESS; report-verifier suite 31 tests, shard-preparation suite 33 tests). The newly added source-to-shard verifier tests are awaiting the workflow triggered by the latest commits.
+
+This verifier establishes a reproducible source-to-partition byte comparison **when the original corpus file is supplied**. It does not authenticate the original corpus publisher, guarantee the source file remained immutable outside the verifier's before/after checks, or prove that the corpus itself is free from near-duplicates or source-provenance leakage.
