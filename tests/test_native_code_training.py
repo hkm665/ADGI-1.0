@@ -350,7 +350,11 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed["training_config"]["activation_request_dictionary_codes"], [DICTIONARY_CODE_BASE + 403])
             active_mask = resumed["model_state"]["objective.active_dictionary_mask"].tolist()
             dictionary_codes = resumed["model_state"]["objective.dictionary_codes"].tolist()
-            self.assertTrue(active_mask[dictionary_codes.index(DICTIONARY_CODE_BASE + 403)])
+            new_code_index = dictionary_codes.index(DICTIONARY_CODE_BASE + 403)
+            self.assertTrue(active_mask[new_code_index])
+            best_checkpoint = torch.load(child_dir / "best.pt", map_location="cpu", weights_only=False)
+            self.assertTrue(best_checkpoint["model_state"]["objective.active_dictionary_mask"][new_code_index])
+            self.assertTrue(resumed["best_checkpoint"]["model_state"]["objective.active_dictionary_mask"][new_code_index])
             self.assertEqual(
                 resumed["codebook_release_binding"],
                 resumed["training_config"]["codebook_release_binding"],
