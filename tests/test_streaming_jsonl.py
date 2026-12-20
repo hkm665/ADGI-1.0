@@ -98,7 +98,7 @@ class StreamingJsonlTests(unittest.TestCase):
                 "text": "valid text",
                 "source_document_id": "x" * 4097,
             }) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "exceeds the 4096-character metadata limit"):
+            with self.assertRaisesRegex(ValueError, "exceeds the 4096-character limit"):
                 list(iter_document_text_spools(path, chunk_size=256, include_metadata=True))
 
     def test_streaming_shard_iterator_matches_in_memory_reference(self):
