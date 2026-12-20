@@ -559,3 +559,10 @@ A proposed preregistered experiment is recorded at `experiments/causal_transport
 ### CT-EXP-015 concentration-bound audit correction
 
 The MMD finite-sample upper bound is now derived explicitly using McDiarmid on \(F=\|\widehat\mu-\mu\|\): \(E[F]\le\kappa/\sqrt n\), and replacing one observation changes \(F\) by at most \(2\kappa/n\). Thus \(P(F>\kappa/\sqrt n+t)\le\exp(-nt^2/(2\kappa^2))\). Splitting failure probability across source and target gives the corrected conservative MMD upper bound with both \(\kappa/\sqrt n\) and concentration terms. This replaces the earlier shorthand Hilbert-Hoeffding/Pinelis expression; the protocol and theory now use the same explicit proof.
+
+
+## CT-EXP-010 implementation status
+
+A first executable MMD/RKHS simulation runner now exists at `experiments/causal_transportability/run_mmd_exp010.py`, with deterministic tests in `tests/test_mmd_exp010.py` and an isolated workflow at `.github/workflows/causal-transportability-exp010.yml`. The first runner evaluates the primary conditional-effect-invariant DGP at two prespecified RBF bandwidths, computes analytic Gaussian ATE/MMD audit oracles, estimates empirical MMD from a prespecified 512-per-domain covariate subsample, applies the matching finite-sample McDiarmid correction, and combines it with a full-source randomized-trial ATE interval. It records per-replicate rows and interval coverage/width.
+
+The runner does not claim that MMD certifies support overlap or causal invariance. The first run does not yet implement AIPW comparison or the full target-drift/support/kernel-selection adversarial simulation matrix; those remain follow-on work. The workflow's focused deterministic tests have passed; the 1,000-replicate cloud simulation is a separate job and its result must be audited before drawing empirical conclusions.
