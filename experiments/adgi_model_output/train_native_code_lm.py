@@ -7,6 +7,7 @@ on original Unicode strings, without a conventional tokenizer.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -253,6 +254,16 @@ def _validate_rng_checkpoint(checkpoint, device):
             except (RuntimeError, TypeError) as exc:
                 raise ValueError(f"checkpoint CUDA RNG state {index} is invalid") from exc
 
+
+def _preflight_training_state(model, optimizer, scheduler, checkpoint):
+    """Dry-run state loading on deep copies before mutating live training objects."""
+    try:
+        probe_model, probe_optimizer, probe_scheduler = copy.deepcopy((model, optimizer, scheduler))
+        probe_model.load_state_dict(checkpoint["model_state"], strict=True)
+        probe_optimizer.load_state_dict(checkpoint["optimizer_state"])
+        probe_scheduler.load_state_dict(checkpoint["scheduler_state"])
+    except Exception as exc:
+        raise ValueError("checkpoint model/optimizer/scheduler state is incompatible") from exc
 def _load_resume(path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if not isinstance(checkpoint, Mapping):
@@ -299,6 +310,7 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
         raise ValueError("checkpoint epoch must be a positive integer")
     if training_config.get("epochs", 0) < completed_epoch:
         raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
+    _preflight_training_state(model, optimizer, scheduler, checkpoint)
     model.load_state_dict(checkpoint["model_state"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer_state"])
     scheduler.load_state_dict(checkpoint["scheduler_state"])
