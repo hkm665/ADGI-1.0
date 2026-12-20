@@ -298,6 +298,22 @@ def collect_old_generations(output_dir: Path, *, keep_last: int = 1) -> dict:
                 except OSError:
                     return (path.stat().st_mtime_ns, path.name)
 
+        import shutil
+
+        # A previous process may have crashed after atomically moving a
+        # generation out of the public namespace but before deleting it.
+        pending = []
+        for tombstone in generations_root.iterdir():
+            if not tombstone.name.startswith(".gc-"):
+                continue
+            try:
+                if tombstone.is_symlink() or not tombstone.is_dir():
+                    tombstone.unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(tombstone)
+            except OSError:
+                pending.append(tombstone.name)
+
         candidates = sorted(
             (p for p in generations_root.iterdir() if p.name.startswith("generation-") and p.is_dir() and not p.is_symlink()),
             key=publication_order,
@@ -322,7 +338,22 @@ def collect_old_generations(output_dir: Path, *, keep_last: int = 1) -> dict:
             if generation.name in keep_names or live_lease:
                 retained.append(generation.name)
                 continue
-            import shutil
-            shutil.rmtree(generation)
-            removed.append(generation.name)
-    return {"current": current, "removed": removed, "retained": retained}
+
+            # Rename first: readers and publishers never observe a partially
+            # deleted generation under its canonical name. The rename is on
+            # the same filesystem and is serialized with lease acquisition.
+            tombstone = generations_root / f".gc-{generation.name}-{uuid.uuid4().hex}"
+            try:
+                os.replace(generation, tombstone)
+                _fsync_directory(generations_root)
+            except OSError:
+                retained.append(generation.name)
+                continue
+            try:
+                shutil.rmtree(tombstone)
+                removed.append(generation.name)
+            except OSError:
+                # The canonical generation is already safely detached.
+                # A later GC pass retries deleting the tombstone.
+                pending.append(tombstone.name)
+    return {"current": current, "removed": removed, "retained": retained, "pending": pending}
