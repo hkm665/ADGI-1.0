@@ -218,6 +218,30 @@ def hilbert_empirical_bernstein_mmd(
 
 
 
+def _rbf_from_direct_differences(a_row: np.ndarray, b_rows: np.ndarray, bandwidth: float) -> np.ndarray:
+    """Evaluate RBF values from direct differences without squaring overflow."""
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
+        delta = b_rows - a_row
+        scaled = delta / bandwidth
+        # If subtraction overflowed, scale operands first. This also handles
+        # opposite-sign coordinates near the float limit when bandwidth is large.
+        bad = ~np.all(np.isfinite(scaled), axis=1)
+        if np.any(bad):
+            scaled[bad] = b_rows[bad] / bandwidth - a_row / bandwidth
+
+        max_abs = np.max(np.abs(scaled), axis=1)
+        ratios = np.zeros_like(scaled)
+        nonzero = max_abs > 0.0
+        ratios[nonzero] = scaled[nonzero] / max_abs[nonzero, None]
+        scaled_norm = max_abs * np.sqrt(np.einsum("ij,ij->i", ratios, ratios))
+        # exp(-z^2/2) is below the smallest useful float once z is this large.
+        values = np.zeros(len(b_rows), dtype=float)
+        safe = np.isfinite(scaled_norm) & (scaled_norm < 40.0)
+        values[safe] = np.exp(-0.5 * scaled_norm[safe] * scaled_norm[safe])
+        values[scaled_norm == 0.0] = 1.0
+    return values
+
+
 def rbf_gram(x: np.ndarray, y: np.ndarray | None = None, *, bandwidth: float) -> np.ndarray:
     """Build an RBF Gram block; for this normalized kernel, k(x,x)=1."""
     a = np.asarray(x, dtype=float)
@@ -228,30 +252,34 @@ def rbf_gram(x: np.ndarray, y: np.ndarray | None = None, *, bandwidth: float) ->
         raise ValueError("RBF inputs must be nonempty and finite")
     if not math.isfinite(bandwidth) or bandwidth <= 0:
         raise ValueError("bandwidth must be finite and positive")
-    a_norm = np.sum(a * a, axis=1)[:, None]
-    b_norm = np.sum(b * b, axis=1)[None, :]
-    cross = a @ b.T
-    distance_sq = a_norm + b_norm - 2.0 * cross
-    np.maximum(distance_sq, 0.0, out=distance_sq)
+    with np.errstate(over="ignore", invalid="ignore"):
+        a_norm = np.sum(a * a, axis=1)[:, None]
+        b_norm = np.sum(b * b, axis=1)[None, :]
+        cross = a @ b.T
+        distance_sq = a_norm + b_norm - 2.0 * cross
+        np.maximum(distance_sq, 0.0, out=distance_sq)
 
     # The norm-expansion identity is fast but can catastrophically cancel when
-    # coordinates have a large common offset and pairwise distances are small.
-    # Recompute only numerically ill-conditioned pairs from direct differences.
-    # Process one row at a time: avoid a second full n-by-m scale matrix and
-    # avoid materializing an n-by-m-by-d coordinate-difference tensor.
+    # coordinates share a large offset. It can also overflow for finite but
+    # very large coordinates. Recompute ill-conditioned pairs from direct
+    # differences, scaling before squaring so the bandwidth controls overflow.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+        scaled_distance = np.sqrt(distance_sq) / bandwidth
+        gram = np.exp(-0.5 * scaled_distance * scaled_distance)
+
     sqrt_eps = math.sqrt(np.finfo(float).eps)
     for row in range(len(a)):
         scale_row = a_norm[row, 0] + b_norm[0] + 2.0 * np.abs(cross[row])
-        suspect_cols = np.flatnonzero(distance_sq[row] <= sqrt_eps * scale_row)
+        suspect = (
+            ~np.isfinite(distance_sq[row])
+            | ~np.isfinite(scale_row)
+            | (distance_sq[row] <= sqrt_eps * scale_row)
+        )
+        suspect_cols = np.flatnonzero(suspect)
         if suspect_cols.size:
-            delta = b[suspect_cols] - a[row]
-            distance_sq[row, suspect_cols] = np.einsum("ij,ij->i", delta, delta)
-
-    # Scale the distance before squaring so tiny/huge finite bandwidths do
-    # not underflow/overflow in the intermediate bandwidth**2 expression.
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        scaled_distance = np.sqrt(distance_sq) / bandwidth
-        gram = np.exp(-0.5 * scaled_distance * scaled_distance)
+            gram[row, suspect_cols] = _rbf_from_direct_differences(
+                a[row], b[suspect_cols], bandwidth
+            )
     if y is None:
         # The normalized RBF kernel has k(x, x)=1 exactly. Enforce the
         # mathematical diagonal instead of retaining cancellation error.
