@@ -1,6 +1,8 @@
 import json
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
@@ -100,6 +102,29 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                     prepare_shards(source, output)
             self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
             self.assertTrue((output / "generations" / previous.strip()).is_dir())
+
+    def test_concurrent_publishers_leave_current_pointing_to_one_complete_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            rows = [{"document_id": f"parallel-{i}", "text": f"parallel unique corpus text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
+            output = root / "out"
+            barrier = threading.Barrier(2)
+            real_replace = __import__("os").replace
+            def synchronized_replace(src, dst):
+                if Path(dst).name == "CURRENT":
+                    barrier.wait(timeout=30)
+                return real_replace(src, dst)
+            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards.os.replace", side_effect=synchronized_replace):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    futures = [pool.submit(prepare_shards, source, output) for _ in range(2)]
+                    results = [future.result(timeout=120) for future in futures]
+            generation_id = (output / "CURRENT").read_text(encoding="utf-8").strip()
+            generation_dir = output / "generations" / generation_id
+            manifest = _load_manifest(generation_dir)
+            self.assertEqual(manifest["generation_id"], generation_id)
+            self.assertIn(manifest["shard_sha256"], [result["shard_sha256"] for result in results])
 
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
