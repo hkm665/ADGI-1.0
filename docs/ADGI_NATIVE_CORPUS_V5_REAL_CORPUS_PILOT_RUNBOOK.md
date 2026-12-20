@@ -179,3 +179,21 @@ Required next experiment before integration:
 - Include per-language/domain/source-family stratification only when those labels are present and validated; never infer or fabricate missing strata.
 - Test deterministic replay, component indivisibility, all-partition population, giant-component fail-closed behavior, and worst-case residual bounds.
 - Keep v4 default and current v5 assignment unchanged until these gates pass.
+
+
+## 12. Hash-baseline versus residual-aware synthetic comparison
+
+A reproducible comparison runner is available at `experiments/adgi_model_output/benchmark_native_corpus_residual_split.py`. It evaluates identical indivisible component sets under:
+- the existing v5 component-digest SHA-256 modulo-10,000 assignment; and
+- the experimental largest-first normalized-residual allocator.
+
+The synthetic fixtures cover:
+- balanced components (1,000 components of 10 documents);
+- a long-tail distribution (a small number of large components plus singleton components);
+- a 100,000-document distribution with one 5,000-document component (5%) and 47,500 two-document components.
+
+The comparison records document-count residuals and byte residuals separately. Each component receives a deterministic but heterogeneous byte estimate so the report can expose when document-count balance does not imply byte balance. Byte values in this experiment are synthetic estimates, not measured production corpus sizes.
+
+The residual allocator now seeds the three partitions using the three smallest components before processing remaining components largest-first. This avoids assigning the second- and third-largest components to validation/test merely to populate those partitions. The seeding policy is deterministic and does not split components.
+
+Adoption remains blocked until the same component sets demonstrate a repeatable improvement over the hash baseline, including both count and byte metrics, without unacceptable worst-partition regressions. The first experiment is still count-optimized only; byte residuals are measured, not optimized. No production shard-preparation or independent replay behavior is changed.
