@@ -43,6 +43,7 @@ def build_frequency_symbol_mapping(
     frequencies: Mapping[int, int],
     *,
     existing_mapping: Mapping[int, str] | None = None,
+    include_unseen: bool = False,
 ) -> dict[int, str]:
     """Assign literal symbols by corpus frequency, preserving all prior assignments.
 
@@ -50,7 +51,9 @@ def build_frequency_symbol_mapping(
     remaining assignments are explicit two-character strings. This enumerates
     literal strings and performs no numeric-base conversion. When extending a
     codebook, existing assignments are immutable; new entries consume any
-    remaining one-character strings before two-character strings.
+    remaining one-character strings before two-character strings. By default,
+    only codes present in the frequency mapping are assigned; set
+    include_unseen=True to also assign unobserved codebook entries.
     """
     if not isinstance(codec, FixedWidthNaturalLanguageCodec):
         raise TypeError("codec must be FixedWidthNaturalLanguageCodec")
@@ -77,7 +80,10 @@ def build_frequency_symbol_mapping(
         if left + right not in used_symbols
     ]
     new_codes = sorted(
-        (code for code in known_codes if code not in existing_codes),
+        (
+            code for code in known_codes
+            if code not in existing_codes and (include_unseen or code in normalized_frequencies)
+        ),
         key=lambda code: (-normalized_frequencies.get(code, 0), code),
     )
     for code in new_codes:
