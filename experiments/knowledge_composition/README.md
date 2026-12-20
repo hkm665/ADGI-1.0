@@ -48,3 +48,6 @@ A pass demonstrates only bounded truth-functional rule induction and transfer ov
 ## Change policy
 
 Keep experiments here isolated. Do not modify the main ADGI behavior, merge experimental mechanisms into production, or claim a capability is validated until the experiment, negative controls, and independent review support that claim.
+
+
+Latest temporal-evidence revision check uses a strict `> margin` decision rule; evidence at or below the margin abstains as conflict.
