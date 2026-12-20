@@ -80,6 +80,24 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
                 getattr(old_o, name).bias, getattr(new_o, name).bias
             ))
 
+    def test_migration_uses_canonical_sorted_code_order(self):
+        old_codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 8]
+        old_e = FixedWidthCodeEmbedding(old_codes, 8)
+        old_o = FixedWidthCodeOutputHead(old_codes, 8)
+        with torch.no_grad():
+            old_e.dictionary_embedding.weight[0].fill_(1.0)
+            old_e.dictionary_embedding.weight[1].fill_(8.0)
+            old_o.dictionary_head.weight[0].fill_(11.0)
+            old_o.dictionary_head.weight[1].fill_(18.0)
+        # Deliberately pass unsorted codes. Constructors canonicalize them.
+        new_codes = [DICTIONARY_CODE_BASE + 99, DICTIONARY_CODE_BASE + 8, DICTIONARY_CODE_BASE + 1]
+        new_e, new_o, _ = migrate_dictionary_model_rows(old_e, old_o, new_codes)
+        self.assertEqual(new_e.dictionary_codes.tolist(), sorted(new_codes))
+        self.assertTrue(torch.equal(new_e.dictionary_embedding.weight[0], old_e.dictionary_embedding.weight[0]))
+        self.assertTrue(torch.equal(new_e.dictionary_embedding.weight[1], old_e.dictionary_embedding.weight[1]))
+        self.assertTrue(torch.equal(new_o.dictionary_head.weight[0], old_o.dictionary_head.weight[0]))
+        self.assertTrue(torch.equal(new_o.dictionary_head.weight[1], old_o.dictionary_head.weight[1]))
+
     def test_migration_refuses_deletion(self):
         old_e = FixedWidthCodeEmbedding([DICTIONARY_CODE_BASE + 1], 8)
         old_o = FixedWidthCodeOutputHead([DICTIONARY_CODE_BASE + 1], 8)
