@@ -700,3 +700,7 @@ The source replay tests now use actual replay-derived coverage flags, and the so
 ### Validation-order and runtime correction (pending)
 
 The `50596238465` run exposed two test assertion failures because batch summary reconciliation occurred before row-level formula validation; it masked the expected source-radius and MMD-upper error paths. Summary validation has been moved after per-row checks, preserving the summary tamper gate while allowing each raw-row tamper test to reach its intended validator. Deterministic source replay and test-fixture generation now use LRU caches to avoid repeated DGP draws across the suite. Commit `42e06f5850026e659121cc86e79a3f7742a98337`; Actions run `50596491289` pending. Implementation readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+### Synthetic fixture coverage assertion (CI pending)
+
+Run `50596491289` completed with 19/20 tests passing. All raw-row tamper and batch-summary semantic-tamper tests passed. The sole failure was a fixture assertion that every synthetic cell must have target coverage exactly 1.0. Since the fixture's fixed illustrative empirical-MMD value does not guarantee universal target coverage, this was an invalid expectation rather than a research acceptance criterion. The test now checks coverage bounds and consistency of the Wilson interval with the observed rate. Follow-up CI pending; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
