@@ -1,0 +1,116 @@
+"""Independently verify that prepared shards are an exact split of a source JSONL corpus.
+
+The verifier streams the original corpus and compares every original record byte-for-byte
+against the corresponding immutable shard. It does not materialize the corpus in memory.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+from adgi.generation_lifecycle import pin_current_generation
+from experiments.adgi_model_output.prepare_native_corpus_shards import (
+    _iter_records,
+    _split_for_digest,
+)
+from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def verify_source_to_shards(corpus_path: str | Path, shard_dir: str | Path) -> dict:
+    source = Path(corpus_path)
+    root = Path(shard_dir)
+    with pin_current_generation(root) as generation:
+        manifest = _load_manifest(generation)
+        if manifest.get("schema") != "adgi-native-corpus-shards-v4":
+            raise ValueError("source-to-shard verification requires a v4 corpus manifest")
+
+        source_stat_before = source.stat()
+        source_digest = _sha256_file(source)
+        if source_digest != manifest.get("source_corpus_sha256"):
+            raise ValueError("source corpus SHA-256 does not match the shard manifest")
+        if source_stat_before.st_size != manifest.get("source_corpus_bytes"):
+            raise ValueError("source corpus byte length does not match the shard manifest")
+
+        split = manifest.get("split")
+        if not isinstance(split, dict) or split.get("method") != "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000":
+            raise ValueError("source-to-shard split contract is unsupported")
+        train_fraction = split.get("train_fraction")
+        validation_fraction = split.get("validation_fraction")
+        for value in (train_fraction, validation_fraction):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError("source-to-shard split fractions are invalid")
+        if not (0 < train_fraction < 1 and 0 < validation_fraction < 1 and train_fraction + validation_fraction < 1):
+            raise ValueError("source-to-shard split fractions are invalid")
+
+        names = ("train", "validation", "test")
+        handles = {name: (generation / f"{name}.jsonl").open("rb") for name in names}
+        digesters = {name: hashlib.sha256() for name in names}
+        counts = {name: 0 for name in names}
+        try:
+            for _, _, digest_hex, _, raw_spool in _iter_records(source, chunk_size=65536):
+                name = _split_for_digest(digest_hex, train_fraction, validation_fraction)
+                raw_spool.seek(0)
+                while True:
+                    block = raw_spool.read(65536)
+                    if not block:
+                        break
+                    actual = handles[name].read(len(block))
+                    if actual != block:
+                        raise ValueError(f"{name} shard content or split membership differs from the source corpus")
+                    digesters[name].update(actual)
+                counts[name] += 1
+            for name, handle in handles.items():
+                if handle.read(1):
+                    raise ValueError(f"{name} shard contains records not present in the source corpus")
+        finally:
+            for handle in handles.values():
+                handle.close()
+
+        source_stat_after = source.stat()
+        if (
+            (source_stat_after.st_dev, source_stat_after.st_ino, source_stat_after.st_size)
+            != (source_stat_before.st_dev, source_stat_before.st_ino, source_stat_before.st_size)
+            or _sha256_file(source) != source_digest
+        ):
+            raise RuntimeError("source corpus changed during source-to-shard verification")
+
+        expected_hashes = manifest.get("shard_sha256")
+        expected_counts = manifest.get("document_counts")
+        for name in names:
+            if digesters[name].hexdigest() != expected_hashes.get(name):
+                raise ValueError(f"{name} shard SHA-256 does not match source-derived bytes")
+            if counts[name] != expected_counts.get(name):
+                raise ValueError(f"{name} shard document count does not match source-derived records")
+
+        return {
+            "valid": True,
+            "generation_id": manifest["generation_id"],
+            "source_corpus_sha256": source_digest,
+            "source_corpus_bytes": source_stat_after.st_size,
+            "document_counts": counts,
+            "shard_sha256": {name: digesters[name].hexdigest() for name in names},
+        }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--corpus", required=True)
+    parser.add_argument("--shard-dir", required=True)
+    args = parser.parse_args(argv)
+    print(json.dumps(verify_source_to_shards(args.corpus, args.shard_dir), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
