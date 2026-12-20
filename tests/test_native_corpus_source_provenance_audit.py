@@ -70,7 +70,7 @@ class NativeCorpusSourceProvenanceAuditTests(unittest.TestCase):
             shard_root, manifest, sidecar, _ = self._fixture(Path(temp))
             rows = sidecar.read_text(encoding="utf-8").splitlines()
             rows[-1] = rows[0]
-            sidecar.write_text("\\n".join(rows) + "\\n", encoding="utf-8")
+            sidecar.write_text("\n".join(rows) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate provenance document_id"):
                 audit_source_provenance_leakage(shard_root, sidecar, generation_id=manifest["generation_id"])
 
