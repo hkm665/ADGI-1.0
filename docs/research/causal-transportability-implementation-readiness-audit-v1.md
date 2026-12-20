@@ -554,3 +554,12 @@ Extended the AIPW heavy-tail note with two exact accounting results:
 These are estimand/bias bounds, not inference guarantees. They require defensible effect bounds and a known or uncertainty-bounded discarded mass; they do not cover nuisance estimation, finite-sample error or data-adaptive threshold selection. Restriction/clipping changes estimand identity and must create a new Claim revision. Gaussian EXP-009 has common full support; restriction there controls tail variance, not literal support failure.
 
 This remains a theory deliverable; no runner changes, clipping implementation, threshold recommendation or production readiness claim. Status remains **NOT READY FOR IMPLEMENTATION FREEZE**.
+
+
+## CT-EXP-012 theory audit — finite-sample discarded-mass and target-region uncertainty
+
+Added a finite-sample contract for \(\delta_c=1-E_S[\min(w,c)]\). With an independently trained nonnegative ratio estimate, independent source evaluation sample, and a separately valid L1 ratio-error certificate \(E_S|\widehat w-w|\le\varepsilon_w\), Hoeffding plus union bound gives radius \(\varepsilon_w+c\sqrt{\log(2/\alpha)/(2n)}\). The bounded evaluation term alone is not a distribution-free certificate for true \(\delta_c\); without a valid ratio-error bound, report model-dependent sensitivity rather than a certified interval.
+
+For fixed target region Omega, retained mass p needs a binomial confidence interval. Data-adaptive selection requires discovery/evaluation separation or valid simultaneous/selective inference. Uncertainty in p, regional effect, excluded-region bounds and delta_c must propagate jointly. ESS/max weight cannot substitute for ratio-error or population-moment evidence.
+
+This is a theory and audit deliverable; no clipping implementation, threshold choice or estimator deployment was made. EXP-009's frozen runner was not changed. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
