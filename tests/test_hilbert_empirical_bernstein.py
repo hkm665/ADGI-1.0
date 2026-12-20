@@ -635,6 +635,19 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
                             gram, 0.05, **kwargs
                         )
 
+    def test_hilbert_radius_respects_the_unavoidable_log_over_n_floor(self):
+        points = np.array([[0.0], [0.5], [1.0], [1.5], [2.0], [2.5]])
+        alpha, bound, smoothness, c1 = 0.025, 1.0, 1.0, 0.5
+        result = hilbert_empirical_bernstein_from_gram(
+            rbf_gram(points, bandwidth=1.0), alpha,
+            bound=bound, smoothness=smoothness, c1=c1,
+        )
+        floor = (
+            smoothness * 4.0 * bound * np.log(2.0 / alpha)
+            / (len(points) * c1)
+        )
+        self.assertGreaterEqual(result["radius"] + 1e-12, floor)
+
     def test_hilbert_eb_output_is_a_finite_probability_weighted_mean(self):
         gram = rbf_gram(np.array([[0.0], [0.5], [1.0], [1.5]]), bandwidth=1.0)
         result = hilbert_empirical_bernstein_from_gram(gram, 0.025)
