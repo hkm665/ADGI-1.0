@@ -50,6 +50,19 @@ class CompactSymbolCodecTests(unittest.TestCase):
             "bankriverand",
         )
 
+    def test_frequency_assignment_uses_two_character_slots_after_one_character_capacity(self):
+        entries = [
+            InformationUnit(f"unit-{index}", DICTIONARY_CODE_BASE + 1000 + index, language="en")
+            for index in range(95)
+        ]
+        large_codec = FixedWidthNaturalLanguageCodec(entries)
+        frequencies = {entry.code: 95 - index for index, entry in enumerate(entries)}
+        mapping = build_frequency_symbol_mapping(large_codec, frequencies)
+        self.assertEqual(len(mapping), 95)
+        self.assertEqual(len(mapping[entries[0].code]), 1)
+        self.assertEqual(len(mapping[entries[93].code]), 1)
+        self.assertEqual(len(mapping[entries[94].code]), 2)
+
     def test_frequency_extension_preserves_existing_symbols(self):
         existing = {self.bank: "Q"}
         mapping = build_frequency_symbol_mapping(
