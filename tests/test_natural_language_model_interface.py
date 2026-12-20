@@ -117,6 +117,20 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         self.assertTrue(torch.equal(result[:3], base(codes)[:3]))
         self.assertTrue(torch.equal(result[3], base(codes)[3]))
 
+    def test_context_prototype_bank_deduplicates_identical_occurrences(self):
+        bank = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=4)
+        report = bank.set_code_prototypes(
+            self.codes[0],
+            torch.tensor([[1., 0.], [1., 0.], [1., 0.], [1., 0.]])
+        )
+        self.assertEqual(report["prototype_count"], 1)
+        self.assertEqual(int(bank.prototype_mask[0].sum()), 1)
+
+    def test_context_prototype_bank_rejects_unknown_dictionary_code_in_forward(self):
+        bank = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=2)
+        with self.assertRaisesRegex(ValueError, "unknown dictionary code"):
+            bank(torch.tensor([DICTIONARY_CODE_BASE + 999]), torch.ones(1, 2))
+
     def test_context_prototype_bank_rejects_non_positive_dimension(self):
         with self.assertRaisesRegex(ValueError, "d_model"):
             ContextPrototypeBank(self.codes, d_model=0)
