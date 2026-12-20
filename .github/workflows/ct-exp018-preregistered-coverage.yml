@@ -36,7 +36,8 @@ jobs:
       - name: Install isolated study dependencies
         run: python -m pip install --upgrade pip numpy scipy
       - name: Compile dedicated runner and validator
-        run: python -m py_compile experiments/causal_transportability/run_ct_exp018_coverage.py experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py
+        run: |
+          python -m py_compile experiments/causal_transportability/run_ct_exp018_coverage.py experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py
           python -m unittest tests.test_ct_exp018_coverage_runner -v
       - name: Run five-replicate-per-cell engineering smoke
         run: |
