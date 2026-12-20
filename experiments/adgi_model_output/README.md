@@ -218,3 +218,22 @@ python -m experiments.adgi_model_output.benchmark_compact_symbol_codec \
   --codebook codebook.json \
   --output report.json
 ```
+
+
+## Three separate measurement axes — do not conflate them
+
+1. **Native model sequence length:** count the ADGI code units actually passed
+   to `ADGINativeCodeLanguageModel`. This is not a byte count.
+2. **Serialized storage:** compare UTF-8 bytes, 32-bit ADGI code bytes, and
+   compact one-/two-character stream bytes, charging framing and both
+   codebooks. The compact-symbol benchmark measures this axis.
+3. **Conventional tokenizer baseline:** count tokens from a named,
+   version-pinned tokenizer on exactly the same raw text. No conventional
+   tokenizer baseline is currently declared in this research path, so no
+   claim that ADGI uses fewer model tokens than a conventional tokenizer is
+   supported yet.
+
+A formal end-to-end report must contain all available axes separately, use
+identical document IDs and raw-text content, and record tokenizer package,
+model/tokenizer version, normalization policy, and configuration. Never
+infer model token reduction from compact serialized byte savings.
