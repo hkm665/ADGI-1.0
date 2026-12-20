@@ -132,6 +132,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_native_corpus_shard_preparation.py" -v
       - name: Run independent source-to-shard provenance verification tests
         run: python -m unittest discover -s tests -p "test_native_corpus_shard_verifier.py" -v
+      - name: Run disk-backed near-duplicate corpus audit tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_near_duplicate_audit.py" -v
       - name: Run chunk-fed JSONL and disk-backed long-document tests
         run: python -m unittest discover -s tests -p "test_streaming_jsonl.py" -v
       - name: Run streaming Unicode normalization tests
