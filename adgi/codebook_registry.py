@@ -669,11 +669,13 @@ def _native_model_state_digest(model) -> str:
     for name, value in sorted(model.state_dict().items()):
         if not torch.is_tensor(value):
             raise TypeError(f"native model state entry must be a tensor: {name}")
-        tensor = value.detach().cpu().contiguous()
+        # Clone to ensure an offset-zero, tightly sized storage, then use
+        # PyTorch's storage bytes directly (NumPy is not a runtime dependency).
+        tensor = value.detach().cpu().contiguous().clone()
         digest.update(name.encode("utf-8") + bytes([0]))
         digest.update(str(tensor.dtype).encode("ascii") + bytes([0]))
         digest.update(_canonical(list(tensor.shape)) + bytes([0]))
-        digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
+        digest.update(bytes(tensor.untyped_storage()))
     return digest.hexdigest()
 
 
