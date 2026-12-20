@@ -42,13 +42,17 @@ def _crash_while_holding_generation_lock(output_dir, acquired):
 
 
 class NativeCorpusShardPreparationTests(unittest.TestCase):
-    def test_atomic_lease_write_cleans_abandoned_temp_files(self):
+    def test_atomic_lease_write_cleans_only_owned_abandoned_temp_files(self):
         with tempfile.TemporaryDirectory() as temp:
             leases = Path(temp)
-            abandoned = leases / ".abandoned.tmp"
+            abandoned = leases / ("." + "a" * 32 + ".tmp")
+            unrelated = leases / ".abandoned.tmp"
             abandoned.write_text('{"partial":', encoding="utf-8")
+            unrelated.write_text("user data", encoding="utf-8")
             _write_lease_atomic(leases, {"generation_id": "generation-test"})
             self.assertFalse(abandoned.exists())
+            self.assertTrue(unrelated.is_file())
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "user data")
 
     def test_reader_lease_is_published_as_complete_json(self):
         with tempfile.TemporaryDirectory() as temp:
