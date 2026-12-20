@@ -332,7 +332,6 @@ Example:
 python -m experiments.adgi_model_output.audit_native_corpus_source_provenance \\
   --shard-dir PREPARED_SHARDS/ \\
   --generation-id generation-... \\
-  --provenance-jsonl source-provenance.jsonl \\
   --output provenance-leakage-report.json
 ```
 
