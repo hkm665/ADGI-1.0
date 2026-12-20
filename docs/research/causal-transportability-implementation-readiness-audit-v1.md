@@ -581,3 +581,10 @@ Multiple ratio estimators are not independent evidence merely because their algo
 Two-sample tests can reject some distributional discrepancies but non-rejection is not proof of equality. The compiler must track typed independence dimensions (data, sampling, model class, assumptions, representation/measurement, implementation/build, validation authority) and preserve common-mode dependencies. Agreement does not establish causal identification or inference validity.
 
 Also corrected the CT-EXP-013 finite-class ERM excess-risk bound: the ERM oracle inequality requires factor 2 multiplying the uniform Hoeffding deviation. The heavy-tail audit now uses the corrected, larger bound. No EXP-009 runner or artifact changed. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+## CT-EXP-015 — direct MMD/RKHS functional transport route
+
+Added a density-ratio-free bound: under conditional-effect invariance and a justified RKHS norm cap \(\|\tau\|_{H_k}\le B_\tau\), target-source ATE shift is bounded by \(B_\tau\operatorname{MMD}_k(P_T,P_S)\). A bounded-kernel Hilbert mean-embedding concentration bound yields a finite-sample MMD upper confidence limit; combine with an independently valid source ATE interval using a union bound. Effect drift requires a separate \(\Gamma\) sensitivity term.
+
+This route does not require finite density-ratio second moment, but its RKHS norm, kernel, target sampling frame and conditional-effect invariance are substantive assumptions. MMD is not a support-overlap or causal-identification certificate. A separate theory document and ten acceptance tests were added. No implementation or experiment runner was changed; EXP-009 remains frozen. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
