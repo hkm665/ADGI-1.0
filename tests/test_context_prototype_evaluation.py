@@ -6,6 +6,7 @@ from pathlib import Path
 from experiments.adgi_model_output.evaluate_context_prototypes_jsonl import (
     _macro_f1,
     document_split,
+    evaluate,
     load_jsonl,
 )
 
@@ -71,6 +72,33 @@ class ContextPrototypeEvaluationTests(unittest.TestCase):
         records[0]["split"] = "train"
         with self.assertRaisesRegex(ValueError, "every row or on none"):
             document_split(records)
+
+    def test_end_to_end_evaluator_reports_majority_baseline(self):
+        records = []
+        for index in range(90):
+            split = "train" if index < 60 else ("validation" if index < 75 else "test")
+            financial = index % 2 == 0
+            offset = (index % 10) * 0.001
+            vector = [1.0 + offset, 0.01] if financial else [0.01, 1.0 + offset]
+            records.append({
+                "document_id": f"corpus-doc-{index:03d}",
+                "expression": "bank",
+                "code": 1073741834,
+                "sense_id": "financial" if financial else "river",
+                "split": split,
+                "context_vector": vector,
+                "context_text": f"unique example sentence {index}",
+            })
+        result = evaluate(records, prototype_counts=[2])
+        self.assertFalse(result["document_leakage"])
+        self.assertEqual(result["split_method"], "explicit_document_assignment")
+        self.assertEqual(result["expression_groups_evaluated"], 1)
+        self.assertEqual(len(result["results"]), 2)
+        for row in result["results"]:
+            self.assertEqual(row["occurrences_train"], 60)
+            self.assertEqual(row["occurrences_test"], 15)
+            self.assertGreaterEqual(row["accuracy"], row["majority_baseline_accuracy"])
+            self.assertGreaterEqual(row["macro_f1"], row["majority_baseline_macro_f1"])
 
     def test_document_split_rejects_too_few_documents(self):
         with self.assertRaisesRegex(ValueError, "at least three"):
