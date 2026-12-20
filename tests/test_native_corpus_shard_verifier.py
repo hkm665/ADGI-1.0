@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
+import experiments.adgi_model_output.prepare_native_corpus_shards as shard_preparer
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
 
@@ -29,6 +31,37 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             self.assertEqual(result["source_corpus_sha256"], hashlib.sha256(source_bytes).hexdigest())
             self.assertEqual(result["generation_id"], manifest["generation_id"])
             self.assertEqual(result["document_counts"], manifest["document_counts"])
+
+    def test_v5_verifier_does_not_call_preparer_reader_or_split_helper(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.jsonl"
+            rows = [
+                {"document_id": f"independent-{index}", "text": f"independent verifier document {index}"}
+                for index in range(240)
+            ]
+            source.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            output = root / "shards"
+            manifest = prepare_shards(source, output, split_strategy="group_aware")
+            self.assertEqual(manifest["schema"], "adgi-native-corpus-shards-v5")
+
+            with (
+                mock.patch.object(
+                    shard_preparer, "_iter_records",
+                    side_effect=AssertionError("verifier called preparer source reader"),
+                ),
+                mock.patch.object(
+                    shard_preparer, "_split_for_digest",
+                    side_effect=AssertionError("verifier called preparer split helper"),
+                ),
+            ):
+                result = verify_source_to_shards(source, output)
+
+            self.assertTrue(result["valid"])
+            self.assertEqual(result["component_count"], manifest["split"]["component_count"])
 
     def test_legacy_v4_generation_remains_verifiable_without_provenance_sidecar(self):
         with tempfile.TemporaryDirectory() as temp:
