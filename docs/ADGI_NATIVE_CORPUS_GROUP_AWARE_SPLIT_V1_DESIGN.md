@@ -263,3 +263,30 @@ Commit `4df5a5f996eb43badade7c5bc311e9ce2e314387` changes the verifier to:
 - use SQLite BINARY ordering for component roots and members, preserving UTF-8 byte-order semantics while allowing the index to satisfy ordered membership scans.
 
 This is an optimization of the independent verifier only; it does not change grouping edges, component digest encoding, split assignment, or shard bytes. The commit's Push and PR CI runs are pending. The 50k benchmark must be rerun on this revision before claiming an improvement; the previous 145 s measurement remains the only measured result so far.
+
+
+#### Post-optimization 50k rerun
+
+The verifier query optimization was exercised by CI commit `4df5a5f996eb43badade7c5bc311e9ce2e314387`:
+
+- Push run `50618611550`: SUCCESS.
+- Pull Request run `50618616095`: SUCCESS.
+- Windows generation-lock job: SUCCESS in both runs.
+- 10k preparation + independent replay: SUCCESS.
+- 50k preparation + independent replay: SUCCESS.
+- 1k giant-component fail-closed control: SUCCESS.
+- Downloaded artifact `17362923038`; ZIP SHA-256 `1cc31df97224aaf9894bc306afe04c54764ae0da3708768a33142c461a1d3e59`.
+
+Updated measurements from the same deterministic synthetic benchmark inputs:
+
+| Metric | 10,000 documents | 50,000 documents |
+|---|---:|---:|
+| Preparation | 3.144 s | 16.000 s |
+| Independent replay | 3.090 s | 15.592 s |
+| Process RSS high-water | 297,664,512 bytes | 298,758,144 bytes |
+| Sampled peak SQLite files | 7,796,224 bytes | 38,655,488 bytes |
+| Components reconstructed | 5,000 | 25,000 |
+
+The 50k independent replay fell from 144.970 s before the index/query change to 15.592 s after it (about 9.3x faster). The 10k replay also fell from 7.946 s to 3.090 s. Preparation remained approximately linear with corpus size. Both rerun reports have `status=VALIDATED` and `independent_replay_verified=true`.
+
+This is a strong synthetic engineering result for the specific mostly-paired component distribution. It does not establish performance for highly connected or pathological identity graphs, nor for a real corpus. The 1k all-in-one-component control still fails closed, as required. A 100k synthetic run is now a reasonable next controlled scale gate, but it should retain the same correctness checks and should not replace the real-corpus pilot requirement.
