@@ -267,6 +267,14 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_lr, invalid_lr_path)
             with self.assertRaisesRegex(ValueError, "optimizer/scheduler learning rate mismatch"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_lr_path)
+            best_path = Path(temp) / "best.pt"
+            saved_best = torch.load(best_path, map_location="cpu", weights_only=False)
+            invalid_best = dict(saved_best)
+            invalid_best["best_epoch"] = int(saved_best["best_epoch"]) + 1
+            torch.save(invalid_best, best_path)
+            with self.assertRaisesRegex(ValueError, "best checkpoint epoch does not match training history"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=Path(temp) / "last.pt")
+            torch.save(saved_best, best_path)
             invalid_history = dict(checkpoint)
             invalid_history["history"] = [dict(item) for item in checkpoint["history"]]
             invalid_history["history"][0]["epoch"] = 2
