@@ -213,56 +213,56 @@ def prepare_shards(
                 os.close(staging_fd)
         except OSError:
             pass
-        generation_dir = generations / generation_id
-        os.replace(staging_dir, generation_dir)
-        try:
-            generations_fd = os.open(generations, os.O_RDONLY)
-            try:
-                os.fsync(generations_fd)
-            finally:
-                os.close(generations_fd)
-        except OSError:
-            pass
-        pointer_tmp = output / f".CURRENT.{uuid.uuid4().hex}.tmp"
-        with pointer_tmp.open("w", encoding="utf-8", newline="\n") as handle:
-            handle.write(generation_id + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        # Serialize compatibility mirrors and the active pointer as one publisher
-        # transaction. Legacy flat-file readers can still observe an interrupted
-        # mirror refresh after a crash; canonical readers must resolve CURRENT.
         with exclusive_generation_lock(output):
-            # Commit the canonical generation first. If this atomic replace fails,
-            # compatibility mirrors remain untouched and the generation is cleaned.
-            os.replace(pointer_tmp, output / "CURRENT")
-            published = True
+            generation_dir = generations / generation_id
+            os.replace(staging_dir, generation_dir)
             try:
-                directory_fd = os.open(output, os.O_RDONLY)
+                generations_fd = os.open(generations, os.O_RDONLY)
                 try:
-                    os.fsync(directory_fd)
+                    os.fsync(generations_fd)
                 finally:
-                    os.close(directory_fd)
+                    os.close(generations_fd)
             except OSError:
                 pass
-            # Mirrors are non-authoritative. A mirror I/O failure must not make
-            # callers believe the already-published canonical generation rolled back.
+            pointer_tmp = output / f".CURRENT.{uuid.uuid4().hex}.tmp"
+            with pointer_tmp.open("w", encoding="utf-8", newline="\n") as handle:
+                handle.write(generation_id + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            # Serialize compatibility mirrors and the active pointer as one publisher
+            # transaction. Legacy flat-file readers can still observe an interrupted
+            # mirror refresh after a crash; canonical readers must resolve CURRENT.
+        # Commit the canonical generation first. If this atomic replace fails,
+        # compatibility mirrors remain untouched and the generation is cleaned.
+        os.replace(pointer_tmp, output / "CURRENT")
+        published = True
+        try:
+            directory_fd = os.open(output, os.O_RDONLY)
             try:
-                for name in (*counts.keys(), "manifest"):
-                    source_path = generation_dir / (f"{name}.jsonl" if name != "manifest" else "manifest.json")
-                    fd, mirror_tmp_name = tempfile.mkstemp(prefix=f".{name}-mirror-", suffix=".tmp", dir=output)
-                    os.close(fd)
-                    mirror_tmp = Path(mirror_tmp_name)
-                    try:
-                        shutil.copyfile(source_path, mirror_tmp)
-                        os.replace(mirror_tmp, output / (f"{name}.jsonl" if name != "manifest" else "manifest.json"))
-                    finally:
-                        mirror_tmp.unlink(missing_ok=True)
-            except OSError as exc:
-                warnings.warn(
-                    f"canonical corpus generation {generation_id} is active, "
-                    f"but compatibility mirrors could not be fully refreshed: {exc}",
-                    RuntimeWarning,
-                )
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+        # Mirrors are non-authoritative. A mirror I/O failure must not make
+        # callers believe the already-published canonical generation rolled back.
+        try:
+            for name in (*counts.keys(), "manifest"):
+                source_path = generation_dir / (f"{name}.jsonl" if name != "manifest" else "manifest.json")
+                fd, mirror_tmp_name = tempfile.mkstemp(prefix=f".{name}-mirror-", suffix=".tmp", dir=output)
+                os.close(fd)
+                mirror_tmp = Path(mirror_tmp_name)
+                try:
+                    shutil.copyfile(source_path, mirror_tmp)
+                    os.replace(mirror_tmp, output / (f"{name}.jsonl" if name != "manifest" else "manifest.json"))
+                finally:
+                    mirror_tmp.unlink(missing_ok=True)
+        except OSError as exc:
+            warnings.warn(
+                f"canonical corpus generation {generation_id} is active, "
+                f"but compatibility mirrors could not be fully refreshed: {exc}",
+                RuntimeWarning,
+            )
         return manifest
     finally:
         for path in temp_paths.values():
