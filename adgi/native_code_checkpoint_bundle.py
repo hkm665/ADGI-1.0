@@ -312,6 +312,9 @@ def publish_checkpoint_bundle(
     computed_digest = _sha256(_canonical(manifest))
     if supplied_digest != computed_digest:
         raise ValueError("migration manifest payload digest is missing or invalid")
+    # Normalize tuples and other JSON-compatible containers to their
+    # serialized representation before staging and read-back comparison.
+    manifest = _strict_json(_canonical(manifest))
     manifest["manifest_payload_sha256"] = computed_digest
 
     root = Path(destination_root)
