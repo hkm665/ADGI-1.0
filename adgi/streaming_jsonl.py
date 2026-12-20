@@ -180,13 +180,17 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
     """Yield document text spools, optionally with a raw-record spool.
 
     Default output remains (document_id, text_spool, scalar_count). With
-    include_raw=True output is (document_id, text_spool, scalar_count, raw_spool).
+    include_raw=True output adds raw_spool; include_metadata=True adds a small
+    provenance mapping; both options together return both extra values.
     The raw spool contains the exact UTF-8 bytes for the JSON object and its
     line terminator, excluding whitespace before the opening brace.
 
-    The top-level row must be an object containing string fields document_id
-    and text. Other JSON fields are validated and skipped. Text field order is
-    unrestricted. The caller owns each yielded spool and must close it.
+    The top-level row must contain string fields document_id and text.
+    Optional provenance keys are source_document_id, document_family_id, and
+    canonical_url. Their values must be strings (or null), at most 4096
+    characters, when include_metadata=True. Other JSON fields are validated
+    and skipped. Text field order is unrestricted. The caller owns each
+    yielded spool and must close it.
     """
     with Path(path).open("r", encoding="utf-8", newline="") as handle:
         reader = _CharReader(handle, chunk_size)
