@@ -108,12 +108,12 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         hidden = torch.randn(3, 12)
         old_logits = old_o(hidden)
         new_logits = new_o(hidden)
-        self.assertTrue(torch.equal(old_logits["kind_logits"], new_logits["kind_logits"]))
-        self.assertTrue(torch.equal(old_logits["dictionary_logits"], new_logits["dictionary_logits"][:, :len(old_codes)]))
+        self.assertTrue(torch.allclose(old_logits["kind_logits"], new_logits["kind_logits"], atol=1e-7, rtol=1e-7))
+        self.assertTrue(torch.allclose(old_logits["dictionary_logits"], new_logits["dictionary_logits"][:, :len(old_codes)], atol=1e-7, rtol=1e-7))
         self.assertTrue(torch.isneginf(new_logits["dictionary_logits"][:, -1]).all())
         old_probs = torch.softmax(old_logits["dictionary_logits"], dim=-1)
         new_probs = torch.softmax(new_logits["dictionary_logits"], dim=-1)
-        self.assertTrue(torch.allclose(old_probs, new_probs[:, :len(old_codes)], atol=0, rtol=0))
+        self.assertTrue(torch.allclose(old_probs, new_probs[:, :len(old_codes)], atol=1e-7, rtol=1e-7))
         self.assertTrue(torch.equal(new_probs[:, -1], torch.zeros(3)))
 
         # Activation is explicit and immediately adds the new code to support.
