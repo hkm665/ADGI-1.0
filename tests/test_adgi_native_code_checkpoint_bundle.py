@@ -268,6 +268,8 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             for suffix, mutate, message in (
                 ("best-corpus", lambda payload: payload["best_checkpoint"].__setitem__("corpus_sha256", "0" * 64), "best checkpoint training identity"),
                 ("best-metric", lambda payload: payload["best_checkpoint"]["best_validation"].__setitem__("nll_per_code", 1.25), "best checkpoint epoch or metric"),
+                ("last-metric", lambda payload: payload.__setitem__("best_validation_nll", 1.25), "embedded best checkpoint epoch or metric"),
+                ("stale-counter", lambda payload: payload.__setitem__("stale_epochs", 2), "embedded best checkpoint epoch or metric"),
             ):
                 tampered = copy.deepcopy(migrated)
                 mutate(tampered)
