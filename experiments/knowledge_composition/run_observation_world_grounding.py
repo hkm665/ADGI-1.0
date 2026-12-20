@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from adgi.semantic_composition import induce_binary_connective, interpret_composition  # noqa: E402
+from adgi.relational_semantics import induce_relational_grammar, interpret_event  # noqa: E402
 
 DATA = ROOT / "experiments/knowledge_composition/datasets/opaque_connective_transfer.json"
 MARKER = "za"
@@ -84,10 +85,23 @@ def run() -> dict[str, Any]:
         ("ka", "lom", "su"), ("su", "lom", "ka"),
         ("ka", "dax", "su"), ("su", "lom", "mi"),
     )
+    # Resolve each clause through the same bounded base grammar, then ground
+    # those exact event identities in the observation world.
+    grammar_result = induce_relational_grammar(base["base_grammar"])
+    grammar = {"status": "grammar_induced", "grammar": grammar_result["grammar"],
+               "lexicon": grammar_result["lexicon"]}
+    def clause_event(tokens: tuple[str, ...]) -> dict[str, Any]:
+        parsed = interpret_event(list(tokens), grammar)
+        if parsed.get("status") != "interpreted":
+            raise RuntimeError(f"Unresolved clause: {tokens}")
+        return parsed["event"]
+
     # Each row has distinct atomic events; world records determine their truth.
     for i, (lv, rv) in enumerate(truth_pairs):
-        left = event(f"agent-L{i}", "performs", f"action-L{i}")
-        right = event(f"agent-R{i}", "performs", f"action-R{i}")
+        left_clause = clause_tokens[i]
+        right_clause = clause_tokens[7-i]
+        left = clause_event(left_clause)
+        right = clause_event(right_clause)
         result = composition(left, right)
         obs.append(observation(left, lv, f"sensor-left-{i}"))
         obs.append(observation(right, rv, f"sensor-right-{i}"))
@@ -95,7 +109,7 @@ def run() -> dict[str, Any]:
         result_truth = (not lv) or rv
         obs.append(observation(result, result_truth, f"ledger-composition-{i}"))
         train_rows.append({
-            "utterance": " ".join(clause_tokens[i]) + f" {MARKER} " + " ".join(clause_tokens[7-i]),
+            "utterance": " ".join(left_clause) + f" {MARKER} " + " ".join(right_clause),
             "left_proposition": left, "right_proposition": right,
             "result_proposition": result,
         })
@@ -114,24 +128,17 @@ def run() -> dict[str, Any]:
             continue
         # The only Boolean fields passed to the existing learner are the outputs
         # of querying the explicit observation world, not oracle labels.
+        utterance_tokens = row["utterance"].split()
+        left_event = clause_event(tuple(utterance_tokens[:3]))
+        right_event = clause_event(tuple(utterance_tokens[4:]))
         learner_rows.append({
             "utterance": row["utterance"],
-            "left_event": {"agent": f"agent-L{len(learner_rows)}", "action": "chase",
-                           "patient": "dog"},
-            "right_event": {"agent": f"agent-R{len(learner_rows)}", "action": "help",
-                            "patient": "cat"},
+            "left_event": left_event,
+            "right_event": right_event,
             "left_truth": resolved["left"]["value"],
             "right_truth": resolved["right"]["value"],
             "result_truth": resolved["result"]["value"],
         })
-
-    # The base fixture's grammar annotation is authoritative for the opaque
-    # clause syntax. Use its event annotations for all rows, with the learned
-    # truth values derived from the observation-world query above.
-    for i, row in enumerate(learner_rows):
-        source_row = base["training"][i]
-        row["left_event"] = source_row["left_event"]
-        row["right_event"] = source_row["right_event"]
 
     model = induce_binary_connective({**base, "training": learner_rows})
     holdout = []
