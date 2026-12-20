@@ -179,6 +179,50 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
                 self.assertFalse(streamed["weighted_center_clipped"])
 
 
+
+    def test_streaming_matches_full_gram_across_seeds_and_conditioning(self):
+        for seed in (20261225, 20261226, 20261227):
+            rng = np.random.default_rng(seed)
+            base = rng.normal(size=(64, 16))
+            cases = (
+                (rng.normal(size=(64, 4)), rng.normal(loc=0.5, size=(48, 4)), 0.5),
+                (base[:, :4] * 1e-7, base[:48, :4] * 1e-7 + 1e-10 * rng.normal(size=(48, 4)), 1e6),
+                (base, rng.normal(size=(48, 16)), 1e-4),
+            )
+            for source, target, bandwidth in cases:
+                ks = rbf_gram(source, bandwidth=bandwidth)
+                kt = rbf_gram(target, bandwidth=bandwidth)
+                kst = rbf_gram(source, target, bandwidth=bandwidth)
+                reference = hilbert_empirical_bernstein_mmd(ks, kt, kst, 0.025)
+                for block_size in (1, 7, 16):
+                    streamed = hilbert_empirical_bernstein_mmd_streaming(
+                        source, target, 0.025,
+                        bandwidth=bandwidth, block_size=block_size,
+                    )
+                    for domain in ("source", "target"):
+                        self.assertTrue(np.allclose(
+                            streamed[domain]["lambdas"], reference[domain]["lambdas"],
+                            rtol=1e-9, atol=1e-9,
+                        ))
+                        self.assertTrue(np.allclose(
+                            streamed[domain]["residual_sq"], reference[domain]["residual_sq"],
+                            rtol=1e-8, atol=1e-8,
+                        ))
+                        self.assertTrue(np.allclose(
+                            streamed[domain]["weights"], reference[domain]["weights"],
+                            rtol=1e-9, atol=1e-9,
+                        ))
+                        self.assertAlmostEqual(
+                            streamed[domain]["radius"], reference[domain]["radius"], places=8
+                        )
+                    self.assertAlmostEqual(
+                        streamed["weighted_empirical_mmd"],
+                        reference["weighted_empirical_mmd"], places=7
+                    )
+                    self.assertAlmostEqual(
+                        streamed["mmd_upper"], reference["mmd_upper"], places=7
+                    )
+
     def test_streaming_path_never_materializes_full_gram_blocks(self):
         rng = np.random.default_rng(20261224)
         source = rng.normal(size=(128, 8))
