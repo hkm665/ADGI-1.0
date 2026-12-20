@@ -238,6 +238,9 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
         raise ValueError(f"native ADGI checkpoint is missing required fields: {', '.join(missing)}")
     if not isinstance(checkpoint["history"], list):
         raise ValueError("checkpoint history must be a list")
+    saved_stale_epochs = checkpoint["stale_epochs"]
+    if isinstance(saved_stale_epochs, bool) or not isinstance(saved_stale_epochs, int) or saved_stale_epochs < 0:
+        raise ValueError("checkpoint stale_epochs must be a non-negative integer")
     if not isinstance(checkpoint["model_state"], Mapping) or not isinstance(checkpoint["optimizer_state"], Mapping) or not isinstance(checkpoint["scheduler_state"], Mapping):
         raise ValueError("checkpoint model/optimizer/scheduler state must be mappings")
     if not torch.is_tensor(checkpoint["torch_rng_state"]) or checkpoint["torch_rng_state"].dtype != torch.uint8:
@@ -268,8 +271,8 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
     if saved_immutable != requested_immutable:
         raise ValueError("checkpoint training configuration does not match (only total epochs may be extended)")
     completed_epoch = checkpoint.get("epoch")
-    if isinstance(completed_epoch, bool) or not isinstance(completed_epoch, int) or completed_epoch < 0:
-        raise ValueError("checkpoint epoch must be a non-negative integer")
+    if isinstance(completed_epoch, bool) or not isinstance(completed_epoch, int) or completed_epoch < 1:
+        raise ValueError("checkpoint epoch must be a positive integer")
     if training_config.get("epochs", 0) < completed_epoch:
         raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
     model.load_state_dict(checkpoint["model_state"], strict=True)
@@ -285,7 +288,7 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
     return (
         int(checkpoint["epoch"]) + 1,
         float(checkpoint["best_validation_nll"]),
-        int(checkpoint["stale_epochs"]),
+        saved_stale_epochs,
         list(checkpoint.get("history", [])),
     )
 
