@@ -11,6 +11,10 @@ except ImportError:
 
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
 
+from experiments.adgi_model_output.native_code_evaluation_contract import (
+    evaluation_source_identity,
+    trainer_source_for_report_schema,
+)
 from experiments.adgi_model_output.verify_native_code_training_report import (
     verify_training_report,
 )
@@ -77,6 +81,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "schema": "adgi-native-code-test-evidence-v2",
             "evaluator_version": "native-code-test-evaluator-v2",
             "runtime": {"device_type": "cpu", "torch_version": str(torch.__version__)},
+            "evaluator_source": evaluation_source_identity(trainer_source_for_report_schema(schema)),
             "status": "inputs-preserved-replay-pending",
             "split": "test",
             "data": {"file": evidence_data.name, "sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest(), "records": 1, "bytes": evidence_data.stat().st_size},
@@ -111,6 +116,16 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["test_evaluation_evidence"]["evaluator_version"] = "unknown"
             report_path.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "evaluator version is unsupported"):
+                verify_training_report(report_path)
+
+    def test_rejects_evaluator_source_identity_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"]["evaluator_source"]["files"][
+                "experiments/adgi_model_output/train_native_code_lm.py"
+            ] = "0" * 64
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "evaluator source identity mismatch"):
                 verify_training_report(report_path)
 
     def test_rejects_missing_runtime_identity(self):
