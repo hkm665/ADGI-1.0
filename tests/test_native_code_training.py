@@ -275,6 +275,14 @@ class NativeCodeTrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "best checkpoint epoch does not match training history"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=Path(temp) / "last.pt")
             torch.save(saved_best, best_path)
+            invalid_best_weights = dict(saved_best)
+            invalid_best_weights["model_state"] = dict(saved_best["model_state"])
+            first_weight = next(iter(invalid_best_weights["model_state"]))
+            invalid_best_weights["model_state"][first_weight] = invalid_best_weights["model_state"][first_weight].reshape(-1)[:1]
+            torch.save(invalid_best_weights, best_path)
+            with self.assertRaisesRegex(ValueError, "best checkpoint model state is incompatible"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=Path(temp) / "last.pt")
+            torch.save(saved_best, best_path)
             invalid_best_metric = dict(saved_best)
             invalid_best_metric["best_validation"] = dict(saved_best["best_validation"])
             invalid_best_metric["best_validation"]["nll_per_code"] = float("nan")
