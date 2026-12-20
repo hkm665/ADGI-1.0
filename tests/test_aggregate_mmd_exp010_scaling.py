@@ -4,6 +4,8 @@ import math
 import os
 import tempfile
 import unittest
+
+import numpy as np
 from pathlib import Path
 
 from experiments.causal_transportability.aggregate_mmd_exp010_scaling import aggregate
