@@ -12,6 +12,8 @@ from experiments.causal_transportability.run_ct_exp018_coverage import (
 )
 from experiments.causal_transportability.validate_ct_exp018_coverage_artifacts import (
     EXPECTED_CELLS,
+    _coverage,
+    _width_summary,
     validate,
 )
 
@@ -51,11 +53,24 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                     "candidate_source_radius": 0.1,
                     "candidate_target_radius": 0.1,
                 })
+        results = {}
+        for cell in EXPECTED_CELLS:
+            cell_rows = [row for row in rows if row["cell"] == cell]
+            results[cell] = {
+                "replicates": 2,
+                "candidate_mmd_coverage": _coverage(cell_rows, "candidate_mmd_covers", 0.975),
+                "candidate_target_ate_coverage": _coverage(cell_rows, "candidate_target_covers", 0.950),
+                "mcdiarmid_mmd_coverage": _coverage(cell_rows, "mcdiarmid_mmd_covers", 0.975),
+                "mcdiarmid_target_ate_coverage": _coverage(cell_rows, "mcdiarmid_target_covers", 0.950),
+                "paired_width": _width_summary(cell_rows),
+            }
         summary = {
             "replicates_per_cell": 2,
             "expected_cells": list(EXPECTED_CELLS),
             "raw_row_count": len(rows),
             "formal": False,
+            "results": results,
+            "candidate_all_cell_coverage_gate_passes": None,
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -68,6 +83,47 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             result = validate(summary_path, rows_path)
         self.assertEqual(result["status"], "VALIDATED_COMPLETE")
         self.assertEqual(result["raw_row_count"], 12)
+        self.assertTrue(result["summary_recomputed_from_raw_flags"])
+
+    def test_validator_rejects_summary_not_recomputed_from_raw_rows(self):
+        rows = []
+        for cell in EXPECTED_CELLS:
+            for replicate in range(2):
+                old_upper, new_upper = 0.30, 0.25
+                old_width, new_width = 0.62, 0.60
+                rows.append({
+                    "cell": cell, "replicate": replicate, "population_mmd": 0.1,
+                    "mcdiarmid_mmd_upper": old_upper, "candidate_mmd_upper": new_upper,
+                    "mcdiarmid_mmd_covers": True, "candidate_mmd_covers": True,
+                    "mcdiarmid_target_covers": True, "candidate_target_covers": True,
+                    "mcdiarmid_target_width": old_width, "candidate_target_width": new_width,
+                    "paired_width_difference": new_width-old_width, "weighted_empirical_mmd": 0.08,
+                    "candidate_source_radius": 0.1, "candidate_target_radius": 0.1,
+                })
+        results = {}
+        for cell in EXPECTED_CELLS:
+            group = [row for row in rows if row["cell"] == cell]
+            results[cell] = {
+                "replicates": 2,
+                "candidate_mmd_coverage": _coverage(group, "candidate_mmd_covers", 0.975),
+                "candidate_target_ate_coverage": _coverage(group, "candidate_target_covers", 0.950),
+                "mcdiarmid_mmd_coverage": _coverage(group, "mcdiarmid_mmd_covers", 0.975),
+                "mcdiarmid_target_ate_coverage": _coverage(group, "mcdiarmid_target_covers", 0.950),
+                "paired_width": _width_summary(group),
+            }
+        results[EXPECTED_CELLS[0]]["candidate_mmd_coverage"]["successes"] = 0
+        summary = {
+            "replicates_per_cell": 2, "expected_cells": list(EXPECTED_CELLS),
+            "raw_row_count": len(rows), "formal": False, "results": results,
+            "candidate_all_cell_coverage_gate_passes": None,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary_path, rows_path = root / "summary.json", root / "rows.jsonl"
+            summary_path.write_text(json.dumps(summary), encoding="utf-8")
+            rows_path.write_text("".join(json.dumps(x) + "\\n" for x in rows), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                validate(summary_path, rows_path)
 
     def test_validator_rejects_duplicate_replicate_key(self):
         row = {
