@@ -87,6 +87,11 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_scheduler,resumed_dir/"invalid_scheduler.pt")
             with self.assertRaisesRegex(ValueError,"scheduler last_epoch must be an integer"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_scheduler.pt")
+            invalid_scheduler_progress=dict(resumed); invalid_scheduler_progress["scheduler_state"]=dict(resumed["scheduler_state"])
+            invalid_scheduler_progress["scheduler_state"]["last_epoch"]-=1
+            torch.save(invalid_scheduler_progress,resumed_dir/"invalid_scheduler_progress.pt")
+            with self.assertRaisesRegex(ValueError,"scheduler progress does not match completed epoch"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_scheduler_progress.pt")
             invalid_history=dict(resumed); invalid_history["history"]=[dict(item) for item in resumed["history"]]
             invalid_history["history"][0]["epoch"]=2
             torch.save(invalid_history,resumed_dir/"invalid_history.pt")
