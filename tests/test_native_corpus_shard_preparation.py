@@ -28,6 +28,36 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertTrue(all(first["document_counts"][key] > 0 for key in ("train", "validation", "test")))
             self.assertTrue((root / "out1" / "manifest.json").is_file())
 
+    def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
+        rows = [
+            {"document_id": f"raw-{i}", "text": f"distinct raw text {i}", "metadata": {
+                "nested": [i, {"unicode": "café ☕", "escaped": "line\nnext"}],
+                "flag": True,
+            }}
+            for i in range(120)
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            source_bytes = "".join(
+                json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\r\n"
+                for row in rows
+            ).encode("utf-8")
+            source.write_bytes(source_bytes)
+            prepare_shards(source, root / "out")
+            emitted = {}
+            for split in ("train", "validation", "test"):
+                for line in (root / "out" / f"{split}.jsonl").read_bytes().splitlines():
+                    row = json.loads(line)
+                    emitted[row["document_id"]] = line
+            expected = {
+                row["document_id"]: json.dumps(
+                    row, ensure_ascii=False, separators=(",", ":")
+                ).encode("utf-8")
+                for row in rows
+            }
+            self.assertEqual(emitted, expected)
+
     def test_rejects_duplicate_ids_and_empty_partition(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
