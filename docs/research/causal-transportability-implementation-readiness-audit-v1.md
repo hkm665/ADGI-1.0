@@ -572,3 +572,12 @@ Added a finite-class logistic density-ratio bound under explicit assumptions: kn
 Critical result: no nontrivial distribution-free global L1 ratio certificate is available from finite samples alone without distribution/function-class restrictions. Held-out log-loss, calibration, ESS and observed maximum weights cannot certify unseen tails. EXP-009 severe Gaussian has unbounded global ratio; only local compact-domain certification can be considered, with excluded target mass separately accounted for.
 
 Added typed compiler statuses: CONDITIONAL, LOCAL_ONLY, MODEL_DEPENDENT, UNAVAILABLE and INVALIDATED. This is theory only; no estimator/clipping implementation or production threshold was added. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
+
+
+## CT-EXP-014 — multi-estimator agreement and common-mode error
+
+Multiple ratio estimators are not independent evidence merely because their algorithms differ. Pairwise agreement bounds only mutual discrepancy; it does not bound common error against the true density ratio. A truth-anchored certificate plus a valid pairwise discrepancy bound can be combined by triangle inequality. Multiple individually valid certificates can be made simultaneous with a union bound; independence is not needed for this coverage step, but each certificate's assumptions and target domain must be valid.
+
+Two-sample tests can reject some distributional discrepancies but non-rejection is not proof of equality. The compiler must track typed independence dimensions (data, sampling, model class, assumptions, representation/measurement, implementation/build, validation authority) and preserve common-mode dependencies. Agreement does not establish causal identification or inference validity.
+
+Also corrected the CT-EXP-013 finite-class ERM excess-risk bound: the ERM oracle inequality requires factor 2 multiplying the uniform Hoeffding deviation. The heavy-tail audit now uses the corrected, larger bound. No EXP-009 runner or artifact changed. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
