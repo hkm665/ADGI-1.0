@@ -150,6 +150,8 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             extended_dir=root/"extended"
             train_streaming(shard_dir,codec,extended_dir,**{**common,"epochs":1,"patience":5})
             legacy_checkpoint=torch.load(extended_dir/"last_stream.pt",map_location="cpu",weights_only=False)
+            legacy_checkpoint["training_config"].pop("codebook_release_binding",None)
+            legacy_checkpoint.pop("codebook_release_binding",None)
             for entry in legacy_checkpoint["history"]:
                 entry.pop("learning_rate_used",None)
             legacy_path=extended_dir/"legacy_stream.pt"
