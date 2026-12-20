@@ -15,6 +15,7 @@ import tempfile
 import os
 import torch
 from adgi.native_code_transformer import ADGINativeCodeLanguageModel
+from adgi.generation_lifecycle import pin_current_generation
 from adgi.natural_language_codec import PAD_CODE, FixedWidthNaturalLanguageCodec
 from adgi.native_code_checkpoint import load_native_code_checkpoint
 from experiments.adgi_model_output.iter_native_corpus_examples import iter_batches, iter_shard_examples
@@ -92,7 +93,7 @@ def _load_manifest(shard_dir):
         if actual != manifest.get("shard_sha256", {}).get(name): raise ValueError(f"{name} shard SHA-256 does not match manifest")
     return manifest
 
-def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir, *,
+def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir, *,
                     d_model=128, n_heads=4, n_layers=4, ff_dim=None, dropout=0.1,
                     max_sequence_length=256, batch_size=16, epochs=20, learning_rate=3e-4,
                     weight_decay=0.01, patience=4, seed=20261220, shuffle_buffer_size=2048, device=None, resume_from=None):
@@ -153,6 +154,16 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
     report = {"schema":"adgi-native-code-lm-stream-report-v1","device":str(device),"shard_manifest_sha256":hashlib.sha256((shard_root/"manifest.json").read_bytes()).hexdigest(),"shard_sha256":shard_hashes,"model_config":config,"training_config":training_config,"codebook_sha256":codec.codebook_sha256,"best_checkpoint":best_info,"test":test,"history":history,"memory_contract":{"corpus_materialized":False,"encoded_corpus_materialized":False,"batch_size":batch_size,"shuffle_buffer_size":shuffle_buffer_size},"limitations":["Prepared-shard JSONL text and original source records are spooled through fixed-size readers; parser memory is bounded by its buffers plus JSON key and normalization-segment limits. Auxiliary DP memory is bounded by the longest codebook surface, while per-code decisions and normalized identities are spooled to temporary disk.","Shards are hashed before training starts; concurrent mutation during a run is not locked out.","Resume is exact at completed epoch boundaries, not mid-epoch.","The split preparer detects normalized exact duplicates, not near-duplicates or source-provenance leakage.","Next-code NLL/perplexity alone does not establish language understanding or net compression benefit."]}
     (output / "stream_training_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     return report
+
+def train_streaming(shard_dir, codec, output_dir, **kwargs):
+    """Train against one immutable generation held by a reader lease."""
+    root = Path(shard_dir)
+    if (root / "CURRENT").is_file():
+        with pin_current_generation(root) as generation:
+            return _train_streaming_pinned(generation, codec, output_dir, **kwargs)
+    # Legacy v1/v2 flat shard directories have no generation lifecycle.
+    return _train_streaming_pinned(root, codec, output_dir, **kwargs)
+
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument("--shard-dir",required=True); parser.add_argument("--codebook",required=True); parser.add_argument("--output-dir",required=True)
