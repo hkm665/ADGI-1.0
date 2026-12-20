@@ -142,3 +142,19 @@ disk-backed canonical ordering) and the raw-record parser is integrated into
 both preparation passes. The new helper is not yet wired into
 `prepare_native_corpus_shards.py`; exact identity comparison and collision
 verification are still pending.
+
+
+### NFC boundary hardening
+
+The first implementation's starter-only boundary assumption was too weak:
+some Unicode scalars with canonical combining class zero decompose under NFC
+to a leading non-starter. A targeted counterexample (Tibetan U+0F73 followed
+by another combining mark) exposed a mismatch against whole-string NFC.
+The implementation now requires both (a) the candidate's NFC form to begin
+with a starter and (b) NFC(pending + candidate) to equal NFC(pending) +
+NFC(candidate), before closing a segment. A regression case was added.
+
+The pending segment is now explicitly capped at 65,536 scalars by default and
+fails closed if exceeded. This bounds RAM, but means an extreme legitimate
+combining sequence is rejected rather than processed. This is an intentional
+safety boundary until a disk-backed canonical-ordering implementation exists.
