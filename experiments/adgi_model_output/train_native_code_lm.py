@@ -697,7 +697,7 @@ def train(
         ],
     }
     report_path = output / "training_report.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    _atomic_write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", report_path)
     return report
 
 
