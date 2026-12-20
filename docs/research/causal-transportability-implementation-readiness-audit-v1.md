@@ -534,3 +534,12 @@ The runner's `crossfit` flag is passed to `_weights()` only. The outcome regress
 - Target covariance wording erratum: target matrices have constant off-diagonal covariance, not equicorrelation. The run's actual matrices and outputs are unchanged.
 
 The artifact and report improve reproducibility, but they do not close production readiness. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This branch-scoped synthetic experiment is not full-repository CI, real-world validation or production certification.
+
+
+## CT-EXP-010 theory audit — estimator-specific moments and tail-aware inference
+
+Added [AIPW heavy-tail moment and inference audit](causal-transportability-aipw-heavy-tail-moment-and-inference-v1.md). The note distinguishes the true ratio moment from the actual fitted-ratio weighted residual moment; derives the conditional residual variance term; and records the q-moment Gaussian criterion (M_q=qSigma_T^{-1}-(q-1)Sigma_S^{-1}succ0). Exact EXP-009 covariance matrices give q boundaries approximately 5.71271 moderate and 1.87460 severe. The severe design therefore has finite moments above one but below two for the true ratio, while its second moment diverges.
+
+The note also separates AIPW from outcome-only g-computation, warns that cross-fitting cannot repair population tails, and formalizes target restriction as a changed estimand with retained target mass and a new Claim revision. Tail-aware bootstrap/subsampling is not treated as a universal fix; it requires explicit tail-domain assumptions and tuning validation.
+
+This is a theory/documentation deliverable only. It does not modify the EXP-009 runner or artifact, and it does not establish a stable-law limit, valid coverage, production threshold or readiness for implementation freeze. Status remains **NOT READY FOR IMPLEMENTATION FREEZE**.
