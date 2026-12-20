@@ -574,8 +574,10 @@ of the focused GitHub Actions workflow.
 
 
 The codec also exposes `measure_corpus(texts)`: it charges every document's
-stream header and block framing, then charges the serialized symbol table once
-for the corpus. It reports one-character, two-character and UTF-8 fallback
+stream header and block framing, then charges both the original lexical
+codebook metadata and the compact symbol-table metadata once for the corpus.
+It also compares against the existing four-byte fixed-width code stream plus
+its lexical codebook metadata. It reports one-character, two-character and UTF-8 fallback
 unit counts separately. This is the first measurement level suitable for
 judging whether explicit short symbols actually reduce stored bytes across a
 corpus; it still excludes filesystem/container metadata and any external
