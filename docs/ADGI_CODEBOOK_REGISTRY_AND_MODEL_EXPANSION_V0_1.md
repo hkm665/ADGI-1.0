@@ -580,3 +580,15 @@ unit counts separately. This is the first measurement level suitable for
 judging whether explicit short symbols actually reduce stored bytes across a
 corpus; it still excludes filesystem/container metadata and any external
 registry storage.
+
+
+A deterministic `build_frequency_symbol_mapping(codec, frequencies)` helper
+now assigns the most frequent registered information units to one-character
+symbols first, then uses two-character strings. It enumerates literal symbol
+strings from the printable-ASCII alphabet; it does not convert integer codes
+to a numeric base representation. When `existing_mapping` is supplied, all
+existing assignments remain unchanged and new units consume remaining
+one-character slots before two-character slots. This prioritizes append-only
+identity stability over globally re-optimizing old assignments after each
+extension. Units not assigned a compact symbol remain exactly reversible via
+UTF-8 fallback.
