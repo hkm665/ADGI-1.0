@@ -149,5 +149,92 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                 verify_checkpoint_bundle(temporary)
 
 
+    def test_end_to_end_migration_dry_run_and_publish_preserve_best_checkpoint(self):
+        import copy
+        from adgi.codebook_registry import (
+            checkpoint_release_binding,
+            create_root_release,
+            extend_release,
+        )
+        from adgi.native_code_checkpoint_migration import migrate_native_checkpoint_file
+        from adgi.native_code_objective import DICTIONARY_CODE_BASE
+        from adgi.natural_language_codec import FixedWidthNaturalLanguageCodec, InformationUnit
+        from adgi.native_code_transformer import ADGINativeCodeLanguageModel
+
+        parent_codes = [DICTIONARY_CODE_BASE + 11, DICTIONARY_CODE_BASE + 12]
+        parent = create_root_release("bundle-parent-v1", FixedWidthNaturalLanguageCodec([
+            InformationUnit("甲", parent_codes[0], "word", "zh"),
+            InformationUnit("乙", parent_codes[1], "word", "zh"),
+        ], version="v1"))
+        child = extend_release(parent, release_id="bundle-child-v2", version="v2", additions=[
+            InformationUnit("甲乙", DICTIONARY_CODE_BASE + 13, "phrase", "zh"),
+        ])
+        config = dict(d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                      dropout=0.0, max_sequence_length=8, causal=True)
+        model = ADGINativeCodeLanguageModel(parent_codes, **config)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)
+        inputs = torch.tensor([[1, parent_codes[0], parent_codes[1]]], dtype=torch.long)
+        targets = torch.tensor([[parent_codes[0], parent_codes[1], 2]], dtype=torch.long)
+        model(inputs, targets)["loss"].backward()
+        optimizer.step()
+        best_model = copy.deepcopy(model)
+        checkpoint = {
+            "schema": "adgi-native-code-lm-checkpoint-v1",
+            "epoch": 1,
+            "best_validation_nll": 1.0,
+            "stale_epochs": 0,
+            "model_config": config,
+            "training_config": {"epochs": 4, "learning_rate": 1e-3},
+            "scheduler_state": {"last_epoch": 1},
+            "codebook_metadata": parent.codec.to_metadata(),
+            "codebook_sha256": parent.digest,
+            "codebook_release_binding": checkpoint_release_binding(parent.codec, parent.to_manifest()),
+            "corpus_sha256": "a" * 64,
+            "model_state": copy.deepcopy(model.state_dict()),
+            "optimizer_state": copy.deepcopy(optimizer.state_dict()),
+            "history": [{"epoch": 1, "validation_nll_per_code": 1.0}],
+            "best_checkpoint": {
+                "schema": "adgi-native-code-lm-best-v1",
+                "model_config": config,
+                "codebook_metadata": parent.codec.to_metadata(),
+                "codebook_sha256": parent.digest,
+                "codebook_release_binding": checkpoint_release_binding(parent.codec, parent.to_manifest()),
+                "corpus_sha256": "a" * 64,
+                "model_state": copy.deepcopy(best_model.state_dict()),
+                "best_epoch": 1,
+                "best_validation": {"nll_per_code": 1.0},
+            },
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source.pt"
+            torch.save(checkpoint, source)
+            original_digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            destination = Path(temporary) / "published"
+            dry = migrate_native_checkpoint_file(
+                source, parent, child, model, optimizer, destination, dry_run=True,
+                generation_id="dry-generation",
+            )
+            self.assertEqual(dry["status"], "dry_run_validated")
+            self.assertFalse(dry["files_written"])
+            self.assertFalse(destination.exists())
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_digest)
+
+            published = migrate_native_checkpoint_file(
+                source, parent, child, model, optimizer, destination,
+                generation_id="migrated-generation",
+            )
+            self.assertEqual(published["status"], "published")
+            migrated = verify_checkpoint_bundle(destination)["checkpoint"]
+            self.assertEqual(migrated["codebook_sha256"], child.digest)
+            self.assertEqual(migrated["best_checkpoint"]["codebook_sha256"], child.digest)
+            self.assertEqual(migrated["best_checkpoint"]["best_epoch"], 1)
+            self.assertEqual(migrated["training_config"], checkpoint["training_config"])
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_digest)
+            self.assertEqual(
+                migrated["model_state"]["objective.active_dictionary_mask"].tolist(),
+                [True, True, False],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
