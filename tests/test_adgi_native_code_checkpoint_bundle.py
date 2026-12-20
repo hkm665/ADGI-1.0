@@ -334,6 +334,29 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "model-state digest"):
                 verify_checkpoint_bundle(temporary)
 
+    def test_bundle_verifier_rejects_optimizer_state_for_unknown_parameter(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.publish(temporary, generation_id="generation-unknown-optimizer-state")
+            directory = Path(temporary) / "generations" / "generation-unknown-optimizer-state"
+            checkpoint_path = directory / "checkpoint.pt"
+            payload = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+            payload["optimizer_state"]["state"][999999] = {
+                "step": torch.tensor(1),
+                "exp_avg": torch.zeros(1),
+                "exp_avg_sq": torch.zeros(1),
+            }
+            torch.save(payload, checkpoint_path)
+            bundle_path = directory / "bundle-manifest.json"
+            bundle = json.loads(bundle_path.read_text())
+            data = checkpoint_path.read_bytes()
+            bundle["files"]["checkpoint.pt"] = {
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size_bytes": len(data),
+            }
+            bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\\n")
+            with self.assertRaisesRegex(ValueError, "unknown parameter ID"):
+                verify_checkpoint_bundle(temporary)
+
     def test_optimizer_state_digest_rejects_rehashed_checkpoint_tampering(self):
         from unittest.mock import patch
         from adgi.native_code_checkpoint_bundle import _checkpoint_optimizer_digest
