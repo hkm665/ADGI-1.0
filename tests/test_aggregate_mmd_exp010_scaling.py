@@ -129,6 +129,26 @@ class TestScalingAggregator(unittest.TestCase):
             self.assertEqual(result["unique_key_count"], 240)
             self.assertEqual(result["group_count"], 24)
             self.assertTrue(all(v["replicates"] == 10 for v in result["results"].values()))
+            contrasts = result["paired_scaling_contrasts"]
+            self.assertEqual(len(contrasts), 6)
+            for cell in contrasts.values():
+                self.assertEqual(cell["baseline_cap_index"], 0)
+                self.assertEqual(len(cell["contrasts"]), 3)
+                for contrast in cell["contrasts"]:
+                    self.assertEqual(contrast["paired_replicates"], 10)
+                    self.assertEqual(
+                        contrast["target_coverage_difference_vs_512"]["improved_replicates"]
+                        + contrast["target_coverage_difference_vs_512"]["worsened_replicates"]
+                        + contrast["target_coverage_difference_vs_512"]["unchanged_replicates"],
+                        10,
+                    )
+                    for metric in (
+                        "target_width_reduction_vs_512",
+                        "target_coverage_difference_vs_512",
+                        "empirical_mmd_reduction_vs_512",
+                        "mmd_upper_reduction_vs_512",
+                    ):
+                        self.assertEqual(len(contrast[metric]["normal_95_ci"]), 2)
 
     def test_complete_ten_batch_fixture_aggregates(self):
         with tempfile.TemporaryDirectory() as tmp:
