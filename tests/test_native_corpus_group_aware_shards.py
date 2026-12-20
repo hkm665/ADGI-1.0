@@ -172,7 +172,8 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
             )
             split = manifest["split"]
             self.assertEqual(manifest["schema"], "adgi-native-corpus-shards-v5")
-            self.assertEqual(split["algorithm"], "smallest-seed-largest-first-multidimensional-residual-v3")
+            self.assertEqual(split["algorithm"], "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement")
+            self.assertGreaterEqual(split["residual_allocation"]["refinement_passes"], 1)
             self.assertEqual(split["residual_allocation"]["byte_balance_weight"], 0.65)
             self.assertEqual(split["residual_allocation"]["component_count"], 300)
             generation = output / "generations" / manifest["generation_id"]
