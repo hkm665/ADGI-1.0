@@ -659,3 +659,12 @@ The loader rejects mismatched codebook versions/digests and mismatched model
 dictionary identity buffers before any vectors are exported. The CLI smoke
 test uses a small randomly initialized checkpoint only to validate plumbing;
 it is not a trained semantic representation result.
+
+
+For documents longer than the model's positional limit, the exporter now
+selects a bounded window in ADGI code-unit space around the annotated
+occurrence, converts the window back to its exact source substring, and
+revalidates that the target expression retains the same single-code
+segmentation. The output records original source offsets and context-window
+offsets. If slicing changes the target's segmentation, export fails closed
+instead of attaching a vector to the wrong code.
