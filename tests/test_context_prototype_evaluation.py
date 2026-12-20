@@ -150,7 +150,7 @@ class ContextPrototypeEvaluationTests(unittest.TestCase):
                 "".join(json.dumps(row) + "\n" for row in rows),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "maps to multiple expressions"):
+            with self.assertRaisesRegex(ValueError, "maps to multiple language/expression pairs"):
                 load_jsonl(path)
 
 
