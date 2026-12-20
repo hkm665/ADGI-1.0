@@ -704,7 +704,7 @@ def train(
         "data": {"file": test_data_path.name, "sha256": hashlib.sha256(test_data_path.read_bytes()).hexdigest(), "records": len(splits["test"]), "bytes": test_data_path.stat().st_size},
         "codebook": {"file": codebook_path.name, "sha256": hashlib.sha256(codebook_path.read_bytes()).hexdigest()},
         "source_corpus_sha256": corpus_digest,
-        "test_split_sha256": hashlib.sha256(test_data_text.encode("utf-8")).hexdigest(),
+        "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": row["document_id"], "text": row["text"]} for row in splits["test"]], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
         "max_sequence_length": max_sequence_length,
         "batch_size": batch_size,
     }
