@@ -1,7 +1,7 @@
 """Deterministic residual-aware allocation of indivisible corpus components.
 
 Experimental planner only; it is not the v5 shard-preparation default.
-It balances document counts while preserving every connected component intact.
+It can balance document counts and, when supplied, byte totals.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from itertools import permutations
 import math
 
 SPLITS = ("train", "validation", "test")
-ALGORITHM = "smallest-seed-largest-first-normalized-residual-v2"
+ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v3"
 
 
 def assign_components_residual_aware(
@@ -18,98 +18,142 @@ def assign_components_residual_aware(
     *,
     train_fraction: float = 0.8,
     validation_fraction: float = 0.1,
+    byte_balance_weight: float = 0.0,
 ) -> dict:
-    """Assign components by projected normalized squared count residual.
+    """Assign indivisible components by a weighted normalized-residual objective.
 
-    Components are sorted largest-first with a stable UTF-8 ID tie-break.
-    The three smallest components seed the partitions using the best of all
-    six assignments under the same objective, avoiding giant-component seeds
-    in small partitions.
-    Every remaining component is assigned to minimize the projected sum of
-    squared relative deviations from target document counts.
+    Document residual weight is 1 - byte_balance_weight and byte residual
+    weight is byte_balance_weight. Byte optimization is active only when
+    every component provides a positive integer byte_count. The default
+    weight preserves the earlier document-only behavior.
 
-    This deterministic greedy planner balances document counts only.
+    This deterministic largest-first greedy heuristic is not globally optimal.
     """
     if not (math.isfinite(train_fraction) and math.isfinite(validation_fraction)
             and 0 < train_fraction < 1 and 0 < validation_fraction < 1
             and train_fraction + validation_fraction < 1):
         raise ValueError("split fractions must be finite, positive, and sum to less than one")
+    if (isinstance(byte_balance_weight, bool)
+            or not isinstance(byte_balance_weight, (int, float))
+            or not math.isfinite(byte_balance_weight)
+            or not 0 <= byte_balance_weight <= 1):
+        raise ValueError("byte_balance_weight must be finite and between zero and one")
+
     test_fraction = 1.0 - train_fraction - validation_fraction
     fractions = {"train": train_fraction, "validation": validation_fraction, "test": test_fraction}
-    total = 0
     normalized = []
     seen = set()
+    total_docs = 0
+    total_bytes = 0
+    byte_presence = set()
     for item in components:
         if not isinstance(item, Mapping):
             raise TypeError("each component must be a mapping")
         component_id = item.get("component_id")
         count = item.get("document_count")
+        byte_count = item.get("byte_count")
         if not isinstance(component_id, str) or not component_id:
             raise ValueError("component_id must be non-empty text")
         if component_id in seen:
             raise ValueError(f"duplicate component_id: {component_id}")
         if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
             raise ValueError("document_count must be a positive integer")
+        if byte_count is not None:
+            if isinstance(byte_count, bool) or not isinstance(byte_count, int) or byte_count <= 0:
+                raise ValueError("byte_count must be a positive integer when supplied")
+            byte_presence.add(True)
+        else:
+            byte_presence.add(False)
         seen.add(component_id)
-        total += count
-        normalized.append((component_id, count))
+        total_docs += count
+        if byte_count is not None:
+            total_bytes += byte_count
+        normalized.append((component_id, count, byte_count))
+
     if not normalized:
         raise ValueError("at least one component is required")
     if len(normalized) < 3:
         raise ValueError("at least three indivisible components are required to populate all splits")
+    if len(byte_presence) > 1:
+        raise ValueError("byte_count must be supplied for every component or none")
+    has_bytes = byte_presence == {True}
+    if byte_balance_weight > 0 and not has_bytes:
+        raise ValueError("positive byte_balance_weight requires byte_count on every component")
 
-    targets = {name: total * fraction for name, fraction in fractions.items()}
-    actual = {name: 0 for name in SPLITS}
+    target_docs = {name: total_docs * fraction for name, fraction in fractions.items()}
+    actual_docs = {name: 0 for name in SPLITS}
+    target_bytes = ({name: total_bytes * fraction for name, fraction in fractions.items()}
+                    if has_bytes else None)
+    actual_bytes = ({name: 0 for name in SPLITS} if has_bytes else None)
     assignments = {}
     ordered = sorted(normalized, key=lambda row: (-row[1], row[0].encode("utf-8")))
     seed_components = sorted(normalized, key=lambda row: (row[1], row[0].encode("utf-8")))[:3]
 
+    def projected_loss(counts: dict, byte_counts: dict | None) -> float:
+        doc_loss = sum(((counts[name] - target_docs[name]) / target_docs[name]) ** 2 for name in SPLITS)
+        if not has_bytes:
+            return doc_loss
+        byte_loss = sum(((byte_counts[name] - target_bytes[name]) / target_bytes[name]) ** 2 for name in SPLITS)
+        return (1.0 - byte_balance_weight) * doc_loss + byte_balance_weight * byte_loss
+
     def seed_loss(split_order: tuple[str, ...]) -> tuple[float, tuple[str, ...]]:
-        seeded_counts = {name: 0 for name in SPLITS}
-        for (_, count), split in zip(seed_components, split_order):
-            seeded_counts[split] += count
-        loss = sum(
-            ((seeded_counts[name] - targets[name]) / targets[name]) ** 2
-            for name in SPLITS
-        )
-        return loss, split_order
+        seeded_docs = {name: 0 for name in SPLITS}
+        seeded_bytes = ({name: 0 for name in SPLITS} if has_bytes else None)
+        for (_, count, byte_count), split in zip(seed_components, split_order):
+            seeded_docs[split] += count
+            if has_bytes:
+                seeded_bytes[split] += byte_count
+        return projected_loss(seeded_docs, seeded_bytes), split_order
 
-    # Evaluate all six seed permutations so a giant among the only three
-    # available components is assigned to the partition with the largest need.
     seed_assignment = min(permutations(SPLITS), key=seed_loss)
-    for (component_id, count), split in zip(seed_components, seed_assignment):
+    for (component_id, count, byte_count), split in zip(seed_components, seed_assignment):
         assignments[component_id] = split
-        actual[split] += count
-    seeded_ids = {component_id for component_id, _ in seed_components}
+        actual_docs[split] += count
+        if has_bytes:
+            actual_bytes[split] += byte_count
+    seeded_ids = {component_id for component_id, _, _ in seed_components}
 
-    def projected_loss(candidate: str, count: int) -> tuple[float, float, str]:
-        loss = 0.0
-        for name in SPLITS:
-            projected = actual[name] + (count if name == candidate else 0)
-            relative_error = (projected - targets[name]) / targets[name]
-            loss += relative_error * relative_error
-        deficit = targets[candidate] - actual[candidate]
-        return loss, -deficit, candidate
-
-    for component_id, count in ordered:
+    for component_id, count, byte_count in ordered:
         if component_id in seeded_ids:
             continue
-        chosen = min(SPLITS, key=lambda candidate: projected_loss(candidate, count))
+        candidates = []
+        for candidate in SPLITS:
+            projected_docs = dict(actual_docs)
+            projected_docs[candidate] += count
+            projected_bytes = dict(actual_bytes) if has_bytes else None
+            if has_bytes:
+                projected_bytes[candidate] += byte_count
+            deficit = target_docs[candidate] - actual_docs[candidate]
+            candidates.append((projected_loss(projected_docs, projected_bytes), -deficit, candidate))
+        chosen = min(candidates)[2]
         assignments[component_id] = chosen
-        actual[chosen] += count
+        actual_docs[chosen] += count
+        if has_bytes:
+            actual_bytes[chosen] += byte_count
 
-    residuals = {name: targets[name] - actual[name] for name in SPLITS}
-    return {
+    residual_docs = {name: target_docs[name] - actual_docs[name] for name in SPLITS}
+    result = {
         "algorithm": ALGORITHM,
-        "unit": "documents",
-        "total_documents": total,
+        "unit": "documents_and_bytes" if has_bytes else "documents",
+        "byte_balance_weight": byte_balance_weight if has_bytes else 0.0,
+        "total_documents": total_docs,
         "component_count": len(normalized),
         "largest_component_documents": ordered[0][1],
-        "target_documents": targets,
-        "actual_documents": actual,
-        "residual_documents": residuals,
-        "absolute_residual_documents": {name: abs(value) for name, value in residuals.items()},
-        "max_absolute_residual_fraction": max(abs(residuals[name]) / total for name in SPLITS),
-        "all_splits_populated": all(actual[name] > 0 for name in SPLITS),
+        "target_documents": target_docs,
+        "actual_documents": actual_docs,
+        "residual_documents": residual_docs,
+        "absolute_residual_documents": {name: abs(value) for name, value in residual_docs.items()},
+        "max_absolute_residual_fraction": max(abs(residual_docs[name]) / total_docs for name in SPLITS),
+        "all_splits_populated": all(actual_docs[name] > 0 for name in SPLITS),
         "component_assignments": assignments,
     }
+    if has_bytes:
+        residual_bytes = {name: target_bytes[name] - actual_bytes[name] for name in SPLITS}
+        result.update({
+            "total_bytes": total_bytes,
+            "target_bytes": target_bytes,
+            "actual_bytes": actual_bytes,
+            "residual_bytes": residual_bytes,
+            "max_absolute_byte_residual_fraction": max(abs(residual_bytes[name]) / total_bytes for name in SPLITS),
+        })
+    return result
