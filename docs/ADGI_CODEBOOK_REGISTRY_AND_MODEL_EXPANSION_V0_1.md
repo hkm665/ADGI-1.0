@@ -286,3 +286,34 @@ not silently changed to cosine similarity: normalization would remove vector
 magnitude information and could change prototype selection semantics. A
 separate controlled experiment should compare dot-product and cosine scoring
 before any change to the model's default.
+
+
+## Controlled prototype-count and similarity benchmark
+
+Added `experiments/adgi_model_output/benchmark_context_prototypes.py`.
+It compares K=1/2/4 representative slots and scaled dot-product versus
+cosine retrieval on a deterministic three-sense synthetic geometry dataset.
+Training occurrences and held-out queries are generated from the same
+orthogonal sense directions, with deliberately different vector magnitudes.
+The bank sees only unlabeled occurrence vectors; synthetic sense labels are
+used only by the evaluator to score retrieval. The benchmark reports mean and
+standard deviation over seeds, stored prototype-vector bytes (FP32), and
+similarity multiply-accumulates per query.
+
+Interpretation boundaries:
+- This isolates prototype coverage and similarity-scale behavior; it is not
+  natural-language disambiguation accuracy and cannot establish semantic
+  understanding.
+- Synthetic labels are assigned to selected representatives by their nearest
+  training-sense centroid using cosine similarity. This evaluator-only mapping
+  is not part of the production model.
+- Reported storage counts prototype vectors only. It excludes codebook IDs,
+  masks, allocator overhead, checkpoints, and optimizer state.
+- Reported arithmetic counts K x d_model similarity products only. It excludes
+  prototype selection, tensor movement, normalization, attention weighting,
+  Transformer layers, and end-to-end latency.
+- Dot product retains magnitude information; cosine removes it. Neither is
+  declared universally superior. The benchmark intentionally makes magnitude
+  vary across senses to expose this trade-off.
+- The script is added but has not yet been executed in the repository runtime.
+  Its output must be inspected before drawing even synthetic conclusions.
