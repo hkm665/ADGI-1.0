@@ -69,6 +69,7 @@ def audit_source_provenance_leakage(shard_dir, provenance_jsonl, *, generation_i
                 actual_count = db.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
                 if actual_count != expected_count:
                     raise ValueError("shard document count does not match manifest")
+                db.execute("CREATE TABLE provenance_rows (document_id TEXT PRIMARY KEY)")
                 db.execute("CREATE TABLE provenance (field TEXT NOT NULL, identity TEXT NOT NULL, document_id TEXT NOT NULL, split TEXT NOT NULL, PRIMARY KEY(field, identity, document_id))")
                 seen = 0
                 with provenance.open("r", encoding="utf-8") as handle:
@@ -85,6 +86,10 @@ def audit_source_provenance_leakage(shard_dir, provenance_jsonl, *, generation_i
                         match = db.execute("SELECT split FROM documents WHERE document_id=?", (document_id,)).fetchone()
                         if match is None:
                             raise ValueError(f"unknown provenance document_id: {document_id}")
+                        try:
+                            db.execute("INSERT INTO provenance_rows VALUES (?)", (document_id,))
+                        except sqlite3.IntegrityError as exc:
+                            raise ValueError(f"duplicate provenance document_id: {document_id}") from exc
                         identities = 0
                         for field in IDENTITY_FIELDS:
                             value = row.get(field)
@@ -99,6 +104,8 @@ def audit_source_provenance_leakage(shard_dir, provenance_jsonl, *, generation_i
                         seen += 1
                 if seen != actual_count:
                     raise ValueError("provenance sidecar must contain exactly one row per shard document")
+                if _sha256(provenance) != provenance_sha:
+                    raise RuntimeError("provenance sidecar changed during audit")
                 groups = db.execute("""
                     SELECT field, identity, COUNT(DISTINCT document_id), COUNT(DISTINCT split)
                     FROM provenance GROUP BY field, identity
