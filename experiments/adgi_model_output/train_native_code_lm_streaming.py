@@ -66,8 +66,8 @@ def _resolve_shard_dir(shard_dir):
     if not generation_id or Path(generation_id).name != generation_id or not generation_id.startswith("generation-"):
         raise ValueError("invalid corpus CURRENT generation pointer")
     generation = root / "generations" / generation_id
-    if not generation.is_dir():
-        raise FileNotFoundError(f"CURRENT points to missing corpus generation: {generation_id}")
+    if generation.is_symlink() or not generation.is_dir():
+        raise FileNotFoundError(f"CURRENT points to missing or unsafe corpus generation: {generation_id}")
     return generation
 
 
@@ -142,7 +142,7 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
     if not (output / "best.pt").is_file(): raise RuntimeError("no best checkpoint was produced; check resume epoch/patience settings")
     best_model, best_info = load_native_code_checkpoint(output / "best.pt", codec, device=device)
     test = _evaluate(best_model, shard_root / "test.jsonl", codec, max_length=max_sequence_length, batch_size=batch_size, shuffle_buffer=0, seed=seed, device=device)
-    report = {"schema":"adgi-native-code-lm-stream-report-v1","device":str(device),"shard_manifest_sha256":hashlib.sha256((shard_root/"manifest.json").read_bytes()).hexdigest(),"shard_sha256":shard_hashes,"model_config":config,"training_config":training_config,"codebook_sha256":codec.codebook_sha256,"best_checkpoint":best_info,"test":test,"history":history,"memory_contract":{"corpus_materialized":False,"encoded_corpus_materialized":False,"batch_size":batch_size,"shuffle_buffer_size":shuffle_buffer_size},"limitations":["Prepared-shard JSONL text is decoded through a fixed-size reader into a UTF-32LE temporary spool; the original corpus preparation stage still materializes one source JSONL record at a time. Auxiliary DP memory is bounded by the longest codebook surface, while per-code decisions are spooled to temporary disk.","Shards are hashed before training starts; concurrent mutation during a run is not locked out.","Resume is exact at completed epoch boundaries, not mid-epoch.","The split preparer detects normalized exact duplicates, not near-duplicates or source-provenance leakage.","Next-code NLL/perplexity alone does not establish language understanding or net compression benefit."]}
+    report = {"schema":"adgi-native-code-lm-stream-report-v1","device":str(device),"shard_manifest_sha256":hashlib.sha256((shard_root/"manifest.json").read_bytes()).hexdigest(),"shard_sha256":shard_hashes,"model_config":config,"training_config":training_config,"codebook_sha256":codec.codebook_sha256,"best_checkpoint":best_info,"test":test,"history":history,"memory_contract":{"corpus_materialized":False,"encoded_corpus_materialized":False,"batch_size":batch_size,"shuffle_buffer_size":shuffle_buffer_size},"limitations":["Prepared-shard JSONL text and original source records are spooled through fixed-size readers; parser memory is bounded by its buffers plus JSON key and normalization-segment limits. Auxiliary DP memory is bounded by the longest codebook surface, while per-code decisions and normalized identities are spooled to temporary disk.","Shards are hashed before training starts; concurrent mutation during a run is not locked out.","Resume is exact at completed epoch boundaries, not mid-epoch.","The split preparer detects normalized exact duplicates, not near-duplicates or source-provenance leakage.","Next-code NLL/perplexity alone does not establish language understanding or net compression benefit."]}
     (output / "stream_training_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     return report
 
