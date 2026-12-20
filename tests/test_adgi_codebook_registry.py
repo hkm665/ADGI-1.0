@@ -7,11 +7,12 @@ from adgi.codebook_registry import (
     initialize_new_dictionary_rows_from_composition, initialize_new_dictionary_rows_from_contexts,
     extract_expression_context_vectors,
     migrate_adam_optimizer_state, checkpoint_release_binding,
-    verify_checkpoint_release_binding,
+    verify_checkpoint_release_binding, migrate_native_code_language_model,
 )
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit,
 )
+from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 from adgi.natural_language_model_interface import (
     FixedWidthCodeEmbedding, FixedWidthCodeOutputHead,
 )
@@ -86,6 +87,80 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         manifest["entry_count"] = True
         with self.assertRaisesRegex(ValueError, "entry_count"):
             checkpoint_release_binding(self.base, manifest)
+
+    def test_native_transformer_migration_preserves_parent_behavior_and_gates_new_codes(self):
+        parent_codes = [DICTIONARY_CODE_BASE + 901, DICTIONARY_CODE_BASE + 902]
+        parent_codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("人工", parent_codes[0], "word", "zh"),
+            InformationUnit("智能", parent_codes[1], "word", "zh"),
+        ], version="v1")
+        parent = create_root_release("native-parent-v1", parent_codec)
+        child = extend_release(
+            parent, release_id="native-child-v2", version="v2",
+            additions=[InformationUnit("人工智能", DICTIONARY_CODE_BASE + 903, "phrase", "zh")],
+        )
+        torch.manual_seed(601)
+        config = dict(d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                      dropout=0.0, max_sequence_length=16, causal=True)
+        old_model = ADGINativeCodeLanguageModel(parent_codes, **config).eval()
+        inputs = torch.tensor([[1, parent_codes[0], parent_codes[1]]], dtype=torch.long)
+        targets = torch.tensor([[parent_codes[0], parent_codes[1], 2]], dtype=torch.long)
+        with torch.no_grad():
+            old_result = old_model(inputs, targets)
+
+        expanded, report = migrate_native_code_language_model(parent, child, old_model)
+        expanded.eval()
+        with torch.no_grad():
+            new_result = expanded(inputs, targets)
+        self.assertTrue(torch.equal(old_result["hidden_states"], new_result["hidden_states"]))
+        self.assertTrue(torch.equal(old_result["loss"], new_result["loss"]))
+        self.assertEqual(report["added_dictionary_codes"], [DICTIONARY_CODE_BASE + 903])
+        self.assertFalse(report["optimizer_state_migrated"])
+        self.assertEqual(
+            expanded.objective.active_dictionary_mask.tolist(), [True, True, False]
+        )
+
+        composition = parent.codec.encode("人工智能", add_bos=False, add_eos=False)
+        expected = old_model.encoder.code_embedding(
+            torch.tensor(composition, dtype=torch.long)
+        ).mean(dim=0)
+        new_row = expanded.encoder.code_embedding.dictionary_codes.tolist().index(
+            DICTIONARY_CODE_BASE + 903
+        )
+        self.assertTrue(torch.allclose(
+            expanded.encoder.code_embedding.dictionary_embedding.weight[new_row],
+            expected,
+        ))
+        new_targets = targets.clone()
+        new_targets[0, 0] = DICTIONARY_CODE_BASE + 903
+        with self.assertRaisesRegex(ValueError, "not yet active"):
+            expanded(inputs, new_targets)
+        expanded.objective.set_active_dictionary_codes(child.codec.entries[i].code for i in range(len(child.codec.entries)))
+        with torch.no_grad():
+            activated = expanded(inputs, new_targets)
+        self.assertTrue(torch.isfinite(activated["loss"]))
+
+    def test_native_transformer_migration_rejects_unrelated_or_mismatched_parent(self):
+        codes = [DICTIONARY_CODE_BASE + 911]
+        codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("词", codes[0], "word", "zh"),
+        ], version="v1")
+        parent = create_root_release("native-parent-a", codec)
+        child = extend_release(
+            parent, release_id="native-child-a", version="v2",
+            additions=[InformationUnit("新词", DICTIONARY_CODE_BASE + 912, "word", "zh")],
+        )
+        other_parent = create_root_release("native-parent-b", codec)
+        model = ADGINativeCodeLanguageModel(codes, d_model=8, n_heads=2, n_layers=1,
+                                            ff_dim=16, dropout=0.0, max_sequence_length=16)
+        with self.assertRaisesRegex(ValueError, "release chain"):
+            migrate_native_code_language_model(other_parent, child, model)
+        wrong_model = ADGINativeCodeLanguageModel(
+            [DICTIONARY_CODE_BASE + 913], d_model=8, n_heads=2, n_layers=1,
+            ff_dim=16, dropout=0.0, max_sequence_length=16,
+        )
+        with self.assertRaisesRegex(ValueError, "embedding dictionary"):
+            migrate_native_code_language_model(parent, child, wrong_model)
 
     def test_model_row_migration_preserves_old_parameters_exactly(self):
         torch.manual_seed(23)
