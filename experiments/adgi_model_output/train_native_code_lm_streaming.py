@@ -136,6 +136,8 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
         if not isinstance(ids, list):
             raise ValueError("checkpoint optimizer parameter-group params must be a list")
         saved_parameter_ids.extend(ids)
+    if any(isinstance(parameter_id, bool) or not isinstance(parameter_id, int) for parameter_id in saved_parameter_ids):
+        raise ValueError("checkpoint optimizer parameter IDs must be integers")
     if len(saved_parameter_ids) != len(set(saved_parameter_ids)):
         raise ValueError("checkpoint optimizer parameter IDs must be unique")
     if any(parameter_id not in saved_parameter_ids for parameter_id in saved_states):
