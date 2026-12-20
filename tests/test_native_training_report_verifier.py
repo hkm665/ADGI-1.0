@@ -150,7 +150,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report_path, report, _, _ = self._write_case(Path(temp))
             report["test_evaluation_evidence"]["max_sequence_length"] = 32
             report_path.write_text(json.dumps(report), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "test evaluation configuration does not match"):
+            with self.assertRaisesRegex(ValueError, "max_sequence_length does not match model_config"):
                 verify_training_report(report_path)
 
     def test_rejects_tampered_evaluation_order_or_shuffle_config(self):
