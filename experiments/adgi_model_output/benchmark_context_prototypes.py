@@ -49,6 +49,8 @@ def _score(query: torch.Tensor, prototypes: torch.Tensor, metric: str):
 def run_benchmark(seeds: Iterable[int] = range(10), d_model: int = 12,
                   train_per_sense: int = 48, test_per_sense: int = 128,
                   prototype_counts: Iterable[int] = (1, 2, 4)):
+    seeds = list(seeds)
+    prototype_counts = list(prototype_counts)
     rows: List[Dict[str, object]] = []
     code = DICTIONARY_CODE_BASE + 10
 
@@ -80,7 +82,7 @@ def run_benchmark(seeds: Iterable[int] = range(10), d_model: int = 12,
                     "K_stored": int(prototypes.shape[0]),
                     "metric": metric,
                     "accuracy": accuracy,
-                    "prototype_storage_bytes_fp32": int(prototypes.numel() * 4),
+                    "prototype_vector_storage_bytes_fp32": int(prototypes.numel() * 4),
                     "similarity_multiply_accumulates_per_query": int(prototypes.numel()),
                 })
 
@@ -95,7 +97,7 @@ def run_benchmark(seeds: Iterable[int] = range(10), d_model: int = 12,
         summary.append({"setting": key, "mean_accuracy": mean,
                         "std_accuracy": math.sqrt(variance), "runs": len(values)})
     return {"benchmark": "synthetic_polysemy_geometry_only",
-            "d_model": d_model, "seeds": len(list(seeds)) if not isinstance(seeds, range) else len(seeds),
+            "d_model": d_model, "seeds": len(seeds),
             "summary": summary, "runs": rows}
 
 
