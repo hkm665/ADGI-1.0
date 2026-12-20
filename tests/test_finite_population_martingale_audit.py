@@ -172,5 +172,46 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             )
 
 
+    def test_partial_without_replacement_orders_match_martingale_and_drift_grams(self):
+        population = np.asarray(
+            [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [0.6, 0.8]]
+        )
+        gram = population @ population.T
+        parent_mean = population.mean(axis=0)
+        # Exercise every ordered 3-of-5 subsample, not only full permutations.
+        for order in itertools.permutations(range(len(population)), 3):
+            selected = population[np.asarray(order)]
+            result = finite_population_martingale_confidence_ball(
+                gram, np.asarray(order), 0.05, bound=1.0
+            )
+            remaining = list(range(len(population)))
+            y_rows = []
+            drift_rows = []
+            for index in order:
+                remaining_mean = population[remaining].mean(axis=0)
+                y_rows.append(population[index] - remaining_mean)
+                drift_rows.append(remaining_mean - parent_mean)
+                remaining.remove(index)
+            y_rows = np.asarray(y_rows)
+            drift_rows = np.asarray(drift_rows)
+            self.assertTrue(np.allclose(result["y_gram"], y_rows @ y_rows.T))
+            self.assertTrue(
+                np.allclose(
+                    result["per_draw_drift_norms"],
+                    np.linalg.norm(drift_rows, axis=1),
+                    atol=1e-12,
+                )
+            )
+            weights = result["weights"]
+            weighted_x_minus_parent = weights @ selected - parent_mean
+            reconstructed = weights @ y_rows + weights @ drift_rows
+            self.assertTrue(np.allclose(weighted_x_minus_parent, reconstructed))
+            self.assertAlmostEqual(float(weights.sum()), 1.0)
+            self.assertLessEqual(
+                result["exact_weighted_drift_diagnostic"],
+                result["drift_envelope"] + 1e-12,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
