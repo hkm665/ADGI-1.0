@@ -64,6 +64,7 @@ def migrate_native_checkpoint_file(
     expected_current: str | None = None,
     generation_id: str | None = None,
     dry_run: bool = False,
+    source_best_checkpoint_path: str | Path | None = None,
 ) -> dict:
     """Migrate a checkpoint file and optionally publish it as an immutable bundle.
 
@@ -129,16 +130,22 @@ def migrate_native_checkpoint_file(
     ).hexdigest()
 
     source_best = checkpoint.get("best_checkpoint")
-    if not isinstance(source_best, Mapping):
+    best_source_kind = "embedded"
+    if source_best is None and source_best_checkpoint_path is not None:
+        source_best = torch.load(
+            Path(source_best_checkpoint_path), map_location="cpu", weights_only=False,
+        )
+        best_source_kind = "external-file"
+    elif source_best is None:
         raise ValueError(
-            "source checkpoint has no embedded best_checkpoint; legacy external best.pt migration is not supported by this API"
+            "source checkpoint has no embedded best_checkpoint; provide source_best_checkpoint_path for legacy best.pt"
         )
     required_best = (
         "schema", "model_config", "codebook_metadata", "codebook_sha256",
         "corpus_sha256", "model_state", "best_epoch", "best_validation",
     )
-    if any(key not in source_best for key in required_best):
-        raise ValueError("source embedded best_checkpoint is incomplete")
+    if not isinstance(source_best, Mapping) or any(key not in source_best for key in required_best):
+        raise ValueError("source best checkpoint is incomplete")
     if (
         source_best.get("schema") != "adgi-native-code-lm-best-v1"
         or source_best.get("model_config") != checkpoint.get("model_config")
@@ -147,10 +154,38 @@ def migrate_native_checkpoint_file(
         or source_best.get("codebook_release_binding") != checkpoint.get("codebook_release_binding")
         or source_best.get("corpus_sha256") != checkpoint.get("corpus_sha256")
     ):
-        raise ValueError("source embedded best_checkpoint identity does not match last checkpoint")
+        raise ValueError("source best checkpoint identity does not match last checkpoint")
+    history = checkpoint.get("history")
+    if not isinstance(history, list) or not history:
+        raise ValueError("source checkpoint history is missing; cannot authenticate best checkpoint")
+    try:
+        expected_best_epoch = min(
+            range(1, len(history) + 1),
+            key=lambda index: history[index - 1]["validation_nll_per_code"],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("source checkpoint history cannot authenticate best checkpoint") from exc
     best_epoch = source_best.get("best_epoch")
-    if isinstance(best_epoch, bool) or not isinstance(best_epoch, int) or best_epoch < 1:
-        raise ValueError("source embedded best_checkpoint epoch is invalid")
+    if isinstance(best_epoch, bool) or not isinstance(best_epoch, int) or best_epoch != expected_best_epoch:
+        raise ValueError("source best checkpoint epoch does not match training history")
+    best_validation = source_best.get("best_validation")
+    best_nll = best_validation.get("nll_per_code") if isinstance(best_validation, Mapping) else None
+    if (
+        isinstance(best_nll, bool) or not isinstance(best_nll, (int, float))
+        or not __import__("math").isfinite(best_nll)
+        or not __import__("math").isclose(
+            float(best_nll), float(checkpoint.get("best_validation_nll")),
+            rel_tol=1e-7, abs_tol=1e-9,
+        )
+    ):
+        raise ValueError("source best checkpoint validation metric does not match last checkpoint")
+    if not isinstance(source_best.get("model_state"), Mapping):
+        raise ValueError("source best checkpoint model_state is malformed")
+    try:
+        best_probe = copy.deepcopy(old_model)
+        best_probe.load_state_dict(source_best["model_state"], strict=True)
+    except (RuntimeError, TypeError, ValueError) as exc:
+        raise ValueError("source best checkpoint model_state is incompatible") from exc
 
     destination = copy.deepcopy(dict(checkpoint))
     destination["model_state"] = copy.deepcopy(new_model.state_dict())
@@ -159,10 +194,8 @@ def migrate_native_checkpoint_file(
     destination["codebook_sha256"] = child.digest
     destination["codebook_release_binding"] = checkpoint_release_binding(child.codec, child.to_manifest())
 
-    best = destination.get("best_checkpoint")
+    best = copy.deepcopy(dict(source_best))
     if best is not None:
-        if not isinstance(best, Mapping) or not isinstance(best.get("model_state"), Mapping):
-            raise ValueError("embedded best_checkpoint is malformed; refusing partial migration")
         best_model = copy.deepcopy(old_model)
         best_model.load_state_dict(best["model_state"], strict=True)
         migrated_best_model, best_report = migrate_native_code_language_model(
@@ -174,6 +207,7 @@ def migrate_native_checkpoint_file(
         best["codebook_sha256"] = child.digest
         best["codebook_release_binding"] = destination["codebook_release_binding"]
         destination["best_checkpoint"] = best
+        migration["best_checkpoint_source_kind"] = best_source_kind
         migration["best_checkpoint_model_migration"] = best_report
         migration["best_checkpoint_model_state_sha256"] = _native_model_state_digest(migrated_best_model)
         migration["manifest_payload_sha256"] = hashlib.sha256(
