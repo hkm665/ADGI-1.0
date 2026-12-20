@@ -8,7 +8,6 @@ bounded chunk comparisons before documents are grouped.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -19,39 +18,10 @@ import tempfile
 import uuid
 import warnings
 
+from adgi.generation_lifecycle import exclusive_generation_lock
+
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
-
-
-@contextmanager
-def _exclusive_publish_lock(output_dir: Path):
-    """Serialize compatibility-mirror refresh and CURRENT publication across processes."""
-    lock_path = output_dir / ".publish.lock"
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-    windows_lock = os.name == "nt"
-    locked = False
-    try:
-        if windows_lock:
-            import msvcrt
-            if os.fstat(fd).st_size == 0:
-                os.write(fd, b"\\0")
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX)
-        locked = True
-        yield
-    finally:
-        if locked:
-            if windows_lock:
-                import msvcrt
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
 
 
 def _split_for_digest(digest_hex: str, train_fraction: float, validation_fraction: float) -> str:
@@ -261,7 +231,7 @@ def prepare_shards(
         # Serialize compatibility mirrors and the active pointer as one publisher
         # transaction. Legacy flat-file readers can still observe an interrupted
         # mirror refresh after a crash; canonical readers must resolve CURRENT.
-        with _exclusive_publish_lock(output):
+        with exclusive_generation_lock(output):
             # Commit the canonical generation first. If this atomic replace fails,
             # compatibility mirrors remain untouched and the generation is cleaned.
             os.replace(pointer_tmp, output / "CURRENT")
