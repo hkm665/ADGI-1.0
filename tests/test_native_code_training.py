@@ -545,6 +545,54 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                         "best_epoch": details["best_epoch"],
                         "best_validation": {"nll_per_code": 0.4},
                     }
+                codec = FixedWidthNaturalLanguageCodec([
+                    InformationUnit("alpha", DICTIONARY_CODE_BASE + 501, language="en", kind="word")
+                ])
+                evidence_rows = [{"document_id": "test-1", "text": "alpha"}]
+                evidence_data_path = root / "test_evaluation_data.jsonl"
+                evidence_data_path.write_text(
+                    "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in evidence_rows),
+                    encoding="utf-8",
+                )
+                evidence_codebook_path = root / "test_evaluation_codebook.json"
+                evidence_codebook_path.write_text(
+                    json.dumps(codec.to_metadata(), ensure_ascii=False), encoding="utf-8"
+                )
+                report["codebook_sha256"] = codec.codebook_sha256
+                if schema == "adgi-native-code-lm-stream-report-v1":
+                    report["shard_manifest_sha256"] = "manifest-digest"
+                    report["shard_sha256"] = {"test": "test-shard-digest"}
+                    source_identity = {
+                        "source_shard_manifest_sha256": "manifest-digest",
+                        "source_test_shard_sha256": "test-shard-digest",
+                    }
+                else:
+                    source_identity = {
+                        "source_corpus_sha256": "source-corpus-digest",
+                        "test_split_sha256": hashlib.sha256(
+                            json.dumps(
+                                evidence_rows, ensure_ascii=False, separators=(",", ":")
+                            ).encode("utf-8")
+                        ).hexdigest(),
+                    }
+                report["test_evaluation_evidence"] = {
+                    "schema": "adgi-native-code-test-evidence-v1",
+                    "status": "inputs-preserved-replay-pending",
+                    "split": "test",
+                    "data": {
+                        "file": evidence_data_path.name,
+                        "sha256": hashlib.sha256(evidence_data_path.read_bytes()).hexdigest(),
+                        "records": len(evidence_rows),
+                        "bytes": evidence_data_path.stat().st_size,
+                    },
+                    "codebook": {
+                        "file": evidence_codebook_path.name,
+                        "sha256": hashlib.sha256(evidence_codebook_path.read_bytes()).hexdigest(),
+                    },
+                    "max_sequence_length": 16,
+                    "batch_size": 2,
+                    **source_identity,
+                }
                 report_path = root / report_name
                 report_path.write_text(json.dumps(report), encoding="utf-8")
                 self.assertTrue(verify_training_report(report_path)["valid"])
