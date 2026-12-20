@@ -303,6 +303,14 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                 result_queue.close()
                 result_queue.join_thread()
 
+    def test_generation_gc_keeps_non_object_json_lease_conservatively(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for index, content in enumerate(("null", "[]", '"not-a-lease"', "17")):
+                lease = Path(temp) / f"malformed-{index}.json"
+                lease.write_text(content, encoding="utf-8")
+                self.assertTrue(_lease_is_live(lease, "generation-test"))
+                self.assertTrue(lease.exists())
+
     def test_generation_gc_keeps_unverifiable_lease_conservatively(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
