@@ -74,6 +74,8 @@ on:
       - "tests/test_native_streaming_training.py"
       - "tests/test_native_corpus_shard_preparation.py"
       - "tests/test_native_corpus_shard_verifier.py"
+      - "tests/test_native_corpus_group_aware_shards.py"
+      - "tests/test_native_corpus_scale_benchmark.py"
       - "tests/test_native_corpus_near_duplicate_audit.py"
       - "tests/test_streaming_jsonl.py"
       - "tests/test_streaming_normalization.py"
@@ -148,6 +150,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_native_corpus_scale_benchmark.py" -v
       - name: Run 10k-document synthetic v5 scale and independent replay benchmark
         run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 10000 --output-dir "$RUNNER_TEMP/adgi-v5-scale-10k"
+      - name: Run 50k-document synthetic v5 scale and independent replay benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 50000 --output-dir "$RUNNER_TEMP/adgi-v5-scale-50k"
       - name: Verify giant-component fail-closed behavior at scale
         run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 1000 --giant-component-fraction 1.0 --expect-fail-closed --output-dir "$RUNNER_TEMP/adgi-v5-giant-component"
       - name: Upload v5 scale benchmark reports
@@ -157,6 +161,7 @@ jobs:
           name: adgi-v5-corpus-scale-benchmark
           path: |
             ${{ runner.temp }}/adgi-v5-scale-10k/benchmark_report.json
+            ${{ runner.temp }}/adgi-v5-scale-50k/benchmark_report.json
             ${{ runner.temp }}/adgi-v5-giant-component/benchmark_report.json
           if-no-files-found: warn
       - name: Run disk-backed near-duplicate corpus audit tests
