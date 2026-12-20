@@ -101,6 +101,8 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
         if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None: torch.cuda.set_rng_state_all([x.cpu() for x in checkpoint["cuda_rng_states"]])
         random.setstate(checkpoint["python_rng_state"])
         scheduler.T_max = epochs
+        for group, scheduled_lr in zip(optimizer.param_groups, scheduler._get_closed_form_lr()):
+            group["lr"] = scheduled_lr
         start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
     for epoch in range(start_epoch, epochs + 1):
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
