@@ -216,8 +216,12 @@ trainer reads the generation selected by `CURRENT`.
 
 ## Reader leases and safe generation collection
 
-The shared lifecycle lock serializes three operations: publisher pointer changes,
-reader lease acquisition, and generation collection. A trainer acquires the
+The shared lifecycle lock serializes generation finalization (immutable directory
+rename through CURRENT publication and compatibility mirror refresh), reader
+lease acquisition, and generation collection. The publisher prepares and fsyncs
+its staging directory outside the lock, but enters the lock before renaming it
+into `generations/`. This prevents collection from racing with the interval in
+which a complete generation exists but has not yet become `CURRENT`. A trainer acquires the
 lock, resolves `CURRENT`, creates and fsyncs a lease record inside that
 immutable generation, and only then releases the lock. The lease remains for
 the complete training run and is removed on normal exit. The trainer reads the
