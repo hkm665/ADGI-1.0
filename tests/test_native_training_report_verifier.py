@@ -127,7 +127,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             for index in range(120)
         ]
         source.write_text(
-            "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+            "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
             encoding="utf-8",
         )
         shard_root = root / "prepared_shards"
