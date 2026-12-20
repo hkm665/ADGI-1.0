@@ -204,7 +204,7 @@ def publish_checkpoint_bundle(
                 f"CURRENT compare-and-swap failed: expected {expected_current!r}, found {previous!r}"
             )
         generation_id = generation_id or uuid.uuid4().hex
-        if not isinstance(generation_id, str) or not generation_id or Path(generation_id).name != generation_id:
+        if not isinstance(generation_id, str) or not generation_id or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for ch in generation_id):
             raise ValueError("generation_id must be a non-empty path-safe identifier")
         final_directory = generations / generation_id
         if final_directory.exists():
