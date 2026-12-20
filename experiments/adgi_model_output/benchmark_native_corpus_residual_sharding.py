@@ -58,15 +58,18 @@ class _ResourceSampler:
         self.peak_sqlite_bytes = 0
         self.sample_count = 0
         self.scan_seconds = 0.0
+        self.final_sqlite_bytes = None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._sample, daemon=True)
 
-    def _record_sample(self):
+    def _record_sample(self, *, update_peak: bool = True):
         started = time.perf_counter()
         size = _sqlite_bytes(self.root)
         self.scan_seconds += time.perf_counter() - started
         self.sample_count += 1
-        self.peak_sqlite_bytes = max(self.peak_sqlite_bytes, size)
+        self.final_sqlite_bytes = size
+        if update_peak:
+            self.peak_sqlite_bytes = max(self.peak_sqlite_bytes, size)
 
     def _sample(self):
         while not self._stop.is_set():
@@ -82,9 +85,10 @@ class _ResourceSampler:
         if self.enabled:
             self._stop.set()
             self._thread.join()
-        # Disabled mode measures once after the benchmark, without background polling.
+        # The benchmark has already cleaned up its temporary SQLite database.
+        # Record this final observation separately; it is NOT a peak measurement.
         if not self.enabled:
-            self._record_sample()
+            self._record_sample(update_peak=False)
 
 
 def generate_synthetic_corpus(
@@ -205,10 +209,12 @@ def run_benchmark(
         "verification_seconds": verification_seconds,
         "verification_cpu_seconds": verification_cpu_seconds,
         "peak_rss_bytes_process_high_water": _rss_high_water_bytes(),
-        "peak_sqlite_file_bytes_sampled": sampler.peak_sqlite_bytes,
+        "peak_sqlite_file_bytes_sampled": sampler.peak_sqlite_bytes if resource_sampler_enabled else None,
+        "sqlite_file_bytes_at_final_scan": sampler.final_sqlite_bytes if not resource_sampler_enabled else None,
+        "sqlite_sampler_peak_measurement_available": resource_sampler_enabled,
         "sqlite_sampler_sample_count": sampler.sample_count,
         "sqlite_sampler_total_scan_seconds": sampler.scan_seconds,
-        "sqlite_sampler_measurement_mode": "background_polling" if resource_sampler_enabled else "single_final_scan",
+        "sqlite_sampler_measurement_mode": "background_polling_peak" if resource_sampler_enabled else "single_final_scan_after_cleanup_not_a_peak",
         "error": error,
     })
     if manifest is not None:
