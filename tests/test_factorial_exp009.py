@@ -50,6 +50,22 @@ class FactorialNuisanceTests(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(w)))
         self.assertTrue(np.all(w > 0))
 
+
+    def test_crossfit_density_ratio_uses_each_training_fold_prior(self):
+        ns, nt, seed = 23, 41, 771
+        xs = np.zeros((ns,4)); xt = np.zeros((nt,4))
+        expected_rng = np.random.default_rng(seed)
+        fs = _folds(ns, expected_rng)
+        ft = _folds(nt, expected_rng)
+        expected = np.empty(ns)
+        for k in range(5):
+            expected[fs == k] = np.sum(fs != k) / np.sum(ft != k)
+        with patch("experiments.causal_transportability.run_factorial_exp009._fit_logit",
+                   return_value=np.zeros(5)):
+            weights = _ratio_weights(xs, xt, "linear", True, np.random.default_rng(seed))
+        np.testing.assert_allclose(weights, expected, rtol=0, atol=1e-12)
+        self.assertGreater(float(np.ptp(expected)), 0.0)
+
     def test_outcome_crossfit_returns_out_of_fold_predictions(self):
         rng = np.random.default_rng(13)
         xs = rng.multivariate_normal(np.zeros(4), _cov("base"), 800)
