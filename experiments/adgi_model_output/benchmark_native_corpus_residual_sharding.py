@@ -199,6 +199,8 @@ def run_benchmark(
             "byte_residual": allocation["byte_residual"],
             "byte_max_abs_residual_fraction": allocation["byte_max_abs_residual_fraction"],
             "objective": allocation["objective"],
+            "refinement_passes": allocation.get("refinement_passes", 0),
+            "refinement_moves": allocation.get("refinement_moves", 0),
             "shard_bytes": {
                 name: (generation / f"{name}.jsonl").stat().st_size
                 for name in ("train", "validation", "test")
