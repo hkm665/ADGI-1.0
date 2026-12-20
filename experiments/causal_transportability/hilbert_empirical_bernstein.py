@@ -56,6 +56,7 @@ def hilbert_empirical_bernstein_from_gram(
     if np.max(np.diag(g)) > bound * bound + 1e-9:
         raise ValueError("Gram diagonal violates the declared feature-norm bound")
 
+    raw_lambdas = np.empty(n, dtype=float)
     lambdas = np.empty(n, dtype=float)
     residual_sq = np.empty(n, dtype=float)
     weighted_coeff = np.empty(n, dtype=float)
@@ -74,6 +75,7 @@ def hilbert_empirical_bernstein_from_gram(
             2.0 * (4.0 * bound) ** 2 * log_term
             / (variance_hat_prev * n)
         )
+        raw_lambdas[t] = raw_lambda
         lam = min(raw_lambda, c1)
         if not (0.0 < lam <= 0.8):
             raise ArithmeticError("predictable weight escaped theorem domain")
@@ -129,6 +131,7 @@ def hilbert_empirical_bernstein_from_gram(
     return {
         "weights": weighted_coeff.copy(),
         "lambdas": lambdas,
+        "raw_lambdas": raw_lambdas,
         "residual_sq": residual_sq,
         "weighted_mean_norm_sq": mean_norm_sq,
         "residual_clip_count": residual_clip_count,
