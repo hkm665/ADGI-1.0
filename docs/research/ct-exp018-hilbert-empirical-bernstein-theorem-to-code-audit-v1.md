@@ -109,3 +109,14 @@ The experiment's zero drift is a planted DGP premise, not something inferred fro
 ## 6. Existing verification
 
 The existing tests include an explicit finite-dimensional feature-space reference for the full predictable-lambda sequence, residuals, weighted center, and radius; they also test the two-domain alpha split, normalized RBF diagonal, same-sample center distance, and failure of the causal invariance gate when drift is unbounded. The formula mapping above is a source-level audit against arXiv:2409.06060v3, not an empirical coverage result.
+
+
+## 7. CI verification of theorem-level tests
+
+The dedicated CT-EXP-018 workflow now runs the theorem implementation test module alongside the runner and analytic-truth tests. GitHub Actions Run #46 (50613709414, workflow/test commit 34be95e73393dd7947fe1346efa342d8965bbdcf) passed:
+- 22 tests total, including the independent explicit-feature reference for the full predictable-lambda sequence, residuals, weighted center, and Corollary-1 radius;
+- the independent Gaussian analytic-truth audit;
+- five replicates in each of the six cells;
+- complete raw-row validation and Artifact upload.
+
+The formal 30,000-replicate job was SKIPPED. The passing tests establish agreement between the Gram implementation and explicit finite-dimensional calculations for the tested cases; they do not prove the theorem assumptions for arbitrary external Gram matrices or establish empirical coverage. The generic Gram API's positive-semidefinite input requirement remains a caller precondition, while the CT-EXP-018 runner constructs its Gram blocks using the RBF kernel routine.
