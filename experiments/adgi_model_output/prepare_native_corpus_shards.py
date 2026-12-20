@@ -319,7 +319,7 @@ def prepare_shards(
                     for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in _iter_records(
                         source, chunk_size=json_chunk_size, include_provenance=True
                     ):
-                        if split_strategy == "group_aware":
+                        if split_strategy in ("group_aware", "group_aware_residual"):
                             row = db.execute(
                                 "SELECT split FROM document_splits WHERE document_id = ?", (document_id,)
                             ).fetchone()
