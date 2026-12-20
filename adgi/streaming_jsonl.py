@@ -62,12 +62,15 @@ def _read_json_string(reader, sink=None):
     if reader.get() != '"':
         raise ValueError("expected JSON string")
     chars = [] if sink is None else None
+    pending = bytearray() if sink is not None else None
     count = 0
     while True:
         ch = reader.get()
         if ch is None:
             raise ValueError("unterminated JSON string")
         if ch == '"':
+            if pending:
+                sink.write(pending)
             return "".join(chars) if chars is not None else count
         if ch == "\\":
             esc = reader.get()
@@ -93,8 +96,11 @@ def _read_json_string(reader, sink=None):
         if sink is None:
             chars.append(ch)
         else:
-            sink.write(struct.pack("<I", ord(ch)))
+            pending.extend(struct.pack("<I", ord(ch)))
             count += 1
+            if len(pending) >= 65536:
+                sink.write(pending)
+                pending.clear()
 
 
 def _skip_value(reader):
@@ -203,10 +209,15 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536):
                     raise ValueError("text must be non-empty text")
                 text_spool.seek(0)
                 has_content = False
-                for _ in range(text_count):
-                    value = struct.unpack("<I", text_spool.read(4))[0]
-                    if not chr(value).isspace():
-                        has_content = True
+                while True:
+                    raw = text_spool.read(65536)
+                    if not raw:
+                        break
+                    for (value,) in struct.iter_unpack("<I", raw):
+                        if not chr(value).isspace():
+                            has_content = True
+                            break
+                    if has_content:
                         break
                 if not has_content:
                     raise ValueError("text must contain non-whitespace content")
