@@ -156,7 +156,7 @@ class NativeCodeTrainingTests(unittest.TestCase):
     def test_epoch_boundary_resume_matches_uninterrupted_training(self):
         common = dict(
             d_model=8, n_heads=2, n_layers=1, ff_dim=16,
-            dropout=0.0, max_sequence_length=16, batch_size=2,
+            dropout=0.2, max_sequence_length=16, batch_size=2,
             patience=5, learning_rate=1e-3, seed=29, device="cpu",
         )
         with tempfile.TemporaryDirectory() as temp:
@@ -172,6 +172,8 @@ class NativeCodeTrainingTests(unittest.TestCase):
             resumed = torch.load(resumed_dir / "last.pt", map_location="cpu", weights_only=False)
             self.assertEqual(continuous["epoch"], resumed["epoch"])
             self.assertEqual(continuous["history"], resumed["history"])
+            self.assertTrue(torch.equal(continuous["torch_rng_state"], resumed["torch_rng_state"]))
+            self.assertEqual(continuous["python_rng_state"], resumed["python_rng_state"])
             self.assertEqual(continuous["scheduler_state"], resumed["scheduler_state"])
             self.assertEqual(continuous["optimizer_state"]["param_groups"], resumed["optimizer_state"]["param_groups"])
             self.assertEqual(continuous["optimizer_state"]["state"].keys(), resumed["optimizer_state"]["state"].keys())
