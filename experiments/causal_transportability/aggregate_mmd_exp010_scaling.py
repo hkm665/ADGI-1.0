@@ -333,8 +333,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input-dir", type=Path, default=Path("batch-artifacts"))
     parser.add_argument("--output", type=Path, default=Path("ct_exp017_scaling_summary.json"))
+    parser.add_argument("--expected-batches", type=int, default=10)
+    parser.add_argument("--total-replicates", type=int, default=1000)
     args = parser.parse_args()
-    result = aggregate(args.input_dir)
+    result = aggregate(args.input_dir, expected_batches=args.expected_batches, total_replicates=args.total_replicates)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("status", "raw_row_count", "group_count", "replicates_per_group")}))
 
