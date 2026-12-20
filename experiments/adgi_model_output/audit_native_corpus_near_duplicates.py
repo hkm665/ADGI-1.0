@@ -7,6 +7,7 @@ split assignment for human review.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -36,6 +37,14 @@ def _iter_shingles(spool, size: int, *, chunk_size: int = 65536):
         carry = data[max(0, len(data) - size + 1):]
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def audit_near_duplicates(
     corpus_path: str | Path,
     *,
@@ -60,6 +69,8 @@ def audit_near_duplicates(
     source = Path(corpus_path)
     document_count = 0
     try:
+        source_stat_before = source.stat()
+        source_digest = _sha256_file(source)
         with sqlite3.connect(db_path) as db:
             db.execute("PRAGMA journal_mode=OFF")
             db.execute("PRAGMA synchronous=OFF")
@@ -127,6 +138,13 @@ def audit_near_duplicates(
                     "shingles_b": right[2],
                 })
 
+        source_stat_after = source.stat()
+        if (
+            (source_stat_after.st_dev, source_stat_after.st_ino, source_stat_after.st_size)
+            != (source_stat_before.st_dev, source_stat_before.st_ino, source_stat_before.st_size)
+            or _sha256_file(source) != source_digest
+        ):
+            raise RuntimeError("source corpus changed during near-duplicate audit")
         candidates.sort(key=lambda item: (-item["jaccard_similarity"], item["document_id_a"], item["document_id_b"]))
         return {
             "schema": "adgi-native-near-duplicate-audit-v1",
@@ -134,6 +152,13 @@ def audit_near_duplicates(
             "complete": True,
             "corpus_name": source.name,
             "document_count": document_count,
+            "source_corpus_sha256": source_digest,
+            "source_corpus_bytes": source_stat_after.st_size,
+            "split_fractions": {
+                "train": train_fraction,
+                "validation": validation_fraction,
+                "test": 1.0 - train_fraction - validation_fraction,
+            },
             "normalization": "NFC plus whitespace normalization from normalized_identity_spool",
             "similarity": {
                 "metric": "Jaccard over distinct fixed-width UTF-8 byte shingles",
@@ -163,12 +188,16 @@ def main(argv=None):
     parser.add_argument("--threshold", type=float, default=0.85)
     parser.add_argument("--shingle-size", type=int, default=5)
     parser.add_argument("--candidate-pair-limit", type=int, default=250000)
+    parser.add_argument("--train-fraction", type=float, default=0.8)
+    parser.add_argument("--validation-fraction", type=float, default=0.1)
     args = parser.parse_args(argv)
     result = audit_near_duplicates(
         args.corpus,
         threshold=args.threshold,
         shingle_size=args.shingle_size,
         candidate_pair_limit=args.candidate_pair_limit,
+        train_fraction=args.train_fraction,
+        validation_fraction=args.validation_fraction,
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
