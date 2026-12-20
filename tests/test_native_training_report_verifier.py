@@ -117,7 +117,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             result = verify_training_report(report_path)
             self.assertTrue(result["valid"])
 
-    def _bind_real_v4_source_to_stream_report(self, root: Path):
+    def _bind_real_v4_source_to_stream_report(self, root: Path, *, split_strategy="content_hash"):
         report_path, report, _, _ = self._write_case(
             root, "adgi-native-code-lm-stream-report-v1"
         )
@@ -131,7 +131,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             encoding="utf-8",
         )
         shard_root = root / "prepared_shards"
-        manifest = prepare_shards(source, shard_root)
+        manifest = prepare_shards(source, shard_root, split_strategy=split_strategy)
         generation = shard_root / "generations" / manifest["generation_id"]
         test_bytes = (generation / "test.jsonl").read_bytes()
         test_path = root / report["test_evaluation_evidence"]["data"]["file"]
@@ -157,6 +157,19 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
         report["shard_sha256"]["test"] = test_digest
         report_path.write_text(json.dumps(report), encoding="utf-8")
         return report_path, source, shard_root
+
+
+    def test_binds_stream_report_to_v5_group_aware_source_replay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, source, shard_root = self._bind_real_v4_source_to_stream_report(
+                Path(temp), split_strategy="group_aware"
+            )
+            result = verify_training_report(
+                report_path, source_corpus_path=source, shard_dir=shard_root
+            )
+            self.assertTrue(result["valid"])
+            self.assertTrue(result["source_to_shard_replay_verified"])
+            self.assertTrue(result["source_to_shard_replay"]["group_aware_verified"])
 
     def test_binds_stream_report_to_independent_source_to_shard_replay(self):
         with tempfile.TemporaryDirectory() as temp:
