@@ -180,7 +180,15 @@ if torch is not None:
                     [item[0] for item in row], dtype=torch.long, device=device
                 )
                 valid[row_index, :len(row)] = True
-            hidden = self.forward(codes, valid_mask=valid)
+            # This API is an inference/export path. Disable dropout even when
+            # called while the surrounding model is in training mode, then
+            # restore the caller's mode so export cannot silently alter training.
+            was_training = self.training
+            self.eval()
+            try:
+                hidden = self.forward(codes, valid_mask=valid)
+            finally:
+                self.train(was_training)
             return {
                 "code_ids": codes,
                 "valid_mask": valid,
