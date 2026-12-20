@@ -442,6 +442,8 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         self.assertTrue(metadata["scipy_version"])
         self.assertEqual(metadata["rng_bit_generator"], "PCG64")
         self.assertIn("svd", metadata["multivariate_normal_method"])
+        self.assertTrue(metadata["numpy_build_config"])
+        self.assertTrue(metadata["numpy_runtime_config"])
         self.assertEqual(
             set(metadata["covariance_provenance"]),
             {"source", "moderate", "severe"},
