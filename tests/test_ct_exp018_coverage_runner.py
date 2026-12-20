@@ -101,6 +101,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             summary_path, partial_path, failures_path = root / "summary.json", root / "partial.jsonl", root / "failures.json"
             summary_path.write_text(json.dumps({
                 "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
+                "formal": False,
                 "candidate_all_cell_coverage_gate_passes": None, "results": {},
                 "root_seed": 20261220, "replicates_per_cell": 5,
                 "subsample_per_domain": 512, "raw_row_count": 2,
@@ -133,6 +134,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             summary_path, partial_path, failures_path = root / "summary.json", root / "partial.jsonl", root / "failures.json"
             summary_path.write_text(json.dumps({
                 "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
+                "formal": False,
                 "candidate_all_cell_coverage_gate_passes": None, "results": {},
                 "root_seed": 20261220, "replicates_per_cell": 5,
                 "subsample_per_domain": 512, "raw_row_count": 0,
@@ -155,6 +157,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             failures_path = root / "failures.json"
             summary_path.write_text(json.dumps({
                 "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
+                "formal": False,
                 "candidate_all_cell_coverage_gate_passes": True,
                 "results": {}, "raw_row_count": 1,
                 "root_seed": 20261220, "replicates_per_cell": 5,
