@@ -151,7 +151,7 @@ def certification_gate(*, source_identified: bool, rkhs_norm_certified: bool,
     return {"certified": not reasons, "reasons": reasons}
 
 
-def draw_replicate(seed: int, cfg: dict):
+def draw_replicate(seed: int, cfg: dict, ell: float):
     rng = np.random.default_rng(seed)
     xs = rng.multivariate_normal(np.zeros(4), covariance("source"), cfg["n_source"])
     xt = rng.multivariate_normal(np.zeros(4), covariance(cfg["target_cov"]), cfg["n_target"])
@@ -163,7 +163,7 @@ def draw_replicate(seed: int, cfg: dict):
     treatment = treatment[rng.permutation(cfg["n_source"])]
     observed = np.where(
         treatment == 1,
-        tau(xs, 1.0) + rng.normal(0.0, 1.0, cfg["n_source"]),
+        tau(xs, ell) + rng.normal(0.0, 1.0, cfg["n_source"]),
         rng.normal(0.0, 1.0, cfg["n_source"]),
     )
     return xs, xt, treatment, observed
@@ -186,7 +186,7 @@ def run(replicates: int = 1000, seed: int = 20261231, mmd_subsample: int = MMD_S
             records = []
             for replicate in range(replicates):
                 data_seed = seed + scenario_index * 1_000_000 + int(ell * 1000) * 10_000 + replicate
-                xs, xt, treatment, observed = draw_replicate(data_seed, cfg)
+                xs, xt, treatment, observed = draw_replicate(data_seed, cfg, ell)
                 rng = np.random.default_rng(data_seed + 91_337)
                 ms = min(mmd_subsample, len(xs))
                 mt = min(mmd_subsample, len(xt))
