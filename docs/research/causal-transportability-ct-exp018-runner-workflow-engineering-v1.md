@@ -89,3 +89,12 @@ The independent validator now reconstructs each of the four coverage booleans fr
 This closes the earlier gap where coverage counts could be internally consistent yet based on a corrupted coverage boolean. Analytic truths are still emitted by the existing DGP/truth implementation; source hashes and frozen-source checks bind that implementation to the run revision. A separate independent numerical re-derivation of Gaussian population truths remains a further audit option.
 
 Failure-row persistence is still not implemented: an exception in the pilot currently aborts runner execution before the final raw JSONL/summary are written. The formal protocol forbids treating such a run as valid; before formal authorization, the runner must be changed to preserve a machine-readable failure record and stop without publishing a coverage decision. Artifact download/re-hash and post-download validation also remain outstanding. Formal execution remains disabled.
+
+
+## 8. Downloaded-artifact independent review (engineering smoke)
+
+GitHub Actions Run #23 (`50611685318`, commit `af6067edf20deff468ec047239bbe0ad8d4e5327`) completed SUCCESS: compile, five-replicate-per-cell smoke, in-workflow validator, and artifact upload all passed; the formal job was SKIPPED.
+
+Artifact `17360531082` was downloaded after the run. The downloaded ZIP SHA-256 was `1d4496ea29cd847004e592749b5091d11b313fbd56cd7ef7df719e1e5447d167`, matching GitHub's artifact digest. The archive contained exactly `rows.jsonl`, `summary.json`, and `validation.json`. An independent post-download script checked all 30 rows, six cells, deterministic data seeds, all four coverage booleans reconstructed from interval endpoints and analytic truths, and candidate target interval endpoint formulas; it found zero discrepancies. The in-artifact validator reported `VALIDATED_COMPLETE_AND_RECOMPUTED`, with 30 unique keys and no formal coverage decision.
+
+This completes post-download review for the engineering smoke artifact only. It does not test the formal 30,000-row run, does not independently rederive the Gaussian analytic truths from the DGP parameters, and does not resolve failure-row persistence. Earlier runs #17 and #19 failed because the validator test fixtures had not yet been extended with the newly required endpoint/seed fields; those failures were inspected and the fixtures corrected. Run #23 is the first passing CI run after those corrections.
