@@ -251,6 +251,25 @@ class TestScalingAggregator(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "runner digest does not match aggregator checkout"):
                 aggregate(root)
 
+
+    def test_uniform_alternate_seed_is_rejected_even_when_all_batches_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            for p in root.glob("batch-*/provenance.json"):
+                prov = json.loads(p.read_text(encoding="utf-8"))
+                prov["seed"] = 20261221
+                p.write_text(json.dumps(prov), encoding="utf-8")
+                summary_path = p.parent / "summary.json"
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
+                summary["seed"] = 20261221
+                raw_summary = (json.dumps(summary, sort_keys=True) + "\\n").encode()
+                summary_path.write_bytes(raw_summary)
+                prov["summary_sha256"] = hashlib.sha256(raw_summary).hexdigest()
+                p.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "preregistered seed"):
+                aggregate(root)
+
     def test_digest_mismatch_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
