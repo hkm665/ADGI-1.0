@@ -151,3 +151,31 @@ For the 100k normal and 5%-giant scenarios, process RSS high-water was approxima
 Push artifact: `adgi-v5-corpus-scale-benchmark`, artifact ID `17369861934`, ZIP SHA-256 `2674463d57d83fcb7ea2c73e3f2620d23849dffd0cdcae65d7a86133f35627fe`. PR artifact ID: `17370055873`.
 
 The different wall times between push and PR runs are measurements from separate hosted runners; they are not evidence of a code regression. Both runs independently validated the same commit and all synthetic scenarios. These results validate engineering behavior only. They do not establish performance, leakage absence, or suitability for any real corpus. The v4 default remains unchanged, and the real-corpus pilot gates in Sections 1–9 remain mandatory.
+
+
+## 11. Experimental residual-aware component allocation (not yet a v5 strategy)
+
+An isolated experimental planner is available in `adgi/native_corpus_residual_split.py` as `assign_components_residual_aware`. It does not change `prepare_shards`, the v5 hash assignment, or the v4 default.
+
+Current algorithm, `largest-first-normalized-residual-v1`:
+1. Treat each connected component as indivisible.
+2. Sort components by descending document count, then UTF-8 component ID for deterministic tie-breaking.
+3. Seed each of the three partitions with one component, assigning the first three components in descending target-fraction order.
+4. For every remaining component, evaluate each possible destination using the projected sum of squared relative document-count deviations:
+   `sum_i ((projected_count_i - target_count_i) / target_count_i)^2`.
+5. Select the destination with the smallest projected loss; ties use the larger current target deficit, then stable split name.
+6. Report target, actual, signed residual, absolute residual, and maximum absolute residual as a fraction of total documents.
+
+Important scope:
+- This first experiment balances document counts only. It does not balance byte size, language, domain, source family, or semantic coverage.
+- It is a deterministic greedy heuristic, not a globally optimal bin-packing solution and not a statistical guarantee.
+- Seeding ensures all three partitions are populated when at least three components exist, but may impose unavoidable imbalance when the largest components dominate.
+- It never splits a connected component. Residuals are reported rather than hidden or "corrected" by breaking leakage groups.
+- Existing v5 SHA-256 component assignment remains unchanged and is the baseline. The planner is not wired into shard preparation until a controlled comparison demonstrates a repeatable improvement and the independent source-to-shard verifier can independently reproduce the chosen algorithm.
+
+Required next experiment before integration:
+- Compare current hash baseline and residual-aware planner on identical component sets from synthetic balanced, long-tail, and giant-component distributions.
+- Report document-count and byte-count deviations separately; byte-aware optimization requires adding trusted per-component byte totals rather than treating document count as a proxy.
+- Include per-language/domain/source-family stratification only when those labels are present and validated; never infer or fabricate missing strata.
+- Test deterministic replay, component indivisibility, all-partition population, giant-component fail-closed behavior, and worst-case residual bounds.
+- Keep v4 default and current v5 assignment unchanged until these gates pass.
