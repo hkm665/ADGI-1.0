@@ -77,8 +77,9 @@ This gives a strict compatibility property during registration:
 - kind logits are unchanged;
 - every old dictionary logit is unchanged;
 - newly added codes have exactly zero conditional probability;
-- the old conditional dictionary probability distribution is bit-for-bit
-  unchanged before any training or activation.
+- the old conditional dictionary probability distribution is mathematically
+  unchanged before any training or activation (subject to normal floating-point
+  kernel tolerances).
 
 Activation is explicit through `set_active_dictionary_codes(...)`. Once new
 codes are activated, the conditional softmax support grows and old-code
