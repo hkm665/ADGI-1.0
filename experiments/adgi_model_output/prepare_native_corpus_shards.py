@@ -344,6 +344,8 @@ def prepare_shards(
                 "largest_component_documents": largest_component if split_strategy == "group_aware" else None,
                 "component_document_counts": component_counts if split_strategy == "group_aware" else None,
                 "identity_fields": list(IDENTITY_FIELDS) if split_strategy == "group_aware" else [],
+                "identity_value_policy": "trim outer whitespace; exact case-sensitive comparison; no URL canonicalization" if split_strategy == "group_aware" else None,
+                "content_group_policy": "NFC + whitespace-normalized UTF-8 bytes; digest and length index candidates; exact bytes compared before union" if split_strategy == "group_aware" else None,
                 "component_digest_encoding": "sorted UTF-8 document IDs; each prefixed by 8-byte unsigned big-endian byte length" if split_strategy == "group_aware" else None,
                 "train_fraction": train_fraction,
                 "validation_fraction": validation_fraction,
