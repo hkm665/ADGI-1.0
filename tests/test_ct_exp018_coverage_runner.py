@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
+from experiments.causal_transportability import run_ct_exp018_coverage as runner_module
 from experiments.causal_transportability.run_ct_exp018_coverage import (
     clopper_pearson_lower,
     run_study,
@@ -30,9 +32,19 @@ class CTExp018CoverageContractTests(unittest.TestCase):
     def test_pilot_checkpoint_preserves_completed_rows_and_failure_position(self):
         captured = []
         progress = {}
+        from experiments.causal_transportability import run_hilbert_eb_pilot as pilot_module
+        original_draw = pilot_module.draw_replicate
+        calls = {"count": 0}
+
+        def fail_on_second_replicate(*args):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("injected replicate failure")
+            return original_draw(*args)
+
         with patch(
             "experiments.causal_transportability.run_hilbert_eb_pilot.draw_replicate",
-            side_effect=[RuntimeError("injected replicate failure")],
+            side_effect=fail_on_second_replicate,
         ):
             with self.assertRaisesRegex(RuntimeError, "injected replicate failure"):
                 run_pilot(
@@ -40,9 +52,37 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                     on_record=lambda cell, record: captured.append((cell, dict(record))),
                     progress=progress,
                 )
-        self.assertEqual(captured, [])
-        self.assertEqual(progress["replicate"], 0)
-        self.assertEqual(progress["data_seed"], 20261220 + 10_000_000)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0][1]["replicate"], 0)
+        self.assertEqual(progress["replicate"], 1)
+        self.assertEqual(progress["data_seed"], 20261221 + 10_000_000)
+
+    def test_runner_main_persists_failure_artifacts_and_exits_nonzero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary_path = root / "summary.json"
+            rows_path = root / "rows.jsonl"
+
+            def injected_failure(*args, on_record=None, progress=None):
+                on_record(EXPECTED_CELLS[0], {"replicate": 0, "data_seed": 30261220})
+                progress.update({
+                    "phase": "replicate", "cell": EXPECTED_CELLS[0],
+                    "replicate": 1, "data_seed": 30261221,
+                })
+                raise RuntimeError("injected runner failure")
+
+            with patch.object(sys, "argv", [
+                "run_ct_exp018_coverage", "--replicates", "5",
+                "--summary", str(summary_path), "--rows", str(rows_path),
+            ]), patch.object(runner_module, "run_study", side_effect=injected_failure):
+                with self.assertRaises(SystemExit) as raised:
+                    runner_module.main()
+            self.assertEqual(raised.exception.code, 1)
+            failure_result = validate_failure(
+                summary_path, root / "partial_rows.jsonl", root / "failures.json"
+            )
+            self.assertEqual(failure_result["status"], "VALIDATED_FAILURE_ARTIFACT_NO_COVERAGE_DECISION")
+            self.assertFalse(rows_path.exists())
 
     def test_failure_artifact_validator_rejects_coverage_decision(self):
         with tempfile.TemporaryDirectory() as directory:
