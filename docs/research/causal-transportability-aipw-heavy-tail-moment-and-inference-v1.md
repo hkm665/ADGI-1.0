@@ -172,3 +172,87 @@ A positive support result cannot imply finite moments. A correct nuisance label 
 Double robustness is a bias/identification property under assumptions, not a blanket finite-variance or inference guarantee. The relevant moment condition belongs to the actual weighted residual contribution of the estimator, which depends on the fitted ratio nuisance and conditional outcome residual variance. For the exact EXP-009 severe Gaussian pair, the true ratio has finite moments only up to q approximately 1.87460, while its second moment is infinite. This makes the distinction between mean existence, finite variance and inferential calibration explicit.
 
 No clipping, trimming, target restriction, alternative bootstrap, production threshold or implementation freeze is authorized by this note. Those require a separately versioned protocol and experiment.
+
+
+## 10. Exact estimand accounting for target restriction
+
+Let a prespecified region \(\Omega\) retain target mass \(p=P_T(X\in\Omega)\), with \(0<p<1\). Define
+
+\[
+\psi_\Omega=E_T[\tau(X)\mid X\in\Omega],\qquad
+\psi_{\Omega^c}=E_T[\tau(X)\mid X\notin\Omega].
+\]
+
+The original unrestricted target ATE obeys the exact identity
+
+\[
+\psi_T=p\psi_\Omega+(1-p)\psi_{\Omega^c}.
+\]
+
+If \(\psi_\Omega\) is identified/estimated and the excluded-region effect is only known to satisfy \(\psi_{\Omega^c}\in[L,U]\), then the original estimand remains partially identified by
+
+\[
+\psi_T\in[p\psi_\Omega+(1-p)L,\;p\psi_\Omega+(1-p)U].
+\]
+
+The interval width is \((1-p)(U-L)\). For a defensible effect bound \(|\tau(X)|\le B\), the excluded-region contribution gives width \(2B(1-p)\). This is a genuine bound on the **original** target ATE, unlike reporting \(\psi_\Omega\) as if it were the original ATE.
+
+If \(p\) is estimated rather than known, uncertainty in \(p\), \(\psi_\Omega\), and the complement bound must be propagated jointly; plugging in a point estimate of p while ignoring its uncertainty is not valid. If no credible finite L/U exists, the resulting bound may be uninformative or unbounded. The system must say so rather than fabricate a narrow interval.
+
+For Gaussian EXP-009, source and target have common full support. A restriction to \(\Omega\) is therefore not repairing a literal support violation; it is controlling a high-weight / high-variance region. The scientific interpretation must state this distinction.
+
+## 11. A rigorous bias bound for normalized weight clipping
+
+Clipping changes the target distribution implicitly. Let the true density ratio satisfy \(E_S[w]=1\), choose a prespecified threshold \(c>0\), and define
+
+\[
+r_c(x)=\min\{w(x),c\},\quad
+Z_c=E_S[r_c(X)],\quad
+q_c(x)=r_c(x)/Z_c.
+\]
+
+The normalized clipped-weight estimator targets the tilted distribution \(Q_c\) with density \(q_c\) relative to source, not the original target distribution \(P_T\). Define the discarded ratio mass
+
+\[
+\delta_c=E_S[(w-c)_+]=1-Z_c
+=E_T[(1-c/w)_+].
+\]
+
+Because \(\tfrac12 E_S|w-q_c|\le\delta_c\), the total-variation distance obeys \(TV(P_T,Q_c)\le\delta_c\). If the conditional treatment effect is known to lie in \([L,U]\), then
+
+\[
+|E_T[\tau(X)]-E_{Q_c}[\tau(X)]|
+\le (U-L)\,\delta_c.
+\]
+
+This is an explicit, distribution-level clipping-bias bound. It is useful only when:
+1. the effect range \([L,U]\) is scientifically defensible over the entire target support;
+2. \(\delta_c\) is known or estimated with a valid uncertainty bound;
+3. the threshold c and normalization are predeclared or selected in a properly nested validation design;
+4. variance/inference for the clipped estimator is separately established.
+
+The bound does **not** make clipping unbiased. It does not bound finite-sample nuisance-estimation error, model misspecification, or confidence-interval error. If tau is unbounded and no alternative tail restriction exists, this TV bound does not yield a finite numerical bias bound. Unnormalized clipping has a different target functional and must not be conflated with the normalized Hájek form.
+
+A useful compiler output is therefore a pair, not a single “clipped estimate”: (i) estimate under \(Q_c\), and (ii) an explicit sensitivity interval for the original \(P_T\) estimand using the bound above. If \(\delta_c\) is not credibly bounded, report the changed estimand without claiming a bound on the original one.
+
+## 12. Decision contract: when each output is allowed
+
+| Evidence condition | Permitted scientific output |
+|---|---|
+| Original target estimator has justified identification and inference conditions | Point estimate with the matching inferential procedure |
+| A prespecified retained region is identified, excluded-region effect has defensible bounds | Original-target partial-identification interval plus separately labelled restricted-region estimate |
+| Normalized clipping is used and effect range plus discarded ratio mass are bounded | Clipped-distribution estimate plus explicit original-target sensitivity interval |
+| Restricted estimate is available but excluded-region contribution is unbounded | Restricted estimand only; original target ATE remains unidentified/unbounded |
+| Tail family, moment order or inference validity is unknown | Descriptive estimate / sensitivity analysis / abstention; no nominally calibrated CI claim |
+| Target mass, effect bounds, or selection mechanism are not sufficiently evidenced | Defer or collect target data |
+
+The compiler must preserve estimand identity through Claim/Revision lineage: \(\psi_T\), \(\psi_\Omega\), and \(E_{Q_c}[\tau]\) are distinct estimands. Changing region, threshold, normalization, or effect bounds creates a new revision and a new validation record.
+
+## 13. Additional acceptance tests
+
+- Numerically verify \(TV(P_T,Q_c)\le\delta_c\) for finite discrete distributions and Gaussian Monte Carlo approximations; test equality/near-equality edge cases.
+- Verify the clipping bias bound for every bounded-effect test fixture and confirm that it fails closed when no defensible effect range is supplied.
+- Verify the target-mass decomposition and interval width \((1-p)(U-L)\); propagate uncertainty in p rather than silently fixing it.
+- Verify \(\psi_\Omega\), normalized clipped \(Q_c\) estimand, and unrestricted \(\psi_T\) have distinct immutable estimand IDs.
+- Verify an unknown/unbounded excluded-region effect yields an unbounded original-target interval rather than a fabricated point estimate.
+- Verify data-adaptive threshold/region selection uses nested sample splitting or an explicitly pre-registered selection rule and accounts for selection uncertainty.
