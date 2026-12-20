@@ -20,12 +20,14 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
         raise ValueError(f"expected {expected_batches} batch artifacts, got {len(provenance_files)} provenance and {len(row_files)} row files")
     batches = set()
     rows = []
+    provenance_by_batch = {}
     for pfile in provenance_files:
         prov = json.loads(pfile.read_text(encoding="utf-8"))
         batch = int(prov["batch_index"])
         if batch in batches:
             raise ValueError(f"duplicate batch index {batch}")
         batches.add(batch)
+        provenance_by_batch[batch] = prov
         rfile = pfile.parent / "rows.jsonl"
         if not rfile.exists():
             raise ValueError(f"missing rows file for batch {batch}")
@@ -34,9 +36,22 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
         sfile = pfile.parent / "summary.json"
         if hashlib.sha256(sfile.read_bytes()).hexdigest() != prov["summary_sha256"]:
             raise ValueError(f"summary digest mismatch in batch {batch}")
-        rows.extend(json.loads(line) for line in rfile.read_text(encoding="utf-8").splitlines() if line)
+        batch_rows = [json.loads(line) for line in rfile.read_text(encoding="utf-8").splitlines() if line]
+        expected_start = batch * (total_replicates // expected_batches)
+        expected_stop = (batch + 1) * (total_replicates // expected_batches)
+        if int(prov["replicate_start_inclusive"]) != expected_start or int(prov["replicate_stop_exclusive"]) != expected_stop:
+            raise ValueError(f"incorrect replicate range in batch {batch}")
+        if any(int(r["batch_index"]) != batch or not expected_start <= int(r["replicate"]) < expected_stop for r in batch_rows):
+            raise ValueError(f"row-to-batch assignment mismatch in batch {batch}")
+        if len(batch_rows) != (expected_stop - expected_start) * 3 * 2 * 4:
+            raise ValueError(f"unexpected row count in batch {batch}: {len(batch_rows)}")
+        rows.extend(batch_rows)
     if batches != set(range(expected_batches)):
         raise ValueError(f"batch set incomplete: {sorted(batches)}")
+    if len({p["runner_sha256"] for p in provenance_by_batch.values()}) != 1:
+        raise ValueError("runner digest differs across batches")
+    if len({int(p["seed"]) for p in provenance_by_batch.values()}) != 1:
+        raise ValueError("seed differs across batches")
     expected = expected_batches * (total_replicates // expected_batches) * sum(len(scaling_caps(c["n_source"], c["n_target"])) for c in SCENARIOS.values()) * 2
     if len(rows) != expected:
         raise ValueError(f"raw row count {len(rows)} != expected {expected}")
