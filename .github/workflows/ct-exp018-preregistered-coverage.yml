@@ -51,7 +51,7 @@ jobs:
         if: always()
         run: |
           if [ -f artifacts/ct_exp018/failures.json ]; then
-            python -m experiments.causal_transportability.validate_ct_exp018_failure_artifacts \\\n              --summary artifacts/ct_exp018/summary.json \\\n              --partial-rows artifacts/ct_exp018/partial_rows.jsonl \\\n              --failures artifacts/ct_exp018/failures.json \\\n              --output artifacts/ct_exp018/validation.json
+            python -m experiments.causal_transportability.validate_ct_exp018_failure_artifacts --summary artifacts/ct_exp018/summary.json --partial-rows artifacts/ct_exp018/partial_rows.jsonl --failures artifacts/ct_exp018/failures.json --output artifacts/ct_exp018/validation.json
             exit 0
           fi
           python -m experiments.causal_transportability.validate_ct_exp018_coverage_artifacts \
@@ -99,7 +99,7 @@ jobs:
         if: always()
         run: |
           if [ -f artifacts/ct_exp018/failures.json ]; then
-            python -m experiments.causal_transportability.validate_ct_exp018_failure_artifacts \\\n              --summary artifacts/ct_exp018/summary.json \\\n              --partial-rows artifacts/ct_exp018/partial_rows.jsonl \\\n              --failures artifacts/ct_exp018/failures.json \\\n              --output artifacts/ct_exp018/validation.json
+            python -m experiments.causal_transportability.validate_ct_exp018_failure_artifacts --summary artifacts/ct_exp018/summary.json --partial-rows artifacts/ct_exp018/partial_rows.jsonl --failures artifacts/ct_exp018/failures.json --output artifacts/ct_exp018/validation.json
             exit 1
           fi
           python -m experiments.causal_transportability.validate_ct_exp018_coverage_artifacts \
