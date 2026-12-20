@@ -24,6 +24,7 @@ on:
       - "tests/test_incremental_natural_language_codec.py"
       - "tests/test_native_corpus_shard_preparation.py"
       - "tests/test_generation_lifecycle_lock.py"
+      - "tests/test_generation_gc.py"
       - "tests/test_streaming_jsonl.py"
       - "tests/test_streaming_normalization.py"
       - "tests/test_disk_backed_identity.py"
