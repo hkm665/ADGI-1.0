@@ -122,17 +122,28 @@ class DiskBackedDocumentGroups:
         else:
             self.union(document_id, row[0])
 
+    def compress_all(self) -> None:
+        """Flatten every parent chain before component enumeration/fingerprinting."""
+        cursor = self.db.execute("SELECT document_id FROM corpus_group_nodes")
+        for (document_id,) in cursor:
+            self.find(document_id)
+
     def component_digest(self, root_id: str) -> tuple[str, int]:
-        """Hash sorted component IDs using 8-byte big-endian length prefixes."""
+        """Hash sorted component IDs using 8-byte big-endian length prefixes.
+
+        Call compress_all() once before enumerating many components. The
+        resulting membership query touches only this component's rows.
+        """
         root = self.find(root_id)
         members = self.db.execute(
-            "SELECT document_id FROM corpus_group_nodes ORDER BY CAST(document_id AS BLOB)"
+            "SELECT document_id FROM corpus_group_nodes "
+            "WHERE parent_id = ? OR document_id = ? "
+            "ORDER BY CAST(document_id AS BLOB)",
+            (root, root),
         )
         digest = hashlib.sha256()
         count = 0
         for (document_id,) in members:
-            if self.find(document_id) != root:
-                continue
             encoded = document_id.encode("utf-8")
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
@@ -142,13 +153,10 @@ class DiskBackedDocumentGroups:
         return digest.hexdigest(), count
 
     def iter_component_roots(self):
-        """Yield one root per component in stable root-ID order."""
-        seen = set()
+        """Yield component roots in stable root-ID order with bounded memory."""
+        self.compress_all()
         cursor = self.db.execute(
-            "SELECT document_id FROM corpus_group_nodes ORDER BY CAST(document_id AS BLOB)"
+            "SELECT DISTINCT parent_id FROM corpus_group_nodes ORDER BY CAST(parent_id AS BLOB)"
         )
-        for (document_id,) in cursor:
-            root = self.find(document_id)
-            if root not in seen:
-                seen.add(root)
-                yield root
+        for (root,) in cursor:
+            yield root
