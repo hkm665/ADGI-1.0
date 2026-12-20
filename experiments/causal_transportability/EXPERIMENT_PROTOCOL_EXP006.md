@@ -16,10 +16,10 @@ The target ATE is the integral of the treatment-effect function under the target
 - Severe + small source: same distributions, nS=600, nT=2,200.
 
 ## Frozen variants
-1. Degree-4 logistic domain classifier, in-sample probabilities.
-2. Degree-4 logistic domain classifier, five-fold domain-stratified cross-fitted probabilities.
-3. Degree-1 logistic domain classifier (deliberate misspecification), in-sample probabilities.
-4. Degree-1 logistic domain classifier, five-fold domain-stratified cross-fitted probabilities.
+1. Correctly specified logistic domain classifier with features [1, log(X), log(1-X)], in-sample probabilities. For Beta-to-Beta covariate shift, the log density ratio is linear in log(X) and log(1-X).
+2. Correctly specified logistic domain classifier with features [1, log(X), log(1-X)], five-fold domain-stratified cross-fitted probabilities.
+3. Linear logistic domain classifier with features [1, X] (deliberate misspecification), in-sample probabilities.
+4. Linear logistic domain classifier with features [1, X] (deliberate misspecification), five-fold domain-stratified cross-fitted probabilities.
 
 For a pooled domain label D (target=1), density ratio is estimated as
 w(x) = [P(D=1|x)/(1-P(D=1|x))] × (nS/nT).
@@ -36,7 +36,7 @@ Bias, RMSE, bootstrap 95% coverage and width, median raw ESS, frequency raw ESS<
 - Raw ESS is computed from learned, untruncated weights before mitigation.
 - A narrower interval is not evidence of valid transport; coverage, width, bias, RMSE and overlap must be read together.
 - Cross-fitting is not presumed superior.
-- Degree-4 is a flexible comparator and is not asserted to be exactly correctly specified for the true log density ratio.
+- The [1, log(X), log(1-X)] classifier is correctly specified for the Beta-to-Beta log density ratio; [1, X] is deliberately misspecified.
 - This synthetic benchmark does not establish real-world validity or production readiness.
 
 ## Resource envelope
