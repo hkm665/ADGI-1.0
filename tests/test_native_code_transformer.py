@@ -11,7 +11,7 @@ from adgi.natural_language_codec import (
     InformationUnit,
     PAD_CODE,
 )
-from adgi.native_code_transformer import ADGINativeContextEncoder
+from adgi.native_code_transformer import (\n    ADGINativeCodeLanguageModel,\n    ADGINativeContextEncoder,\n)
 
 
 class ADGINativeContextEncoderTests(unittest.TestCase):
@@ -81,6 +81,44 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
             self.model(torch.zeros((1, 3), dtype=torch.long))
         with self.assertRaisesRegex(TypeError, "boolean tensor"):
             self.model(torch.tensor([[1, self.code]]), valid_mask=torch.ones((1, 2)))
+
+    def test_native_language_model_runs_joint_next_code_objective(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code, self.code + 1],
+            d_model=16,
+            n_heads=4,
+            n_layers=1,
+            ff_dim=32,
+            dropout=0.0,
+            max_sequence_length=16,
+        )
+        input_codes = torch.tensor([[1, self.code]], dtype=torch.long)
+        target_codes = torch.tensor([[self.code, 2]], dtype=torch.long)
+        result = model(input_codes, target_codes)
+        self.assertTrue(torch.isfinite(result["loss"]))
+        self.assertEqual(result["active_count"].item(), 2)
+        result["loss"].backward()
+        self.assertIsNotNone(model.encoder.code_embedding.dictionary_embedding.weight.grad)
+        self.assertIsNotNone(model.objective.dictionary.weight.grad)
+        self.assertIsNotNone(model.objective.kind.weight.grad)
+
+    def test_native_language_model_rejects_target_on_masked_input_position(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code],
+            d_model=8,
+            n_heads=2,
+            n_layers=1,
+            dropout=0.0,
+            max_sequence_length=8,
+        )
+        input_codes = torch.tensor([[1, PAD_CODE]])
+        target_codes = torch.tensor([[self.code, PAD_CODE]])
+        with self.assertRaisesRegex(ValueError, "masked input positions"):
+            model(input_codes, target_codes)
+
+    def test_next_code_language_model_requires_causal_encoder(self):
+        with self.assertRaisesRegex(ValueError, "causal=True"):
+            ADGINativeCodeLanguageModel([self.code], d_model=8, n_heads=2, n_layers=1, causal=False)
 
     def test_rejects_sequences_longer_than_position_table(self):
         with self.assertRaisesRegex(ValueError, "exceeds max_sequence_length"):
