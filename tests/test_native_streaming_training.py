@@ -148,7 +148,8 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertEqual(continuous_report["history"],resumed_report["history"])
             self.assertTrue(all("learning_rate_used" in item for item in resumed_report["history"]))
             extended_dir=root/"extended"
-            train_streaming(shard_dir,codec,extended_dir,**{**common,"epochs":1,"patience":5})
+            legacy_common = {key: value for key, value in common.items() if key != "codebook_release_manifest"}
+            train_streaming(shard_dir,codec,extended_dir,**{**legacy_common,"epochs":1,"patience":5})
             legacy_checkpoint=torch.load(extended_dir/"last_stream.pt",map_location="cpu",weights_only=False)
             legacy_checkpoint["training_config"].pop("codebook_release_binding",None)
             legacy_checkpoint.pop("codebook_release_binding",None)
@@ -156,7 +157,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                 entry.pop("learning_rate_used",None)
             legacy_path=extended_dir/"legacy_stream.pt"
             torch.save(legacy_checkpoint,legacy_path)
-            extended_report=train_streaming(shard_dir,codec,extended_dir,**{**common,"epochs":2,"patience":5},resume_from=legacy_path)
+            extended_report=train_streaming(shard_dir,codec,extended_dir,**{**legacy_common,"epochs":2,"patience":5},resume_from=legacy_path)
             self.assertNotIn("learning_rate_used",extended_report["history"][0])
             self.assertIn("learning_rate_used",extended_report["history"][1])
             extended_checkpoint=torch.load(extended_dir/"last_stream.pt",map_location="cpu",weights_only=False)
