@@ -67,6 +67,21 @@ class CompactSymbolCodecTests(unittest.TestCase):
         self.assertTrue(result["round_trip_exact"])
         self.assertEqual(result["storage_bytes_saved"], result["source_utf8_bytes"] - result["compact_stream_bytes"])
 
+    def test_corpus_measurement_charges_codebook_metadata_once(self):
+        texts = ["bankriver", "riverbank", "andbank🙂"]
+        result = self.compact.measure_corpus(texts)
+        expected_stream_bytes = sum(len(self.compact.encode(text)) for text in texts)
+        self.assertEqual(result["compact_stream_bytes"], expected_stream_bytes)
+        self.assertGreater(result["symbol_codebook_metadata_bytes"], 0)
+        self.assertEqual(
+            result["total_storage_bytes_including_codebook"],
+            expected_stream_bytes + result["symbol_codebook_metadata_bytes"],
+        )
+        self.assertEqual(result["information_unit_count"], sum(
+            len(self.codec.encode(text, add_bos=False, add_eos=False)) for text in texts
+        ))
+        self.assertTrue(result["all_round_trips_exact"])
+
     def test_metadata_round_trip_and_digest_binding(self):
         metadata = self.compact.to_metadata()
         restored = ADGICompactSymbolCodec.from_metadata(self.codec, metadata)
