@@ -1,4 +1,4 @@
-"""Independent integrity checks for CT-EXP-018 coverage artifacts."""
+"""Independent recomputation and integrity checks for CT-EXP-018 artifacts."""
 from __future__ import annotations
 
 import argparse
@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 
 import numpy as np
+from scipy.stats import beta as beta_dist
+from scipy.stats import t as student_t
 
 EXPECTED_CELLS = (
     "moderate|ell=1", "moderate|ell=2",
@@ -13,56 +15,162 @@ EXPECTED_CELLS = (
     "severe_small_source|ell=1", "severe_small_source|ell=2",
 )
 BETA = 0.20
+FAMILY_ALPHA = 0.05
+COVERAGE_TOLERANCE = 0.01
+NUMERIC_FIELDS = (
+    "population_mmd", "mcdiarmid_mmd_upper", "candidate_mmd_upper",
+    "mcdiarmid_target_width", "candidate_target_width",
+    "paired_width_difference", "weighted_empirical_mmd",
+    "candidate_source_radius", "candidate_target_radius",
+)
+
+
+def _close(actual: float, expected: float, label: str, atol: float = 1e-10) -> None:
+    if not np.isclose(actual, expected, rtol=1e-10, atol=atol):
+        raise ValueError(f"{label} mismatch: artifact={actual}, recomputed={expected}")
+
+
+def _cp_lower(successes: int, trials: int, alpha: float) -> float:
+    if successes == 0:
+        return 0.0
+    return float(beta_dist.ppf(alpha, successes, trials - successes + 1))
+
+
+def _coverage(rows: list[dict], flag: str, nominal: float) -> dict:
+    n = len(rows)
+    successes = sum(row[flag] is True for row in rows)
+    estimate = successes / n
+    lower = _cp_lower(successes, n, FAMILY_ALPHA / len(EXPECTED_CELLS))
+    floor = nominal - COVERAGE_TOLERANCE
+    return {
+        "successes": successes,
+        "trials": n,
+        "estimate": estimate,
+        "exact_one_sided_cp_lower_bonferroni": lower,
+        "acceptance_floor": floor,
+        "passes_cell_gate": lower >= floor,
+    }
+
+
+def _width_summary(rows: list[dict]) -> dict:
+    values = np.asarray([float(row["paired_width_difference"]) for row in rows])
+    n = len(values)
+    mean = float(values.mean())
+    sd = float(values.std(ddof=1)) if n > 1 else 0.0
+    critical = float(student_t.ppf(1.0 - (FAMILY_ALPHA / len(EXPECTED_CELLS)) / 2.0, n - 1)) if n > 1 else float("inf")
+    half = critical * sd / np.sqrt(n) if n > 1 else float("inf")
+    return {
+        "n": n,
+        "mean_candidate_minus_mcdiarmid": mean,
+        "sample_sd": sd,
+        "bonferroni_familywise_95_ci": [mean - half, mean + half],
+        "median": float(np.median(values)),
+        "p10": float(np.quantile(values, 0.10)),
+        "p90": float(np.quantile(values, 0.90)),
+    }
+
+
+def _assert_nested(actual: dict, expected: dict, prefix: str = "summary") -> None:
+    for key, value in expected.items():
+        if key not in actual:
+            raise ValueError(f"missing {prefix}.{key}")
+        observed = actual[key]
+        if isinstance(value, dict):
+            if not isinstance(observed, dict):
+                raise ValueError(f"{prefix}.{key} must be an object")
+            _assert_nested(observed, value, f"{prefix}.{key}")
+        elif isinstance(value, list):
+            if len(observed) != len(value):
+                raise ValueError(f"{prefix}.{key} length mismatch")
+            for index, (left, right) in enumerate(zip(observed, value)):
+                _close(float(left), float(right), f"{prefix}.{key}[{index}]")
+        elif isinstance(value, float):
+            _close(float(observed), value, f"{prefix}.{key}")
+        else:
+            if observed != value:
+                raise ValueError(f"{prefix}.{key} mismatch: {observed!r} != {value!r}")
 
 
 def validate(summary_path: Path, rows_path: Path) -> dict:
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    rows = [json.loads(line) for line in rows_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    lines = rows_path.read_text(encoding="utf-8").splitlines()
+    if any(not line.strip() for line in lines):
+        raise ValueError("blank JSONL record is not permitted")
+    rows = [json.loads(line) for line in lines]
     reps = int(summary["replicates_per_cell"])
-    expected = reps * len(EXPECTED_CELLS)
+    formal = bool(summary["formal"])
+    if formal and (reps != 5000 or summary.get("root_seed") != 20261220
+                   or summary.get("subsample_per_domain") != 512):
+        raise ValueError("formal artifact does not match frozen preregistration")
     if tuple(summary["expected_cells"]) != EXPECTED_CELLS:
         raise ValueError("unexpected cell list or ordering")
+    expected = reps * len(EXPECTED_CELLS)
     if len(rows) != expected or summary["raw_row_count"] != expected:
         raise ValueError(f"row count mismatch: expected {expected}, found {len(rows)}")
     keys = [(row["cell"], row["replicate"]) for row in rows]
     if len(set(keys)) != expected:
         raise ValueError("duplicate (cell, replicate) key")
+
     by_cell = {cell: [] for cell in EXPECTED_CELLS}
     for row in rows:
-        if row["cell"] not in by_cell:
-            raise ValueError(f"unexpected cell: {row['cell']}")
-        by_cell[row["cell"]].append(row)
-        numeric_keys = (
-            "population_mmd", "mcdiarmid_mmd_upper", "candidate_mmd_upper",
-            "mcdiarmid_target_width", "candidate_target_width",
-            "paired_width_difference", "weighted_empirical_mmd",
-            "candidate_source_radius", "candidate_target_radius",
-        )
-        if not all(np.isfinite(float(row[k])) for k in numeric_keys):
-            raise ValueError(f"non-finite numeric field at {row['cell']} replicate {row['replicate']}")
+        cell = row["cell"]
+        if cell not in by_cell:
+            raise ValueError(f"unexpected cell: {cell}")
+        by_cell[cell].append(row)
+        if not isinstance(row["replicate"], int) or isinstance(row["replicate"], bool):
+            raise ValueError("replicate ID must be an integer")
+        if not all(np.isfinite(float(row[k])) for k in NUMERIC_FIELDS):
+            raise ValueError(f"non-finite numeric field at {cell} replicate {row['replicate']}")
+        for flag in ("mcdiarmid_mmd_covers", "candidate_mmd_covers",
+                     "mcdiarmid_target_covers", "candidate_target_covers"):
+            if not isinstance(row[flag], bool):
+                raise ValueError(f"{flag} must be boolean")
         if row["candidate_source_radius"] < 0 or row["candidate_target_radius"] < 0:
             raise ValueError("negative confidence radius")
-        if abs(row["paired_width_difference"] -
-               (row["candidate_target_width"] - row["mcdiarmid_target_width"])) > 1e-10:
-            raise ValueError("paired width arithmetic mismatch")
-        expected_width_delta = 2.0 * BETA * (
-            row["candidate_mmd_upper"] - row["mcdiarmid_mmd_upper"]
-        )
-        if abs(row["paired_width_difference"] - expected_width_delta) > 1e-9:
-            raise ValueError("target-width delta does not match shared source interval and MMD expansion")
+        if row["candidate_mmd_upper"] < 0 or row["mcdiarmid_mmd_upper"] < 0:
+            raise ValueError("negative MMD upper bound")
+        _close(row["paired_width_difference"],
+               row["candidate_target_width"] - row["mcdiarmid_target_width"],
+               "paired width arithmetic")
+        _close(row["paired_width_difference"],
+               2.0 * BETA * (row["candidate_mmd_upper"] - row["mcdiarmid_mmd_upper"]),
+               "shared-source interval/MMD expansion identity", atol=1e-9)
         if row["mcdiarmid_target_width"] <= 0 or row["candidate_target_width"] <= 0:
             raise ValueError("non-positive target interval width")
+
+    recomputed = {}
     for cell, cell_rows in by_cell.items():
         ids = sorted(row["replicate"] for row in cell_rows)
         if ids != list(range(reps)):
             raise ValueError(f"replicate ID coverage mismatch for {cell}")
+        recomputed[cell] = {
+            "replicates": reps,
+            "candidate_mmd_coverage": _coverage(cell_rows, "candidate_mmd_covers", 0.975),
+            "candidate_target_ate_coverage": _coverage(cell_rows, "candidate_target_covers", 0.950),
+            "mcdiarmid_mmd_coverage": _coverage(cell_rows, "mcdiarmid_mmd_covers", 0.975),
+            "mcdiarmid_target_ate_coverage": _coverage(cell_rows, "mcdiarmid_target_covers", 0.950),
+            "paired_width": _width_summary(cell_rows),
+        }
+        _assert_nested(summary["results"][cell], recomputed[cell], f"results[{cell}]")
+
+    all_gates = all(
+        recomputed[cell]["candidate_mmd_coverage"]["passes_cell_gate"]
+        and recomputed[cell]["candidate_target_ate_coverage"]["passes_cell_gate"]
+        for cell in EXPECTED_CELLS
+    )
+    if formal and summary.get("candidate_all_cell_coverage_gate_passes") is not all_gates:
+        raise ValueError("formal all-cell coverage gate does not match raw-row recomputation")
+    if not formal and summary.get("candidate_all_cell_coverage_gate_passes") is not None:
+        raise ValueError("engineering smoke must not publish a formal coverage gate")
     return {
-        "status": "VALIDATED_COMPLETE",
+        "status": "VALIDATED_COMPLETE_AND_RECOMPUTED",
         "raw_row_count": len(rows),
         "cell_count": len(by_cell),
         "replicates_per_cell": reps,
         "unique_keys": len(set(keys)),
-        "formal": bool(summary["formal"]),
+        "formal": formal,
+        "candidate_all_cell_coverage_gate_passes": all_gates if formal else None,
+        "summary_recomputed_from_raw_flags": True,
     }
 
 
