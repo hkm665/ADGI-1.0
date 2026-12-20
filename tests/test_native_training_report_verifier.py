@@ -15,6 +15,7 @@ from experiments.adgi_model_output.native_code_evaluation_contract import (
     evaluation_source_identity,
     trainer_source_for_report_schema,
 )
+from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.verify_native_code_training_report import (
     verify_training_report,
 )
@@ -115,6 +116,68 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             )
             result = verify_training_report(report_path)
             self.assertTrue(result["valid"])
+
+    def _bind_real_v4_source_to_stream_report(self, root: Path):
+        report_path, report, _, _ = self._write_case(
+            root, "adgi-native-code-lm-stream-report-v1"
+        )
+        source = root / "original_corpus.jsonl"
+        rows = [
+            {"document_id": f"origin-{index}", "text": f"original corpus source record {index}"}
+            for index in range(120)
+        ]
+        source.write_text(
+            "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+            encoding="utf-8",
+        )
+        shard_root = root / "prepared_shards"
+        manifest = prepare_shards(source, shard_root)
+        generation = shard_root / "generations" / manifest["generation_id"]
+        test_bytes = (generation / "test.jsonl").read_bytes()
+        test_path = root / report["test_evaluation_evidence"]["data"]["file"]
+        test_path.write_bytes(test_bytes)
+        manifest_bytes = (generation / "manifest.json").read_bytes()
+        manifest_path = root / report["test_evaluation_evidence"]["source_manifest"]["file"]
+        manifest_path.write_bytes(manifest_bytes)
+        manifest_digest = hashlib.sha256(manifest_bytes).hexdigest()
+        test_digest = hashlib.sha256(test_bytes).hexdigest()
+        evidence = report["test_evaluation_evidence"]
+        evidence["data"].update({
+            "sha256": test_digest,
+            "records": sum(1 for line in test_bytes.splitlines() if line.strip()),
+            "bytes": len(test_bytes),
+        })
+        evidence["source_manifest"]["sha256"] = manifest_digest
+        evidence["source_shard_manifest_sha256"] = manifest_digest
+        evidence["source_test_shard_sha256"] = test_digest
+        evidence["source_corpus_sha256"] = manifest["source_corpus_sha256"]
+        evidence["source_generation_id"] = manifest["generation_id"]
+        report["shard_manifest_sha256"] = manifest_digest
+        report["shard_sha256"]["test"] = test_digest
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+        return report_path, source, shard_root
+
+    def test_binds_stream_report_to_independent_source_to_shard_replay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, source, shard_root = self._bind_real_v4_source_to_stream_report(Path(temp))
+            result = verify_training_report(
+                report_path, source_corpus_path=source, shard_dir=shard_root
+            )
+            self.assertTrue(result["valid"])
+            self.assertTrue(result["source_to_shard_replay_verified"])
+            self.assertEqual(result["source_to_shard_replay"]["document_counts"]["test"],
+                             result["test_evaluation_evidence"]["records"])
+
+    def test_source_to_shard_replay_rejects_wrong_original_corpus(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            report_path, source, shard_root = self._bind_real_v4_source_to_stream_report(root)
+            wrong_source = root / "wrong_original_corpus.jsonl"
+            wrong_source.write_bytes(source.read_bytes().replace(b"record 5", b"record X", 1))
+            with self.assertRaisesRegex(ValueError, "source corpus SHA-256 does not match"):
+                verify_training_report(
+                    report_path, source_corpus_path=wrong_source, shard_dir=shard_root
+                )
 
     def test_rejects_streaming_preserved_data_not_matching_source_shard_digest(self):
         with tempfile.TemporaryDirectory() as temp:
