@@ -7,6 +7,8 @@ on:
       - "adgi/compact_symbol_codec.py"
       - "adgi/natural_language_codec.py"
       - "adgi/streaming_jsonl.py"
+      - "adgi/streaming_normalization.py"
+      - "adgi/disk_backed_identity.py"
       - "adgi/natural_language_model_interface.py"
       - "adgi/induced_language_grounding.py"
       - "experiments/adgi_model_output/**"
@@ -21,6 +23,8 @@ on:
       - "tests/test_incremental_natural_language_codec.py"
       - "tests/test_native_corpus_shard_preparation.py"
       - "tests/test_streaming_jsonl.py"
+      - "tests/test_streaming_normalization.py"
+      - "tests/test_disk_backed_identity.py"
       - "tests/test_native_shard_iterator.py"
       - "tests/test_native_streaming_training.py"
       - "tests/test_native_code_checkpoint.py"
@@ -87,6 +91,10 @@ jobs:
         run: python -m unittest discover -s tests -p "test_native_corpus_shard_preparation.py" -v
       - name: Run chunk-fed JSONL and disk-backed long-document tests
         run: python -m unittest discover -s tests -p "test_streaming_jsonl.py" -v
+      - name: Run streaming Unicode normalization tests
+        run: python -m unittest discover -s tests -p "test_streaming_normalization.py" -v
+      - name: Run disk-backed exact identity tests
+        run: python -m unittest discover -s tests -p "test_disk_backed_identity.py" -v
       - name: Run bounded-memory native shard iterator tests
         run: python -m unittest discover -s tests -p "test_native_shard_iterator.py" -v
       - name: Run bounded-memory streaming trainer and resume tests
