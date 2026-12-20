@@ -270,9 +270,10 @@ def verify_training_report(
             "adgi-native-corpus-shards-v2",
             "adgi-native-corpus-shards-v3",
             "adgi-native-corpus-shards-v4",
+            "adgi-native-corpus-shards-v5",
         ):
             raise ValueError("preserved source shard manifest is invalid")
-        if source_manifest.get("schema") == "adgi-native-corpus-shards-v4":
+        if source_manifest.get("schema") in ("adgi-native-corpus-shards-v4", "adgi-native-corpus-shards-v5"):
             source_digest = source_manifest.get("source_corpus_sha256")
             source_bytes = source_manifest.get("source_corpus_bytes")
             if not isinstance(source_digest, str) or len(source_digest) != 64 or any(ch not in "0123456789abcdef" for ch in source_digest):
