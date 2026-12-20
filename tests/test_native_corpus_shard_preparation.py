@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
@@ -113,12 +114,14 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
             output = root / "out"
             barrier = threading.Barrier(2)
-            real_replace = __import__("os").replace
-            def synchronized_replace(src, dst):
-                if Path(dst).name == "CURRENT":
-                    barrier.wait(timeout=30)
-                return real_replace(src, dst)
-            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards.os.replace", side_effect=synchronized_replace):
+            import experiments.adgi_model_output.prepare_native_corpus_shards as shard_module
+            real_lock = shard_module._exclusive_publish_lock
+            @contextmanager
+            def synchronized_lock(output_dir):
+                barrier.wait(timeout=30)
+                with real_lock(output_dir):
+                    yield
+            with mock.patch("experiments.adgi_model_output.prepare_native_corpus_shards._exclusive_publish_lock", side_effect=synchronized_lock):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     futures = [pool.submit(prepare_shards, source, output) for _ in range(2)]
                     results = [future.result(timeout=120) for future in futures]
@@ -127,6 +130,13 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             manifest = _load_manifest(generation_dir)
             self.assertEqual(manifest["generation_id"], generation_id)
             self.assertIn(manifest["shard_sha256"], [result["shard_sha256"] for result in results])
+            mirror_manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(mirror_manifest["generation_id"], generation_id)
+            for split in ("train", "validation", "test"):
+                self.assertEqual(
+                    (output / f"{split}.jsonl").read_bytes(),
+                    (generation_dir / f"{split}.jsonl").read_bytes(),
+                )
 
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
