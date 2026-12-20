@@ -6,6 +6,7 @@ on:
       - "adgi/native_transformer.py"
       - "tests/test_native_transformer_growth.py"
       - "scripts/native_transformer_growth_experiment.py"
+      - "scripts/native_transformer_growth_formal_width.py"
       - ".github/workflows/native-transformer-growth.yml"
 
 concurrency:
@@ -24,17 +25,21 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile experiment code
-        run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py
+        run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py scripts/native_transformer_growth_formal_width.py
       - name: Run 48-to-49 growth contract tests
         run: python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
       - name: Run three-seed 48-to-49 experiment
         env:
           PYTHONPATH: .
         run: python scripts/native_transformer_growth_experiment.py --output artifacts/native_transformer_growth_experiment.json
+      - name: Run formal-width short-sequence 48-to-49 experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_formal_width.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-native-transformer-growth-experiment
-          path: artifacts/native_transformer_growth_experiment.json
+          path: artifacts/native_transformer_growth_*.json
           if-no-files-found: warn
