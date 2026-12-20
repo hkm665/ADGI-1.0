@@ -44,6 +44,17 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             self.assertFalse(result["source_provenance_verified"])
             self.assertIsNone(result["source_provenance_sha256"])
 
+    def test_rejects_removed_provenance_binding_when_sidecar_still_exists(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, output, manifest, _ = self._prepare(Path(temp))
+            generation = output / "generations" / manifest["generation_id"]
+            manifest_path = generation / "manifest.json"
+            current = json.loads(manifest_path.read_text(encoding="utf-8"))
+            current.pop("source_provenance")
+            manifest_path.write_text(json.dumps(current), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "sidecar exists but its manifest binding is missing"):
+                verify_source_to_shards(source, output)
+
     def test_rejects_different_original_source_file(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
