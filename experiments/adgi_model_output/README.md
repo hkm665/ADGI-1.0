@@ -108,3 +108,9 @@ By default, frequency allocation includes only codes observed in the supplied
 frequency map, so unused dictionary entries do not inflate symbol-table
 metadata. Use `include_unseen=True` only when intentionally preallocating
 symbols for the entire codebook.
+
+
+For an out-of-sample estimate, pass a separate
+`--frequency-corpus calibration.jsonl`. Document IDs and normalized text
+must be disjoint from the measured corpus. Without it, symbol frequencies are
+fitted on the measured corpus, so the result is in-sample.
