@@ -12,6 +12,7 @@ from experiments.causal_transportability.hilbert_empirical_bernstein import (
 from experiments.causal_transportability import hilbert_eb_streaming_prototype as streaming_module
 from experiments.causal_transportability.hilbert_eb_streaming_prototype import hilbert_empirical_bernstein_mmd_streaming
 from experiments.causal_transportability.run_mmd_exp010 import certification_gate, target_interval
+from experiments.causal_transportability.run_hilbert_eb_pilot import _draw_subsample_indices
 
 
 def gram_from_features(x, y=None):
@@ -270,6 +271,18 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertTrue(np.allclose(cross_shifted, cross_reference, rtol=1e-11, atol=1e-11))
         self.assertTrue(np.array_equal(np.diag(source_shifted), np.ones(len(source))))
         self.assertTrue(np.array_equal(np.diag(target_shifted), np.ones(len(target))))
+
+    def test_ct_exp018_subsample_indices_are_fixed_pcg64_and_value_independent(self):
+        source_a, target_a = _draw_subsample_indices(100, 80, 10, 20261220)
+        source_b, target_b = _draw_subsample_indices(100, 80, 10, 20261220)
+        self.assertTrue(np.array_equal(source_a, source_b))
+        self.assertTrue(np.array_equal(target_a, target_b))
+        self.assertEqual(source_a.tolist(), [4, 81, 43, 25, 29, 54, 61, 71, 59, 50])
+        self.assertEqual(target_a.tolist(), [64, 9, 10, 33, 47, 68, 41, 26, 15, 69])
+        self.assertEqual(len(set(source_a.tolist())), 10)
+        self.assertEqual(len(set(target_a.tolist())), 10)
+        # The selection helper accepts only sample counts and a seed; feature
+        # values cannot influence either membership or within-sample order.
 
     def test_predictable_streaming_order_is_deterministic_but_not_permutation_invariant(self):
         # The EB recursion is predictable in the supplied observation order.
