@@ -91,7 +91,24 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report_path, report, _, _ = self._write_case(Path(temp))
             report["best_epoch"] = 2
             report_path.write_text(json.dumps(report), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "best checkpoint epoch"):
+            with self.assertRaisesRegex(ValueError, "best epoch does not match minimum validation NLL"):
+                verify_training_report(report_path)
+
+    def test_rejects_nonconsecutive_history_epochs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["history"][1]["epoch"] = 3
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "history epochs must be consecutive"):
+                verify_training_report(report_path)
+
+    def test_rejects_best_epoch_not_supported_by_history_metrics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["history"][0]["validation_nll_per_code"] = 0.8
+            report["history"][1]["validation_nll_per_code"] = 0.2
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "best epoch does not match minimum validation NLL"):
                 verify_training_report(report_path)
 
     def test_rejects_path_traversal_in_manifest_filename(self):
