@@ -679,6 +679,34 @@ def _native_model_state_digest(model) -> str:
     return digest.hexdigest()
 
 
+def _native_optimizer_state_digest(optimizer, model) -> str:
+    """Hash Adam(/W) state by stable full-model parameter names."""
+    import hashlib
+    import torch
+
+    named = dict(model.named_parameters())
+    reverse = {id(parameter): name for name, parameter in named.items()}
+    digest = hashlib.sha256()
+    for group_index, group in enumerate(optimizer.param_groups):
+        digest.update(_canonical({"group_index": group_index, "parameter_count": len(group["params"])}))
+        for parameter in group["params"]:
+            name = reverse.get(id(parameter))
+            if name is None:
+                raise ValueError("optimizer contains a parameter outside the native model")
+            digest.update(name.encode("utf-8") + bytes([0]))
+            state = optimizer.state.get(parameter, {})
+            for state_name, value in sorted(state.items()):
+                digest.update(state_name.encode("utf-8") + bytes([0]))
+                if torch.is_tensor(value):
+                    tensor = value.detach().cpu().contiguous().clone()
+                    digest.update(str(tensor.dtype).encode("ascii") + bytes([0]))
+                    digest.update(_canonical(list(tensor.shape)) + bytes([0]))
+                    digest.update(bytes(tensor.untyped_storage()))
+                else:
+                    digest.update(_canonical(value))
+                digest.update(bytes([0]))
+    return digest.hexdigest()
+
 def migrate_native_code_training_state(
     parent: CodebookRelease,
     child: CodebookRelease,
@@ -734,11 +762,15 @@ def migrate_native_code_training_state(
         "child_codebook_digest": child.digest,
         "source_model_state_sha256": _native_model_state_digest(old_model),
         "destination_model_state_sha256": _native_model_state_digest(new_model),
+        "source_optimizer_state_sha256": _native_optimizer_state_digest(old_optimizer, old_model),
+        "destination_optimizer_state_sha256": _native_optimizer_state_digest(new_optimizer, new_model),
         "model_migration": model_report,
         "optimizer_migration": optimizer_report,
         "optimizer_state_migrated": True,
         "persistence": "caller-must-atomically-persist-model-optimizer-and-manifest",
     }
+    import hashlib
+    manifest["manifest_payload_sha256"] = hashlib.sha256(_canonical(manifest)).hexdigest()
     return new_model, new_optimizer, manifest
 
 def extract_expression_context_vectors(
