@@ -11,7 +11,14 @@ from experiments.causal_transportability.hilbert_empirical_bernstein import (
 )
 from experiments.causal_transportability import hilbert_eb_streaming_prototype as streaming_module
 from experiments.causal_transportability.hilbert_eb_streaming_prototype import hilbert_empirical_bernstein_mmd_streaming
-from experiments.causal_transportability.run_mmd_exp010 import certification_gate, target_interval
+from experiments.causal_transportability.run_mmd_exp010 import (
+    ALPHA_MMD,
+    ALPHA_SOURCE,
+    BETA,
+    certification_gate,
+    source_ate_interval,
+    target_interval,
+)
 from experiments.causal_transportability.run_hilbert_eb_pilot import (
     _draw_subsample_indices,
     PRESPECIFIED_SCENARIO_ORDER,
@@ -77,6 +84,48 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         )
         expected = np.linalg.norm(wx @ x - wy @ y)
         self.assertAlmostEqual(d, expected, places=12)
+
+    def test_source_and_mmd_probability_budgets_compose_for_target_interval(self):
+        # The source ATE event and the two-domain MMD event are combined by
+        # a union bound; no independence assumption is used.
+        self.assertAlmostEqual(ALPHA_SOURCE, 0.025)
+        self.assertAlmostEqual(ALPHA_MMD, 0.025)
+        self.assertAlmostEqual(ALPHA_SOURCE + ALPHA_MMD, 0.05)
+
+        rng = np.random.default_rng(20261220)
+        x = rng.normal(size=(12, 3))
+        y = rng.normal(loc=0.2, size=(10, 3))
+        x /= np.linalg.norm(x, axis=1, keepdims=True)
+        y /= np.linalg.norm(y, axis=1, keepdims=True)
+        candidate = hilbert_empirical_bernstein_mmd(
+            gram_from_features(x), gram_from_features(y),
+            gram_from_features(x, y), ALPHA_MMD
+        )
+        self.assertAlmostEqual(candidate["alpha_source"], ALPHA_MMD / 2.0)
+        self.assertAlmostEqual(candidate["alpha_target"], ALPHA_MMD / 2.0)
+        self.assertAlmostEqual(
+            ALPHA_SOURCE + candidate["alpha_source"] + candidate["alpha_target"],
+            0.05,
+        )
+
+        treatment = np.array([1, 0, 1, 0, 1, 0])
+        observed = np.array([1.2, 0.1, 0.9, -0.2, 1.1, 0.3])
+        estimate, source_low, source_high, radius = source_ate_interval(
+            observed, treatment
+        )
+        n1, n0 = int(treatment.sum()), int((treatment == 0).sum())
+        proxy = (1.0 + BETA * BETA / 4.0) / n1 + 1.0 / n0
+        expected_radius = np.sqrt(2.0 * proxy * np.log(2.0 / ALPHA_SOURCE))
+        self.assertAlmostEqual(radius, expected_radius, places=14)
+        self.assertAlmostEqual(source_low, estimate - radius, places=14)
+        self.assertAlmostEqual(source_high, estimate + radius, places=14)
+
+        target_low, target_high = target_interval(
+            source_low, source_high, candidate["mmd_upper"], BETA, drift_bound=0.0
+        )
+        expansion = BETA * candidate["mmd_upper"]
+        self.assertAlmostEqual(target_low, source_low - expansion, places=12)
+        self.assertAlmostEqual(target_high, source_high + expansion, places=12)
 
     def test_two_domain_alpha_allocation_and_upper_bound(self):
         rng = np.random.default_rng(9)
