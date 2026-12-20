@@ -227,3 +227,8 @@ In CT-EXP-005, median raw ESS fell to 42.6 under severe shift and 24.1 under sev
 ## Experimental evidence update — learned selection-model uncertainty (CT-EXP-006; execution pending)
 
 CT-EXP-006 is designed to test density-ratio estimation rather than oracle weights. It compares an exactly specified Beta log-ratio classifier against a deliberately misspecified linear domain classifier, in-sample and cross-fitted, with source/target bootstrap resampling and complete refitting. Raw ESS is computed from learned, untruncated weights and remains independent of bootstrap interval coverage; no clipping is used. This is a frozen synthetic benchmark design, not a result or production threshold. **Results remain pending successful cloud execution.**
+
+## Experimental evidence update — learned selection-model uncertainty (CT-EXP-006 final)
+
+CT-EXP-006 used learned domain-classifier density ratios rather than oracle weights. Under severe shift, median raw ESS was 35.0–50.7 and 98.3% of runs fell below the benchmark ESS<100 diagnostic; with a smaller source sample, median raw ESS was 21.6–25.7 and all runs fell below it. Bootstrap intervals were very wide (mean width 2.26–2.76 severe; 6.06–6.86 small-source), and empirical coverage ranged 88.3–96.7% across 60 outer replicates. This demonstrates that full-pipeline uncertainty propagation does not repair lack of support. The exact Beta classifier and misspecified linear classifier behaved differently, but neither establishes a universally preferred selection model. The raw-overlap gate remains independent of interval coverage; ESS=100 is benchmark-specific only. See [CT-EXP-006 report](causal-transportability-experiment-006-results-v1.md).
+
