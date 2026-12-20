@@ -81,7 +81,10 @@ def migrate_native_checkpoint_file(
     source_path = Path(source_checkpoint_path)
     source_bytes = source_path.read_bytes()
     source_digest = hashlib.sha256(source_bytes).hexdigest()
-    checkpoint = torch.load(source_path, map_location="cpu", weights_only=False)
+    # Load the exact byte snapshot whose digest is recorded. Loading by path
+    # after hashing would permit a concurrent replacement between the two reads.
+    import io
+    checkpoint = torch.load(io.BytesIO(source_bytes), map_location="cpu", weights_only=False)
     if not isinstance(checkpoint, Mapping) or checkpoint.get("schema") != "adgi-native-code-lm-checkpoint-v1":
         raise ValueError("source is not a supported native ADGI training checkpoint")
     if checkpoint.get("codebook_sha256") != parent.digest:
@@ -138,10 +141,13 @@ def migrate_native_checkpoint_file(
     source_best_file_sha256 = None
     if source_best is None and source_best_checkpoint_path is not None:
         best_path = Path(source_best_checkpoint_path)
+        if best_path.resolve() == source_path.resolve():
+            raise ValueError("source best checkpoint path must differ from source last checkpoint")
         best_bytes = best_path.read_bytes()
         source_best_file_sha256 = hashlib.sha256(best_bytes).hexdigest()
+        # As above, parse the same immutable byte snapshot that was hashed.
         source_best = torch.load(
-            best_path, map_location="cpu", weights_only=False,
+            io.BytesIO(best_bytes), map_location="cpu", weights_only=False,
         )
         best_source_kind = "external-file"
     elif source_best is None:
