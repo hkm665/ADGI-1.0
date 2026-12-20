@@ -642,3 +642,6 @@ A deterministic analysis evaluated the unchanged McDiarmid MMD correction at lar
 ### CT-EXP-017 implementation status update
 
 The deterministic scaling utility and five focused tests have been added in an isolated module and workflow. The module preserves nested sample prefixes across caps, handles unequal source/target sample counts separately, and reports exact correction and complete-kernel pair-count quantities. This is a utility/test vertical slice only. The dedicated Actions test is pending; no scaling simulation has run, and the original EXP-010 primary artifact remains unchanged. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+CT-EXP-017 focused validation is now complete: Actions run 50587260990 SUCCESS; the scaling utility compiled and all five deterministic tests passed. This validates only deterministic utilities, not formal simulation coverage or full-sample runtime. A 1,000-replicate scaling extension remains outstanding; overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
