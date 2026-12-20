@@ -246,3 +246,21 @@ queries and place the fusion after a context-producing layer. It is not a valid
 first-layer embedding replacement. Added regression tests cover mixed code
 families, non-positive dimensions, projection/query/gate gradients, and exact
 fallback. These tests are authored but have not yet been executed.
+
+
+## Prototype-bank edge-case hardening
+
+A follow-up review found two edge cases in the prototype bank:
+- Repeated identical occurrence vectors could occupy multiple prototype slots,
+  creating the appearance of K distinct representatives without adding any
+  representational diversity. Exact duplicate vectors are now removed before
+  farthest-first selection; the selected prototype count can therefore be less
+  than K.
+- The standalone bank previously ignored an unknown code in the dictionary-code
+  numeric range and returned a zero/no-prototype result. It now rejects such
+  unknown dictionary identities. Special and Unicode fallback code families
+  still receive the intended no-prototype fallback; the base code embedding
+  remains responsible for validating their exact legal ranges.
+
+Regression tests cover both cases. This is input-contract hardening, not a
+claim of improved polysemy accuracy.
