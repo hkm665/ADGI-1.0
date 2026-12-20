@@ -52,6 +52,13 @@ class ContextPrototypeEvaluationTests(unittest.TestCase):
             1.0 / 3.0,
         )
 
+    def test_jsonl_loader_rejects_non_object_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "occurrences.jsonl"
+            path.write_text("[1, 2, 3]\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "must be an object"):
+                load_jsonl(path)
+
     def test_jsonl_loader_rejects_code_expression_aliasing(self):
         rows = self._records(count=3)
         rows[1]["expression"] = "river bank"
