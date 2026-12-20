@@ -290,37 +290,6 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
     )
 
 
- does not match")
-    saved_training_config = checkpoint.get("training_config")
-    if not isinstance(saved_training_config, Mapping):
-        raise ValueError("checkpoint training_config must be a mapping")
-    saved_immutable = {key: value for key, value in saved_training_config.items() if key != "epochs"}
-    requested_immutable = {key: value for key, value in training_config.items() if key != "epochs"}
-    if saved_immutable != requested_immutable:
-        raise ValueError("checkpoint training configuration does not match (only total epochs may be extended)")
-    completed_epoch = checkpoint.get("epoch")
-    if isinstance(completed_epoch, bool) or not isinstance(completed_epoch, int) or completed_epoch < 0:
-        raise ValueError("checkpoint epoch must be a non-negative integer")
-    if training_config.get("epochs", 0) < completed_epoch:
-        raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
-    model.load_state_dict(checkpoint["model_state"], strict=True)
-    optimizer.load_state_dict(checkpoint["optimizer_state"])
-    scheduler.load_state_dict(checkpoint["scheduler_state"])
-    scheduler.T_max = int(training_config["epochs"])
-    for group, scheduled_lr in zip(optimizer.param_groups, scheduler._get_closed_form_lr()):
-        group["lr"] = scheduled_lr
-    torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
-    if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None:
-        torch.cuda.set_rng_state_all([state.cpu() for state in checkpoint["cuda_rng_states"]])
-    random.setstate(checkpoint["python_rng_state"])
-    return (
-        int(checkpoint["epoch"]) + 1,
-        float(checkpoint["best_validation_nll"]),
-        int(checkpoint["stale_epochs"]),
-        list(checkpoint.get("history", [])),
-    )
-
-
 def train(
     corpus: Sequence[Mapping[str, str]],
     codec: FixedWidthNaturalLanguageCodec,
