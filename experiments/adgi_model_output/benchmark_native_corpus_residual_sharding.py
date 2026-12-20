@@ -24,7 +24,7 @@ from experiments.adgi_model_output.verify_native_corpus_shards import verify_sou
 
 
 SCHEMA = "adgi-native-corpus-residual-sharding-scale-v1"
-ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement"
+ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement"
 
 
 def _rss_high_water_bytes() -> int | None:
