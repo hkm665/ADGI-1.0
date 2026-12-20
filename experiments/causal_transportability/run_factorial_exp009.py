@@ -134,7 +134,12 @@ def _one(seed, cfg, estimator, ratio_kind, outcome_kind, ratio_cf, outcome_cf, B
     # This is computationally cheaper and makes paired cell comparisons exact.
     xs, a, y, xt, truth = _draw(seed, cfg) if data is None else data
     rng = np.random.default_rng(variant_seed)
-    est, ess, maxw = _estimate(xs, a, y, xt, estimator, ratio_kind, outcome_kind, ratio_cf, outcome_cf, rng)
+    try:
+        est, ess, maxw = _estimate(xs, a, y, xt, estimator, ratio_kind, outcome_kind, ratio_cf, outcome_cf, rng)
+    except (np.linalg.LinAlgError, FloatingPointError, ValueError):
+        return {"truth": truth, "estimate": None, "bias": None, "raw_ess": None,
+                "max_raw_weight": None, "ci": [None, None], "bootstrap_success": 0,
+                "bootstrap_failures": B, "point_estimator_success": False}
     br = np.random.default_rng(variant_seed + 7919)
     vals, failures = [], 0
     for _ in range(B):
@@ -163,33 +168,42 @@ def _variants():
     return out
 
 def _summarize_cell(rows, bootstraps):
-    """Summarize a cell without dropping replicates whose bootstrap CI is unavailable."""
-    err = np.asarray([r["bias"] for r in rows], dtype=float)
-    truth = np.asarray([r["truth"] for r in rows], dtype=float)
-    ess = np.asarray([r["raw_ess"] for r in rows], dtype=float)
-    valid = np.asarray([r["ci"][0] is not None and r["ci"][1] is not None for r in rows], dtype=bool)
+    """Keep all outer replicates in availability and coverage denominators."""
+    point_ok = np.asarray([r["estimate"] is not None for r in rows], dtype=bool)
+    errors = np.asarray([r["bias"] if ok else 0.0 for r, ok in zip(rows, point_ok)], dtype=float)
+    if np.any(point_ok):
+        bias = float(np.mean(errors[point_ok]))
+        rmse = float(np.sqrt(np.mean(errors[point_ok] ** 2)))
+    else:
+        bias = rmse = None
+    ess_ok = np.asarray([r["raw_ess"] is not None for r in rows], dtype=bool)
+    ess_values = np.asarray([r["raw_ess"] if ok else 0.0 for r, ok in zip(rows, ess_ok)], dtype=float)
+    maxw_values = [r["max_raw_weight"] for r in rows if r["max_raw_weight"] is not None]
+    valid_ci = np.asarray([point and r["ci"][0] is not None and r["ci"][1] is not None
+                           for r, point in zip(rows, point_ok)], dtype=bool)
     covered = np.zeros(len(rows), dtype=bool)
-    if np.any(valid):
-        lo = np.asarray([r["ci"][0] if ok else 0.0 for r, ok in zip(rows, valid)], dtype=float)
-        hi = np.asarray([r["ci"][1] if ok else 0.0 for r, ok in zip(rows, valid)], dtype=float)
-        covered[valid] = (lo[valid] <= truth[valid]) & (truth[valid] <= hi[valid])
-        widths = hi[valid] - lo[valid]
+    if np.any(valid_ci):
+        for i, (row, valid) in enumerate(zip(rows, valid_ci)):
+            if valid:
+                covered[i] = row["ci"][0] <= row["truth"] <= row["ci"][1]
+        widths = [r["ci"][1] - r["ci"][0] for r, valid in zip(rows, valid_ci) if valid]
         mean_width = float(np.mean(widths))
     else:
         mean_width = None
     return {
-        "bias": float(np.mean(err)),
-        "rmse": float(np.sqrt(np.mean(err**2))),
-        # Unavailable intervals count as non-coverage; denominator is every outer replicate.
-        "coverage95": float(np.mean(covered)),
-        "ci_valid_rate": float(np.mean(valid)),
+        "bias_given_point_success": bias,
+        "rmse_given_point_success": rmse,
+        "point_estimator_success_rate": float(np.mean(point_ok)),
+        # Any unavailable point estimate or interval counts as noncoverage.
+        "coverage95_unconditional": float(np.mean(covered)),
+        "ci_valid_rate": float(np.mean(valid_ci)),
         "mean_ci_width_valid_only": mean_width,
-        "median_raw_ess": float(np.median(ess)),
-        "max_raw_weight_median": float(np.median([r["max_raw_weight"] for r in rows])),
-        "ess_lt_100_rate": float(np.mean(ess < 100)),
+        "ess_valid_rate": float(np.mean(ess_ok)),
+        "median_raw_ess_valid_only": float(np.median(ess_values[ess_ok])) if np.any(ess_ok) else None,
+        "max_raw_weight_median_valid_only": float(np.median(maxw_values)) if maxw_values else None,
+        "ess_lt_100_rate_valid_only": float(np.mean(ess_values[ess_ok] < 100)) if np.any(ess_ok) else None,
         "bootstrap_success_rate": float(np.mean([r["bootstrap_success"] / bootstraps for r in rows])),
     }
-
 
 def run(reps=30, bootstraps=30, seed=20261230):
     if reps < 30 or bootstraps < 30: raise ValueError("formal run requires >=30 outer and bootstrap replicates")
