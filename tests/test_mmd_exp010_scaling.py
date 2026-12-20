@@ -2,6 +2,7 @@ import unittest
 
 import numpy as np
 
+from experiments.causal_transportability.run_mmd_exp010 import empirical_rbf_mmd
 from experiments.causal_transportability.run_mmd_exp010_scaling import (
     mmd_scaling_metrics,
     nested_subsample_indices,
@@ -38,6 +39,23 @@ class TestMmdScaling(unittest.TestCase):
         out = mmd_scaling_metrics(512, 512)
         self.assertAlmostEqual(out["total_mmd_correction"], 0.35005448257368355, places=12)
         self.assertAlmostEqual(out["added_target_ate_half_width"], 0.07001089651473671, places=12)
+
+    def test_scaling_caps_respect_unequal_available_samples(self):
+        self.assertEqual(
+            scaling_caps(700, 2400),
+            [(512, 512), (700, 1024), (700, 2048), (700, 2400)],
+        )
+
+    def test_blockwise_mmd_matches_naive_full_matrix_reference(self):
+        rng = np.random.default_rng(20261220)
+        xs = rng.normal(size=(73, 4))
+        xt = rng.normal(loc=0.25, size=(61, 4))
+        ell = 1.3
+        d2_ss = np.exp(-np.sum((xs[:, None, :] - xs[None, :, :]) ** 2, axis=2) / (2 * ell**2)).mean()
+        d2_tt = np.exp(-np.sum((xt[:, None, :] - xt[None, :, :]) ** 2, axis=2) / (2 * ell**2)).mean()
+        d2_st = np.exp(-np.sum((xs[:, None, :] - xt[None, :, :]) ** 2, axis=2) / (2 * ell**2)).mean()
+        reference = np.sqrt(max(0.0, d2_ss + d2_tt - 2 * d2_st))
+        self.assertAlmostEqual(empirical_rbf_mmd(xs, xt, ell, block=17), reference, places=12)
 
     def test_invalid_inputs_rejected(self):
         with self.assertRaises(ValueError):
