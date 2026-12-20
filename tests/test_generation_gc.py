@@ -42,7 +42,7 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             self.assertFalse(old.exists())
             self.assertTrue(current.is_dir())
             self.assertEqual((root / "CURRENT").read_text(encoding="utf-8").strip(), current.name)
-            self.assertEqual(first["retained"], [])
+            self.assertEqual(first["retained"], [current.name])
             self.assertEqual(len(first["pending"]), 1)
             tombstone = root / "generations" / first["pending"][0]
             self.assertTrue(tombstone.is_dir())
