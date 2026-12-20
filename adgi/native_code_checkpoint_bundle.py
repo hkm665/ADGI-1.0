@@ -213,6 +213,19 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
     if child_digest is not None and checkpoint.get("codebook_sha256") != child_digest:
         raise ValueError("checkpoint child codebook digest mismatch")
     if child_digest is not None:
+        binding = checkpoint.get("codebook_release_binding")
+        if not isinstance(binding, Mapping) or not isinstance(binding.get("manifest"), Mapping):
+            raise ValueError("checkpoint child codebook release binding is missing")
+        binding_manifest = binding["manifest"]
+        binding_digest = _sha256(_canonical(binding_manifest))
+        if (
+            binding.get("manifest_sha256") != binding_digest
+            or binding.get("codebook_release_id") != migration.get("child_release_id")
+            or binding.get("codebook_digest") != child_digest
+            or binding_manifest.get("release_id") != migration.get("child_release_id")
+            or binding_manifest.get("codebook_digest") != child_digest
+        ):
+            raise ValueError("checkpoint child codebook release binding mismatch")
         metadata = checkpoint.get("codebook_metadata")
         entries = metadata.get("entries") if isinstance(metadata, Mapping) else None
         if not isinstance(entries, list):
@@ -225,12 +238,21 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
             if values is None or values.detach().cpu().tolist() != codes:
                 raise ValueError(f"checkpoint model dictionary identity mismatch: {state_key}")
         best = checkpoint.get("best_checkpoint")
-        if best is not None and (
-            not isinstance(best, Mapping)
-            or best.get("codebook_sha256") != child_digest
-            or best.get("codebook_metadata") != metadata
-        ):
-            raise ValueError("embedded best checkpoint codebook identity mismatch")
+        if best is not None:
+            if (
+                not isinstance(best, Mapping)
+                or best.get("codebook_sha256") != child_digest
+                or best.get("codebook_metadata") != metadata
+                or best.get("codebook_release_binding") != binding
+            ):
+                raise ValueError("embedded best checkpoint codebook identity mismatch")
+            best_digest = migration.get("best_checkpoint_model_state_sha256")
+            if best_digest is not None and _checkpoint_model_digest(best.get("model_state", {})) != best_digest:
+                raise ValueError("embedded best checkpoint model-state digest mismatch")
+            for state_key in ("encoder.code_embedding.dictionary_codes", "objective.dictionary_codes"):
+                values = best.get("model_state", {}).get(state_key)
+                if values is None or values.detach().cpu().tolist() != codes:
+                    raise ValueError(f"embedded best checkpoint dictionary identity mismatch: {state_key}")
     return {
         "generation_id": generation_id,
         "checkpoint_sha256": files["checkpoint.pt"]["sha256"],
