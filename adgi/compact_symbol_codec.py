@@ -33,6 +33,63 @@ def _canonical(value: object) -> bytes:
     ).encode("utf-8")
 
 
+PRINTABLE_SYMBOL_ALPHABET = "".join(chr(value) for value in range(0x21, 0x7F))
+ONE_CHAR_SYMBOL_CAPACITY = len(PRINTABLE_SYMBOL_ALPHABET)
+TWO_CHAR_SYMBOL_CAPACITY = ONE_CHAR_SYMBOL_CAPACITY ** 2
+
+
+def build_frequency_symbol_mapping(
+    codec: FixedWidthNaturalLanguageCodec,
+    frequencies: Mapping[int, int],
+    *,
+    existing_mapping: Mapping[int, str] | None = None,
+) -> dict[int, str]:
+    """Assign literal symbols by corpus frequency, preserving all prior assignments.
+
+    The first 94 available printable-ASCII symbols are one character long;
+    remaining assignments are explicit two-character strings. This enumerates
+    literal strings and performs no numeric-base conversion. When extending a
+    codebook, existing assignments are immutable; new entries consume any
+    remaining one-character strings before two-character strings.
+    """
+    if not isinstance(codec, FixedWidthNaturalLanguageCodec):
+        raise TypeError("codec must be FixedWidthNaturalLanguageCodec")
+    if not isinstance(frequencies, Mapping):
+        raise TypeError("frequencies must map ADGI code values to non-negative counts")
+    known_codes = {entry.code for entry in codec.entries}
+    normalized_frequencies = {}
+    for code, count in frequencies.items():
+        if isinstance(code, bool) or not isinstance(code, int) or code not in known_codes:
+            raise ValueError(f"frequency supplied for unknown ADGI dictionary code: {code!r}")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError("symbol frequencies must be non-negative integers")
+        normalized_frequencies[code] = count
+    mapping = dict(existing_mapping or {})
+    if mapping:
+        ADGICompactSymbolCodec(codec, mapping)
+    existing_codes = set(mapping)
+    used_symbols = set(mapping.values())
+    one_char = [symbol for symbol in PRINTABLE_SYMBOL_ALPHABET if symbol not in used_symbols]
+    two_char = [
+        left + right
+        for left in PRINTABLE_SYMBOL_ALPHABET
+        for right in PRINTABLE_SYMBOL_ALPHABET
+        if left + right not in used_symbols
+    ]
+    new_codes = sorted(
+        (code for code in known_codes if code not in existing_codes),
+        key=lambda code: (-normalized_frequencies.get(code, 0), code),
+    )
+    for code in new_codes:
+        if one_char:
+            mapping[code] = one_char.pop(0)
+        elif two_char:
+            mapping[code] = two_char.pop(0)
+        else:
+            break
+    return dict(sorted(mapping.items()))
+
+
 class ADGICompactSymbolCodec:
     """Serialize original natural language with explicit 1-/2-char code strings.
 
