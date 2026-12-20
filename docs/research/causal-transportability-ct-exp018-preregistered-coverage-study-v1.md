@@ -42,7 +42,7 @@ Apply the same reporting and lower-limit calculation to McDiarmid as the paired 
 
 ## 4. Width comparison (secondary, paired)
 
-For each cell, calculate replicate-wise candidate-minus-McDiarmid target interval width. Report mean paired difference, standard deviation, and a two-sided 95% Student-t confidence interval for the paired mean difference. Negative values favor the candidate. Also report median and 10th/90th percentiles descriptively.
+For each cell, calculate replicate-wise candidate-minus-McDiarmid target interval width. Report mean paired difference, standard deviation, and a two-sided Student-t confidence interval with per-cell alpha = 0.05/6 (Bonferroni; family-wise 95% across the six cells). Negative values favor the candidate. Also report median and 10th/90th percentiles descriptively.
 
 Width is secondary and cannot compensate for a failed coverage gate. Do not choose the smaller of the two bounds per replicate or after inspecting results: post-hoc minimum selection is not covered by the current alpha accounting. The methods remain separate estimators for the comparison.
 
