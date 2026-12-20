@@ -53,6 +53,38 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             self.assertTrue(current.is_dir())
             self.assertEqual((root / "CURRENT").read_text(encoding="utf-8").strip(), current.name)
 
+    def test_repeated_gc_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old, current = _make_generations(root)
+            first = collect_old_generations(root, keep_last=1)
+            second = collect_old_generations(root, keep_last=1)
+            third = collect_old_generations(root, keep_last=1)
+
+            self.assertEqual(first["removed"], [old.name])
+            self.assertEqual(second["removed"], [])
+            self.assertEqual(third["removed"], [])
+            self.assertEqual(second["pending"], [])
+            self.assertEqual(third["pending"], [])
+            self.assertTrue(current.is_dir())
+            self.assertEqual((root / "CURRENT").read_text(encoding="utf-8").strip(), current.name)
+
+    def test_gc_removes_stale_non_directory_tombstone_without_touching_neighbors(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old, current = _make_generations(root)
+            generations = root / "generations"
+            stale_file = generations / ".gc-interrupted-file"
+            stale_file.write_text("partial marker", encoding="utf-8")
+
+            result = collect_old_generations(root, keep_last=1)
+
+            self.assertFalse(stale_file.exists())
+            self.assertFalse(old.exists())
+            self.assertTrue(current.is_dir())
+            self.assertEqual(result["pending"], [])
+            self.assertEqual(result["removed"], [old.name])
+
     def test_current_generation_is_never_moved_to_tombstone(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
