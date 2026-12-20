@@ -123,6 +123,24 @@ class ContextPrototypeEvaluationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must be an object"):
                 load_jsonl(path)
 
+    def test_jsonl_loader_keeps_cross_language_homographs_distinct(self):
+        rows = self._records(count=3)
+        rows[0]["expression"] = "gift"
+        rows[0]["language"] = "en"
+        rows[1]["expression"] = "gift"
+        rows[1]["language"] = "de"
+        rows[1]["code"] += 1
+        rows[2]["expression"] = "gift"
+        rows[2]["language"] = "en"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "occurrences.jsonl"
+            path.write_text(
+                "".join(json.dumps(row) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            loaded = load_jsonl(path)
+        self.assertEqual(len(loaded), 3)
+
     def test_jsonl_loader_rejects_code_expression_aliasing(self):
         rows = self._records(count=3)
         rows[1]["expression"] = "river bank"
