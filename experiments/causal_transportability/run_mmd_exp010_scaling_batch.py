@@ -40,7 +40,8 @@ def wilson_interval(successes: int, n: int, z: float = 1.959963984540054) -> tup
 
 
 def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1000,
-              seed: int = FROZEN_SEED, output_dir: Path = Path("ct_exp017_batch")) -> dict:
+              seed: int = FROZEN_SEED, output_dir: Path = Path("ct_exp017_batch"),
+              overwrite: bool = False) -> dict:
     if batch_size < 1 or total_replicates < 1000 or batch_index < 0:
         raise ValueError("invalid batch configuration")
     start = batch_index * batch_size
@@ -51,6 +52,20 @@ def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1
     rows_path = output_dir / "rows.jsonl"
     summary_path = output_dir / "summary.json"
     provenance_path = output_dir / "provenance.json"
+    expected_names = {"rows.jsonl", "summary.json", "provenance.json"}
+    existing_names = {p.name for p in output_dir.iterdir()}
+    unexpected_names = existing_names - expected_names
+    if unexpected_names:
+        raise ValueError(f"refusing to write into batch directory with unexpected entries: {sorted(unexpected_names)}")
+    if existing_names:
+        if not overwrite:
+            raise FileExistsError(
+                f"batch output already exists at {output_dir}; pass overwrite=True "
+                "only when intentionally replacing this batch"
+            )
+        for path in (rows_path, summary_path, provenance_path):
+            if path.exists():
+                path.unlink()
     rows = []
     source_cov = covariance("source")
 
@@ -153,9 +168,10 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=100)
     parser.add_argument("--total-replicates", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=20261220)
+    parser.add_argument("--overwrite", action="store_true", help="explicitly replace an existing batch triplet")
     parser.add_argument("--output-dir", type=Path, default=Path("ct_exp017_batch"))
     args = parser.parse_args()
-    result = run_batch(args.batch_index, args.batch_size, args.total_replicates, args.seed, args.output_dir)
+    result = run_batch(args.batch_index, args.batch_size, args.total_replicates, args.seed, args.output_dir, args.overwrite)
     print(json.dumps({"batch_index": args.batch_index, "raw_row_count": result["provenance"]["raw_row_count"]}))
 
 
