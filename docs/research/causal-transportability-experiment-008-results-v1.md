@@ -94,3 +94,8 @@ The estimand, DGP, model families, seed, replication count, and acceptance/inter
 ## 7. Scope
 
 This is synthetic benchmark evidence only. The branch is isolated; no PR, merge, deployment, production intervention, or full-repository CI is claimed. Implementation readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Post-run implementation audit clarification
+
+The runner's `crossfit` flag is passed to `_weights()` only. The outcome regressions in `_outcomes()` are fitted once on the full source sample in every variant; they are not cross-fitted and their residuals are not out-of-fold. Therefore labels such as `linear_crossfit` and `quadratic_crossfit` mean **domain-classifier cross-fitting only**, not a fully cross-fitted augmented estimator. This does not invalidate the recorded execution or its descriptive metrics, but it narrows their interpretation further. The experiment provides no evidence about full nuisance cross-fitting or its orthogonality/inference benefits. Future protocols and result tables must name this factor explicitly and independently vary ratio-model fitting and outcome-model fitting. The report's primary results should be read with this clarification.
