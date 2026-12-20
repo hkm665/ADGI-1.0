@@ -195,7 +195,9 @@ def migrate_adam_optimizer_state(
                 state_copy[state_name] = copy.deepcopy(value)
                 continue
             if value.ndim == 0:
-                state_copy[state_name] = value.detach().clone().to(new_param.device)
+                # Adam/AdamW may intentionally keep the step counter on CPU
+                # even when parameters live on an accelerator.
+                state_copy[state_name] = value.detach().clone()
             elif tuple(value.shape) == tuple(old_param.shape):
                 if tuple(old_param.shape) == tuple(new_param.shape):
                     state_copy[state_name] = value.detach().clone().to(
