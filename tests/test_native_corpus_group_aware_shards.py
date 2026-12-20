@@ -5,6 +5,7 @@ import unittest
 
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
+from experiments.adgi_model_output.audit_native_corpus_source_provenance import audit_source_provenance_leakage
 
 
 class NativeCorpusGroupAwareShardTests(unittest.TestCase):
@@ -73,6 +74,9 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
             self.assertTrue(replay["group_aware_verified"])
             self.assertEqual(replay["component_count"], manifest["split"]["component_count"])
             self.assertEqual(replay["document_counts"], manifest["document_counts"])
+            audit = audit_source_provenance_leakage(output)
+            self.assertTrue(audit["valid"])
+            self.assertEqual(audit["cross_split_identity_group_count"], 0)
 
 
     def test_v5_replay_rejects_provenance_tampering_even_after_manifest_digest_update(self):
