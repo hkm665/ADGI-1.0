@@ -627,3 +627,8 @@ Independent audit: 6,000 unique raw rows; three scenarios × two bandwidths × 1
 Important limitation: the conservative MMD upper bounds are much larger than the analytic population MMD. Mean target interval width is 0.405–0.424 with full source sample and 0.627–0.630 in severe-small-source. Hence the method has passed its first synthetic execution but has NOT demonstrated useful precision. A tighter finite-sample bound is the next research problem; no heuristic or unproved concentration replacement is acceptable.
 
 The earlier run `50586447990` is invalid due to the bandwidth/DGP mismatch and remains excluded. EXP-010 currently implements only the invariant-effect primary DGP, not AIPW comparison or the complete adversarial matrix. Overall status remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+## CT-EXP-016 candidate-bound rejection
+
+An empirical-Bernstein/Hilbert-space candidate was audited using a bounded RBF pairwise-kernel U-statistic to lower-bound feature-mean norm and thereby upper-bound trace variance. The candidate's finite-sample confidence accounting was made explicit (variance-estimation and vector-concentration budgets, then source/target union bound). A 30-replicate-per-cell exploratory comparison did not show uniform tightening: the candidate MMD upper bound was materially worse in all (ell=1) cells and only marginally different in (ell=2) cells. It is not adopted; no EXP-010 estimator or bound was silently changed. The operative McDiarmid bound remains unchanged. This pilot is exploratory and does not establish coverage.
