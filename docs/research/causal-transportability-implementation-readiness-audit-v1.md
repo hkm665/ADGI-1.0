@@ -588,3 +588,10 @@ Also corrected the CT-EXP-013 finite-class ERM excess-risk bound: the ERM oracle
 Added a density-ratio-free bound: under conditional-effect invariance and a justified RKHS norm cap \(\|\tau\|_{H_k}\le B_\tau\), target-source ATE shift is bounded by \(B_\tau\operatorname{MMD}_k(P_T,P_S)\). A bounded-kernel Hilbert mean-embedding concentration bound yields a finite-sample MMD upper confidence limit; combine with an independently valid source ATE interval using a union bound. Effect drift requires a separate \(\Gamma\) sensitivity term.
 
 This route does not require finite density-ratio second moment, but its RKHS norm, kernel, target sampling frame and conditional-effect invariance are substantive assumptions. MMD is not a support-overlap or causal-identification certificate. A separate theory document and ten acceptance tests were added. No implementation or experiment runner was changed; EXP-009 remains frozen. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### EXP-010 protocol readiness (proposed, not executed)
+
+The direct MMD/RKHS experiment protocol is now preregistered at `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP010.md`. It uses a new bounded RBF-kernel-section effect function with exact Gaussian target ATE and population-MMD oracles, and compares a conservative MMD target interval against ratio-based AIPW in the severe infinite-second-moment setting. It specifies adversarial assumption-violation arms and independent reproduction requirements.
+
+This is protocol design only: no EXP-010 runner, code, cloud run or artifact exists yet. The EXP-009 runner/artifact remain unchanged. Before execution, independently verify the Hilbert-space concentration constants and source-ATE variance implementation. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
