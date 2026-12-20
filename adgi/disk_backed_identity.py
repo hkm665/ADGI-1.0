@@ -88,17 +88,26 @@ class DiskBackedIdentityIndex:
                 return split, True
 
         ordinal = 0 if not candidates else candidates[-1][0] + 1
-        offset = self.handle.seek(0, 2)
+        # Validate the complete candidate before mutating the append-only store.
         normalized_spool.seek(0)
         remaining = byte_length
         while remaining:
             chunk = normalized_spool.read(min(self.chunk_size, remaining))
             if not chunk:
                 raise ValueError("normalized spool ended before byte_length")
-            self.handle.write(chunk)
             remaining -= len(chunk)
         if normalized_spool.read(1):
             raise ValueError("normalized spool contains more bytes than byte_length")
+
+        offset = self.handle.seek(0, 2)
+        normalized_spool.seek(0)
+        remaining = byte_length
+        while remaining:
+            chunk = normalized_spool.read(min(self.chunk_size, remaining))
+            if not chunk:
+                raise ValueError("normalized spool changed while being indexed")
+            self.handle.write(chunk)
+            remaining -= len(chunk)
         self.handle.flush()
         split = self._split_for_digest(digest)
         self.db.execute(
