@@ -14,6 +14,7 @@ from adgi.natural_language_codec import (
 )
 from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 from adgi.native_code_checkpoint import load_native_code_checkpoint
+from adgi.codebook_registry import create_root_release, checkpoint_release_binding
 
 
 class NativeCodeCheckpointTests(unittest.TestCase):
@@ -46,6 +47,26 @@ class NativeCodeCheckpointTests(unittest.TestCase):
         else:
             checkpoint.update({"epoch": 2, "optimizer_state": {}})
         return checkpoint
+
+    def test_validates_embedded_registry_release_identity(self):
+        release = create_root_release("checkpoint-release-v1", self.codec)
+        checkpoint = self._checkpoint()
+        checkpoint["codebook_release_binding"] = checkpoint_release_binding(
+            self.codec, release.to_manifest()
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "best.pt"
+            torch.save(checkpoint, path)
+            _, info = load_native_code_checkpoint(path, self.codec)
+            self.assertEqual(
+                info["codebook_release_binding"]["codebook_release_id"],
+                "checkpoint-release-v1",
+            )
+
+            checkpoint["codebook_release_binding"]["manifest"]["release_id"] = "forged"
+            torch.save(checkpoint, path)
+            with self.assertRaisesRegex(ValueError, "release identity"):
+                load_native_code_checkpoint(path, self.codec)
 
     def test_loads_best_checkpoint_and_returns_eval_model(self):
         with tempfile.TemporaryDirectory() as temp:
