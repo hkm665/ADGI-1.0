@@ -71,7 +71,7 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512) 
                     "source_ate_estimate": source_estimate,
                     "source_ate_low": source_low,
                     "source_ate_high": source_high,
-                    "source_ate_alpha": source_alpha,
+                    "source_ate_radius": source_alpha,
                     "old_target_low": old_low,
                     "old_target_high": old_high,
                     "candidate_target_low": new_low,
