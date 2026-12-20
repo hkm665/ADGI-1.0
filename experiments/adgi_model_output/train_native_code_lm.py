@@ -552,8 +552,6 @@ def train(
     start_epoch, best_validation, stale_epochs, history, best_checkpoint = 1, float("inf"), 0, [], None
     if resume_from is not None:
         best_path = output / "best.pt"
-        if not best_path.is_file():
-            raise FileNotFoundError("resume requires the matching best.pt in the same output directory")
         start_epoch, best_validation, stale_epochs, history, best_checkpoint = _load_resume(
             Path(resume_from), best_path, model, optimizer, scheduler, codec,
             config, training_config, corpus_digest, device
