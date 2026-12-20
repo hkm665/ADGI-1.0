@@ -311,9 +311,79 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
             "mean_mmd_upper": float(np.mean([r["mmd_upper"] for r in group])),
             "population_mmd": float(group[0]["population_mmd"]),
         }
+    # Paired scaling contrasts use the same DGP replicate across nested MMD caps.
+    # These are descriptive Monte Carlo contrasts, not post-hoc hypothesis tests.
+    paired_scaling_contrasts = {}
+    for scenario in SCENARIOS:
+        for ell in (1.0, 2.0):
+            cell_groups = []
+            for cap_index, (ns, nt) in enumerate(scaling_caps(
+                SCENARIOS[scenario]["n_source"], SCENARIOS[scenario]["n_target"]
+            )):
+                key = f"{scenario}|ell={ell:g}|nS={ns}|nT={nt}"
+                cell_groups.append((cap_index, key, groups[key]))
+            base_index, base_key, base_rows = cell_groups[0]
+            base_by_rep = {int(r["replicate"]): r for r in base_rows}
+            contrasts = []
+            for cap_index, key, cap_rows in cell_groups[1:]:
+                cap_by_rep = {int(r["replicate"]): r for r in cap_rows}
+                if set(cap_by_rep) != set(base_by_rep):
+                    raise ValueError(f"paired replicate set mismatch for {key}")
+                ordered = sorted(base_by_rep)
+                width_reductions = np.asarray([
+                    float(base_by_rep[i]["target_ate_width"]) - float(cap_by_rep[i]["target_ate_width"])
+                    for i in ordered
+                ], dtype=float)
+                coverage_deltas = np.asarray([
+                    int(bool(cap_by_rep[i]["target_interval_covers"]))
+                    - int(bool(base_by_rep[i]["target_interval_covers"]))
+                    for i in ordered
+                ], dtype=float)
+                mmd_reductions = np.asarray([
+                    float(base_by_rep[i]["empirical_mmd"]) - float(cap_by_rep[i]["empirical_mmd"])
+                    for i in ordered
+                ], dtype=float)
+                upper_reductions = np.asarray([
+                    float(base_by_rep[i]["mmd_upper"]) - float(cap_by_rep[i]["mmd_upper"])
+                    for i in ordered
+                ], dtype=float)
+                n_pair = len(ordered)
+                def mean_ci(values):
+                    mean = float(np.mean(values))
+                    se = float(np.std(values, ddof=1) / np.sqrt(n_pair)) if n_pair > 1 else 0.0
+                    return {"mean": mean, "standard_error": se,
+                            "normal_95_ci": [mean - 1.959963984540054 * se,
+                                             mean + 1.959963984540054 * se]}
+                width_stats = mean_ci(width_reductions)
+                coverage_stats = mean_ci(coverage_deltas)
+                mmd_stats = mean_ci(mmd_reductions)
+                upper_stats = mean_ci(upper_reductions)
+                contrasts.append({
+                    "cap_index": cap_index,
+                    "n_source": int(cap_rows[0]["mmd_n_source"]),
+                    "n_target": int(cap_rows[0]["mmd_n_target"]),
+                    "paired_replicates": n_pair,
+                    "target_width_reduction_vs_512": width_stats,
+                    "target_coverage_difference_vs_512": {
+                        **coverage_stats,
+                        "improved_replicates": int(np.sum(coverage_deltas > 0)),
+                        "worsened_replicates": int(np.sum(coverage_deltas < 0)),
+                        "unchanged_replicates": int(np.sum(coverage_deltas == 0)),
+                    },
+                    "empirical_mmd_reduction_vs_512": mmd_stats,
+                    "mmd_upper_reduction_vs_512": upper_stats,
+                    "interpretation": "paired descriptive contrast; normal Monte Carlo interval; not multiplicity-adjusted and not a causal-identification test",
+                })
+            paired_scaling_contrasts[f"{scenario}|ell={ell:g}"] = {
+                "baseline_cap_index": base_index,
+                "baseline_n_source": int(base_rows[0]["mmd_n_source"]),
+                "baseline_n_target": int(base_rows[0]["mmd_n_target"]),
+                "contrasts": contrasts,
+            }
     return {
         "experiment": "CT-EXP-017-MMD-subsample-scaling",
         "status": "VALIDATED_COMPLETE",
+        "paired_scaling_contrasts": paired_scaling_contrasts,
         "raw_row_count": len(rows),
         "unique_key_count": len(set(keys)),
         "batch_count": len(batches),
