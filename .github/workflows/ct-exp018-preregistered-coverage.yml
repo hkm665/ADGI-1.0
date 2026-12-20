@@ -11,6 +11,7 @@ on:
       - 'experiments/causal_transportability/hilbert_empirical_bernstein.py'
       - 'experiments/causal_transportability/run_mmd_exp010.py'
       - 'tests/test_ct_exp018_coverage_runner.py'
+      - 'tests/test_ct_exp018_analytic_truth_audit.py'
       - 'docs/research/causal-transportability-ct-exp018-preregistered-coverage-study-v1.md'
       - '.github/workflows/ct-exp018-preregistered-coverage.yml'
   workflow_dispatch:
@@ -51,6 +52,10 @@ jobs:
       - name: Independently validate smoke artifact structure
         if: always()
         run: |
+          if [ ! -f artifacts/ct_exp018/summary.json ]; then
+            echo 'No runner artifact exists; preserve the upstream failure and upload any diagnostics.'
+            exit 0
+          fi
           if [ -f artifacts/ct_exp018/failures.json ]; then
             python -m experiments.causal_transportability.validate_ct_exp018_failure_artifacts --summary artifacts/ct_exp018/summary.json --partial-rows artifacts/ct_exp018/partial_rows.jsonl --failures artifacts/ct_exp018/failures.json --output artifacts/ct_exp018/validation.json
             exit 0
