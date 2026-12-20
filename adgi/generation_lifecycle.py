@@ -193,6 +193,7 @@ def _lease_is_live(path: Path, generation_id: str) -> bool:
             return True
         except OSError:
             return True
+
         recorded_start = payload.get("process_start_identity")
         if not isinstance(recorded_start, str) or not recorded_start:
             # Legacy leases cannot distinguish PID reuse; retain them safely.
@@ -205,10 +206,6 @@ def _lease_is_live(path: Path, generation_id: str) -> bool:
             path.unlink(missing_ok=True)
             return False
         return True
-        except PermissionError:
-            return True
-        except OSError:
-            return True
     except (OSError, ValueError, TypeError):
         # Corrupt or unreadable leases are not proof that no reader exists.
         return True
