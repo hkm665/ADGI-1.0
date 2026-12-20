@@ -669,6 +669,21 @@ def train(
     split_manifest_sha256 = hashlib.sha256(
         json.dumps(split_document_ids, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    last_checkpoint_path = output / "last.pt"
+    last_checkpoint = torch.load(last_checkpoint_path, map_location="cpu", weights_only=False)
+    best_checkpoint_path = output / "best.pt"
+    artifact_manifest = {
+        "last_checkpoint": {
+            "file": last_checkpoint_path.name,
+            "sha256": hashlib.sha256(last_checkpoint_path.read_bytes()).hexdigest(),
+            "epoch": last_checkpoint["epoch"],
+        },
+        "best_checkpoint": {
+            "file": best_checkpoint_path.name,
+            "sha256": hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(),
+            "epoch": best["best_epoch"],
+        },
+    }
     report = {
         "schema": "adgi-native-code-lm-training-report-v1",
         "device": str(device),
@@ -684,6 +699,7 @@ def train(
         },
         "split_example_counts": {name: len(rows) for name, rows in examples.items()},
         "corpus_sha256": corpus_digest,
+        "artifact_manifest": artifact_manifest,
         "best_epoch": best["best_epoch"],
         "best_validation": best["best_validation"],
         "test": test_metrics,
