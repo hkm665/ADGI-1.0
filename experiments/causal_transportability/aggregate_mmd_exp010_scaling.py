@@ -68,7 +68,8 @@ def _validate_batch_summary(summary: dict, rows: list[dict], batch: int) -> None
 
 
 def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 1000) -> dict:
-    expected_directory_names = {f"ct-exp017-scaling-batch-{i}" for i in range(expected_batches)}
+    run_attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    expected_directory_names = {f"ct-exp017-scaling-batch-{i}-attempt-{run_attempt}" for i in range(expected_batches)}
     if not root.is_dir():
         raise ValueError(f"batch artifact root is not a directory: {root}")
     root_entries = list(root.iterdir())
@@ -109,7 +110,7 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
     for pfile in provenance_files:
         prov = json.loads(pfile.read_text(encoding="utf-8"))
         batch = int(prov["batch_index"])
-        expected_artifact_dir = f"ct-exp017-scaling-batch-{batch}"
+        expected_artifact_dir = f"ct-exp017-scaling-batch-{batch}-attempt-{run_attempt}"
         if pfile.parent.name != expected_artifact_dir:
             raise ValueError(
                 f"artifact directory name does not match batch {batch}: "
