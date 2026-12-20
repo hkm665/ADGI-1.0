@@ -158,3 +158,21 @@ The pending segment is now explicitly capped at 65,536 scalars by default and
 fails closed if exceeded. This bounds RAM, but means an extreme legitimate
 combining sequence is rejected rather than processed. This is an intentional
 safety boundary until a disk-backed canonical-ordering implementation exists.
+
+
+### Disk-backed exact identity index implementation
+
+Added `adgi/disk_backed_identity.py`. It stores normalized UTF-8 bytes in an
+append-only disk spool and stores only SHA-256, byte length, collision ordinal,
+split and byte offset in SQLite. Equal digest/length candidates are compared
+chunk-by-chunk against the disk spool before being treated as exact duplicates.
+The split assignment uses the same first-64-bit SHA-256 modulo-10000 rule as
+the previous implementation. Tests cover exact duplicates, forced digest
+collisions, and spool-length mismatch.
+
+This is an isolated primitive, not yet integrated into
+`prepare_native_corpus_shards.py`. The current shard preparation still uses
+`json.loads` per source record and still serializes parsed objects on output.
+Do not claim the source-to-shard pipeline is fully streaming until both passes
+use `iter_document_text_spools(include_raw=True)`, this index, and raw-record
+spools, with publication rollback semantics tested.
