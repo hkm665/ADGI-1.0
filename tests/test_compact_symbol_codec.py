@@ -64,6 +64,14 @@ class CompactSymbolCodecTests(unittest.TestCase):
         self.assertEqual(len(mapping[entries[93].code]), 1)
         self.assertEqual(len(mapping[entries[94].code]), 2)
 
+    def test_frequency_assignment_skips_unobserved_entries_by_default(self):
+        mapping = build_frequency_symbol_mapping(self.codec, {self.bank: 7})
+        self.assertEqual(set(mapping), {self.bank})
+        complete = build_frequency_symbol_mapping(
+            self.codec, {self.bank: 7}, include_unseen=True
+        )
+        self.assertEqual(set(complete), {self.bank, self.river, self.and_code})
+
     def test_frequency_extension_preserves_existing_symbols(self):
         existing = {self.bank: "Q"}
         mapping = build_frequency_symbol_mapping(
