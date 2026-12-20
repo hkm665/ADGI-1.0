@@ -17,6 +17,42 @@ from experiments.causal_transportability.run_mmd_exp010 import (
 )
 
 
+def _validate_batch_summary(summary: dict, rows: list[dict], batch: int) -> None:
+    grouped = {}
+    for row in rows:
+        key = f'{row["scenario"]}|ell={row["ell"]:g}|nS={row["mmd_n_source"]}|nT={row["mmd_n_target"]}'
+        grouped.setdefault(key, []).append(row)
+    recorded = summary.get("groups", {})
+    if set(recorded) != set(grouped):
+        raise ValueError(f"batch summary cell set mismatch in batch {batch}")
+    for key, group in grouped.items():
+        n = len(group)
+        expected = {
+            "replicates": n,
+            "target_coverage": sum(bool(r["target_interval_covers"]) for r in group) / n,
+            "target_coverage_wilson_95": wilson_interval(sum(bool(r["target_interval_covers"]) for r in group), n),
+            "source_coverage": sum(bool(r["source_interval_covers"]) for r in group) / n,
+            "source_coverage_wilson_95": wilson_interval(sum(bool(r["source_interval_covers"]) for r in group), n),
+            "mmd_bound_coverage": sum(bool(r["mmd_bound_covers"]) for r in group) / n,
+            "mmd_bound_coverage_wilson_95": wilson_interval(sum(bool(r["mmd_bound_covers"]) for r in group), n),
+            "mean_target_width": float(np.mean([r["target_ate_width"] for r in group])),
+            "median_target_width": float(np.median([r["target_ate_width"] for r in group])),
+            "mean_empirical_mmd": float(np.mean([r["empirical_mmd"] for r in group])),
+            "mean_mmd_upper": float(np.mean([r["mmd_upper"] for r in group])),
+        }
+        actual = recorded[key]
+        for field, value in expected.items():
+            observed = actual.get(field)
+            if isinstance(value, tuple):
+                if not isinstance(observed, (list, tuple)) or len(observed) != 2 or not np.allclose(observed, value, rtol=0.0, atol=1e-12):
+                    raise ValueError(f"batch summary {field} mismatch for {key} in batch {batch}")
+            elif isinstance(value, (int, float)):
+                if not np.isclose(float(observed), float(value), rtol=0.0, atol=1e-12):
+                    raise ValueError(f"batch summary {field} mismatch for {key} in batch {batch}")
+            elif observed != value:
+                raise ValueError(f"batch summary {field} mismatch for {key} in batch {batch}")
+
+
 def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 1000) -> dict:
     provenance_files = sorted(root.glob("**/provenance.json"))
     row_files = sorted(root.glob("**/rows.jsonl"))
@@ -44,7 +80,13 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
         sfile = pfile.parent / "summary.json"
         if hashlib.sha256(sfile.read_bytes()).hexdigest() != prov["summary_sha256"]:
             raise ValueError(f"summary digest mismatch in batch {batch}")
+        batch_summary = json.loads(sfile.read_text(encoding="utf-8"))
         batch_rows = [json.loads(line) for line in rfile.read_text(encoding="utf-8").splitlines() if line]
+        if batch_summary.get("experiment") != "CT-EXP-017-MMD-subsample-scaling" or int(batch_summary.get("batch_index", -1)) != batch:
+            raise ValueError(f"batch summary identity mismatch in batch {batch}")
+        if int(batch_summary.get("seed", -1)) != int(prov["seed"]):
+            raise ValueError(f"batch summary seed mismatch in batch {batch}")
+        _validate_batch_summary(batch_summary, batch_rows, batch)
         expected_start = batch * (total_replicates // expected_batches)
         expected_stop = (batch + 1) * (total_replicates // expected_batches)
         if prov.get("experiment") != "CT-EXP-017-MMD-subsample-scaling":
