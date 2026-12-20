@@ -75,8 +75,13 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
         report["corpus_sha256"] = "source-corpus-digest"
         report["codebook_sha256"] = codec.codebook_sha256
         if schema == "adgi-native-code-lm-stream-report-v1":
-            report["shard_manifest_sha256"] = "manifest-digest"
-            report["shard_sha256"] = {"test": hashlib.sha256(evidence_data.read_bytes()).hexdigest()}
+            test_shard_digest = hashlib.sha256(evidence_data.read_bytes()).hexdigest()
+            source_manifest = {"schema": "adgi-native-corpus-shards-v1", "shard_sha256": {"train": "train-digest", "validation": "validation-digest", "test": test_shard_digest}}
+            source_manifest_path = root / "test_evaluation_source_manifest.json"
+            source_manifest_path.write_text(json.dumps(source_manifest), encoding="utf-8")
+            source_manifest_digest = hashlib.sha256(source_manifest_path.read_bytes()).hexdigest()
+            report["shard_manifest_sha256"] = source_manifest_digest
+            report["shard_sha256"] = {"test": test_shard_digest}
         report["test_evaluation_evidence"] = {
             "schema": "adgi-native-code-test-evidence-v2",
             "evaluator_version": "native-code-test-evaluator-v2",
@@ -89,7 +94,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "max_sequence_length": 16,
             "batch_size": 2,
             "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "seed": 19, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
-            **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_shard_manifest_sha256": "manifest-digest", "source_test_shard_sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest()}),
+            **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_manifest": {"file": source_manifest_path.name, "sha256": source_manifest_digest}, "source_shard_manifest_sha256": source_manifest_digest, "source_test_shard_sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest()}),
         }
         report_path = root / "training_report.json"
         report_path.write_text(json.dumps(report), encoding="utf-8")
