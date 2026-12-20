@@ -8,7 +8,7 @@ class NativeShardIteratorTests(unittest.TestCase):
     def _shard(self, root):
         path = root / "train.jsonl"
         rows = [{"document_id": f"d{i}", "text": "bank river " * (i + 1)} for i in range(8)]
-        path.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         return path, rows
     def test_streams_examples(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -30,6 +30,6 @@ class NativeShardIteratorTests(unittest.TestCase):
     def test_duplicate_ids_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "train.jsonl"; row = {"document_id":"same","text":"bank"}
-            path.write_text(json.dumps(row)+"\\n"+json.dumps(row)+"\\n", encoding="utf-8")
+            path.write_text(json.dumps(row)+"\n"+json.dumps(row)+"\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate document_id"): list(iter_shard_examples(path, self.codec, max_input_length=5))
 if __name__ == "__main__": unittest.main()
