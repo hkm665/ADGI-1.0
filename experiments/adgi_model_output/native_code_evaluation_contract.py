@@ -23,6 +23,7 @@ _COMMON_EVALUATOR_SOURCES = (
     "adgi/native_code_checkpoint.py",
     "adgi/codebook_registry.py",
     "adgi/native_code_transformer.py",
+    "adgi/native_code_objective.py",
 )
 _TRAINER_SOURCES = {
     "regular": "experiments/adgi_model_output/train_native_code_lm.py",
