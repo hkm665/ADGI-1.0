@@ -139,6 +139,20 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
         expected_seed = int(summary["root_seed"]) + scenario_index * 1_000_000 + ell * 1000 * 10_000 + row["replicate"]
         if row["data_seed"] != expected_seed:
             raise ValueError(f"seed mapping mismatch at {cell} replicate {row['replicate']}")
+        _close(row["source_ate_high"] - row["source_ate_low"],
+               2.0 * row["source_ate_radius"], "source ATE interval radius")
+        _close(row["old_target_low"],
+               row["source_ate_low"] - BETA * row["mcdiarmid_mmd_upper"],
+               "McDiarmid target lower endpoint")
+        _close(row["old_target_high"],
+               row["source_ate_high"] + BETA * row["mcdiarmid_mmd_upper"],
+               "McDiarmid target upper endpoint")
+        _close(row["candidate_target_low"],
+               row["source_ate_low"] - BETA * row["candidate_mmd_upper"],
+               "candidate target lower endpoint")
+        _close(row["candidate_target_high"],
+               row["source_ate_high"] + BETA * row["candidate_mmd_upper"],
+               "candidate target upper endpoint")
         _close(row["candidate_target_width"],
                row["candidate_target_high"] - row["candidate_target_low"],
                "candidate target endpoint width")
