@@ -110,6 +110,22 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not bound to the verified best checkpoint"):
                 verify_training_report(report_path)
 
+    def test_rejects_boolean_report_best_epoch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["best_epoch"] = True
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "best epoch is invalid"):
+                verify_training_report(report_path)
+
+    def test_rejects_non_integer_evaluated_epoch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluated_checkpoint"]["epoch"] = 1.0
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "not bound to the verified best checkpoint"):
+                verify_training_report(report_path)
+
     def test_rejects_boolean_checkpoint_epoch(self):
         with tempfile.TemporaryDirectory() as temp:
             report_path, _, last_path, _ = self._write_case(Path(temp))
