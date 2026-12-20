@@ -31,7 +31,7 @@ class NativeCodeTrainingTests(unittest.TestCase):
             InformationUnit("river", self.code_river, language="en", kind="word"),
         ])
         self.corpus = [
-            {"document_id": f"doc-{i}", "text": ("river bank " if i % 2 else "bank river ") * 2}
+            {"document_id": f"doc-{i}", "text": f"context {i} " + (("river bank ") if i % 2 else ("bank river ")) * 2}
             for i in range(8)
         ]
 
@@ -48,11 +48,29 @@ class NativeCodeTrainingTests(unittest.TestCase):
         self.assertFalse(sets[1] & sets[2])
         self.assertEqual(set.union(*sets), {row["document_id"] for row in self.corpus})
 
+    def test_normalized_duplicate_documents_stay_in_one_partition(self):
+        rows = list(self.corpus[:3]) + [
+            {"document_id": "doc-duplicate", "text": "  " + self.corpus[0]["text"] + "  "}
+        ]
+        split = split_documents(rows)
+        assignments = {}
+        for partition, docs in split.items():
+            for row in docs:
+                assignments[row["document_id"]] = partition
+        self.assertEqual(assignments["doc-0"], assignments["doc-duplicate"])
+
     def test_document_split_rejects_duplicate_ids_and_too_few_documents(self):
         with self.assertRaisesRegex(ValueError, "unique"):
             split_documents([self.corpus[0], self.corpus[0], self.corpus[1]])
         with self.assertRaisesRegex(ValueError, "at least three"):
             split_documents(self.corpus[:2])
+        duplicate_texts = [
+            {"document_id": "a", "text": "same text"},
+            {"document_id": "b", "text": " same   text "},
+            {"document_id": "c", "text": "same text"},
+        ]
+        with self.assertRaisesRegex(ValueError, "distinct normalized"):
+            split_documents(duplicate_texts)
 
     def test_chunking_resets_context_and_respects_input_limit(self):
         chunks = encode_document_chunks("bank river bank river bank", self.codec, max_input_length=3)
