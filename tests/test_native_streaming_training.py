@@ -92,6 +92,12 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_scheduler_progress,resumed_dir/"invalid_scheduler_progress.pt")
             with self.assertRaisesRegex(ValueError,"scheduler progress does not match completed epoch"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_scheduler_progress.pt")
+            invalid_lr=dict(resumed); invalid_lr["optimizer_state"]=dict(resumed["optimizer_state"])
+            invalid_lr["optimizer_state"]["param_groups"]=[dict(group) for group in resumed["optimizer_state"]["param_groups"]]
+            invalid_lr["optimizer_state"]["param_groups"][0]["lr"]*=2
+            torch.save(invalid_lr,resumed_dir/"invalid_lr.pt")
+            with self.assertRaisesRegex(ValueError,"optimizer/scheduler learning rate mismatch"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_lr.pt")
             invalid_history=dict(resumed); invalid_history["history"]=[dict(item) for item in resumed["history"]]
             invalid_history["history"][0]["epoch"]=2
             torch.save(invalid_history,resumed_dir/"invalid_history.pt")
