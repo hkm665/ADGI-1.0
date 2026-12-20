@@ -9,6 +9,8 @@ import numpy as np
 from scipy.stats import beta as beta_dist
 from scipy.stats import t as student_t
 
+from experiments.causal_transportability.analytic_truth_audit import truth_for
+
 EXPECTED_CELLS = (
     "moderate|ell=1", "moderate|ell=2",
     "severe|ell=1", "severe|ell=2",
@@ -133,6 +135,10 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
             raise ValueError("negative confidence radius")
         if row["candidate_mmd_upper"] < 0 or row["mcdiarmid_mmd_upper"] < 0:
             raise ValueError("negative MMD upper bound")
+        scenario, ell_text = cell.split("|ell=", 1)
+        analytic_truth = truth_for(scenario, float(ell_text))
+        for truth_name, truth_value in analytic_truth.items():
+            _close(row[truth_name], truth_value, f"independent analytic truth {truth_name}")
         cell_index = EXPECTED_CELLS.index(cell)
         scenario_index, bandwidth_index = divmod(cell_index, 2)
         ell = (1, 2)[bandwidth_index]
