@@ -77,6 +77,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             }
         summary = {
             "replicates_per_cell": 2,
+            "root_seed": 20261220,
             "expected_cells": list(EXPECTED_CELLS),
             "raw_row_count": len(rows),
             "formal": False,
@@ -124,7 +125,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             }
         results[EXPECTED_CELLS[0]]["candidate_mmd_coverage"]["successes"] = 0
         summary = {
-            "replicates_per_cell": 2, "expected_cells": list(EXPECTED_CELLS),
+            "replicates_per_cell": 2, "root_seed": 20261220, "expected_cells": list(EXPECTED_CELLS),
             "raw_row_count": len(rows), "formal": False, "results": results,
             "candidate_all_cell_coverage_gate_passes": None,
         }
