@@ -9,9 +9,14 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import sqlite3
+import tempfile
 
 from adgi.generation_lifecycle import pin_current_generation, pin_generation
+from adgi.streaming_jsonl import iter_document_text_spools
+from adgi.streaming_normalization import normalized_identity_spool
 from experiments.adgi_model_output.prepare_native_corpus_shards import (
     _iter_records,
     _split_for_digest,
@@ -25,6 +30,269 @@ def _sha256_file(path: Path) -> str:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+
+def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) -> dict:
+    """Independently reconstruct v5 connected components and replay shard bytes.
+
+    This intentionally does not import the preparer's grouping module or split
+    helpers. SQLite holds graph state and exact-content representatives; text
+    and normalized content remain streamed/spooled on disk.
+    """
+    split = manifest.get("split")
+    if not isinstance(split, dict) or split.get("algorithm") != "connected-components-v1":
+        raise ValueError("v5 source-to-shard grouping algorithm is unsupported")
+    if split.get("method") != "sha256(connected-component document IDs) modulo 10000":
+        raise ValueError("v5 source-to-shard split method is unsupported")
+    fields = ("source_document_id", "document_family_id", "canonical_url")
+    if split.get("identity_fields") != list(fields):
+        raise ValueError("v5 provenance identity field policy is unsupported")
+    if split.get("component_digest_encoding") != "sorted UTF-8 document IDs; each prefixed by 8-byte unsigned big-endian byte length":
+        raise ValueError("v5 component digest encoding is unsupported")
+    train_fraction = split.get("train_fraction")
+    validation_fraction = split.get("validation_fraction")
+    for value in (train_fraction, validation_fraction):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError("v5 split fractions are invalid")
+    if not (0 < train_fraction < 1 and 0 < validation_fraction < 1 and train_fraction + validation_fraction < 1):
+        raise ValueError("v5 split fractions are invalid")
+
+    source_stat_before = source.stat()
+    source_digest = _sha256_file(source)
+    if source_digest != manifest.get("source_corpus_sha256"):
+        raise ValueError("source corpus SHA-256 does not match the shard manifest")
+    if source_stat_before.st_size != manifest.get("source_corpus_bytes"):
+        raise ValueError("source corpus byte length does not match the shard manifest")
+
+    fd, db_name = tempfile.mkstemp(prefix="adgi-v5-replay-", suffix=".sqlite")
+    os.close(fd)
+    identity_spool = tempfile.TemporaryFile(mode="w+b")
+    try:
+        with sqlite3.connect(db_name) as db:
+            db.execute("PRAGMA journal_mode=OFF")
+            db.execute("PRAGMA synchronous=OFF")
+            db.execute("CREATE TABLE nodes (document_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, component_size INTEGER NOT NULL)")
+            db.execute("CREATE TABLE identity_keys (namespace TEXT NOT NULL, identity_value TEXT NOT NULL, first_document_id TEXT NOT NULL, PRIMARY KEY(namespace, identity_value))")
+            db.execute("CREATE TABLE content_keys (digest TEXT NOT NULL, byte_length INTEGER NOT NULL, byte_offset INTEGER NOT NULL, representative_id TEXT NOT NULL, PRIMARY KEY(digest, byte_length, byte_offset))")
+            db.execute("CREATE INDEX content_lookup ON content_keys(digest, byte_length)")
+            db.execute("CREATE TABLE assignments (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)")
+
+            def find(document_id):
+                row = db.execute("SELECT parent_id FROM nodes WHERE document_id = ?", (document_id,)).fetchone()
+                if row is None:
+                    raise ValueError("v5 replay encountered an unknown component member")
+                path = [document_id]
+                parent = row[0]
+                while parent != path[-1]:
+                    path.append(parent)
+                    row = db.execute("SELECT parent_id FROM nodes WHERE document_id = ?", (parent,)).fetchone()
+                    if row is None:
+                        raise ValueError("v5 replay disjoint-set parent is missing")
+                    parent = row[0]
+                root_id = parent
+                if len(path) > 1:
+                    db.executemany("UPDATE nodes SET parent_id = ? WHERE document_id = ?", ((root_id, item) for item in path[:-1]))
+                return root_id
+
+            def union(left, right):
+                left_root, right_root = find(left), find(right)
+                if left_root == right_root:
+                    return
+                left_size = db.execute("SELECT component_size FROM nodes WHERE document_id = ?", (left_root,)).fetchone()[0]
+                right_size = db.execute("SELECT component_size FROM nodes WHERE document_id = ?", (right_root,)).fetchone()[0]
+                if left_size < right_size or (left_size == right_size and left_root.encode("utf-8") > right_root.encode("utf-8")):
+                    left_root, right_root = right_root, left_root
+                    left_size, right_size = right_size, left_size
+                db.execute("UPDATE nodes SET parent_id = ? WHERE document_id = ?", (left_root, right_root))
+                db.execute("UPDATE nodes SET component_size = ? WHERE document_id = ?", (left_size + right_size, left_root))
+
+            def connect_identity(namespace, value, document_id):
+                if not isinstance(value, str) or not value.strip() or len(value) > 4096:
+                    raise ValueError(f"v5 source provenance identity {namespace} is invalid")
+                normalized_value = value.strip()
+                row = db.execute("SELECT first_document_id FROM identity_keys WHERE namespace = ? AND identity_value = ?", (namespace, normalized_value)).fetchone()
+                if row is None:
+                    db.execute("INSERT INTO identity_keys(namespace, identity_value, first_document_id) VALUES (?, ?, ?)", (namespace, normalized_value, document_id))
+                else:
+                    union(document_id, row[0])
+
+            def records():
+                for record in iter_document_text_spools(source, chunk_size=65536, include_raw=True, include_metadata=True):
+                    document_id, text_spool, _, raw_spool, provenance = record
+                    try:
+                        normalized, digest_hex, byte_length = normalized_identity_spool(text_spool)
+                        try:
+                            yield document_id, normalized, digest_hex, byte_length, raw_spool, provenance
+                        finally:
+                            normalized.close()
+                    finally:
+                        text_spool.close()
+                        raw_spool.close()
+
+            # Pass A: independently rebuild identity graph and exact-content edges.
+            source_rows = 0
+            for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in records():
+                try:
+                    db.execute("INSERT INTO nodes(document_id, parent_id, component_size) VALUES (?, ?, 1)", (document_id, document_id))
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError(f"duplicate document_id in source corpus: {document_id}") from exc
+                for field in fields:
+                    value = (provenance or {}).get(field)
+                    if value is not None:
+                        connect_identity(field, value, document_id)
+                candidates = db.execute("SELECT byte_offset, representative_id FROM content_keys WHERE digest = ? AND byte_length = ?", (digest_hex, byte_length)).fetchall()
+                matched = False
+                for offset, representative_id in candidates:
+                    normalized.seek(0)
+                    identity_spool.seek(offset)
+                    remaining = byte_length
+                    equal = True
+                    while remaining:
+                        size = min(65536, remaining)
+                        left = normalized.read(size)
+                        right = identity_spool.read(size)
+                        if len(left) != size or len(right) != size or left != right:
+                            equal = False
+                            break
+                        remaining -= size
+                    if equal:
+                        union(document_id, representative_id)
+                        matched = True
+                        break
+                if not matched:
+                    identity_spool.seek(0, os.SEEK_END)
+                    offset = identity_spool.tell()
+                    normalized.seek(0)
+                    remaining = byte_length
+                    while remaining:
+                        block = normalized.read(min(65536, remaining))
+                        if not block:
+                            raise RuntimeError("normalized source spool ended unexpectedly during v5 replay")
+                        identity_spool.write(block)
+                        remaining -= len(block)
+                    db.execute("INSERT INTO content_keys(digest, byte_length, byte_offset, representative_id) VALUES (?, ?, ?, ?)", (digest_hex, byte_length, offset, document_id))
+                source_rows += 1
+
+            # Flatten all trees once, then hash each component's sorted document IDs.
+            cursor = db.execute("SELECT document_id FROM nodes")
+            for (document_id,) in cursor:
+                find(document_id)
+            roots = db.execute("SELECT DISTINCT parent_id FROM nodes ORDER BY CAST(parent_id AS BLOB)")
+            component_count = 0
+            largest_component = 0
+            component_counts = {"train": 0, "validation": 0, "test": 0}
+            for (root_id,) in roots:
+                members = db.execute("SELECT document_id FROM nodes WHERE parent_id = ? OR document_id = ? ORDER BY CAST(document_id AS BLOB)", (root_id, root_id))
+                digest = hashlib.sha256()
+                member_ids = []
+                for (member_id,) in members:
+                    encoded = member_id.encode("utf-8")
+                    digest.update(len(encoded).to_bytes(8, "big"))
+                    digest.update(encoded)
+                    member_ids.append(member_id)
+                if not member_ids:
+                    raise ValueError("v5 replay found an empty connected component")
+                component_sha = digest.hexdigest()
+                bucket = int.from_bytes(bytes.fromhex(component_sha)[:8], "big") % 10000
+                if bucket < int(train_fraction * 10000):
+                    name = "train"
+                elif bucket < int((train_fraction + validation_fraction) * 10000):
+                    name = "validation"
+                else:
+                    name = "test"
+                db.executemany("INSERT INTO assignments(document_id, split, component_sha256, component_size) VALUES (?, ?, ?, ?)", ((member_id, name, component_sha, len(member_ids)) for member_id in member_ids))
+                component_count += 1
+                largest_component = max(largest_component, len(member_ids))
+                component_counts[name] += len(member_ids)
+
+            if component_count != split.get("component_count") or largest_component != split.get("largest_component_documents"):
+                raise ValueError("v5 component count/maximum size does not match source-derived graph")
+            if component_counts != split.get("component_document_counts"):
+                raise ValueError("v5 component partition counts do not match source-derived graph")
+            if any(value == 0 for value in component_counts.values()):
+                raise ValueError("v5 source-derived grouping leaves a partition empty")
+
+            provenance_meta = manifest.get("source_provenance")
+            if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
+                raise ValueError("v5 source provenance manifest binding is invalid")
+            provenance_path = generation / "source_provenance.jsonl"
+            if not provenance_path.is_file():
+                raise ValueError("v5 source provenance sidecar is missing")
+            provenance_handle = provenance_path.open("rb")
+            provenance_digest = hashlib.sha256()
+            provenance_rows = 0
+            shard_names = ("train", "validation", "test")
+            handles = {name: (generation / f"{name}.jsonl").open("rb") for name in shard_names}
+            shard_digesters = {name: hashlib.sha256() for name in shard_names}
+            shard_counts = {name: 0 for name in shard_names}
+            try:
+                # Pass B: source-derived component labels drive byte-exact shard replay.
+                for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in records():
+                    assignment = db.execute("SELECT split FROM assignments WHERE document_id = ?", (document_id,)).fetchone()
+                    if assignment is None:
+                        raise ValueError("v5 source document has no reconstructed split assignment")
+                    name = assignment[0]
+                    raw_spool.seek(0)
+                    while True:
+                        block = raw_spool.read(65536)
+                        if not block:
+                            break
+                        actual = handles[name].read(len(block))
+                        if actual != block:
+                            raise ValueError(f"{name} shard content or group-aware split membership differs from source")
+                        shard_digesters[name].update(actual)
+                    expected_row = (json.dumps({"document_id": document_id, **(provenance or {})}, ensure_ascii=False, separators=(",", ":")) + "\\n").encode("utf-8")
+                    actual_row = provenance_handle.readline()
+                    if actual_row != expected_row:
+                        raise ValueError("source provenance sidecar differs from source corpus metadata")
+                    provenance_digest.update(actual_row)
+                    provenance_rows += 1
+                    shard_counts[name] += 1
+                if provenance_handle.read(1):
+                    raise ValueError("source provenance sidecar contains extra rows")
+                for name, handle in handles.items():
+                    if handle.read(1):
+                        raise ValueError(f"{name} shard contains records not present in the source corpus")
+            finally:
+                provenance_handle.close()
+                for handle in handles.values():
+                    handle.close()
+
+            if provenance_digest.hexdigest() != provenance_meta.get("sha256") or provenance_rows != provenance_meta.get("document_rows"):
+                raise ValueError("source-derived provenance digest/row count does not match v5 manifest")
+            expected_hashes = manifest.get("shard_sha256")
+            expected_counts = manifest.get("document_counts")
+            for name in shard_names:
+                if shard_digesters[name].hexdigest() != expected_hashes.get(name):
+                    raise ValueError(f"{name} shard SHA-256 does not match source-derived bytes")
+                if shard_counts[name] != expected_counts.get(name):
+                    raise ValueError(f"{name} shard document count does not match source-derived records")
+
+        source_stat_after = source.stat()
+        if (
+            (source_stat_after.st_dev, source_stat_after.st_ino, source_stat_after.st_size)
+            != (source_stat_before.st_dev, source_stat_before.st_ino, source_stat_before.st_size)
+            or _sha256_file(source) != source_digest
+        ):
+            raise RuntimeError("source corpus changed during v5 source-to-shard verification")
+        return {
+            "valid": True,
+            "generation_id": manifest["generation_id"],
+            "source_corpus_sha256": source_digest,
+            "source_corpus_bytes": source_stat_after.st_size,
+            "document_counts": shard_counts,
+            "shard_sha256": {name: shard_digesters[name].hexdigest() for name in ("train", "validation", "test")},
+            "source_provenance_verified": True,
+            "source_provenance_sha256": provenance_digest.hexdigest(),
+            "source_provenance_rows": provenance_rows,
+            "group_aware_verified": True,
+            "component_count": component_count,
+            "largest_component_documents": largest_component,
+        }
+    finally:
+        identity_spool.close()
+        Path(db_name).unlink(missing_ok=True)
 
 
 def verify_source_to_shards(
