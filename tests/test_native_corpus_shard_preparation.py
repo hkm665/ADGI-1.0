@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
-from adgi.generation_lifecycle import collect_old_generations, exclusive_generation_lock, generation_host_identity, pin_current_generation
+from adgi.generation_lifecycle import collect_old_generations, exclusive_generation_lock, generation_host_identity, pin_current_generation, _lease_is_live
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.benchmark_generation_gc import main as benchmark_generation_gc_main
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
@@ -386,6 +386,34 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertIn(first["generation_id"], result["removed"])
             self.assertFalse(lease.exists())
             self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
+
+    def test_generation_gc_reclaims_lease_when_pid_was_reused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            lease = Path(temp) / "reused.json"
+            lease.write_text(json.dumps({
+                "pid": 4321,
+                "host_identity": generation_host_identity(),
+                "process_start_identity": "old-process-incarnation",
+                "generation_id": "generation-test",
+            }), encoding="utf-8")
+            with mock.patch("adgi.generation_lifecycle.os.kill"), mock.patch(
+                "adgi.generation_lifecycle._process_start_identity",
+                return_value="new-process-incarnation",
+            ):
+                self.assertFalse(_lease_is_live(lease, "generation-test"))
+            self.assertFalse(lease.exists())
+
+    def test_generation_gc_keeps_legacy_lease_without_process_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            lease = Path(temp) / "legacy.json"
+            lease.write_text(json.dumps({
+                "pid": 4321,
+                "host_identity": generation_host_identity(),
+                "generation_id": "generation-test",
+            }), encoding="utf-8")
+            with mock.patch("adgi.generation_lifecycle.os.kill"):
+                self.assertTrue(_lease_is_live(lease, "generation-test"))
+            self.assertTrue(lease.exists())
 
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
