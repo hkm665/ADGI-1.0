@@ -110,7 +110,7 @@ class ADGIJointCodeObjective(nn.Module):
         if not bool(active.any()):
             raise ValueError("at least one non-padding target is required")
         kind_logits = self.kind(h)
-        if self.dictionary_size == 0:
+        if not bool(self.active_dictionary_mask.any().item()):
             kind_logits = kind_logits.clone()
             kind_logits[:, self.DICTIONARY] = float("-inf")
         log_kind = F.log_softmax(kind_logits, -1)
