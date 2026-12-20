@@ -1311,3 +1311,41 @@ The workflow also installs unpinned `numpy` and `scipy` with `--upgrade`. The ru
 Do not silently change the formal data generator to Cholesky sampling: that would change the experiment's sample realization mechanism and needs a separate preregistration impact review. The next controlled comparison should run the same code and seed twice, compare all five hashes and environment metadata, then—only as a diagnostic—not as a replacement for the frozen generator, compare explicit SVD and Cholesky sampling. Dependency pinning should follow after the actual passing environment is identified, not by guessing version numbers.
 
 The successful fingerprint-enabled run verifies code compilation, focused tests, full-parent resource smoke, five-replicate-per-cell engineering smoke, and independent validation of the 30-row CT-EXP-018 artifact. It is not coverage evidence. Candidate remains NOT ADOPTED; McDiarmid remains fallback; formal 30,000-replicate coverage remains unrun and unauthorized.
+
+
+## 53. Controlled repeat exposes CPU-dispatch-linked SVD realization drift
+
+The second controlled Actions run completed successfully, but the paired artifact comparison rejects bitwise reproducibility under the current workflow. Run #50639360071 (runner commit `f07ccf3509c1c805fdba49c30984c78141724ac3`, artifact `17371930206`) and Run #50639371938 (test commit `4fe7fe7c03e3611eb9f3366fc6ef8b1cf74670e8`, artifact `17371387987`) both completed the engineering-smoke job successfully; the formal-coverage job was SKIPPED in both.
+
+The test commit is exactly one commit ahead of the runner commit and changes only `tests/test_finite_population_martingale_audit.py` (21 additions, no production runner change). Thus the production runner source is unchanged between these two executions.
+
+Both artifacts contain the same 60-row asymmetric grid and matching record keys (parent seed, source size, target size, c2). However:
+- source feature, target feature, source Gram, target Gram, and cross-Gram fingerprints each match in 0/60 records;
+- empirical MMD and final population MMD upper match in 0/60 records;
+- source and target outer EB radii match in 60/60 records at serialized precision, while some raw-lambda/residual telemetry differs by last-bit rounding;
+- Python 3.12.16, NumPy 2.5.5, SciPy 1.18.1, platform string, PCG64, and the default SVD sampling-method label match;
+- all three covariance-matrix hashes and all three Cholesky-factor hashes match exactly;
+- reported eigenvalues differ at last-bit scale;
+- NumPy build configuration differs in CPU SIMD dispatch: one run reports `found: X86_V3`, while the other reports `found: X86_V3, X86_V4`.
+
+The first-record empirical MMD again changes from 0.10915408502128256 to 0.1103495067964126, reproducing the magnitude and direction of the earlier discrepancy. This comparison therefore provides direct evidence that equal seeds, equal covariance and Cholesky hashes, and equal package versions do not guarantee identical generated feature arrays in the present SVD path. The CPU-dispatch difference is a concrete leading hypothesis, not a proven causal attribution: the artifacts do not contain the standard-normal draw arrays, actual SVD factors, or a controlled same-host/cross-host factorization experiment. The source covariance's repeated eigenspace remains a plausible sensitivity amplifier, but target feature arrays also differ, so the explanation must cover the full source-and-target generation path rather than source degeneracy alone.
+
+### Additional runtime provenance
+
+The runner now records `numpy.show_runtime()` output as `numpy_runtime_config`, in addition to `numpy.show_config()`. This captures runtime library/CPU-dispatch details in a directly comparable field. A focused test requires both build-time and runtime configuration fields to be present. This is metadata-only: it does not change RNG use, covariance matrices, sampling method, generated data, confidence calculations, or candidate status.
+
+Runner commit: `e1d09a6cbec9125230c59d5cd2bb641a00d08acf`.
+Test commit: `3cb9b4ddfc86240b72063189b5af1f34638dd504`.
+Runner blob: `23e34b7bdcc92c0584afb7cdc8c2c7a24856cd77`.
+Test blob: `125f336a5f6457cb815719b858e182ff09bb1023`.
+
+### Next isolated experiment
+
+Do not change the frozen CT-EXP-018 sampler. In a separate non-formal diagnostic, hold the standard-normal variates and covariance matrices fixed, then compare:
+1. the default NumPy SVD factorization path;
+2. explicit Cholesky factorization;
+3. if the runner permits it, the same SVD path under a controlled CPU-dispatch setting.
+
+Record factor hashes, generated feature hashes, empirical MMD, and runtime CPU features. The diagnostic should determine whether factorization/dispatch explains the divergence before any dependency pinning or preregistration-impact proposal. A Cholesky result is diagnostic only and must not silently replace the preregistered SVD generator.
+
+Candidate remains NOT ADOPTED; McDiarmid remains fallback. The formal 30,000-replicate coverage study remains unrun and unauthorized. No merge, release, or deployment is performed.
