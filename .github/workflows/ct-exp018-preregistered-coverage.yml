@@ -1,0 +1,91 @@
+name: CT-EXP-018 Preregistered Coverage Study
+on:
+  push:
+    branches: [chatgpt/causal-transportability-exp010-20261220]
+    paths:
+      - 'experiments/causal_transportability/run_ct_exp018_coverage.py'
+      - 'experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py'
+      - 'experiments/causal_transportability/run_hilbert_eb_pilot.py'
+      - 'experiments/causal_transportability/hilbert_empirical_bernstein.py'
+      - 'experiments/causal_transportability/run_mmd_exp010.py'
+      - 'docs/research/causal-transportability-ct-exp018-preregistered-coverage-study-v1.md'
+      - '.github/workflows/ct-exp018-preregistered-coverage.yml'
+  workflow_dispatch:
+    inputs:
+      run_formal:
+        description: "Run the preregistered 30,000-replicate CT-EXP-018 study"
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ct-exp018-coverage-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  engineering-smoke:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_formal != true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated study dependencies
+        run: python -m pip install --upgrade pip numpy scipy
+      - name: Compile dedicated runner and validator
+        run: python -m py_compile experiments/causal_transportability/run_ct_exp018_coverage.py experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py
+      - name: Run five-replicate-per-cell engineering smoke
+        run: |
+          mkdir -p artifacts/ct_exp018
+          python -m experiments.causal_transportability.run_ct_exp018_coverage \
+            --replicates 5 --seed 20261220 --subsample 512 \
+            --summary artifacts/ct_exp018/summary.json \
+            --rows artifacts/ct_exp018/rows.jsonl
+      - name: Independently validate smoke artifact structure
+        run: |
+          python -m experiments.causal_transportability.validate_ct_exp018_coverage_artifacts \
+            --summary artifacts/ct_exp018/summary.json \
+            --rows artifacts/ct_exp018/rows.jsonl \
+            --output artifacts/ct_exp018/validation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ct-exp018-engineering-smoke-${{ github.sha }}
+          path: artifacts/ct_exp018/
+          retention-days: 30
+  formal-coverage-study:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_formal == true
+    needs: engineering-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated study dependencies
+        run: python -m pip install --upgrade pip numpy scipy
+      - name: Verify frozen source blobs
+        run: |
+          test "$(git hash-object experiments/causal_transportability/run_ct_exp018_coverage.py)" = "$(git rev-parse HEAD:experiments/causal_transportability/run_ct_exp018_coverage.py)"
+          test "$(git hash-object experiments/causal_transportability/run_hilbert_eb_pilot.py)" = "$(git rev-parse HEAD:experiments/causal_transportability/run_hilbert_eb_pilot.py)"
+          test "$(git hash-object experiments/causal_transportability/hilbert_empirical_bernstein.py)" = "$(git rev-parse HEAD:experiments/causal_transportability/hilbert_empirical_bernstein.py)"
+          mkdir -p artifacts/ct_exp018
+      - name: Run preregistered 5,000 replicates in each of six cells
+        run: |
+          python -m experiments.causal_transportability.run_ct_exp018_coverage \
+            --formal --replicates 5000 --seed 20261220 --subsample 512 \
+            --summary artifacts/ct_exp018/summary.json \
+            --rows artifacts/ct_exp018/rows.jsonl
+      - name: Validate all 30,000 raw records
+        run: |
+          python -m experiments.causal_transportability.validate_ct_exp018_coverage_artifacts \
+            --summary artifacts/ct_exp018/summary.json \
+            --rows artifacts/ct_exp018/rows.jsonl \
+            --output artifacts/ct_exp018/validation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ct-exp018-preregistered-coverage-${{ github.sha }}
+          path: artifacts/ct_exp018/
+          retention-days: 90
