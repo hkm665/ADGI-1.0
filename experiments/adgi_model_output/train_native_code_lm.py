@@ -380,6 +380,7 @@ def train(
                     "model_config": config,
                     "codebook_metadata": codec.to_metadata(),
                     "codebook_sha256": codec.codebook_sha256,
+                    "corpus_sha256": corpus_digest,
                     "model_state": model.state_dict(),
                     "best_epoch": epoch,
                     "best_validation": validation,
