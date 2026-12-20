@@ -221,3 +221,89 @@ def finite_population_martingale_mmd(
         "conditional_scope": "FIXED_FINITE_PARENT_POPULATIONS",
         "outer_parent_sampling_uncertainty_included": False,
     }
+
+
+
+def finite_population_martingale_population_mmd(
+    source_parent_gram: np.ndarray,
+    target_parent_gram: np.ndarray,
+    cross_parent_gram: np.ndarray,
+    source_selected_indices: np.ndarray,
+    target_selected_indices: np.ndarray,
+    alpha_mmd: float,
+    *,
+    bound: float = 1.0,
+    smoothness: float = 1.0,
+    c1: float = 0.5,
+    c2: float = 0.25,
+) -> dict:
+    """Hybrid population-MMD bound for iid parents plus nested random subsamples.
+
+    Within each domain, parent feature vectors must be iid from that domain's
+    population, have norm at most bound, and the selected indices must be a
+    uniform ordered sample without replacement independent of parent values.
+    The two parent samples need not be mutually independent: the four-event
+    union bound does not require cross-domain independence.
+
+    alpha_mmd is split equally across the two inner finite-parent martingale
+    events and the two outer parent-mean concentration events. The outer
+    radius uses E||parent_mean - population_mean|| <= bound/sqrt(N), followed
+    by McDiarmid with per-coordinate sensitivity 2*bound/N.
+    """
+    try:
+        alpha_mmd = float(alpha_mmd)
+        bound = float(bound)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("alpha_mmd and bound must be numeric scalars") from None
+    if not math.isfinite(alpha_mmd) or not 0.0 < alpha_mmd < 1.0:
+        raise ValueError("alpha_mmd must be finite and lie strictly between zero and one")
+    if not math.isfinite(bound) or bound <= 0.0:
+        raise ValueError("bound must be finite and positive")
+
+    source_gram = np.asarray(source_parent_gram, dtype=float)
+    target_gram = np.asarray(target_parent_gram, dtype=float)
+    for name, matrix in (("source", source_gram), ("target", target_gram)):
+        if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1] or matrix.shape[0] < 1:
+            raise ValueError(f"{name} parent Gram must be a nonempty square matrix")
+
+    # Two inner events share alpha_mmd/2; the other half is split across
+    # the two outer iid-parent concentration events.
+    inner = finite_population_martingale_mmd(
+        source_gram,
+        target_gram,
+        cross_parent_gram,
+        source_selected_indices,
+        target_selected_indices,
+        alpha_mmd / 2.0,
+        bound=bound,
+        smoothness=smoothness,
+        c1=c1,
+        c2=c2,
+    )
+    alpha_outer = alpha_mmd / 4.0
+    source_n = source_gram.shape[0]
+    target_n = target_gram.shape[0]
+    source_outer = bound / math.sqrt(source_n) + bound * math.sqrt(
+        2.0 * math.log(1.0 / alpha_outer) / source_n
+    )
+    target_outer = bound / math.sqrt(target_n) + bound * math.sqrt(
+        2.0 * math.log(1.0 / alpha_outer) / target_n
+    )
+    population_upper = (
+        inner["mmd_upper_to_finite_parent_means"] + source_outer + target_outer
+    )
+    return {
+        "population_mmd_upper": float(population_upper),
+        "finite_parent_mmd_upper": inner["mmd_upper_to_finite_parent_means"],
+        "source_outer_parent_radius": float(source_outer),
+        "target_outer_parent_radius": float(target_outer),
+        "alpha_mmd": alpha_mmd,
+        "alpha_inner_source": alpha_mmd / 4.0,
+        "alpha_inner_target": alpha_mmd / 4.0,
+        "alpha_outer_source": alpha_outer,
+        "alpha_outer_target": alpha_outer,
+        "outer_method": "HILBERT_EXPECTATION_BOUND_PLUS_MCDIARMID",
+        "outer_parent_assumption": "IID_WITHIN_DOMAIN_AND_FEATURE_NORM_AT_MOST_BOUND",
+        "cross_domain_independence_required": False,
+        "inner": inner,
+    }
