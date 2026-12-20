@@ -176,3 +176,10 @@ These valid finite-sample bounds are expected to be conservative and may yield w
 The primary runner uses a prespecified random subsample of at most 512 source covariates and 512 target covariates for the empirical MMD calculation. The MMD concentration correction uses these actual subsample sizes, not the full trial sample sizes. The source ATE interval uses the full randomized source trial. This preserves the finite-sample validity of the MMD upper bound while keeping the 1,000-replicate exact-kernel simulation computationally tractable. The subsample size and random seed schedule are fixed before the run. The population MMD remains available as a synthetic analytic audit oracle only; it is never supplied to the estimator.
 
 The runner's primary formal outputs are per-replicate raw rows, summary coverage and width, analytic ATE/MMD truth, and a provenance manifest. It does not claim the empirical MMD subsample estimates the full-sample MMD without error; the confidence correction explicitly accounts for its sample size.
+
+
+## 12. Execution-scope clarification for the first runner
+
+The first EXP-010 runner validates the primary invariant-effect MMD/RKHS interval only. It reports the source-only interval as a baseline and the MMD-transported interval; it does **not** implement or claim the AIPW comparison, target-effect-drift simulation, support-separation simulation, adaptive-kernel selection experiment, or full adversarial DGP matrix listed as future research arms in Sections 7–8. The deterministic unit tests exercise the compiler refusal gates for an uncertified RKHS norm and unbounded effect drift. The remaining adversarial simulation arms require a separately reviewed protocol extension and must not be inferred from this run.
+
+The formal runner's two bandwidths are distinct DGPs: each replicate's observed source outcomes are generated using the same bandwidth-specific effect function whose exact source/target ATE is scored. This avoids reusing an outcome sample generated under a different effect function across bandwidth analyses.
