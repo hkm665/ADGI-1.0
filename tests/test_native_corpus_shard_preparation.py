@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
-from adgi.generation_lifecycle import collect_old_generations, pin_current_generation
+from adgi.generation_lifecycle import collect_old_generations, generation_host_identity, pin_current_generation
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
 
@@ -203,7 +203,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             generation = output / "generations" / first["generation_id"]
             lease_dir = generation / ".leases"
             lease_dir.mkdir()
-            (lease_dir / "unknown.json").write_text(json.dumps({"pid": 99999999, "host": "another-host", "generation_id": first["generation_id"]}), encoding="utf-8")
+            (lease_dir / "unknown.json").write_text(json.dumps({"pid": 99999999, "host_identity": "another-host|different-boot|different-pid-namespace", "generation_id": first["generation_id"]}), encoding="utf-8")
             rows = [{"document_id": f"b-{i}", "text": f"new lease test text {i}"} for i in range(120)]
             source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             second = prepare_shards(source, output)
@@ -224,7 +224,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             lease_dir = generation / ".leases"
             lease_dir.mkdir()
             lease = lease_dir / "dead.json"
-            lease.write_text(json.dumps({"pid": 987654321, "host": __import__("socket").gethostname(), "generation_id": first["generation_id"]}), encoding="utf-8")
+            lease.write_text(json.dumps({"pid": 987654321, "host_identity": generation_host_identity(), "generation_id": first["generation_id"]}), encoding="utf-8")
             rows = [{"document_id": f"b-{i}", "text": f"new dead lease test text {i}"} for i in range(120)]
             source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             second = prepare_shards(source, output)
