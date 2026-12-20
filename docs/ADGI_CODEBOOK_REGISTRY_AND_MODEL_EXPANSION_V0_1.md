@@ -264,3 +264,25 @@ A follow-up review found two edge cases in the prototype bank:
 
 Regression tests cover both cases. This is input-contract hardening, not a
 claim of improved polysemy accuracy.
+
+
+## Context-prototype runtime input contract
+
+The prototype-bank forward path now fails early with explicit validation when:
+- code IDs are not on the same device as the bank's codebook buffer;
+- context queries are not on the same device as the prototype buffer;
+- code IDs and context queries are on different devices; or
+- context queries contain NaN or infinity.
+
+These checks replace opaque downstream tensor/indexing/einsum failures with
+stable input-contract errors. They do not automatically move tensors between
+devices; callers must place the model buffers, code IDs, and contextual queries
+on the same device. Query finiteness is checked before similarity scoring so a
+single invalid query cannot silently propagate NaNs through the attention
+weights.
+
+Similarity currently remains scaled dot-product attention. It is intentionally
+not silently changed to cosine similarity: normalization would remove vector
+magnitude information and could change prototype selection semantics. A
+separate controlled experiment should compare dot-product and cosine scoring
+before any change to the model's default.
