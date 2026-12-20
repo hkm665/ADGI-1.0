@@ -10,6 +10,7 @@ from typing import Mapping
 import torch
 
 from .codebook_registry import (
+    _native_model_state_digest,
     _native_optimizer_state_digest,
     checkpoint_release_binding,
     migrate_native_code_language_model,
@@ -141,6 +142,7 @@ def migrate_native_checkpoint_file(
         best["codebook_release_binding"] = destination["codebook_release_binding"]
         destination["best_checkpoint"] = best
         migration["best_checkpoint_model_migration"] = best_report
+        migration["best_checkpoint_model_state_sha256"] = _native_model_state_digest(migrated_best_model)
         migration["manifest_payload_sha256"] = hashlib.sha256(
             __import__("json").dumps(
                 {key: value for key, value in migration.items() if key != "manifest_payload_sha256"},
