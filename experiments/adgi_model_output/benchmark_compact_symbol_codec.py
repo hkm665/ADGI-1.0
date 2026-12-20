@@ -109,6 +109,7 @@ def benchmark(
             {"code": code, "symbol": symbol, "frequency": frequencies.get(code, 0)}
             for code, symbol in mapping.items()
         ],
+        "symbol_codebook_metadata": compact.to_metadata(),
         "interpretation": (
             "Storage ratios include per-document stream headers, block headers, "
             "lexical codebook metadata and symbol metadata. No compression benefit "
