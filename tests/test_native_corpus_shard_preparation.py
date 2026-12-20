@@ -49,6 +49,22 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "missing corpus generation"):
                 _load_manifest(root)
 
+    def test_current_and_generations_symlinks_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "target"
+            target.write_text("generation-escape" + chr(10), encoding="utf-8")
+            (root / "CURRENT").symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "CURRENT pointer must not be a symbolic link"):
+                _load_manifest(root)
+            (root / "CURRENT").unlink()
+            outside = root / "outside"
+            outside.mkdir()
+            (root / "generations").symlink_to(outside, target_is_directory=True)
+            (root / "CURRENT").write_text("generation-safe" + chr(10), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "generations directory is missing or unsafe"):
+                _load_manifest(root)
+
     def test_failed_preparation_keeps_previous_generation_active(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
