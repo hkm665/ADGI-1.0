@@ -76,6 +76,8 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                     train_streaming(shard_dir,codec,resumed_dir,**common)
             early_stop_dir=root/"early_stop"; early_stop_dir.mkdir()
             shutil.copy2(resumed_dir/"best.pt",early_stop_dir/"best.pt")
+            stale_last_checkpoint = early_stop_dir/"last_stream.pt"
+            stale_last_checkpoint.write_bytes(b"stale artifact must not be reported")
             early_stop_checkpoint=torch.load(resumed_dir/"last_stream.pt",map_location="cpu",weights_only=False)
             early_stop_checkpoint["stale_epochs"]=1
             early_stop_checkpoint["epoch"]=2
@@ -90,6 +92,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertEqual(len(early_stop_report["history"]),2)
             self.assertFalse((early_stop_dir/"last_stream.pt").exists())
             self.assertEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["file"], "early_stop.pt")
+            self.assertNotEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["sha256"], hashlib.sha256(stale_last_checkpoint.read_bytes()).hexdigest())
             self.assertEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["sha256"], hashlib.sha256((early_stop_dir/"early_stop.pt").read_bytes()).hexdigest())
             resumed_report=train_streaming(shard_dir,codec,resumed_dir,resume_from=resumed_dir/"last_stream.pt",**common)
             self.assertFalse(continuous_report["memory_contract"]["corpus_materialized"])
