@@ -241,6 +241,17 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_scheduler, invalid_scheduler_path)
             with self.assertRaisesRegex(ValueError, "scheduler last_epoch must be an integer"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_scheduler_path)
+            missing_adam_moment = dict(checkpoint)
+            missing_adam_moment["optimizer_state"] = dict(checkpoint["optimizer_state"])
+            missing_adam_moment["optimizer_state"]["state"] = {
+                key: dict(value) for key, value in checkpoint["optimizer_state"]["state"].items()
+            }
+            moment_id = next(iter(missing_adam_moment["optimizer_state"]["state"]))
+            missing_adam_moment["optimizer_state"]["state"][moment_id].pop("exp_avg")
+            missing_adam_moment_path = Path(temp) / "missing_adam_moment.pt"
+            torch.save(missing_adam_moment, missing_adam_moment_path)
+            with self.assertRaisesRegex(ValueError, "AdamW parameter state is missing required fields"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=missing_adam_moment_path)
             invalid_rng = dict(checkpoint)
             invalid_rng["python_rng_state"] = None
             invalid_rng_path = Path(temp) / "invalid_rng.pt"
