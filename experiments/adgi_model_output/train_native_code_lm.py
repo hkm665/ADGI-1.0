@@ -378,7 +378,36 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
         probe_scheduler.load_state_dict(checkpoint["scheduler_state"])
     except Exception as exc:
         raise ValueError("checkpoint model/optimizer/scheduler state is incompatible") from exc
-def _load_resume(path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device):
+def _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, history, best_validation):
+    best = torch.load(best_path, map_location="cpu", weights_only=False)
+    if not isinstance(best, Mapping):
+        raise ValueError("best checkpoint must contain a mapping")
+    required = ("schema", "model_config", "codebook_metadata", "codebook_sha256", "corpus_sha256", "model_state", "best_epoch", "best_validation")
+    missing = [key for key in required if key not in best]
+    if missing:
+        raise ValueError(f"best checkpoint is missing required fields: {', '.join(missing)}")
+    expected_epoch = min(range(1, len(history) + 1), key=lambda index: history[index - 1]["validation_nll_per_code"])
+    if best["schema"] != "adgi-native-code-lm-best-v1" or best["model_config"] != config:
+        raise ValueError("best checkpoint schema/model configuration mismatch")
+    if best["codebook_metadata"] != codec.to_metadata() or best["codebook_sha256"] != codec.codebook_sha256:
+        raise ValueError("best checkpoint codebook mismatch")
+    if best["corpus_sha256"] != corpus_digest:
+        raise ValueError("best checkpoint corpus mismatch")
+    if best["best_epoch"] != expected_epoch:
+        raise ValueError("best checkpoint epoch does not match training history")
+    saved_validation = best["best_validation"]
+    if not isinstance(saved_validation, Mapping) or not math.isclose(float(saved_validation.get("nll_per_code", float("nan"))), float(best_validation), rel_tol=1e-7, abs_tol=1e-9):
+        raise ValueError("best checkpoint validation loss does not match training history")
+    if not isinstance(best["model_state"], Mapping):
+        raise ValueError("best checkpoint model state must be a mapping")
+    try:
+        probe_model = copy.deepcopy(model)
+        probe_model.load_state_dict(best["model_state"], strict=True)
+    except (RuntimeError, TypeError, ValueError) as exc:
+        raise ValueError("best checkpoint model state is incompatible") from exc
+
+
+def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if not isinstance(checkpoint, Mapping):
         raise ValueError("native ADGI checkpoint must contain a mapping")
@@ -425,6 +454,7 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
     if training_config.get("epochs", 0) < completed_epoch:
         raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
     _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale_epochs)
+    _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
     _preflight_training_state(model, optimizer, scheduler, checkpoint)
     model.load_state_dict(checkpoint["model_state"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer_state"])
@@ -517,7 +547,7 @@ def train(
         if not best_path.is_file():
             raise FileNotFoundError("resume requires the matching best.pt in the same output directory")
         start_epoch, best_validation, stale_epochs, history = _load_resume(
-            Path(resume_from), model, optimizer, scheduler, codec,
+            Path(resume_from), best_path, model, optimizer, scheduler, codec,
             config, training_config, corpus_digest, device
         )
 
