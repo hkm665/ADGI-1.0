@@ -18,6 +18,7 @@ from experiments.causal_transportability.run_mmd_exp010 import (
     certification_gate,
     source_ate_interval,
     target_interval,
+    tau,
 )
 from experiments.causal_transportability.run_hilbert_eb_pilot import (
     _draw_subsample_indices,
@@ -528,6 +529,27 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
                                         result["mmd_upper"], 0.20, drift_bound=0.15)
         self.assertLessEqual(low_b, target_ate)
         self.assertGreaterEqual(high_b, target_ate)
+
+    def test_dgp_effect_is_same_rbf_rkhs_section_with_exact_norm_bound(self):
+        # tau(x) = BETA * k(x, 0) for the exact kernel/bandwidth used by MMD.
+        # In the normalized Gaussian-RBF RKHS, ||k(.,0)||^2 = k(0,0) = 1.
+        x = np.array([
+            [0.0, 0.0, 0.0, 0.0],
+            [0.2, -0.5, 0.7, 1.1],
+            [-1.3, 0.4, 0.0, 0.8],
+        ])
+        zero = np.zeros((1, x.shape[1]))
+        for ell in (1.0, 2.0):
+            expected = BETA * rbf_gram(x, zero, bandwidth=ell).reshape(-1)
+            actual = tau(x, ell)
+            self.assertTrue(np.allclose(actual, expected, rtol=1e-13, atol=1e-14))
+            self.assertAlmostEqual(
+                float(BETA * BETA * rbf_gram(zero, bandwidth=ell)[0, 0]),
+                BETA * BETA,
+                places=14,
+            )
+        # The same tau implementation is called for both source and target;
+        # only the covariate distribution changes across the environments.
 
     def test_source_ate_interval_rejects_malformed_inputs_without_coercion(self):
         y = np.array([0.2, 0.8, -0.1, 0.4])
