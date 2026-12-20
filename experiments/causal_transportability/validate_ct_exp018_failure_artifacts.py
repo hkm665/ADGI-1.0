@@ -39,7 +39,9 @@ def validate(summary_path: Path, partial_rows_path: Path, failures_path: Path) -
         raise ValueError("partial row count disagrees with failure manifest")
     if len(partial) != summary.get("raw_row_count"):
         raise ValueError("partial row count disagrees with failed summary")
-    if any(row["cell"] == failure["cell"] and row["replicate"] >= failure["replicate"] for row in partial):
+    if failure.get("phase", "replicate") == "replicate" and any(
+        row["cell"] == failure["cell"] and row["replicate"] >= failure["replicate"] for row in partial
+    ):
         raise ValueError("partial rows include the failing or a later replicate")
     return {
         "status": "VALIDATED_FAILURE_ARTIFACT_NO_COVERAGE_DECISION",
