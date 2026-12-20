@@ -50,7 +50,8 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         epoch = checkpoint.get(epoch_field)
         if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
             raise ValueError(f"checkpoint artifact epoch is invalid: {filename}")
-        if entry.get("epoch") != epoch:
+        manifest_epoch = entry.get("epoch")
+        if isinstance(manifest_epoch, bool) or not isinstance(manifest_epoch, int) or manifest_epoch != epoch:
             raise ValueError(f"training report artifact epoch mismatch: {filename}")
         if key == "last_checkpoint" and epoch != len(history):
             raise ValueError("last checkpoint epoch does not match report history length")
