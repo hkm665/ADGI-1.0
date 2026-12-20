@@ -8,6 +8,7 @@ bounded chunk comparisons before documents are grouped.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -19,6 +20,34 @@ import uuid
 
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
+
+
+@contextmanager
+def _exclusive_publish_lock(output_dir: Path):
+    """Serialize compatibility-mirror refresh and CURRENT publication across processes."""
+    lock_path = output_dir / ".publish.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    windows_lock = os.name == "nt"
+    try:
+        if windows_lock:
+            import msvcrt
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"\\0")
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        if windows_lock:
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
 
 
 def _split_for_digest(digest_hex: str, train_fraction: float, validation_fraction: float) -> str:
@@ -225,27 +254,30 @@ def prepare_shards(
             handle.write(generation_id + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(pointer_tmp, output / "CURRENT")
-        published = True
-        try:
-            directory_fd = os.open(output, os.O_RDONLY)
+        # Serialize compatibility mirrors and the active pointer as one publisher
+        # transaction. Legacy flat-file readers can still observe an interrupted
+        # mirror refresh after a crash; canonical readers must resolve CURRENT.
+        with _exclusive_publish_lock(output):
+            for name in (*counts.keys(), "manifest"):
+                source_path = generation_dir / (f"{name}.jsonl" if name != "manifest" else "manifest.json")
+                fd, mirror_tmp_name = tempfile.mkstemp(prefix=f".{name}-mirror-", suffix=".tmp", dir=output)
+                os.close(fd)
+                mirror_tmp = Path(mirror_tmp_name)
+                try:
+                    shutil.copyfile(source_path, mirror_tmp)
+                    os.replace(mirror_tmp, output / (f"{name}.jsonl" if name != "manifest" else "manifest.json"))
+                finally:
+                    mirror_tmp.unlink(missing_ok=True)
+            os.replace(pointer_tmp, output / "CURRENT")
+            published = True
             try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except OSError:
-            pass
-        # Maintain old flat paths as non-authoritative compatibility mirrors.
-        for name in (*counts.keys(), "manifest"):
-            source_path = generation_dir / (f"{name}.jsonl" if name != "manifest" else "manifest.json")
-            fd, mirror_tmp_name = tempfile.mkstemp(prefix=f".{name}-mirror-", suffix=".tmp", dir=output)
-            os.close(fd)
-            mirror_tmp = Path(mirror_tmp_name)
-            try:
-                shutil.copyfile(source_path, mirror_tmp)
-                os.replace(mirror_tmp, output / (f"{name}.jsonl" if name != "manifest" else "manifest.json"))
-            finally:
-                mirror_tmp.unlink(missing_ok=True)
+                directory_fd = os.open(output, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except OSError:
+                pass
         return manifest
     finally:
         for path in temp_paths.values():
