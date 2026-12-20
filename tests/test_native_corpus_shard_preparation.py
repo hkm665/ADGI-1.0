@@ -211,7 +211,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             source = root / "corpus.jsonl"
             output = root / "out"
             rows = [{"document_id": f"a-{i}", "text": f"cross process first corpus {i}"} for i in range(120)]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             first = prepare_shards(source, output)
 
             context = multiprocessing.get_context("spawn")
@@ -226,7 +226,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             try:
                 self.assertTrue(ready.wait(15), "child reader did not acquire its lease")
                 rows = [{"document_id": f"b-{i}", "text": f"cross process second corpus {i}"} for i in range(120)]
-                source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+                source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
                 second = prepare_shards(source, output)
                 result = collect_old_generations(output, keep_last=1)
                 self.assertIn(first["generation_id"], result["retained"])
