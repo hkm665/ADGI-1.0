@@ -11,7 +11,7 @@ import json
 import math
 from pathlib import Path
 
-from adgi.generation_lifecycle import pin_current_generation
+from adgi.generation_lifecycle import pin_current_generation, pin_generation
 from experiments.adgi_model_output.prepare_native_corpus_shards import (
     _iter_records,
     _split_for_digest,
@@ -27,10 +27,16 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def verify_source_to_shards(corpus_path: str | Path, shard_dir: str | Path) -> dict:
+def verify_source_to_shards(
+    corpus_path: str | Path,
+    shard_dir: str | Path,
+    *,
+    generation_id: str | None = None,
+) -> dict:
     source = Path(corpus_path)
     root = Path(shard_dir)
-    with pin_current_generation(root) as generation:
+    pin_context = pin_generation(root, generation_id) if generation_id is not None else pin_current_generation(root)
+    with pin_context as generation:
         manifest = _load_manifest(generation)
         if manifest.get("schema") != "adgi-native-corpus-shards-v4":
             raise ValueError("source-to-shard verification requires a v4 corpus manifest")
