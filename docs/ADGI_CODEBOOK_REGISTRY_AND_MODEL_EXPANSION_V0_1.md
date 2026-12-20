@@ -365,3 +365,11 @@ The harness and regression tests have been committed, but have not yet been
 executed in the repository runtime. No real corpus has been supplied or scored.
 This is infrastructure for a valid experiment, not evidence that polysemy
 accuracy has improved.
+
+
+The real-context evaluator also emits an expression-macro aggregate for each
+(K, similarity) setting: mean per-expression accuracy and macro-F1, plus the
+corresponding majority-baseline metrics. This prevents a frequent expression
+with many occurrences from dominating every summary. Individual expression
+results remain available so aggregate gains cannot hide regressions on specific
+expressions. Malformed non-object JSONL rows are rejected explicitly.
