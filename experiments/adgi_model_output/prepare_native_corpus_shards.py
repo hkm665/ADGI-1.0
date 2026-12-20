@@ -20,6 +20,7 @@ import warnings
 
 from adgi.generation_lifecycle import exclusive_generation_lock
 from adgi.native_corpus_grouping import DiskBackedDocumentGroups, IDENTITY_FIELDS, IDENTITY_ALGORITHM
+from adgi.native_corpus_residual_sqlite import assign_sqlite_components
 
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
@@ -126,9 +127,29 @@ def _resolve_content_group(db, identity_file, normalized_spool, digest_hex: str,
     return True
 
 
-def _assign_component_splits(db, groups, train_fraction: float, validation_fraction: float):
-    """Persist deterministic component-level split assignments in SQLite."""
+def _assign_component_splits(
+    db, groups, train_fraction: float, validation_fraction: float, *,
+    residual_aware: bool = False, byte_balance_weight: float = 0.5,
+):
+    """Persist component-level assignments; residual mode remains disk-backed."""
     groups.compress_all()
+    if residual_aware:
+        db.execute(
+            "CREATE TABLE component_stats (component_id TEXT PRIMARY KEY, "
+            "document_count INTEGER NOT NULL, byte_count INTEGER NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO component_stats(component_id, document_count, byte_count) "
+            "SELECT n.parent_id, COUNT(*), SUM(s.byte_count) "
+            "FROM corpus_group_nodes n JOIN document_sizes s ON s.document_id = n.document_id "
+            "GROUP BY n.parent_id"
+        )
+        stats = assign_sqlite_components(
+            db, train_fraction=train_fraction, validation_fraction=validation_fraction,
+            byte_balance_weight=byte_balance_weight,
+        )
+        return stats["component_count"], stats["largest_component_documents"], stats["component_document_counts"], stats
+
     db.execute(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
         "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
@@ -152,7 +173,7 @@ def _assign_component_splits(db, groups, train_fraction: float, validation_fract
     }
     if any(value == 0 for value in counts.values()):
         raise ValueError("group-aware split did not populate all partitions; use a larger corpus or adjust fractions")
-    return component_count, largest_component, counts
+    return component_count, largest_component, counts, None
 
 
 def _iter_records(path: Path, *, chunk_size: int, include_provenance: bool = False):
@@ -187,9 +208,10 @@ def prepare_shards(
     validation_fraction: float = 0.1,
     json_chunk_size: int = 65536,
     split_strategy: str = "content_hash",
+    byte_balance_weight: float = 0.5,
 ) -> dict:
-    if split_strategy not in ("content_hash", "group_aware"):
-        raise ValueError("split_strategy must be 'content_hash' or 'group_aware'")
+    if split_strategy not in ("content_hash", "group_aware", "group_aware_residual"):
+        raise ValueError("split_strategy must be 'content_hash', 'group_aware', or 'group_aware_residual'")
     if not (0 < train_fraction < 1 and 0 < validation_fraction < 1
             and train_fraction + validation_fraction < 1):
         raise ValueError("split fractions must be positive and sum to less than one")
@@ -221,11 +243,13 @@ def prepare_shards(
             )
             db.execute("CREATE INDEX content_digest_length ON content_groups(digest, byte_length)")
             db.execute("CREATE TABLE document_ids (document_id TEXT PRIMARY KEY)")
-            groups = DiskBackedDocumentGroups(db) if split_strategy == "group_aware" else None
+            groups = DiskBackedDocumentGroups(db) if split_strategy in ("group_aware", "group_aware_residual") else None
             unique_count = 0
 
             # Pass 1: persist compact identities; normalized bytes remain in a disk spool.
-            if split_strategy == "group_aware":
+            if split_strategy in ("group_aware", "group_aware_residual"):
+                if split_strategy == "group_aware_residual":
+                    db.execute("CREATE TABLE document_sizes (document_id TEXT PRIMARY KEY, byte_count INTEGER NOT NULL CHECK(byte_count > 0))")
                 source_records = _iter_records(source, chunk_size=json_chunk_size, include_provenance=True)
                 for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in source_records:
                     try:
@@ -233,6 +257,11 @@ def prepare_shards(
                     except sqlite3.IntegrityError as exc:
                         raise ValueError(f"duplicate document_id: {document_id}") from exc
                     groups.add_document(document_id)
+                    if split_strategy == "group_aware_residual":
+                        raw_spool.seek(0, os.SEEK_END)
+                        raw_size = raw_spool.tell()
+                        raw_spool.seek(0)
+                        db.execute("INSERT INTO document_sizes(document_id, byte_count) VALUES (?, ?)", (document_id, raw_size))
                     for field in IDENTITY_FIELDS:
                         value = (provenance or {}).get(field)
                         if value is not None:
@@ -246,8 +275,10 @@ def prepare_shards(
                     unique_count += int(inserted)
                 if unique_count < 3:
                     raise ValueError("at least three distinct normalized document contents are required")
-                component_count, largest_component, component_counts = _assign_component_splits(
-                    db, groups, train_fraction, validation_fraction
+                component_count, largest_component, component_counts, residual_stats = _assign_component_splits(
+                    db, groups, train_fraction, validation_fraction,
+                    residual_aware=(split_strategy == "group_aware_residual"),
+                    byte_balance_weight=byte_balance_weight,
                 )
             else:
                 for document_id, normalized, digest_hex, byte_length, raw_spool in _iter_records(
@@ -262,6 +293,7 @@ def prepare_shards(
                         train_fraction, validation_fraction, insert=True,
                     )
                     unique_count += int(inserted)
+                residual_stats = None
                 if unique_count < 3:
                     raise ValueError("at least three distinct normalized document contents are required")
                 populated = {row[0] for row in db.execute("SELECT DISTINCT split FROM content_groups")}
@@ -329,7 +361,7 @@ def prepare_shards(
         for name, temp_path in temp_paths.items():
             os.replace(temp_path, staging_dir / f"{name}.jsonl")
         manifest = {
-            "schema": "adgi-native-corpus-shards-v5" if split_strategy == "group_aware" else "adgi-native-corpus-shards-v4",
+            "schema": "adgi-native-corpus-shards-v5" if split_strategy in ("group_aware", "group_aware_residual") else "adgi-native-corpus-shards-v4",
             "source_name": source.name,
             "source_corpus_sha256": source_corpus_sha256,
             "source_corpus_bytes": source_stat_before.st_size,
@@ -344,22 +376,23 @@ def prepare_shards(
                 "identity_fields": ["source_document_id", "document_family_id", "canonical_url"],
             },
             "split": {
-                "method": ("sha256(connected-component document IDs) modulo 10000" if split_strategy == "group_aware" else "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000"),
-                "algorithm": IDENTITY_ALGORITHM if split_strategy == "group_aware" else "content-hash-v1",
-                "component_count": component_count if split_strategy == "group_aware" else None,
-                "largest_component_documents": largest_component if split_strategy == "group_aware" else None,
-                "component_document_counts": component_counts if split_strategy == "group_aware" else None,
-                "identity_fields": list(IDENTITY_FIELDS) if split_strategy == "group_aware" else [],
-                "identity_value_policy": "trim outer whitespace; exact case-sensitive comparison; no URL canonicalization" if split_strategy == "group_aware" else None,
-                "content_group_policy": "NFC + whitespace-normalized UTF-8 bytes; digest and length index candidates; exact bytes compared before union" if split_strategy == "group_aware" else None,
-                "component_digest_encoding": "sorted UTF-8 document IDs; each prefixed by 8-byte unsigned big-endian byte length" if split_strategy == "group_aware" else None,
+                "method": ("smallest-seed largest-first multidimensional residual allocation over indivisible connected components" if residual_stats else ("sha256(connected-component document IDs) modulo 10000" if split_strategy == "group_aware" else "sha256(NFC + whitespace-normalized UTF-8 bytes) modulo 10000")),
+                "algorithm": residual_stats["algorithm"] if residual_stats else (IDENTITY_ALGORITHM if split_strategy == "group_aware" else "content-hash-v1"),
+                "component_count": component_count if split_strategy in ("group_aware", "group_aware_residual") else None,
+                "largest_component_documents": largest_component if split_strategy in ("group_aware", "group_aware_residual") else None,
+                "component_document_counts": component_counts if split_strategy in ("group_aware", "group_aware_residual") else None,
+                "identity_fields": list(IDENTITY_FIELDS) if split_strategy in ("group_aware", "group_aware_residual") else [],
+                "identity_value_policy": "trim outer whitespace; exact case-sensitive comparison; no URL canonicalization" if split_strategy in ("group_aware", "group_aware_residual") else None,
+                "content_group_policy": "NFC + whitespace-normalized UTF-8 bytes; digest and length index candidates; exact bytes compared before union" if split_strategy in ("group_aware", "group_aware_residual") else None,
+                "component_digest_encoding": "sorted UTF-8 document IDs; each prefixed by 8-byte unsigned big-endian byte length" if split_strategy in ("group_aware", "group_aware_residual") else None,
+                "residual_allocation": residual_stats,
                 "train_fraction": train_fraction,
                 "validation_fraction": validation_fraction,
                 "test_fraction": 1.0 - train_fraction - validation_fraction,
                 "duplicate_policy": "digest and byte length index candidates; exact normalized bytes are compared before grouping",
             },
             "limitations": [
-                *(["Near-duplicate and source-provenance leakage are not detected."] if split_strategy != "group_aware" else ["Semantic near-duplicates and identities absent from source metadata are not detected."]),
+                *(["Near-duplicate and source-provenance leakage are not detected."] if split_strategy == "content_hash" else ["Semantic near-duplicates and identities absent from source metadata are not detected."]),
                 "Unicode normalization fails closed when a combining segment exceeds the configured safety limit.",
                 "Legacy top-level shard files are compatibility mirrors; readers using CURRENT are protected from mixed-generation reads.",
             ],
@@ -480,7 +513,8 @@ def main(argv=None):
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--train-fraction", type=float, default=0.8)
     parser.add_argument("--validation-fraction", type=float, default=0.1)
-    parser.add_argument("--split-strategy", choices=("content_hash", "group_aware"), default="content_hash")
+    parser.add_argument("--split-strategy", choices=("content_hash", "group_aware", "group_aware_residual"), default="content_hash")
+    parser.add_argument("--byte-balance-weight", type=float, default=0.5)
     args = parser.parse_args(argv)
     import json
     result = prepare_shards(
@@ -488,6 +522,7 @@ def main(argv=None):
         train_fraction=args.train_fraction,
         validation_fraction=args.validation_fraction,
         split_strategy=args.split_strategy,
+        byte_balance_weight=args.byte_balance_weight,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

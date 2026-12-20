@@ -147,5 +147,53 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
             self.assertEqual(manifest["schema"], "adgi-native-corpus-shards-v4")
 
 
+    def test_v5_residual_allocator_is_disk_backed_byte_aware_and_independently_replayed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.jsonl"
+            rows = []
+            for index in range(900):
+                family = index // 3
+                payload = ("x" * (20 + (index % 17) * 13))
+                rows.append({
+                    "document_id": f"residual-{index:04d}",
+                    "text": f"family {family} record {index} {payload}",
+                    "document_family_id": f"residual-family-{family:04d}",
+                })
+            source_bytes = "".join(
+                json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n"
+                for row in rows
+            ).encode("utf-8")
+            source.write_bytes(source_bytes)
+            output = root / "residual-shards"
+            manifest = prepare_shards(
+                source, output, train_fraction=0.8, validation_fraction=0.1,
+                split_strategy="group_aware_residual", byte_balance_weight=0.65,
+            )
+            split = manifest["split"]
+            self.assertEqual(manifest["schema"], "adgi-native-corpus-shards-v5")
+            self.assertEqual(split["algorithm"], "smallest-seed-largest-first-multidimensional-residual-v3")
+            self.assertEqual(split["residual_allocation"]["byte_balance_weight"], 0.65)
+            self.assertEqual(split["residual_allocation"]["component_count"], 300)
+            generation = output / "generations" / manifest["generation_id"]
+            locations = {}
+            byte_totals = {"train": 0, "validation": 0, "test": 0}
+            for name in ("train", "validation", "test"):
+                for line in (generation / f"{name}.jsonl").read_bytes().splitlines(keepends=True):
+                    row = json.loads(line)
+                    locations[row["document_id"]] = name
+                    byte_totals[name] += len(line)
+            for family in range(300):
+                members = [locations[f"residual-{index:04d}"] for index in range(family * 3, family * 3 + 3)]
+                self.assertEqual(len(set(members)), 1)
+            self.assertEqual(byte_totals, split["residual_allocation"]["byte_actual"])
+            self.assertEqual(sum(manifest["document_counts"].values()), len(rows))
+            replay = verify_source_to_shards(source, output)
+            self.assertTrue(replay["valid"])
+            self.assertTrue(replay["group_aware_verified"])
+            self.assertTrue(replay["residual_allocation_verified"])
+            self.assertEqual(replay["document_counts"], manifest["document_counts"])
+
+
 if __name__ == "__main__":
     unittest.main()

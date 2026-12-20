@@ -30,6 +30,7 @@ on:
       - "tests/test_native_corpus_shard_verifier.py"
       - "tests/test_native_corpus_grouping.py"
       - "adgi/native_corpus_residual_split.py"
+      - "adgi/native_corpus_residual_sqlite.py"
       - "tests/test_native_corpus_residual_split.py"
       - "tests/test_native_corpus_residual_comparison.py"
       - "tests/test_native_corpus_group_aware_shards.py"

@@ -216,3 +216,17 @@ The implementation materializes all components and assignments in memory (O(K) m
 The greedy allocator's tie-break now follows the active objective. After equal projected loss, it prefers the partition with the largest weighted normalized remaining deficit: document deficit when w=0, byte deficit when w=1, and the same weighted combination for intermediate values. This avoids letting document counts override a byte-only objective in exact-loss ties. Determinism is preserved by the final stable split-name ordering.
 
 The allocator tests cover both objective endpoints, deterministic byte-only assignment, conservation of document and byte totals, and rejection of boolean, non-finite, out-of-range, and non-numeric weights. The CI workflow now uploads the synthetic comparison JSON as a separate adgi-residual-split-comparison artifact even when a later step fails. This artifact contains synthetic estimates only; it is not a private-corpus result or an adoption decision. v4 remains default, v5 hash assignment remains unchanged, and the residual planner remains NOT_ADOPTED.
+
+
+## 15. Optional disk-backed multidimensional residual allocator (experimental)
+
+The shard preparer now exposes an opt-in group_aware_residual strategy. It reuses the exact v5 connected-component graph (exact normalized-content duplicates plus namespaced source-document, family, and URL identities); it never splits a connected component. The existing group_aware SHA-256 assignment remains unchanged and is still the default group-aware strategy.
+
+The residual planner stores per-document raw JSONL byte lengths and aggregated component document/byte totals in SQLite. Component statistics and assignments remain disk-backed; only the three seed components and fixed-size split counters are held in Python. It seeds the three smallest weighted components, then places remaining components largest-first by weighted normalized share, minimizing the weighted sum of squared relative document-count and raw-byte residuals. The byte weight is configurable with --byte-balance-weight (default 0.5). The source-to-shard verifier independently rebuilds the identity graph, recomputes component byte/document totals, reruns the allocation, checks the complete residual report, and then byte-replays every shard record.
+
+Example (private corpus only):
+
+    python experiments/adgi_model_output/prepare_native_corpus_shards.py --corpus /path/to/private-corpus.jsonl --output-dir /path/to/shards-residual --split-strategy group_aware_residual --byte-balance-weight 0.5
+    python experiments/adgi_model_output/verify_native_corpus_shards.py --corpus /path/to/private-corpus.jsonl --shard-dir /path/to/shards-residual
+
+This is a deterministic greedy heuristic, not a global optimum or statistical guarantee. It balances document count and raw JSONL bytes, not language/domain/source-family strata. A giant connected component remains indivisible and can dominate residuals; empty partitions fail closed. It remains experimental and is not the default, not wired into model training automatically, and not a reason to upload private source data to GitHub or CI. Promotion requires real private-corpus pilot evidence, independent replay, and comparison against the unchanged v5 hash baseline.

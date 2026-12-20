@@ -418,6 +418,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
             "source_provenance_sha256": provenance_digest.hexdigest(),
             "source_provenance_rows": provenance_rows,
             "group_aware_verified": True,
+            "residual_allocation_verified": residual_replay is not None,
             "component_count": component_count,
             "largest_component_documents": largest_component,
         }
