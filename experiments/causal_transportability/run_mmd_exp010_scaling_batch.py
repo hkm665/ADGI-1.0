@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+FROZEN_SEED = 20261220
+
 from experiments.causal_transportability.run_mmd_exp010 import (
     ALPHA_MMD, ALPHA_SOURCE, SCENARIOS, BETA, covariance, draw_replicate,
     empirical_rbf_mmd, gaussian_ate, gaussian_rbf_mmd, mmd_upper_bound,
@@ -38,7 +40,7 @@ def wilson_interval(successes: int, n: int, z: float = 1.959963984540054) -> tup
 
 
 def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1000,
-              seed: int = 20261220, output_dir: Path = Path("ct_exp017_batch")) -> dict:
+              seed: int = FROZEN_SEED, output_dir: Path = Path("ct_exp017_batch")) -> dict:
     if batch_size < 1 or total_replicates < 1000 or batch_index < 0:
         raise ValueError("invalid batch configuration")
     start = batch_index * batch_size
