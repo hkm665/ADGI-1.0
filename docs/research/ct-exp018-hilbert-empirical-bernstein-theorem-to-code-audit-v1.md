@@ -1104,3 +1104,38 @@ For the full-parent route, \(c_1=0.50\) was marginally best in both cases; raisi
 The six-record run's cumulative process peak RSS was about 401.57 MiB. Each individual full-parent Gram footprint remains 131.84 MiB (2400/2400) or 60.50 MiB (700/2400); the cumulative RSS includes repeated adapter allocations across the c1 grid.
 
 Neither route is wired into CT-EXP-018's preregistered candidate, and neither changes the McDiarmid production fallback.
+
+
+## 46. Isolated c2 variance-floor sensitivity at fixed c1
+
+The c2 parameter initializes the predictable variance proxy,
+\[
+\widehat v_0=c_2B^2,
+\qquad
+\lambda_0^{raw}
+=\sqrt{\frac{32\log(2/\alpha)}{n c_2}}.
+\]
+Thus halving c2 multiplies the initial raw proposal by \(\sqrt 2\), before the theorem-admissible cap \(c_1\) is applied. This algebraic effect does not imply a smaller final confidence radius: later residuals, weights, weighted-center shifts, and the residual/log decomposition all respond to the changed schedule.
+
+A dedicated smoke held \(c_1=0.50\), the parent observations, kernel bandwidth, and selected indices fixed, and compared \(c_2\in\{0.125,0.25,0.50\}\). The same comparison was run through the nested finite-parent route and the full-parent iid route. GitHub Actions Run #50636500707 passed the full-parent resource smoke, 5-replicate-per-cell engineering smoke, and independent artifact validation. The separate focused-test run #50636282294 passed 47 tests, including the new exact \(\sqrt 2\) initial-proposal ratio test. Engineering artifact ID: 17370082656. Formal coverage remained SKIPPED.
+
+| Scenario | c2 | Full-parent MMD upper | Nested MMD upper | Source outer EB radius | Target outer EB radius |
+|---|---:|---:|---:|---:|---:|
+| moderate | 0.125 | 0.183584 | 0.680332 | 0.068129 | 0.067616 |
+| moderate | 0.25 | 0.183568 | 0.680314 | 0.068121 | 0.067609 |
+| moderate | 0.50 | 0.183307 | 0.680120 | 0.068083 | 0.067571 |
+| severe-small-source | 0.125 | 0.312274 | 0.815685 | 0.142251 | 0.068545 |
+| severe-small-source | 0.25 | 0.312284 | 0.815697 | 0.142227 | 0.068537 |
+| severe-small-source | 0.50 | 0.312167 | 0.815626 | 0.142178 | 0.068500 |
+
+The observed initial raw proposals are exactly consistent with the \(c_2^{-1/2}\) law:
+- Full-parent, n=2400: 0.735766, 0.520265, 0.367883 for c2=0.125, 0.25, 0.50.
+- Nested martingale, n=512 with theorem bound \(2B\): 1.698282, 1.200866, 0.849141.
+
+The cap telemetry explains why the nested radius barely changes: source and target inner martingale sequences are capped at \(c_1=0.50\) for 100% of their draws at all three c2 values. The observed inner radii are therefore unchanged to the reported precision across c2. In the full-parent route, the moderate-domain cap-hit fraction is only one draw out of 2400 for c2=0.125 and 0.25, and zero for c2=0.50. In the severe-small-source case, source cap-hit fractions are 0.9100, 0.9071, and 0.9014; target fractions are one draw out of 2400 for c2=0.125 and 0.25, and zero for c2=0.50.
+
+The full-parent radius decomposition moves only slightly. For example, the severe-small-source source-domain residual component changes from 0.084085 to 0.083966 as c2 rises from 0.125 to 0.50, while its log component rises from 0.058166 to 0.058213. The net EB radius changes from 0.142251 to 0.142178; the exact center shift changes in the opposite direction, from 0.000515 to 0.000641. The final full-parent MMD upper consequently changes by only about 0.000107 between the two endpoints.
+
+Conclusion: c2 is not a meaningful leverage point for the nested inner bound in these scenarios because the predictable lambda sequence remains fully capped. For the full-parent outer bound, c2 changes the radius components and center shift, but the final MMD bound changes by only about 0.06–0.15% across the tested range. The smoke does not establish a universally best c2. Keep c2=0.25 as the current frozen research baseline; do not change preregistered settings based on these two single-seed engineering cases. A future useful study should focus on scenarios where the raw proposal repeatedly crosses the cap, and separately on parent sizes large enough that c2 changes a material fraction of the full-parent lambda sequence.
+
+This remains an engineering sensitivity result, not coverage evidence or a candidate adoption decision. The full-parent and nested routes remain research-only; CT-EXP-018's preregistered candidate and McDiarmid fallback are unchanged.
