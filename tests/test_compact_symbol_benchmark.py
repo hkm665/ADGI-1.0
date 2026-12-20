@@ -109,7 +109,7 @@ class CompactSymbolBenchmarkTests(unittest.TestCase):
             codebook = root / "codebook.json"
             output = root / "report.json"
             corpus.write_text(
-                json.dumps({"document_id": "eval-1", "text": "bank river"}) + "\\n",
+                json.dumps({"document_id": "eval-1", "text": "bank river"}) + "\n",
                 encoding="utf-8",
             )
             codebook.write_text(json.dumps(self.codec.to_metadata()), encoding="utf-8")
@@ -135,11 +135,11 @@ class CompactSymbolBenchmarkTests(unittest.TestCase):
             codebook = root / "codebook.json"
             output = root / "report.json"
             evaluation.write_text(
-                json.dumps({"document_id": "eval-1", "text": "river and"}) + "\\n",
+                json.dumps({"document_id": "eval-1", "text": "river and"}) + "\n",
                 encoding="utf-8",
             )
             calibration.write_text(
-                json.dumps({"document_id": "cal-1", "text": "bank bank"}) + "\\n",
+                json.dumps({"document_id": "cal-1", "text": "bank bank"}) + "\n",
                 encoding="utf-8",
             )
             codebook.write_text(json.dumps(self.codec.to_metadata()), encoding="utf-8")
