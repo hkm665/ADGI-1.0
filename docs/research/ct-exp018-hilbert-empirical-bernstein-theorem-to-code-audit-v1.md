@@ -453,3 +453,18 @@ The frozen target interval combines two distinct high-probability events by a un
 Consequently, \(P(\text{target interval covers})\ge 1-\alpha_{source}-\alpha_{MMD}=0.95\) under all stated statistical and causal assumptions. This is a union-bound guarantee and requires no independence between the two events. It does not validate causal invariance in real data; the zero-drift premise is planted by the synthetic DGP. If invariance is absent and no finite drift bound is justified, the target interval remains unbounded.
 
 A new regression test now locks the two top-level alpha constants, the equal two-domain MMD split, the source ATE sub-Gaussian radius, and the final \(\beta d_{upper}\) endpoint expansion in one end-to-end probability-budget check. This is a formula/contract test, not empirical coverage evidence.
+
+
+## 31. Fail-closed validation of causal interval inputs
+
+The theorem/protocol audit found that the frozen DGP's ordinary inputs were valid, but the reusable interval helpers did not fully enforce their mathematical domains. In particular, converting treatment labels directly to integer dtype could silently coerce non-binary values (for example 0.2 and 1.8) into valid-looking arm labels. The interval helpers also checked negative bounds but did not consistently reject NaN or infinity.
+
+The implementation now validates, without changing any statistical formula:
+
+- Source outcomes and treatment labels must be aligned one-dimensional arrays; outcomes must be finite and treatment labels must be exactly binary 0/1 before conversion. Both arms must be represented.
+- Source ATE alpha must be a finite scalar strictly between zero and one.
+- Source interval endpoints must be finite and ordered; MMD upper bound and RKHS effect-norm bound must be finite and nonnegative; an explicitly supplied drift bound must also be finite and nonnegative.
+- The certification gate requires actual boolean premise flags and rejects non-finite or negative drift bounds. It still requires source identification and certified RKHS norm, plus either accepted conditional-effect invariance or a supplied finite drift bound.
+- No drift bound still produces the full real line from target_interval; a finite sensitivity bound does not itself prove invariance.
+
+Adversarial tests cover fractional treatment labels, non-binary labels, shape mismatch, non-finite outcomes, invalid alpha, negative/NaN/infinite MMD and norm bounds, invalid drift bounds, reversed source endpoints, and non-boolean premise flags. The frozen runner's valid binary randomized allocation, source radius formula, MMD calculation, and target interval formula are unchanged. These checks make malformed inputs fail closed; they do not prove the causal premises from observed data and do not constitute coverage evidence.
