@@ -463,8 +463,9 @@ is made.
 ### Native context-vector export bridge
 
 Added `experiments/adgi_model_output/export_native_context_vectors.py`.
-Given a caller-constructed trained ADGI model, codec, and human-annotated
-occurrence records, `export_native_context_vectors`:
+Given a validated native checkpoint, codec metadata and human-annotated
+occurrence records, the exporter CLI loads the model through
+`load_native_code_checkpoint`, then `export_native_context_vectors`:
 1. validates the original-text expression span and its stable ADGI code;
 2. runs the ADGI-native model's `encode_texts` method;
 3. pools only the hidden states overlapping the annotated source span;
@@ -642,3 +643,19 @@ strictly, and then checks that both the embedding and prediction-head
 dictionary-code identity buffers match the supplied codec. Vocabulary size
 alone is not accepted as proof of compatibility. This loader is the safe
 entry point for native context-vector export and inference.
+
+
+The end-to-end CLI is:
+
+```bash
+python -m experiments.adgi_model_output.export_native_context_vectors \
+  --annotations annotated-occurrences.jsonl \
+  --codebook codebook.json \
+  --checkpoint runs/native-adgi/best.pt \
+  --output native-context-vectors.jsonl
+```
+
+The loader rejects mismatched codebook versions/digests and mismatched model
+dictionary identity buffers before any vectors are exported. The CLI smoke
+test uses a small randomly initialized checkpoint only to validate plumbing;
+it is not a trained semantic representation result.
