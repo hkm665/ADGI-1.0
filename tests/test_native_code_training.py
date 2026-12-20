@@ -1,0 +1,158 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    import torch
+except ImportError:
+    raise unittest.SkipTest("native ADGI training tests require PyTorch")
+
+from adgi.natural_language_codec import (
+    DICTIONARY_CODE_BASE,
+    FixedWidthNaturalLanguageCodec,
+    InformationUnit,
+)
+from experiments.adgi_model_output.train_native_code_lm import (
+    build_examples,
+    encode_document_chunks,
+    load_corpus,
+    split_documents,
+    train,
+)
+
+
+class NativeCodeTrainingTests(unittest.TestCase):
+    def setUp(self):
+        self.code_bank = DICTIONARY_CODE_BASE + 401
+        self.code_river = DICTIONARY_CODE_BASE + 402
+        self.codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("bank", self.code_bank, language="en", kind="word"),
+            InformationUnit("river", self.code_river, language="en", kind="word"),
+        ])
+        self.corpus = [
+            {"document_id": f"doc-{i}", "text": ("river bank " if i % 2 else "bank river ") * 2}
+            for i in range(8)
+        ]
+
+    def test_document_split_is_deterministic_and_disjoint(self):
+        first = split_documents(self.corpus)
+        second = split_documents(self.corpus)
+        self.assertEqual(
+            {key: [row["document_id"] for row in value] for key, value in first.items()},
+            {key: [row["document_id"] for row in value] for key, value in second.items()},
+        )
+        sets = [{row["document_id"] for row in first[key]} for key in ("train", "validation", "test")]
+        self.assertFalse(sets[0] & sets[1])
+        self.assertFalse(sets[0] & sets[2])
+        self.assertFalse(sets[1] & sets[2])
+        self.assertEqual(set.union(*sets), {row["document_id"] for row in self.corpus})
+
+    def test_document_split_rejects_duplicate_ids_and_too_few_documents(self):
+        with self.assertRaisesRegex(ValueError, "unique"):
+            split_documents([self.corpus[0], self.corpus[0], self.corpus[1]])
+        with self.assertRaisesRegex(ValueError, "at least three"):
+            split_documents(self.corpus[:2])
+
+    def test_chunking_resets_context_and_respects_input_limit(self):
+        chunks = encode_document_chunks("bank river bank river bank", self.codec, max_input_length=3)
+        self.assertGreater(len(chunks), 1)
+        for chunk in chunks:
+            self.assertEqual(chunk[0], 1)
+            self.assertEqual(chunk[-1], 2)
+            self.assertLessEqual(len(chunk) - 1, 3)
+
+    def test_build_examples_uses_original_text_codec_codes(self):
+        examples = build_examples(self.corpus[:2], self.codec, max_input_length=16)
+        self.assertTrue(examples)
+        self.assertTrue(any(self.code_bank in row["input"] or self.code_bank in row["target"] for row in examples))
+        self.assertTrue(all(len(row["input"]) == len(row["target"]) for row in examples))
+
+    def test_load_corpus_validates_jsonl_and_unique_document_ids(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "corpus.jsonl"
+            path.write_text(
+                "".join(json.dumps(row) + "\n" for row in self.corpus[:3]),
+                encoding="utf-8",
+            )
+            loaded = load_corpus(path)
+            self.assertEqual(len(loaded), 3)
+            path.write_text(
+                json.dumps(self.corpus[0]) + "\n" + json.dumps(self.corpus[0]) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate document_id"):
+                load_corpus(path)
+
+    def test_tiny_native_training_saves_best_last_and_test_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = train(
+                self.corpus,
+                self.codec,
+                temp,
+                d_model=8,
+                n_heads=2,
+                n_layers=1,
+                ff_dim=16,
+                dropout=0.0,
+                max_sequence_length=16,
+                batch_size=2,
+                epochs=2,
+                patience=2,
+                learning_rate=1e-3,
+                seed=19,
+                device="cpu",
+            )
+            self.assertTrue((Path(temp) / "best.pt").is_file())
+            self.assertTrue((Path(temp) / "last.pt").is_file())
+            self.assertTrue((Path(temp) / "training_report.json").is_file())
+            self.assertGreater(report["test"]["active_codes"], 0)
+            self.assertEqual(report["codebook_sha256"], self.codec.codebook_sha256)
+            self.assertEqual(set(report["split_document_counts"]), {"train", "validation", "test"})
+
+    def test_resume_rejects_changed_codebook(self):
+        with tempfile.TemporaryDirectory() as temp:
+            train(
+                self.corpus,
+                self.codec,
+                temp,
+                d_model=8,
+                n_heads=2,
+                n_layers=1,
+                ff_dim=16,
+                dropout=0.0,
+                max_sequence_length=16,
+                batch_size=2,
+                epochs=1,
+                patience=1,
+                learning_rate=1e-3,
+                seed=19,
+                device="cpu",
+            )
+            changed = FixedWidthNaturalLanguageCodec([
+                InformationUnit("bank", self.code_bank + 1, language="en", kind="word"),
+                InformationUnit("river", self.code_river + 1, language="en", kind="word"),
+            ])
+            with self.assertRaisesRegex(ValueError, "codebook digest"):
+                train(
+                    self.corpus,
+                    changed,
+                    temp,
+                    d_model=8,
+                    n_heads=2,
+                    n_layers=1,
+                    ff_dim=16,
+                    dropout=0.0,
+                    max_sequence_length=16,
+                    batch_size=2,
+                    epochs=1,
+                    patience=1,
+                    learning_rate=1e-3,
+                    seed=19,
+                    device="cpu",
+                    resume_from=Path(temp) / "last.pt",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
