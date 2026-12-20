@@ -283,6 +283,74 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(torch.load(path, map_location="cpu", weights_only=False), {"epoch": 2})
             self.assertEqual(list(Path(temp).glob("last.pt.*.tmp")), [])
 
+    def test_migrated_checkpoint_resumes_under_child_release(self):
+        from adgi.codebook_registry import extend_release
+        from adgi.native_code_checkpoint_migration import migrate_native_checkpoint_file
+        from adgi.native_code_transformer import ADGINativeCodeLanguageModel
+
+        parent = create_root_release("resume-migration-parent-v1", self.codec)
+        child = extend_release(
+            parent,
+            release_id="resume-migration-child-v2",
+            version="v2",
+            additions=[
+                InformationUnit("bank river", DICTIONARY_CODE_BASE + 403, language="en", kind="phrase")
+            ],
+        )
+        common = dict(
+            d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+            dropout=0.2, max_sequence_length=16, batch_size=2,
+            patience=5, learning_rate=1e-3, weight_decay=0.01,
+            seed=29, device="cpu",
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            parent_dir = Path(temp) / "parent-training"
+            train(
+                self.corpus, self.codec, parent_dir, epochs=1,
+                codebook_release_manifest=parent.to_manifest(), **common,
+            )
+            source_path = parent_dir / "last.pt"
+            source = torch.load(source_path, map_location="cpu", weights_only=False)
+            old_model = ADGINativeCodeLanguageModel(
+                [entry.code for entry in parent.codec.entries],
+                **source["model_config"],
+            )
+            old_model.load_state_dict(source["model_state"], strict=True)
+            old_optimizer = torch.optim.AdamW(
+                old_model.parameters(), lr=common["learning_rate"],
+                weight_decay=common["weight_decay"],
+            )
+            old_optimizer.load_state_dict(source["optimizer_state"])
+
+            bundle_root = Path(temp) / "migrated-bundle"
+            migrate_native_checkpoint_file(
+                source_path, parent, child, old_model, old_optimizer,
+                bundle_root, generation_id="resume-child-generation",
+            )
+            migrated_path = (
+                bundle_root / "generations" / "resume-child-generation" / "checkpoint.pt"
+            )
+            migrated = torch.load(migrated_path, map_location="cpu", weights_only=False)
+            self.assertEqual(
+                migrated["training_config"]["codebook_release_binding"],
+                migrated["codebook_release_binding"],
+            )
+
+            child_dir = Path(temp) / "child-resumed-training"
+            report = train(
+                self.corpus, child.codec, child_dir, epochs=2,
+                resume_from=migrated_path,
+                codebook_release_manifest=child.to_manifest(), **common,
+            )
+            resumed = torch.load(child_dir / "last.pt", map_location="cpu", weights_only=False)
+            self.assertEqual(resumed["epoch"], 2)
+            self.assertEqual(resumed["codebook_sha256"], child.digest)
+            self.assertEqual(
+                resumed["codebook_release_binding"],
+                resumed["training_config"]["codebook_release_binding"],
+            )
+            self.assertEqual(report["status"], "completed")
+    
     def test_epoch_boundary_resume_matches_uninterrupted_training(self):
         common = dict(
             d_model=8, n_heads=2, n_layers=1, ff_dim=16,
