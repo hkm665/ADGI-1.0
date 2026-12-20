@@ -242,19 +242,21 @@ def finite_population_martingale_population_mmd(
     smoothness: float = 1.0,
     c1: float = 0.5,
     c2: float = 0.25,
+    outer_method: str = "hilbert_eb_exact_shift",
 ) -> dict:
-    """Hybrid population-MMD bound for iid parents plus nested random subsamples.
+    """Population-MMD bound for iid parents plus nested random subsamples.
 
     Within each domain, parent feature vectors must be iid from that domain's
-    population, have norm at most bound, and the selected indices must be a
+    population, have norm at most bound, and selected indices must be a
     uniform ordered sample without replacement independent of parent values.
-    The two parent samples need not be mutually independent: the four-event
-    union bound does not require cross-domain independence.
 
-    alpha_mmd is split equally across the two inner finite-parent martingale
-    events and the two outer parent-mean concentration events. The outer
-    radius uses E||parent_mean - population_mean|| <= bound/sqrt(N), followed
-    by McDiarmid with per-coordinate sensitivity 2*bound/N.
+    The inner without-replacement step uses martingale EB plus the exact
+    realized weighted drift norm. The outer parent-mean step offers two
+    alternatives: Hilbert empirical-Bernstein on the iid parent sequence,
+    plus the exact observed shift from its weighted mean to the unweighted
+    parent mean; or the conservative expectation-plus-McDiarmid radius.
+    The two domains need not be mutually independent because all four events
+    are combined by a union bound.
     """
     try:
         alpha_mmd = float(alpha_mmd)
@@ -265,6 +267,8 @@ def finite_population_martingale_population_mmd(
         raise ValueError("alpha_mmd must be finite and lie strictly between zero and one")
     if not math.isfinite(bound) or bound <= 0.0:
         raise ValueError("bound must be finite and positive")
+    if outer_method not in ("hilbert_eb_exact_shift", "mcdiarmid_expectation"):
+        raise ValueError("outer_method must be hilbert_eb_exact_shift or mcdiarmid_expectation")
 
     source_gram = np.asarray(source_parent_gram, dtype=float)
     target_gram = np.asarray(target_parent_gram, dtype=float)
@@ -273,7 +277,7 @@ def finite_population_martingale_population_mmd(
             raise ValueError(f"{name} parent Gram must be a nonempty square matrix")
 
     # Two inner events share alpha_mmd/2; the other half is split across
-    # the two outer iid-parent concentration events.
+    # the two outer iid-parent confidence events.
     inner = finite_population_martingale_mmd(
         source_gram,
         target_gram,
@@ -287,32 +291,80 @@ def finite_population_martingale_population_mmd(
         c2=c2,
     )
     alpha_outer = alpha_mmd / 4.0
-    source_n = source_gram.shape[0]
-    target_n = target_gram.shape[0]
-    source_outer = bound / math.sqrt(source_n) + bound * math.sqrt(
-        2.0 * math.log(1.0 / alpha_outer) / source_n
-    )
-    target_outer = bound / math.sqrt(target_n) + bound * math.sqrt(
-        2.0 * math.log(1.0 / alpha_outer) / target_n
-    )
+
+    def outer_radii(gram: np.ndarray) -> dict:
+        n = gram.shape[0]
+        mcdiarmid = bound / math.sqrt(n) + bound * math.sqrt(
+            2.0 * math.log(1.0 / alpha_outer) / n
+        )
+        parent_eb = hilbert_empirical_bernstein_from_gram(
+            gram,
+            alpha_outer,
+            bound=bound,
+            smoothness=smoothness,
+            c1=c1,
+            c2=c2,
+        )
+        uniform = np.full(n, 1.0 / n, dtype=float)
+        shift_coeff = parent_eb["weights"] - uniform
+        shift_sq = float(shift_coeff @ gram @ shift_coeff)
+        if shift_sq < -1e-8:
+            raise ArithmeticError("materially negative parent weighted-center shift square")
+        exact_shift = math.sqrt(max(0.0, shift_sq))
+        hilbert_eb = float(parent_eb["radius"] + exact_shift)
+        return {
+            "mcdiarmid": float(mcdiarmid),
+            "hilbert_eb": hilbert_eb,
+            "hilbert_eb_radius": float(parent_eb["radius"]),
+            "exact_weighted_center_shift": float(exact_shift),
+            "parent_eb": parent_eb,
+        }
+
+    source_outer_parts = outer_radii(source_gram)
+    target_outer_parts = outer_radii(target_gram)
+    source_outer = source_outer_parts[outer_method]
+    target_outer = target_outer_parts[outer_method]
     population_upper = (
         inner["mmd_upper_to_finite_parent_means"] + source_outer + target_outer
     )
+    mcdiarmid_upper = (
+        inner["mmd_upper_to_finite_parent_means"]
+        + source_outer_parts["mcdiarmid"]
+        + target_outer_parts["mcdiarmid"]
+    )
+    hilbert_eb_upper = (
+        inner["mmd_upper_to_finite_parent_means"]
+        + source_outer_parts["hilbert_eb"]
+        + target_outer_parts["hilbert_eb"]
+    )
     return {
         "population_mmd_upper": float(population_upper),
+        "population_mmd_upper_mcdiarmid": float(mcdiarmid_upper),
+        "population_mmd_upper_hilbert_eb_exact_shift": float(hilbert_eb_upper),
         "finite_parent_mmd_upper": inner["mmd_upper_to_finite_parent_means"],
         "source_outer_parent_radius": float(source_outer),
         "target_outer_parent_radius": float(target_outer),
+        "source_outer_parent_radius_mcdiarmid": source_outer_parts["mcdiarmid"],
+        "target_outer_parent_radius_mcdiarmid": target_outer_parts["mcdiarmid"],
+        "source_outer_parent_radius_hilbert_eb": source_outer_parts["hilbert_eb"],
+        "target_outer_parent_radius_hilbert_eb": target_outer_parts["hilbert_eb"],
+        "source_outer_hilbert_eb_radius": source_outer_parts["hilbert_eb_radius"],
+        "target_outer_hilbert_eb_radius": target_outer_parts["hilbert_eb_radius"],
+        "source_outer_exact_weighted_center_shift": source_outer_parts["exact_weighted_center_shift"],
+        "target_outer_exact_weighted_center_shift": target_outer_parts["exact_weighted_center_shift"],
+        "outer_method": outer_method,
         "alpha_mmd": alpha_mmd,
         "alpha_inner_source": alpha_mmd / 4.0,
         "alpha_inner_target": alpha_mmd / 4.0,
         "alpha_outer_source": alpha_outer,
         "alpha_outer_target": alpha_outer,
-        "outer_method": "HILBERT_EXPECTATION_BOUND_PLUS_MCDIARMID",
         "outer_parent_assumption": "IID_WITHIN_DOMAIN_AND_FEATURE_NORM_AT_MOST_BOUND",
         "cross_domain_independence_required": False,
         "inner": inner,
+        "source_outer_parent_eb": source_outer_parts["parent_eb"],
+        "target_outer_parent_eb": target_outer_parts["parent_eb"],
     }
+
 
 
 def finite_population_martingale_population_mmd_from_features(
