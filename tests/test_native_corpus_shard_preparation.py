@@ -685,7 +685,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             # that every distinct normalized body remains a separate component.
             replay = verify_source_to_shards(source, root / "out")
             self.assertEqual(replay["component_count"], len(rows))
-            self.assertTrue(replay["verified"])
+            self.assertTrue(replay["valid"])
 
 
     def test_rejects_duplicate_ids_and_empty_partition(self):
