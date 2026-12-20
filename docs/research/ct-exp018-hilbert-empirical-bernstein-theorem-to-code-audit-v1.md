@@ -398,3 +398,23 @@ Both the engineering-smoke and formal runner steps create `runner_interrupted.ma
 The marker is an orchestration sentinel, not a Python-generated failure manifest and not proof of the exact cause of interruption. It cannot guarantee artifact upload after complete host loss or a job-level hard timeout that prevents subsequent steps from executing. A structured Python exception remains represented by the existing failure manifest; partial JSONL may still end in a truncated line after abrupt termination and must not be interpreted as valid data. The workflow retains that raw diagnostic file, but no coverage decision may be derived from an interrupted or invalid artifact.
 
 A regression test checks that both execution modes create and conditionally clear the sentinel, missing summaries fail validation, artifact upload remains unconditional, and the formal-dispatch default remains false. This is a workflow-integrity change only: no DGP, seed, replicate count, statistical threshold, or candidate-adoption rule has changed.
+
+## 27. Strict JSON/JSONL decoding and exact raw-row schedule validation
+
+The artifact validator audit found that ordinary `json.loads` accepts duplicate object keys by keeping the last value, and accepts non-standard `NaN` / `Infinity` constants. The complete-result validator also previously coerced the replicate count and formal flag, did not require the raw JSONL to terminate on a complete record boundary, and did not require the full row stream to follow the exact frozen cell/replicate order. These are parser-integrity risks: an artifact can be syntactically parseable while its representation is ambiguous or its row sequence differs from the frozen schedule.
+
+Both complete and failure artifact validators now share equivalent strict decoding rules:
+- duplicate JSON object keys are rejected at every nesting level;
+- non-standard JSON numeric constants (`NaN`, `Infinity`, and `-Infinity`) are rejected;
+- JSONL must end with a newline-terminated complete record, blank records are rejected, and every record must be a JSON object;
+- summary metadata uses explicit integer and boolean types; Python booleans are not accepted as integers;
+- complete raw rows require all preregistered numeric and coverage-flag fields, finite numeric values, integer replicate IDs and data seeds, and boolean coverage flags;
+- the complete raw-row key stream must equal the exact ordered sequence of six frozen cells crossed with replicate IDs, not merely have the right count and unique keys;
+- the summary must contain exactly the six preregistered cell result entries, and nested recomputed statistics are checked against exact key schemas and type-aware numeric/boolean comparisons;
+- failed-run validation checks formal-mode agreement between summary and manifest, integer failure/partial-row counts, and the same strict JSONL boundary rules.
+
+The failure-validator CLI output was also corrected to write a real newline terminator rather than a literal backslash-n sequence.
+
+Adversarial tests now cover a valid complete smoke artifact plus a missing final newline, duplicate JSON object keys, a boolean masquerading as a numeric seed, reordered replicate records, non-standard NaN, and equivalent truncation/duplicate-key cases for failure JSONL. Existing tests continue to cover summary recomputation, interval/coverage-flag consistency, failure-prefix integrity, and no-coverage-decision semantics.
+
+CI evidence: Run #94 (`50621428628`) completed SUCCESS on commit `f39a69cb62efc95bfa13624b0e25c6a0472e7a4e`; compile, focused tests, 5×6 engineering smoke, independent complete-artifact validation, and artifact upload all passed. Artifact `17364610448`, digest `sha256:b6f4751809e7bc3b29483c59a0597994d789889ea5042a259d4ef8269ff46f9e`. The formal 30,000-replicate job remained SKIPPED. During staged hardening, intermediate CI runs #86–#92 exposed test-fixture schema omissions and the Python bool/int subtype issue; those were corrected before Run #94. This is engineering evidence only, not a coverage result or a statistical adoption decision.
