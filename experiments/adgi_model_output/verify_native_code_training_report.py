@@ -74,6 +74,7 @@ def verify_training_report(
 
     verified: dict[str, Any] = {}
     best_checkpoint_payload: Mapping[str, Any] | None = None
+    last_checkpoint_payload: Mapping[str, Any] | None = None
     for key in ("last_checkpoint", "best_checkpoint"):
         entry = manifest.get(key)
         if not isinstance(entry, Mapping):
@@ -160,6 +161,8 @@ def verify_training_report(
                 raise ValueError("best checkpoint validation loss does not match report history")
         if key == "best_checkpoint":
             best_checkpoint_payload = checkpoint
+        elif key == "last_checkpoint":
+            last_checkpoint_payload = checkpoint
         verified[key] = {"file": filename, "sha256": digest, "epoch": epoch}
 
     report_model_config = report.get("model_config")
@@ -174,6 +177,11 @@ def verify_training_report(
         raise ValueError("report codebook release binding does not match training_config")
     if best_checkpoint_payload.get("codebook_release_binding") != report_release_binding:
         raise ValueError("report codebook release binding does not match best checkpoint")
+    if last_checkpoint_payload.get("codebook_release_binding") != report_release_binding:
+        raise ValueError("report codebook release binding does not match last checkpoint")
+    last_training_config = last_checkpoint_payload.get("training_config")
+    if not isinstance(last_training_config, Mapping) or last_training_config.get("codebook_release_binding") != report_release_binding:
+        raise ValueError("last checkpoint codebook release binding does not match report")
 
     if report["schema"] == "adgi-native-code-lm-training-report-v1":
         report_best_validation = report.get("best_validation")
