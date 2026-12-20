@@ -146,6 +146,18 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(summary_path, rows_path)
 
+    def test_validator_rejects_coverage_flag_inconsistent_with_endpoints(self):
+        summary, rows = run_study(5, 20261220, 512, formal=False)
+        corrupted = [dict(row) for row in rows]
+        corrupted[0]["candidate_mmd_covers"] = not corrupted[0]["candidate_mmd_covers"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary_path, rows_path = root / "summary.json", root / "rows.jsonl"
+            summary_path.write_text(json.dumps(summary), encoding="utf-8")
+            rows_path.write_text("".join(json.dumps(x) + "\\n" for x in corrupted), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "disagrees with interval endpoints"):
+                validate(summary_path, rows_path)
+
     def test_validator_rejects_duplicate_replicate_key(self):
         row = {
             "cell": EXPECTED_CELLS[0], "replicate": 0,
