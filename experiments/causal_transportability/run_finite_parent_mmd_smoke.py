@@ -7,14 +7,19 @@ preregistered candidate or production fallback.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import math
+import platform
 import resource
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
+import scipy
 
 from experiments.causal_transportability.finite_population_martingale_audit import (
     finite_population_martingale_population_mmd_from_features,
@@ -42,6 +47,32 @@ def _array_sha256(values: np.ndarray) -> str:
     digest.update(str(array.shape).encode("ascii"))
     digest.update(array.tobytes(order="C"))
     return digest.hexdigest()
+
+
+def _numerical_environment() -> dict:
+    """Capture numerical runtime and covariance-factor provenance."""
+    config_stream = io.StringIO()
+    with contextlib.redirect_stdout(config_stream):
+        np.show_config()
+    covariance_kinds = ("source", "moderate", "severe")
+    covariance_metadata = {}
+    for kind in covariance_kinds:
+        matrix = covariance(kind)
+        covariance_metadata[kind] = {
+            "matrix_sha256": _array_sha256(matrix),
+            "cholesky_sha256": _array_sha256(np.linalg.cholesky(matrix)),
+            "eigenvalues": np.linalg.eigvalsh(matrix).tolist(),
+        }
+    return {
+        "python_version": sys.version.split()[0],
+        "numpy_version": np.__version__,
+        "scipy_version": scipy.__version__,
+        "platform": platform.platform(),
+        "rng_bit_generator": type(np.random.default_rng(0).bit_generator).__name__,
+        "multivariate_normal_method": "numpy Generator.multivariate_normal default (svd)",
+        "numpy_build_config": config_stream.getvalue(),
+        "covariance_provenance": covariance_metadata,
+    }
 
 def _eb_radius_components(result: dict, bound: float, alpha: float, cap: float) -> dict:
     lambdas = [float(value) for value in result["lambdas"]]
@@ -395,6 +426,7 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
 
     return {
         "status": "ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE",
+        "numerical_environment": _numerical_environment(),
         "seed": seed,
         "subsample_per_domain": subsample,
         "alpha_mmd": ALPHA_MMD,
