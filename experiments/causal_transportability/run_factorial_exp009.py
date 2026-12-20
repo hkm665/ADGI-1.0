@@ -129,8 +129,10 @@ def _draw(seed, cfg):
     oracle = oracle_rng.multivariate_normal(np.zeros(4), _cov(cfg["target_cov"]), 250000)
     return xs, a, y, xt, float(np.mean(_tau(oracle)))
 
-def _one(seed, cfg, estimator, ratio_kind, outcome_kind, ratio_cf, outcome_cf, B, variant_seed):
-    xs, a, y, xt, truth = _draw(seed, cfg)
+def _one(seed, cfg, estimator, ratio_kind, outcome_kind, ratio_cf, outcome_cf, B, variant_seed, data=None):
+    # Reuse the exact same outer-replicate dataset/oracle across factorial cells.
+    # This is computationally cheaper and makes paired cell comparisons exact.
+    xs, a, y, xt, truth = _draw(seed, cfg) if data is None else data
     rng = np.random.default_rng(variant_seed)
     est, ess, maxw = _estimate(xs, a, y, xt, estimator, ratio_kind, outcome_kind, ratio_cf, outcome_cf, rng)
     br = np.random.default_rng(variant_seed + 7919)
@@ -165,15 +167,21 @@ def run(reps=30, bootstraps=30, seed=20261230):
     variants = _variants(); scenarios = {}; raw_rows = []
     for sidx, (name, cfg) in enumerate(SCENARIOS.items()):
         cells = {}
-        for vidx, v in enumerate(variants):
-            rows = []
-            for rep in range(reps):
-                data_seed = seed + sidx*100000 + rep
+        for rep in range(reps):
+            data_seed = seed + sidx*100000 + rep
+            shared_data = _draw(data_seed, cfg)
+            for vidx, v in enumerate(variants):
                 fit_seed = seed + sidx*100000 + rep*1000 + vidx*17
                 row = _one(data_seed, cfg, v["estimator"], v["ratio_model"], v["outcome_model"],
-                           v["ratio_crossfit"], v["outcome_crossfit"], bootstraps, fit_seed)
+                           v["ratio_crossfit"], v["outcome_crossfit"], bootstraps, fit_seed,
+                           data=shared_data)
                 row.update({"scenario":name, "replicate":rep, **v})
-                rows.append(row); raw_rows.append(row)
+                raw_rows.append(row)
+                cells_key = f'{v["estimator"]}|{v["ratio_model"]}|{v["outcome_model"]}|Rcf={int(v["ratio_crossfit"])}|Ocf={int(v["outcome_crossfit"])}'
+                cells.setdefault(cells_key, []).append(row)
+        for v in variants:
+            key = f'{v["estimator"]}|{v["ratio_model"]}|{v["outcome_model"]}|Rcf={int(v["ratio_crossfit"])}|Ocf={int(v["outcome_crossfit"])}'
+            rows = cells[key]
             err = np.array([r["bias"] for r in rows]); lo = np.array([np.nan if r["ci"][0] is None else r["ci"][0] for r in rows])
             hi = np.array([np.nan if r["ci"][1] is None else r["ci"][1] for r in rows])
             truth = np.array([r["truth"] for r in rows]); est = np.array([r["estimate"] for r in rows])
