@@ -57,8 +57,12 @@ def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1
     expected_names = {"rows.jsonl", "summary.json", "provenance.json"}
     existing_names = {p.name for p in output_dir.iterdir()}
     unexpected_names = existing_names - expected_names
-    if unexpected_names:
-        raise ValueError(f"refusing to write into batch directory with unexpected entries: {sorted(unexpected_names)}")
+    non_file_entries = sorted(p.name for p in output_dir.iterdir() if not p.is_file())
+    if unexpected_names or non_file_entries:
+        raise ValueError(
+            "refusing to write into batch directory with unexpected entries: "
+            f"names={sorted(unexpected_names)}, non_files={non_file_entries}"
+        )
     if existing_names:
         if not overwrite:
             raise FileExistsError(
