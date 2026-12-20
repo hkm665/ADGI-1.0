@@ -385,6 +385,8 @@ def train(
     report = {
         "schema": "adgi-native-code-lm-training-report-v1",
         "device": str(device),
+        "model_config": config,
+        "training_config": training_config,
         "codebook_sha256": codec.codebook_sha256,
         "split_document_counts": {name: len(rows) for name, rows in splits.items()},
         "split_unique_content_counts": {
