@@ -186,6 +186,9 @@ def migrate_dictionary_model_rows(old_embedding, old_output, new_dictionary_code
             "unicode_mid_head", "unicode_low_head",
         ):
             getattr(new_output, name).load_state_dict(getattr(old_output, name).state_dict())
+        # Preserve the parent's output support: newly registered rows are
+        # present but masked until an explicit activation decision.
+        new_output.set_active_dictionary_codes(old_codes)
 
     return new_embedding, new_output, {
         "old_dictionary_size": len(old_codes),
