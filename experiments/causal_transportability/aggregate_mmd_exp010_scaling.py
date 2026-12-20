@@ -70,8 +70,23 @@ def _validate_batch_summary(summary: dict, rows: list[dict], batch: int) -> None
 def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 1000) -> dict:
     provenance_files = sorted(root.glob("**/provenance.json"))
     row_files = sorted(root.glob("**/rows.jsonl"))
-    if len(provenance_files) != expected_batches or len(row_files) != expected_batches:
-        raise ValueError(f"expected {expected_batches} batch artifacts, got {len(provenance_files)} provenance and {len(row_files)} row files")
+    summary_files = sorted(root.glob("**/summary.json"))
+    if (len(provenance_files) != expected_batches
+            or len(row_files) != expected_batches
+            or len(summary_files) != expected_batches):
+        raise ValueError(
+            f"expected {expected_batches} complete batch artifacts, got "
+            f"{len(provenance_files)} provenance, {len(row_files)} row files "
+            f"and {len(summary_files)} summaries"
+        )
+    # Each uploaded batch artifact must be a flat, self-contained triplet.
+    # This rejects nested/stray files that could otherwise be silently ignored
+    # by the recursive globs while still yielding the expected three counts.
+    for directory in {p.parent for p in provenance_files}:
+        names = sorted(p.name for p in directory.iterdir() if p.is_file())
+        subdirs = [p.name for p in directory.iterdir() if p.is_dir()]
+        if names != ["provenance.json", "rows.jsonl", "summary.json"] or subdirs:
+            raise ValueError(f"unexpected batch artifact directory contents: {directory}")
     batches = set()
     rows = []
     provenance_by_batch = {}
