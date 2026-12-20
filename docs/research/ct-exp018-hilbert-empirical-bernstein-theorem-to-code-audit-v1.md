@@ -246,3 +246,22 @@ The RBF regression suite now also tests 64-dimensional source/target samples wit
 The cancellation fallback was then refactored to process suspect columns one source row at a time. This removes the full cancellation-scale matrix and the full pair-index arrays while preserving the bounded temporary of one row's suspect coordinate differences. CT-EXP-018 Run #62 (50616716539) passed 29 tests, the 5×6 engineering smoke, independent validator, and artifact upload after this refactor; formal coverage remained SKIPPED.
 
 CT-EXP-018 Run #63 (50616729419, commit a0b4114debe368e007f0b5e66b20a1174bd8c722) passed 30 tests including the new high-dimensional stress test, 5×6 engineering smoke, and independent validation. Downloaded Artifact 17362193136 has ZIP SHA-256 76bcb305d2e1438fea6f82747d7d8c7a86284db2bfe0de17f5e9b8722feccfd2, matching GitHub digest. The downloaded ZIP contains 30 rows, six cells, five replicates per cell, and validator status VALIDATED_COMPLETE_AND_RECOMPUTED. An independent post-download check reconfirmed all 30 deterministic seeds, candidate MMD and target-ATE coverage flags, target interval endpoint formula, and uniqueness of (cell, replicate), with zero discrepancies. Formal 30,000-replicate coverage remained SKIPPED.
+
+
+## 18. Extreme finite-bandwidth arithmetic
+
+A final edge-case audit found that evaluating the RBF exponent as \(d^2/(2\ell^2)\) can underflow or overflow in the intermediate \(\ell^2\), even when the bandwidth itself is finite and valid. For very small bandwidths, duplicate points can therefore produce \(0/0\) and NaN instead of kernel value 1.
+
+The implementation now computes \(\sqrt{d^2}/\ell\) first and then squares the scaled distance inside the exponential, with floating-point overflow/underflow contained. A regression test covers bandwidths \(10^{-200}\) and \(10^{200}\), including exact duplicate points. It checks finite output, exact unit similarity for duplicates, zero similarity for separated points at tiny bandwidth, and the expected all-ones limit at huge bandwidth.
+
+EXP-010 Run #47 (50616907286, commit 68319a5ff44f416349bd444756e64d489f204265) passed 33 tests, the paired exploratory pilot, and the updated benchmark; formal simulation was SKIPPED. Downloaded benchmark Artifact 17361864718 has SHA-256 fb9569167322df64dd7f1335074648799cb5c2d8989dda64b76adf8b8c0c86d0, matching GitHub digest. Latest benchmark values after the row-wise cancellation fallback and scaled-exponent change:
+
+| Per-domain cap | Full Gram bytes | Streaming estimated feature + max block bytes | Estimated memory ratio | Full-Gram seconds | Streaming seconds | Center abs difference | Upper abs difference |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 | 6 MiB | 0.5625 MiB | 9.375% | 0.084452 | 0.092557 | \(1.80\times10^{-16}\) | \(1.67\times10^{-16}\) |
+| 1,024 | 24 MiB | 1.125 MiB | 4.6875% | 0.302447 | 0.291188 | 0 | 0 |
+| 2,048 | 96 MiB | 2.25 MiB | 2.34375% | 1.294329 | 0.821737 | \(1.96\times10^{-15}\) | \(1.97\times10^{-15}\) |
+
+Streaming was slightly slower at 512, approximately comparable at 1,024, and faster at 2,048 in this single run. This remains an engineering microbenchmark, not a general performance guarantee.
+
+CT-EXP-018 Run #65 (50616907296, same tested commit) passed 31 tests and the 5×6 engineering smoke; independent validator and upload succeeded, while the formal coverage job was SKIPPED. Downloaded Artifact 17362775119 has SHA-256 508515b0da86f7746fb0c41fd133cefbecd8d516028669c8bfd962fd691c59bc, matching GitHub digest. Post-download validation confirmed 30 rows, six cells, five replicates per cell, and VALIDATED_COMPLETE_AND_RECOMPUTED status. No formal coverage conclusion was generated.
