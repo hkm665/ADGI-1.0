@@ -75,13 +75,13 @@ Compute biased empirical MMD:
 \[
 \widehat D=\|\widehat\mu_T-\widehat\mu_S\|_{\mathcal H_k}.
 \]
-With \(\kappa=1\), use the preregistered conservative upper bound:
+With \(\kappa=1\), use the following conservative bound, derived explicitly from \(E\|\widehat\mu-\mu\|\le1/\sqrt n\) and McDiarmid's inequality:
 \[
 D_U=\widehat D+
-\sqrt{2\log(4/\alpha_M)/n_T}+
-\sqrt{2\log(4/\alpha_M)/n_S}.
+\left[1/\sqrt{n_T}+\sqrt{2\log(2/\alpha_M)/n_T}\right]+
+\left[1/\sqrt{n_S}+\sqrt{2\log(2/\alpha_M)/n_S}\right].
 \]
-Primary \(\alpha_M=0.025\). Independently verify the Hilbert-space concentration inequality and constants in implementation tests. If the implementation library uses a different theorem/convention, update the protocol before running; do not silently alter constants.
+For each sample, replacing one kernel feature vector changes the empirical embedding error norm by at most \(2/n\); McDiarmid gives tail \(\exp(-nt^2/2)\). Allocate \(\alpha_M/2\) to each sample. Primary \(\alpha_M=0.025\). The implementation must unit-test this derivation and use iid source/target covariate samples and a kernel fixed independently of evaluation data; do not silently substitute a different concentration formula.
 
 ## 6. Source ATE interval
 
