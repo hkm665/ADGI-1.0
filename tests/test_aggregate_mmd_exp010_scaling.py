@@ -69,7 +69,7 @@ class TestScalingAggregator(unittest.TestCase):
             p = root / "batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["cap_index"] = (rows[0]["cap_index"] + 1) % 4
-            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
             prov_path = root / "batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
@@ -85,7 +85,7 @@ class TestScalingAggregator(unittest.TestCase):
             p = root / "batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["n_source"] += 1
-            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
             prov_path = root / "batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
