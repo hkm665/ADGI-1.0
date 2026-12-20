@@ -113,6 +113,14 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing versioned test evaluation evidence"):
                 verify_training_report(report_path)
 
+    def test_rejects_test_evidence_source_corpus_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"]["source_corpus_sha256"] = "0" * 64
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "source corpus identity mismatch"):
+                verify_training_report(report_path)
+
     def test_rejects_test_evidence_codebook_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:
             report_path, report, _, _ = self._write_case(Path(temp))
