@@ -11,6 +11,8 @@ import json
 import os
 import platform
 import sys
+import shutil
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -63,9 +65,29 @@ def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1
                 f"batch output already exists at {output_dir}; pass overwrite=True "
                 "only when intentionally replacing this batch"
             )
-        for path in (rows_path, summary_path, provenance_path):
-            if path.exists():
-                path.unlink()
+        # Generate the replacement in a sibling staging directory first. The
+        # previous successful triplet remains untouched unless generation
+        # completes; then swap whole directories on the same filesystem.
+        output_dir.parent.mkdir(parents=True, exist_ok=True)
+        stage_dir = Path(tempfile.mkdtemp(prefix=f".{output_dir.name}.stage-", dir=output_dir.parent))
+        backup_dir = None
+        try:
+            staged_result = run_batch(
+                batch_index, batch_size, total_replicates, seed, stage_dir, overwrite=False
+            )
+            backup_dir = Path(tempfile.mkdtemp(prefix=f".{output_dir.name}.backup-", dir=output_dir.parent))
+            backup_dir.rmdir()
+            os.replace(output_dir, backup_dir)
+            try:
+                os.replace(stage_dir, output_dir)
+            except Exception:
+                os.replace(backup_dir, output_dir)
+                raise
+            shutil.rmtree(backup_dir)
+            return staged_result
+        finally:
+            if stage_dir.exists():
+                shutil.rmtree(stage_dir)
     rows = []
     source_cov = covariance("source")
 
