@@ -372,7 +372,7 @@ R(\widehat f)-R(\eta)
 =:\mathcal E_\alpha.
 \]
 
-The conditional logistic risk is Bernoulli KL divergence and is 4-strongly convex in its probability argument. Thus
+The conditional logistic excess risk is Bernoulli KL divergence. By Pinsker's inequality, KL(Ber(eta)||Ber(f)) >= 2(eta-f)^2. Thus
 
 \[
 E_{P}[(\widehat f-\eta)^2]
