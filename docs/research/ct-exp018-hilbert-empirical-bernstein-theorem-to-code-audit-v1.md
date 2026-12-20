@@ -1282,3 +1282,19 @@ Changing c2 has only a modest effect on the five-seed mean source radius and fin
 The two CI artifacts agree on the 60-row grid and the cap-path summaries to the displayed precision, but some empirical-MMD and final-upper values differ slightly between the two runs despite matching recorded parent-seed labels. Do not pool those final-upper values or claim bitwise-identical reproduction until the source of this discrepancy is isolated. The cap-hit fractions, longest-run pattern, and raw-lambda/residual quantile summaries used above agree between the artifacts. The artifacts' standard independent validator recomputes the separate 30-row paired CT-EXP-018 smoke summary; it does not certify the 60-row asymmetric sensitivity table.
 
 This is strong repeated engineering evidence for a sharp cap-path transition in the current synthetic DGP, but five seeds are still a small descriptive sensitivity study, not a population-level theorem or coverage guarantee. The result does not justify changing c1/c2 or adopting the candidate. Candidate remains NOT ADOPTED; McDiarmid remains fallback. The formal 30,000-replicate study remains unrun and unauthorized; no merge, release, or deployment is performed.
+
+
+## 51. Repeated-artifact discrepancy: current diagnosis and fingerprint remediation
+
+A direct field-by-field comparison of artifacts `17370992568` and `17371575057` shows that the previously reported empirical-MMD discrepancy is not a small floating-point summation difference. For the first sensitivity record, empirical MMD changes from 0.1091540850 to 0.1103495068, while source/target EB radii, raw-lambda paths, and almost all residual-path summaries agree to numerical precision. The discrepancy repeats identically across all three c2 values for a given parent seed/source prefix, as expected because empirical MMD is independent of c2. Other source-size/seed records show similarly structured changes.
+
+This pattern localizes the discrepancy to the generated parent arrays or their Gram blocks, rather than the c2-dependent EB recursion. The recorded `parent_seed` alone is not sufficient provenance: the artifact did not include hashes of the actual source/target feature arrays or source/target/cross Gram matrices. It is therefore not yet possible to identify whether the changed input arose in data generation, covariance construction, feature ordering, or Gram construction. Do not attribute this to BLAS nondeterminism without evidence; an empirical-MMD shift around 1e-3 is too large to casually dismiss as ordinary floating-point reduction noise.
+
+The runner now adds canonical SHA-256 fingerprints for:
+- source and target parent feature arrays;
+- source and target within-domain Gram matrices;
+- source-target cross-Gram matrix.
+
+The hash input is a contiguous little-endian float64 representation prefixed by the array shape, so dtype/layout differences that preserve numerical values do not create false mismatches, while shape or value changes do. A unit test verifies dtype invariance and sensitivity to value/shape changes. These fingerprints will allow the next repeated Actions run to identify exactly which generated object diverges. They do not retroactively resolve the two existing artifacts.
+
+The five-seed cap-path result remains descriptive engineering evidence. The two artifacts' lambda and residual diagnostics agree closely enough to support the limited cap-path observation, but their MMD centers differ and must not be pooled. Formal coverage remains unrun; candidate remains NOT ADOPTED and McDiarmid remains fallback. No preregistration, alpha allocation, c1/c2 baseline, merge, release, or deployment is changed.
