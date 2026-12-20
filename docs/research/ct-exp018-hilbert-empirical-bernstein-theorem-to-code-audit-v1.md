@@ -1478,3 +1478,31 @@ The Cholesky comparator MMDs remain exactly 0.07555941774821293 and 0.1077360272
 Run #50653325556: engineering-smoke SUCCESS; compile and 70 unit tests passed; default, forced Haswell and guarded forced SkylakeX diagnostics passed; full-parent resource smoke passed; 5-replicate-per-cell engineering smoke passed; independent artifact validation returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 rows / 6 cells; formal-coverage-study SKIPPED. Artifact `17377082112`, ZIP SHA256 `f6e761a51c21323cdce6bf9f59363d9994fcffd0dffbe99f909169944478da77`.
 
 No production sampler was changed. Do not silently change the frozen sampler to Cholesky or a canonicalized SVD basis: either would be a distinct data-generation method and require explicit versioning and a fresh preregistered study. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate NOT ADOPTED; McDiarmid remains fallback.
+
+
+## 60. Source SVD basis change is an exact permutation inside the repeated-eigenvalue subspace
+
+Using the retained source factor matrices from the same-host Haswell and SkylakeX outputs, let (F_H) and (F_S) denote the two (4\times4) factors and define (Q=F_H^{-1}F_S), so (F_S=F_HQ). The computed matrix is, to floating-point precision,
+
+[
+Q\approx
+\begin{bmatrix}
+1&0&0&0\\
+0&0&1&0\\
+0&1&0&0\\
+0&0&0&1
+\end{bmatrix}.
+]
+
+Numerical checks:
+- (|Q^TQ-I|_F=7.16\times10^{-16});
+- (det(Q)=-1);
+- mixing between the unique leading eigendirection and the three-dimensional repeated-eigenvalue subspace is at most (2.51\times10^{-16});
+- the repeated (3\times3) block is an orthogonal swap of two basis vectors, with orthogonality error (5.63\times10^{-16});
+- covariance reconstruction errors are (7.28\times10^{-16}) (Haswell) and (5.21\times10^{-16}) (SkylakeX).
+
+For moderate and severe covariance matrices, the corresponding (Q) matrices are identity to numerical precision (orthogonality errors (1.13\times10^{-15}) and (6.92\times10^{-16})); their maximum factor-entry differences are only (7.22\times10^{-16}) and (2.22\times10^{-16}).
+
+This sharpens the mechanism: for the source covariance, the two valid SVD implementations select different coordinate orderings inside the exactly repeated 0.65 eigenspace, not different covariance matrices or different principal subspaces. Applying the same fixed Z matrix to these differently oriented factors yields a different finite sample realization and therefore different empirical MMD. Since a standard-normal matrix is rotationally invariant in distribution, this does not change the Gaussian population law; it changes the coupling of a fixed random draw to a non-unique factor basis. The observed 2.63% / 2.93% MMD shift is consequently a finite-sample path effect, not evidence of changed population covariance or coverage.
+
+This does not justify replacing the sampler. A deterministic basis convention could make this one factorization path more reproducible, but it would alter the frozen finite-sample random-number-to-observation mapping. Any such canonicalization remains a separate method/version requiring preregistration and a new coverage study.
