@@ -314,6 +314,27 @@ class TestScalingAggregator(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "batch summary replicate_stop_exclusive mismatch"):
                 aggregate(root)
 
+
+    def test_unexpected_nested_batch_artifact_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            stray = root / "batch-0" / "nested" / "untracked.json"
+            stray.parent.mkdir()
+            stray.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unexpected batch artifact directory contents"):
+                aggregate(root)
+
+    def test_extra_orphan_summary_artifact_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            extra = root / "orphan" / "summary.json"
+            extra.parent.mkdir()
+            extra.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "complete batch artifacts"):
+                aggregate(root)
+
     def test_digest_mismatch_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
