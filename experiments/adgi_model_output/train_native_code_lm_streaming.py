@@ -109,6 +109,10 @@ def _validate_checkpoint_history(history, epoch, best_validation, stale_epochs):
             value = entry.get(field)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"checkpoint history {field} must be finite")
+        if "learning_rate_used" in entry:
+            used_lr = entry["learning_rate_used"]
+            if isinstance(used_lr, bool) or not isinstance(used_lr, (int, float)) or not math.isfinite(used_lr) or used_lr < 0:
+                raise ValueError("checkpoint history learning_rate_used must be finite and non-negative")
         if entry["train_nll_per_code"] < 0 or entry["validation_nll_per_code"] < 0 or entry["validation_perplexity"] < 1 or entry["learning_rate"] < 0:
             raise ValueError("checkpoint history metrics are out of range")
         if entry["validation_nll_per_code"] < best_seen:
@@ -349,6 +353,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
             _atomic_save(best_checkpoint, output / "best.pt")
         start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
     for epoch in (range(start_epoch, epochs + 1) if stale < patience else ()):
+        epoch_learning_rate = float(optimizer.param_groups[0]["lr"])
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
         stream = iter_shard_examples(shard_root / "train.jsonl", codec, max_input_length=max_sequence_length, shuffle_buffer_size=shuffle_buffer_size, seed=seed + epoch)
         for examples in iter_batches(stream, batch_size):
@@ -366,7 +371,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
             best_checkpoint = {"schema":"adgi-native-code-lm-best-v1","model_config":config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":copy.deepcopy(model.state_dict()),"best_epoch":epoch,"best_validation":{"nll_per_code":best_nll}}
             _atomic_save(best_checkpoint, output / "best.pt")
         else: stale += 1
-        history.append({"epoch":epoch,"train_nll_per_code":train_nll,"train_examples":train_examples,"validation_nll_per_code":validation["nll_per_code"],"validation_perplexity":validation["perplexity"],"learning_rate":optimizer.param_groups[0]["lr"]})
+        history.append({"epoch":epoch,"train_nll_per_code":train_nll,"train_examples":train_examples,"validation_nll_per_code":validation["nll_per_code"],"validation_perplexity":validation["perplexity"],"learning_rate":optimizer.param_groups[0]["lr"],"learning_rate_used":epoch_learning_rate})
         _atomic_save({"schema":"adgi-native-code-lm-stream-checkpoint-v1","device_type":device.type,"epoch":epoch,"best_validation_nll":best_nll,"stale_epochs":stale,"model_config":config,"training_config":training_config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),"scheduler_state":scheduler.state_dict(),"torch_rng_state":torch.get_rng_state(),"cuda_rng_states":torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,"python_rng_state":random.getstate(),"history":history,"best_checkpoint":best_checkpoint}, output / "last_stream.pt")
         if stale >= patience: break
     if not (output / "best.pt").is_file(): raise RuntimeError("no best checkpoint was produced; check resume epoch/patience settings")
