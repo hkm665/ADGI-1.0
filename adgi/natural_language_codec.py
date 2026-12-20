@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import struct
+import tempfile
 from typing import Iterable, Mapping, Sequence
 
 SCHEMA = "adgi-natural-language-fixed-code-v1"
@@ -236,8 +237,11 @@ class FixedWidthNaturalLanguageCodec:
                     node = self._trie
                     end = start
                     limit = min(length, start + max_surface)
-                    while end < limit and char_at(end) in node:
-                        node = node[char_at(end)]
+                    while end < limit:
+                        current_char = char_at(end)
+                        if current_char not in node:
+                            break
+                        node = node[current_char]
                         end += 1
                         code = node.get(None)
                         if code is None:
