@@ -673,3 +673,55 @@ revalidates that the target expression retains the same single-code
 segmentation. The output records original source offsets and context-window
 offsets. If slicing changes the target's segmentation, export fails closed
 instead of attaching a vector to the wrong code.
+
+
+## Training checkpoint release identity binding
+
+The optional append-only release manifest is now connected to both regular and
+streaming native training. Supply a JSON file produced from
+`CodebookRelease.to_manifest()` using `--codebook-release-manifest`.
+The trainer validates that its schema, release ID, parent identity fields,
+codec schema/version/digest, and entry count agree with the exact codec.
+
+When supplied, the normalized release binding is recorded in:
+- immutable training configuration (so resume cannot silently switch releases);
+- every epoch-boundary last checkpoint;
+- the best-model checkpoint;
+- the training report.
+
+Resume validates the binding before loading model/optimizer state. The strict
+native checkpoint loader validates the embedded manifest digest and codec
+identity, and the independent report verifier cross-checks the report,
+training configuration, and best checkpoint. The evaluation source identity
+also includes the registry implementation used by the loader.
+
+Example manifest creation:
+
+```python
+import json
+from pathlib import Path
+from adgi.codebook_registry import create_root_release
+from adgi.natural_language_codec import FixedWidthNaturalLanguageCodec
+
+codec = FixedWidthNaturalLanguageCodec.from_metadata(
+    json.loads(Path("codebook.json").read_text(encoding="utf-8"))
+)
+release = create_root_release("adgi-lexicon-2026-12-20-v1", codec)
+Path("codebook-release.json").write_text(
+    json.dumps(release.to_manifest(), ensure_ascii=False, indent=2) + "\\n",
+    encoding="utf-8",
+)
+```
+
+Then pass `--codebook-release-manifest codebook-release.json` to either
+regular or streaming training. Omitting the option preserves compatibility
+with existing unregistered-codebook workflows and legacy checkpoints.
+
+Trust boundary: the binding is an integrity/identity contract, not a digital
+signature or an external trust anchor. It detects accidental or inconsistent
+release changes and prevents a resume from switching the declared release.
+It does not prove that a publisher is authorized, nor does a child manifest by
+itself prove the full historical parent chain. Parent-chain authenticity
+requires independently retained and verified parent manifests or a signed
+registry record. Existing checkpoints without this optional field remain
+loadable as legacy checkpoints.
