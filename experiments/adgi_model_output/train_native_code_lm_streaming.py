@@ -19,7 +19,7 @@ import torch
 from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 from adgi.generation_lifecycle import pin_current_generation
 from adgi.natural_language_codec import PAD_CODE, FixedWidthNaturalLanguageCodec
-from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_runtime, evaluation_source_identity
+from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_config, evaluation_runtime, evaluation_source_identity
 from adgi.native_code_checkpoint import load_native_code_checkpoint
 from experiments.adgi_model_output.iter_native_corpus_examples import iter_batches, iter_shard_examples
 
@@ -440,6 +440,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         "source_test_shard_sha256": shard_hashes["test"],
         "max_sequence_length": max_sequence_length,
         "batch_size": batch_size,
+        "evaluation_config": evaluation_config("adgi-native-code-lm-stream-report-v1", training_config, config),
     }
     report = {"schema":"adgi-native-code-lm-stream-report-v1","device":str(device),"shard_manifest_sha256":hashlib.sha256((shard_root/"manifest.json").read_bytes()).hexdigest(),"shard_sha256":shard_hashes,"model_config":config,"training_config":training_config,"codebook_sha256":codec.codebook_sha256,"artifact_manifest":artifact_manifest,"test_evaluation_evidence":test_evaluation_evidence,"test_evaluated_checkpoint":{"file":best_checkpoint_path.name,"sha256":hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(),"epoch":best_info.get("best_epoch")},"best_checkpoint":best_info,"test":test,"history":history,"memory_contract":{"corpus_materialized":False,"encoded_corpus_materialized":False,"batch_size":batch_size,"shuffle_buffer_size":shuffle_buffer_size},"limitations":["Prepared-shard JSONL text and original source records are spooled through fixed-size readers; parser memory is bounded by its buffers plus JSON key and normalization-segment limits. Auxiliary DP memory is bounded by the longest codebook surface, while per-code decisions and normalized identities are spooled to temporary disk.","Training pins one immutable generation with a reader lease; concurrent publishers may advance CURRENT without changing the generation used by this run.","Resume is exact at completed epoch boundaries, not mid-epoch.","The split preparer detects normalized exact duplicates, not near-duplicates or source-provenance leakage.","Next-code NLL/perplexity alone does not establish language understanding or net compression benefit."]}
     _atomic_write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\n", report_path)
