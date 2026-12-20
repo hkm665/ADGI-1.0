@@ -18,6 +18,7 @@ from adgi.natural_language_codec import (
 )
 import experiments.adgi_model_output.train_native_code_lm as trainer_module
 from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
+from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
 from experiments.adgi_model_output.native_code_evaluation_contract import evaluation_source_identity
 from experiments.adgi_model_output.train_native_code_lm import (
     build_examples,
@@ -147,9 +148,16 @@ class NativeCodeTrainingTests(unittest.TestCase):
             saved_best = torch.load(Path(temp) / "best.pt", map_location="cpu", weights_only=False)
             self.assertEqual(saved_last["codebook_release_binding"], report["codebook_release_binding"])
             self.assertEqual(saved_best["codebook_release_binding"], report["codebook_release_binding"])
+            tampered_binding_report = json.loads(report_path.read_text(encoding="utf-8"))
+            tampered_binding_report["codebook_release_binding"]["manifest"]["release_id"] = "forged-release"
+            report_path.write_text(json.dumps(tampered_binding_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "release binding|release identity"):
+                verify_training_report(report_path)
+            report_path.write_text(json.dumps(report), encoding="utf-8")
             self.assertEqual(report["model_config"]["d_model"], 8)
             self.assertEqual(report["training_config"]["epochs"], 2)
             replay = replay_test_evaluation(report_path, device="cpu")
+            self.assertTrue(verify_training_report(report_path)["valid"])
             self.assertTrue(replay["valid"])
             self.assertEqual(replay["mode"], "independent-test-evaluation-replay")
             runtime_tampered = json.loads(report_path.read_text(encoding="utf-8"))
