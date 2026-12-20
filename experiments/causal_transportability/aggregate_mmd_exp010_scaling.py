@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,19 @@ from experiments.causal_transportability.run_mmd_exp010 import (
     ALPHA_MMD, ALPHA_SOURCE, BETA, SCENARIOS, covariance, gaussian_ate,
     draw_replicate, gaussian_rbf_mmd, mmd_upper_bound, source_ate_interval, target_interval,
 )
+
+
+@lru_cache(maxsize=20000)
+def _replay_source_stats(scenario: str, ell: float, replicate: int, seed: int) -> tuple:
+    scenario_index = list(SCENARIOS).index(scenario)
+    cfg = SCENARIOS[scenario]
+    data_seed = seed + scenario_index * 1_000_000 + int(ell * 1000) * 10_000 + replicate
+    _, _, treatment, outcome = draw_replicate(data_seed, cfg, ell)
+    estimate, low, high, radius = source_ate_interval(outcome, treatment)
+    return (
+        estimate, low, high, radius,
+        int(np.sum(treatment == 1)), int(np.sum(treatment == 0)),
+    )
 
 
 def _validate_batch_summary(summary: dict, rows: list[dict], batch: int) -> None:
@@ -61,7 +75,6 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
     batches = set()
     rows = []
     provenance_by_batch = {}
-    source_stats_cache = {}
     runner_path = Path(__file__).with_name("run_mmd_exp010_scaling_batch.py")
     expected_runner_sha = hashlib.sha256(runner_path.read_bytes()).hexdigest()
     expected_commit = os.environ.get("GITHUB_SHA")
@@ -156,18 +169,8 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
                 if not np.isclose(float(row[field]), expected_value, rtol=0.0, atol=1e-12):
                     raise ValueError(f"{field} disagrees with analytic DGP oracle in batch {batch}")
             replicate = int(row["replicate"])
-            scenario_index = list(SCENARIOS).index(scenario)
             batch_seed = int(provenance_by_batch[batch]["seed"])
-            data_seed = batch_seed + scenario_index * 1_000_000 + int(ell * 1000) * 10_000 + replicate
-            cache_key = (scenario, ell, replicate, batch_seed)
-            if cache_key not in source_stats_cache:
-                _, _, generated_treatment, generated_outcome = draw_replicate(data_seed, cfg, ell)
-                generated_estimate, generated_low, generated_high, generated_radius = source_ate_interval(generated_outcome, generated_treatment)
-                source_stats_cache[cache_key] = (
-                    generated_estimate, generated_low, generated_high, generated_radius,
-                    int(np.sum(generated_treatment == 1)), int(np.sum(generated_treatment == 0)),
-                )
-            expected_estimate, expected_low, expected_high, expected_radius, expected_n1_replay, expected_n0_replay = source_stats_cache[cache_key]
+            expected_estimate, expected_low, expected_high, expected_radius, expected_n1_replay, expected_n0_replay = _replay_source_stats(scenario, ell, replicate, batch_seed)
             if not np.isclose(float(row["source_ate_estimate"]), expected_estimate, rtol=0.0, atol=1e-12):
                 raise ValueError(f"source ATE estimate does not reproduce from frozen seed in batch {batch}")
             if (int(row.get("source_n_treated", -1)), int(row.get("source_n_control", -1))) != (expected_n1_replay, expected_n0_replay):
