@@ -1381,3 +1381,20 @@ The engineering workflow compiles and runs it with n=512, saving `multivariate_n
 The test and runner commits are recorded separately in the branch history; the workflow now installs `threadpoolctl` and executes this diagnostic before the existing engineering smoke. Results must be compared across fresh Actions artifacts before attributing the previous discrepancy to CPU dispatch, BLAS, or LAPACK. A one-host comparison is not sufficient to prove cross-host determinism.
 
 Formal 30,000-replicate coverage remains unrun and unauthorized. Candidate remains NOT ADOPTED; McDiarmid remains fallback. No merge, release, or deployment is performed.
+
+
+## 55. RNG-state and SVD-component provenance (non-formal)
+
+The first fixed-draw diagnostic run (#50640591666; artifact `17372415073`) completed successfully. Its fixed-draw check reported that NumPy's default `Generator.multivariate_normal` output matched the manual SVD construction for source, moderate, and severe covariance matrices. The artifact records:
+- NumPy 2.5.5 / Python 3.12.16;
+- loaded OpenBLAS `0.3.34.237.2`, Haswell architecture, four threads;
+- runtime SIMD detection `X86_V3` (with X86_V4 and AVX512 variants not detected in this process);
+- finite-parent engineering smoke, five-replicate-per-cell smoke, and independent 30-row artifact validation all successful; formal coverage job skipped.
+
+The fixed-draw diagnostic was then strengthened to fingerprint the PCG64 generator state before and after the standard-normal draw, and to fingerprint SVD U, singular values, and Vh separately in addition to the combined SVD factor, Z, and transformed samples. A focused unit test now checks the RNG identifier and all state/factor fingerprints. This does not alter the frozen sampler or any inferential configuration.
+
+The initial artifact is one-host evidence only. In particular, its `numpy_default_matches_manual_svd=true` result validates the implemented NumPy-default/SVD relationship in that process; it does not explain the earlier cross-run feature/Gram hash divergence. The earlier CPU SIMD dispatch difference remains a plausible hypothesis, not a demonstrated root cause. The next controlled comparison must use the same seed, covariance, n, and code, and compare the newly separated Z/state/SVD-component/sample fingerprints across fresh Actions runs. If Z and RNG-state hashes match while U/Vh or SVD-factor hashes differ, the discrepancy is localized to factorization; if factor/sample hashes match but downstream Gram hashes differ, the investigation moves to kernel construction or numerical reduction. Do not attribute cause from the runtime metadata alone.
+
+Current fixed-draw artifact digest: `sha256:24ae3264a23a36a3ea77790641cb7953b555843ac2803ae2908f3c881aff4d6e`. Artifact status: `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; fixed-draw diagnostic status: `NON_FORMAL_FIXED_DRAW_FACTOR_DIAGNOSTIC`.
+
+Formal 30,000-replicate coverage remains unrun and unauthorized. Candidate remains NOT ADOPTED; McDiarmid remains fallback. No merge, release, or deployment is performed.
