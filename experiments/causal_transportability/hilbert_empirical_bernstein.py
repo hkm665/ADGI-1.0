@@ -39,6 +39,8 @@ def hilbert_empirical_bernstein_from_gram(
     """
     g = _validate_gram(gram)
     n = g.shape[0]
+    if np.max(np.diag(g)) > bound * bound + 1e-9:
+        raise ValueError("Gram diagonal violates the declared feature-norm bound")
     if not 0.0 < alpha < 1.0:
         raise ValueError("alpha must lie strictly between zero and one")
     if bound <= 0 or smoothness <= 0:
@@ -176,3 +178,20 @@ def hilbert_empirical_bernstein_mmd(
         "source": source,
         "target": target,
     }
+
+
+
+def rbf_gram(x: np.ndarray, y: np.ndarray | None = None, *, bandwidth: float) -> np.ndarray:
+    """Build an RBF Gram block; for this normalized kernel, k(x,x)=1."""
+    a = np.asarray(x, dtype=float)
+    b = a if y is None else np.asarray(y, dtype=float)
+    if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[1]:
+        raise ValueError("RBF inputs must be 2-D with equal feature dimensions")
+    if len(a) < 1 or len(b) < 1 or not np.all(np.isfinite(a)) or not np.all(np.isfinite(b)):
+        raise ValueError("RBF inputs must be nonempty and finite")
+    if not math.isfinite(bandwidth) or bandwidth <= 0:
+        raise ValueError("bandwidth must be finite and positive")
+    a_norm = np.sum(a * a, axis=1)[:, None]
+    b_norm = np.sum(b * b, axis=1)[None, :]
+    distance_sq = np.maximum(a_norm + b_norm - 2.0 * a @ b.T, 0.0)
+    return np.exp(-distance_sq / (2.0 * bandwidth * bandwidth))
