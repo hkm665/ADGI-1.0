@@ -95,3 +95,10 @@ It charges every per-document frame header, the lexical codebook metadata and
 the compact symbol-table metadata once, and compares the result with both raw
 UTF-8 text and the existing four-byte fixed-width ADGI code stream. This is
 the relevant measurement; per-symbol character counts alone are insufficient.
+
+
+To run the corpus benchmark, use
+`python -m experiments.adgi_model_output.benchmark_compact_symbol_codec
+--corpus corpus.jsonl --codebook codebook.json --output report.json`.
+It builds a frequency-ranked symbol mapping and compares raw UTF-8, four-byte
+fixed-width ADGI codes, and compact framed symbols with both codebooks charged.
