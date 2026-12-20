@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,9 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
     batches = set()
     rows = []
     provenance_by_batch = {}
+    runner_path = Path(__file__).with_name("run_mmd_exp010_scaling_batch.py")
+    expected_runner_sha = hashlib.sha256(runner_path.read_bytes()).hexdigest()
+    expected_commit = os.environ.get("GITHUB_SHA")
     for pfile in provenance_files:
         prov = json.loads(pfile.read_text(encoding="utf-8"))
         batch = int(prov["batch_index"])
@@ -44,6 +48,10 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
         expected_stop = (batch + 1) * (total_replicates // expected_batches)
         if prov.get("experiment") != "CT-EXP-017-MMD-subsample-scaling":
             raise ValueError(f"unexpected experiment identity in batch {batch}")
+        if prov.get("runner_sha256") != expected_runner_sha:
+            raise ValueError(f"batch runner digest does not match aggregator checkout in batch {batch}")
+        if expected_commit is not None and prov.get("git_commit_sha") != expected_commit:
+            raise ValueError(f"batch Git commit does not match aggregation workflow checkout in batch {batch}")
         if int(prov["replicate_start_inclusive"]) != expected_start or int(prov["replicate_stop_exclusive"]) != expected_stop:
             raise ValueError(f"incorrect replicate range in batch {batch}")
         if int(prov.get("raw_row_count", -1)) != len(batch_rows):
