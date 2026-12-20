@@ -354,3 +354,18 @@ The frozen pilot/coverage path was re-read from the actual runner and DGP code. 
 **Audit boundary:** this is a source-level audit of the frozen synthetic runner, not a proof of independence properties of a pseudorandom generator and not evidence that real-world data pipelines are non-adaptive. Any future data-dependent filtering, sorting, feature transformation, bandwidth tuning, scenario selection, or cap change requires a separately reviewed protocol/version and must not be introduced silently.
 
 The explicit scenario/bandwidth schedule is a defensive reproducibility fix, not a statistical-method change. Since the constants preserve the existing insertion order and values, the intended cell sequence and seed formula are unchanged. Formal 30,000-replicate execution remains unrun and unauthorized; CT-EXP-018 remains NOT ADOPTED, with McDiarmid retained as fallback.
+
+## 23. Independent Gaussian truth oracle: frozen numerical anchors
+
+The existing analytic-truth audit derives Gaussian expectations through covariance eigenvalues and products of \\(1+\\lambda_j/s\\) terms, whereas the DGP helper computes determinant expressions. To prevent both paths from drifting together while still agreeing with each other, the analytic-truth test now also checks all six cells against rounded numerical anchors frozen in the preregistration document:
+
+| Cell | Source ATE | Target ATE | Population MMD |
+|---|---:|---:|---:|
+| moderate, \\(\\ell=1\\) | 0.0540324 | 0.0570602 | 0.0452145 |
+| severe, \\(\\ell=1\\) | 0.0540324 | 0.0476767 | 0.0862719 |
+| severe-small-source, \\(\\ell=1\\) | 0.0540324 | 0.0476767 | 0.0862719 |
+| moderate, \\(\\ell=2\\) | 0.1297457 | 0.1309774 | 0.0368196 |
+| severe, \\(\\ell=2\\) | 0.1297457 | 0.1223624 | 0.0852072 |
+| severe-small-source, \\(\\ell=2\\) | 0.1297457 | 0.1223624 | 0.0852072 |
+
+The regression tolerance is \\(8\\times10^{-7}\\), matching the seven-decimal precision of these published anchors. This test is a regression guard, not a substitute for the independent formula derivation or a simulation-coverage result. The source ATE is common across scenarios because the source covariance and effect function are unchanged; severe-small-source changes only the source trial sample size, not the population truth.
