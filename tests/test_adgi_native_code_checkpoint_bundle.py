@@ -157,8 +157,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             extend_release,
         )
         from adgi.native_code_checkpoint_migration import migrate_native_checkpoint_file
-        from adgi.native_code_objective import DICTIONARY_CODE_BASE
-        from adgi.natural_language_codec import FixedWidthNaturalLanguageCodec, InformationUnit
+        from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
         from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 
         parent_codes = [DICTIONARY_CODE_BASE + 11, DICTIONARY_CODE_BASE + 12]
