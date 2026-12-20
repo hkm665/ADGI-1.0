@@ -63,3 +63,30 @@ This release registry does not infer that two language-specific surface forms
 are interchangeable. It does not merge meanings, rewrite training corpora,
 retrain the model, migrate optimizer state, or change the physical 32-bit
 wire format. It is an append-only identity and compatibility layer.
+
+
+## Staged activation and old-distribution preservation
+
+Expanded dictionary rows are now registered but inactive by default. The output
+head persists an `active_dictionary_mask`; inactive dictionary logits are
+masked to negative infinity. If no dictionary codes are active, the dictionary
+kind itself is masked. The migration helper activates exactly the parent's
+dictionary codes after copying their parameters.
+
+This gives a strict compatibility property during registration:
+- kind logits are unchanged;
+- every old dictionary logit is unchanged;
+- newly added codes have exactly zero conditional probability;
+- the old conditional dictionary probability distribution is bit-for-bit
+  unchanged before any training or activation.
+
+Activation is explicit through `set_active_dictionary_codes(...)`. Once new
+codes are activated, the conditional softmax support grows and old-code
+probabilities can change. Staged activation therefore protects the registration
+period; it does not make vocabulary expansion mathematically probability-neutral
+after activation. A subsequent calibration/distillation experiment must measure
+old-code KL divergence and task retention while learning the new entries.
+
+The model checkpoint must save the output head's persistent activation mask
+together with the codebook release binding. Loading a checkpoint with an
+incompatible codebook remains an error unless an explicit migration is used.
