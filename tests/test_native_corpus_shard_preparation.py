@@ -278,12 +278,12 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             source = root / "corpus.jsonl"
             output = root / "out"
             rows = [{"document_id": f"old-{i}", "text": f"old generation race text {i}"} for i in range(120)]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             first = prepare_shards(source, output)
             previous_generation = output / "generations" / first["generation_id"]
 
             rows = [{"document_id": f"new-{i}", "text": f"new generation race text {i}"} for i in range(120)]
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             import experiments.adgi_model_output.prepare_native_corpus_shards as shard_module
             real_replace = shard_module.os.replace
             renamed = threading.Event()
