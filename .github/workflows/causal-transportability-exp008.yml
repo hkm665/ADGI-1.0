@@ -1,0 +1,46 @@
+name: Causal Transportability EXP-008
+on:
+  push:
+    branches: [chatgpt/causal-transportability-exp008-20261220]
+    paths:
+      - 'experiments/causal_transportability/run_covariance_exp008.py'
+      - 'experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP008.md'
+      - 'tests/test_covariance_exp008.py'
+      - '.github/workflows/causal-transportability-exp008.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  covariance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install isolated dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=1.26"
+      - name: Verify exact runner blob
+        run: |
+          expected="$(git rev-parse HEAD:experiments/causal_transportability/run_covariance_exp008.py)"
+          actual="$(git hash-object experiments/causal_transportability/run_covariance_exp008.py)"
+          test "$expected" = "$actual"
+          mkdir -p artifacts/causal_transportability
+          printf '{"experiment":"CT-EXP-008","commit":"%s","runner_blob":"%s","verified":true}\n' "$GITHUB_SHA" "$actual" > artifacts/causal_transportability/ct_exp_008_cloud_provenance.json
+      - name: Compile and focused tests
+        run: |
+          python -m py_compile experiments/causal_transportability/run_covariance_exp008.py
+          python -m unittest tests.test_covariance_exp008 -v
+      - name: Run frozen simulation
+        run: python experiments/causal_transportability/run_covariance_exp008.py --replicates 50 --bootstraps 30 --seed 20261229
+      - name: Upload experiment outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: causal-transportability-exp008-${{ github.sha }}
+          path: artifacts/causal_transportability/ct_exp_008_*.json
+          retention-days: 30
