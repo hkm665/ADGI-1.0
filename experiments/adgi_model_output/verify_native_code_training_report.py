@@ -344,7 +344,11 @@ def verify_training_report(
     if source_corpus_path is not None:
         if report["schema"] != "adgi-native-code-lm-stream-report-v1":
             raise ValueError("source-to-shard replay is only supported for streaming training reports")
-        source_to_shard_result = verify_source_to_shards(source_corpus_path, shard_dir)
+        source_to_shard_result = verify_source_to_shards(
+            source_corpus_path,
+            shard_dir,
+            generation_id=evidence.get("source_generation_id"),
+        )
         if (
             source_to_shard_result["source_corpus_sha256"] != evidence.get("source_corpus_sha256")
             or source_to_shard_result["generation_id"] != evidence.get("source_generation_id")
