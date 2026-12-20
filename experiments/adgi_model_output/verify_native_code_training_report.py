@@ -85,6 +85,39 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
             raise ValueError("last checkpoint epoch does not match report history length")
         if key == "best_checkpoint" and epoch != expected_best_epoch:
             raise ValueError("best checkpoint epoch does not match report best epoch")
+        if key == "last_checkpoint":
+            checkpoint_best_nll = checkpoint.get("best_validation_nll")
+            if (
+                isinstance(checkpoint_best_nll, bool)
+                or not isinstance(checkpoint_best_nll, (int, float))
+                or not torch.isfinite(torch.tensor(float(checkpoint_best_nll))).item()
+                or not torch.isclose(
+                    torch.tensor(float(checkpoint_best_nll), dtype=torch.float64),
+                    torch.tensor(float(best_history_nll), dtype=torch.float64),
+                    rtol=1e-7,
+                    atol=1e-9,
+                ).item()
+            ):
+                raise ValueError("last checkpoint best validation loss does not match report history")
+        else:
+            best_validation = checkpoint.get("best_validation")
+            checkpoint_best_nll = (
+                best_validation.get("nll_per_code")
+                if isinstance(best_validation, Mapping)
+                else None
+            )
+            if (
+                isinstance(checkpoint_best_nll, bool)
+                or not isinstance(checkpoint_best_nll, (int, float))
+                or not torch.isfinite(torch.tensor(float(checkpoint_best_nll))).item()
+                or not torch.isclose(
+                    torch.tensor(float(checkpoint_best_nll), dtype=torch.float64),
+                    torch.tensor(float(best_history_nll), dtype=torch.float64),
+                    rtol=1e-7,
+                    atol=1e-9,
+                ).item()
+            ):
+                raise ValueError("best checkpoint validation loss does not match report history")
         verified[key] = {"file": filename, "sha256": digest, "epoch": epoch}
 
     test_metrics = report.get("test")
