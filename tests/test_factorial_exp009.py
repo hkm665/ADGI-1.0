@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from experiments.causal_transportability.run_factorial_exp009 import (
-    _cov, _basis, _folds, _sigmoid_stable, _ratio_weights, _outcome_predictions, _estimate, _one, SCENARIOS
+    _cov, _basis, _folds, _sigmoid_stable, _ratio_weights, _outcome_predictions, _estimate, _one, _summarize_cell, SCENARIOS
 )
 
 class FactorialNuisanceTests(unittest.TestCase):
@@ -84,6 +84,25 @@ class FactorialNuisanceTests(unittest.TestCase):
                               False, False, 30, 71, data=data)
         self.assertAlmostEqual(result["truth"], .25)
         self.assertAlmostEqual(result["estimate"], .3)
+
+
+    def test_unavailable_bootstrap_intervals_count_as_noncoverage(self):
+        rows = [
+            {"bias":0.0,"truth":0.0,"ci":[-1.0,1.0],"raw_ess":100.0,"max_raw_weight":2.0,"bootstrap_success":30},
+            {"bias":0.0,"truth":0.0,"ci":[None,None],"raw_ess":80.0,"max_raw_weight":4.0,"bootstrap_success":10},
+        ]
+        summary = _summarize_cell(rows, 30)
+        self.assertEqual(summary["coverage95"], 0.5)
+        self.assertEqual(summary["ci_valid_rate"], 0.5)
+        self.assertAlmostEqual(summary["mean_ci_width_valid_only"], 2.0)
+        self.assertAlmostEqual(summary["bootstrap_success_rate"], 2/3)
+
+    def test_all_unavailable_intervals_produce_json_safe_null_width(self):
+        rows = [{"bias":0.2,"truth":0.0,"ci":[None,None],"raw_ess":10.0,"max_raw_weight":20.0,"bootstrap_success":0} for _ in range(3)]
+        summary = _summarize_cell(rows, 30)
+        self.assertEqual(summary["coverage95"], 0.0)
+        self.assertEqual(summary["ci_valid_rate"], 0.0)
+        self.assertIsNone(summary["mean_ci_width_valid_only"])
 
     def test_bootstrap_preserves_estimator_and_both_fit_modes(self):
         for rcf in (False, True):
