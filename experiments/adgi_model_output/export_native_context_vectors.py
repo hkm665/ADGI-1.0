@@ -59,7 +59,10 @@ def export_native_context_vectors(
             raise ValueError(f"record {index} expression does not match the supplied ADGI code")
         if "language" in row and (not isinstance(row["language"], str) or not row["language"].strip()):
             raise ValueError(f"record {index} language must be non-empty text when supplied")
-        if "split" in row and row["split"] not in {"train", "validation", "test"}:
+        if "split" in row and (
+            not isinstance(row["split"], str)
+            or row["split"] not in {"train", "validation", "test"}
+        ):
             raise ValueError(f"record {index} split must be train, validation, or test")
 
     if not callable(getattr(model, "encode_texts", None)):
