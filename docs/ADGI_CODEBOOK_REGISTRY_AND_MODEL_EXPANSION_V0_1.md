@@ -623,3 +623,11 @@ python -m experiments.adgi_model_output.benchmark_compact_symbol_codec \
   --codebook codebook.json \
   --output compact-symbol-report.json
 ```
+
+
+For an out-of-sample storage estimate, supply a separate frequency-calibration
+corpus with `--frequency-corpus calibration.jsonl`. The benchmark rejects
+overlapping document IDs and exact NFC/whitespace-normalized content across
+calibration and evaluation corpora. The report separates calibration coverage
+from held-out dictionary-symbol coverage. Without this option, frequencies
+are fitted on the measured corpus and the result is explicitly in-sample.
