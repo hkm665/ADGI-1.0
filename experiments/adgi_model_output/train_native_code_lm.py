@@ -286,6 +286,23 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
             state = saved_states.get(parameter_id, {})
             if not isinstance(state, Mapping):
                 raise ValueError("checkpoint optimizer parameter state must be a mapping")
+            if isinstance(optimizer, torch.optim.AdamW) and state:
+                required_state = {"step", "exp_avg", "exp_avg_sq"}
+                if optimizer.defaults.get("amsgrad", False):
+                    required_state.add("max_exp_avg_sq")
+                if not required_state.issubset(state):
+                    raise ValueError("checkpoint AdamW parameter state is missing required fields")
+                step = state["step"]
+                if torch.is_tensor(step):
+                    valid_step = step.ndim == 0 and math.isfinite(float(step.item())) and float(step.item()) >= 0
+                else:
+                    valid_step = not isinstance(step, bool) and isinstance(step, (int, float)) and math.isfinite(step) and step >= 0
+                if not valid_step:
+                    raise ValueError("checkpoint AdamW step must be a finite non-negative scalar")
+                for field in required_state - {"step"}:
+                    value = state[field]
+                    if not torch.is_tensor(value) or value.shape != parameter.shape:
+                        raise ValueError(f"checkpoint AdamW {field} must match its parameter shape")
             for name, value in state.items():
                 if torch.is_tensor(value) and value.ndim > 0 and value.shape != parameter.shape:
                     raise ValueError(f"checkpoint optimizer tensor shape mismatch for {name}")
