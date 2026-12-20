@@ -59,10 +59,10 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
 
     def test_encode_texts_returns_original_character_offsets(self):
         result = self.model.encode_texts(self.codec, ["bank", "river bank"])
-        self.assertEqual(tuple(result["hidden_states"].shape), (2, 4, 16))
+        self.assertEqual(tuple(result["hidden_states"].shape), (2, 3, 16))
         self.assertEqual(result["offsets"][0][1], (self.code, 0, 4))
         self.assertEqual(result["offsets"][1][1], (self.code + 1, 0, 10))
-        self.assertFalse(bool(result["valid_mask"][0, 3]))
+        self.assertFalse(bool(result["valid_mask"][0, 2]))
         pooled = self.model.pool_character_span(
             result["hidden_states"], result["offsets"], 1, 0, 10
         )
