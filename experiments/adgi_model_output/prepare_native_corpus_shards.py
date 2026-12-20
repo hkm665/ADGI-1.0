@@ -242,6 +242,8 @@ def prepare_shards(
                         document_id, groups, insert=True,
                     )
                     unique_count += int(inserted)
+                if unique_count < 3:
+                    raise ValueError("at least three distinct normalized document contents are required")
                 component_count, largest_component, component_counts = _assign_component_splits(
                     db, groups, train_fraction, validation_fraction
                 )
@@ -258,6 +260,8 @@ def prepare_shards(
                         train_fraction, validation_fraction, insert=True,
                     )
                     unique_count += int(inserted)
+                if unique_count < 3:
+                    raise ValueError("at least three distinct normalized document contents are required")
                 populated = {row[0] for row in db.execute("SELECT DISTINCT split FROM content_groups")}
                 if populated != set(counts):
                     raise ValueError("hash split did not populate all partitions; use a larger corpus or adjust fractions")
