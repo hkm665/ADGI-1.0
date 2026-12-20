@@ -139,7 +139,7 @@ def document_split(records: Sequence[dict], seed: int = 17,
             raise ValueError("train_fraction + validation_fraction must be below one")
         assignments = {}
         for document_id in document_ids:
-            digest = hashlib.sha256(f"{seed}\\0{document_id}".encode("utf-8")).digest()
+            digest = hashlib.sha256(f"{seed}\0{document_id}".encode("utf-8")).digest()
             bucket = int.from_bytes(digest[:8], "big") / float(2**64)
             if bucket < train_fraction:
                 split = "train"
