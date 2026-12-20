@@ -61,6 +61,11 @@ def _numerical_environment() -> dict:
             print("numpy.show_runtime unavailable")
         else:
             show_runtime()
+    try:
+        from threadpoolctl import threadpool_info
+        threadpool_runtime = threadpool_info()
+    except ImportError:
+        threadpool_runtime = []
     covariance_kinds = ("source", "moderate", "severe")
     covariance_metadata = {}
     for kind in covariance_kinds:
@@ -79,6 +84,7 @@ def _numerical_environment() -> dict:
         "multivariate_normal_method": "numpy Generator.multivariate_normal default (svd)",
         "numpy_build_config": config_stream.getvalue(),
         "numpy_runtime_config": runtime_stream.getvalue(),
+        "threadpool_runtime": threadpool_runtime,
         "covariance_provenance": covariance_metadata,
     }
 
