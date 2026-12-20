@@ -3,6 +3,10 @@ import unittest
 
 import numpy as np
 
+from experiments.causal_transportability.hilbert_empirical_bernstein import (
+    hilbert_empirical_bernstein_from_gram,
+)
+
 from experiments.causal_transportability.finite_population_martingale_audit import (
     finite_population_martingale_confidence_ball,
     finite_population_martingale_mmd,
@@ -151,6 +155,7 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             np.asarray([0, 1, 2, 3]),
             alpha,
             bound=1.0,
+            outer_method="mcdiarmid_expectation",
         )
         expected_outer = (
             1.0 / np.sqrt(4.0)
@@ -167,6 +172,64 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             result["finite_parent_mmd_upper"] + 2.0 * expected_outer,
         )
         self.assertFalse(result["cross_domain_independence_required"])
+
+    def test_population_mmd_hilbert_eb_outer_uses_exact_parent_center_shift(self):
+        source = self.population.copy()
+        target = np.asarray(
+            [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
+        )
+        source_gram = source @ source.T
+        target_gram = target @ target.T
+        cross_gram = source @ target.T
+        alpha = 0.05
+        result = finite_population_martingale_population_mmd(
+            source_gram,
+            target_gram,
+            cross_gram,
+            np.asarray([0, 1, 2, 3]),
+            np.asarray([0, 1, 2, 3]),
+            alpha,
+            bound=1.0,
+        )
+        source_outer_eb = hilbert_empirical_bernstein_from_gram(
+            source_gram, alpha / 4.0, bound=1.0
+        )
+        target_outer_eb = hilbert_empirical_bernstein_from_gram(
+            target_gram, alpha / 4.0, bound=1.0
+        )
+        source_shift = np.linalg.norm(
+            source_outer_eb["weights"] @ source - source.mean(axis=0)
+        )
+        target_shift = np.linalg.norm(
+            target_outer_eb["weights"] @ target - target.mean(axis=0)
+        )
+        expected_source = source_outer_eb["radius"] + source_shift
+        expected_target = target_outer_eb["radius"] + target_shift
+        self.assertEqual(result["outer_method"], "hilbert_eb_exact_shift")
+        self.assertAlmostEqual(result["source_outer_parent_radius"], expected_source)
+        self.assertAlmostEqual(result["target_outer_parent_radius"], expected_target)
+        self.assertAlmostEqual(
+            result["source_outer_exact_weighted_center_shift"], source_shift
+        )
+        self.assertAlmostEqual(
+            result["target_outer_exact_weighted_center_shift"], target_shift
+        )
+        self.assertAlmostEqual(
+            result["population_mmd_upper"],
+            result["finite_parent_mmd_upper"] + expected_source + expected_target,
+        )
+        self.assertAlmostEqual(
+            result["population_mmd_upper_hilbert_eb_exact_shift"],
+            result["population_mmd_upper"],
+        )
+        self.assertAlmostEqual(
+            result["alpha_inner_source"]
+            + result["alpha_inner_target"]
+            + result["alpha_outer_source"]
+            + result["alpha_outer_target"],
+            alpha,
+        )
+
 
     def test_population_mmd_rejects_non_iid_budget_inputs(self):
         with self.assertRaises(ValueError):
