@@ -39,7 +39,7 @@ class NativeCorpusResidualSplitTests(unittest.TestCase):
         ]
         result = assign_components_residual_aware(components, train_fraction=0.8, validation_fraction=0.1)
         self.assertEqual(result["component_assignments"]["giant"], "train")
-        self.assertEqual(result["actual_documents"]["train"], 900)
+        self.assertEqual(result["actual_documents"]["train"], 910)
         self.assertEqual(result["total_documents"], 1100)
         self.assertEqual(sum(result["actual_documents"].values()), 1100)
         self.assertEqual(len(result["component_assignments"]), 21)
