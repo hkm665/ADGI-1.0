@@ -172,8 +172,6 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
                 raise ValueError(f"source ATE estimate does not reproduce from frozen seed in batch {batch}")
             if (int(row.get("source_n_treated", -1)), int(row.get("source_n_control", -1))) != (expected_n1_replay, expected_n0_replay):
                 raise ValueError(f"source randomized arm-count mismatch in batch {batch}")
-            if not np.isclose(float(row["source_ate_low"]), expected_low, rtol=0.0, atol=1e-12) or not np.isclose(float(row["source_ate_high"]), expected_high, rtol=0.0, atol=1e-12):
-                raise ValueError(f"source interval does not reproduce from frozen seed in batch {batch}")
             estimate = float(row["source_ate_estimate"])
             radius = float(row["source_ate_radius"])
             source_low, source_high = float(row["source_ate_low"]), float(row["source_ate_high"])
@@ -185,6 +183,8 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
             expected_source_radius = float(np.sqrt(2.0 * source_proxy * np.log(2.0 / ALPHA_SOURCE)))
             if not np.isclose(radius, expected_source_radius, rtol=0.0, atol=1e-12):
                 raise ValueError(f"source ATE radius formula mismatch in batch {batch}")
+            if not np.isclose(float(row["source_ate_low"]), expected_low, rtol=0.0, atol=1e-12) or not np.isclose(float(row["source_ate_high"]), expected_high, rtol=0.0, atol=1e-12):
+                raise ValueError(f"source interval does not reproduce from frozen seed in batch {batch}")
             if not np.isclose(source_low, estimate - radius, rtol=0.0, atol=1e-12) or not np.isclose(source_high, estimate + radius, rtol=0.0, atol=1e-12):
                 raise ValueError(f"source interval construction mismatch in batch {batch}")
             expected_mmd_upper = mmd_upper_bound(float(row["empirical_mmd"]), int(row["mmd_n_source"]), int(row["mmd_n_target"]), ALPHA_MMD)
