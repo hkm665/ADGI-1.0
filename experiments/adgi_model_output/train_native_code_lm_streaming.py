@@ -57,11 +57,26 @@ def _evaluate(model, shard, codec, *, max_length, batch_size, shuffle_buffer, se
     nll = total_nll / total_codes
     return {"nll_per_code": nll, "perplexity": math.exp(min(nll, 80.0)), "active_codes": total_codes, "examples": total_examples}
 
+def _resolve_shard_dir(shard_dir):
+    root = Path(shard_dir)
+    pointer = root / "CURRENT"
+    if not pointer.is_file():
+        return root
+    generation_id = pointer.read_text(encoding="utf-8").strip()
+    if not generation_id or Path(generation_id).name != generation_id or not generation_id.startswith("generation-"):
+        raise ValueError("invalid corpus CURRENT generation pointer")
+    generation = root / "generations" / generation_id
+    if not generation.is_dir():
+        raise FileNotFoundError(f"CURRENT points to missing corpus generation: {generation_id}")
+    return generation
+
+
 def _load_manifest(shard_dir):
+    shard_dir = _resolve_shard_dir(shard_dir)
     path = shard_dir / "manifest.json"
     if not path.is_file(): raise FileNotFoundError("prepared shard manifest.json is required")
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    if manifest.get("schema") not in ("adgi-native-corpus-shards-v1", "adgi-native-corpus-shards-v2"): raise ValueError("unsupported corpus shard manifest")
+    if manifest.get("schema") not in ("adgi-native-corpus-shards-v1", "adgi-native-corpus-shards-v2", "adgi-native-corpus-shards-v3"): raise ValueError("unsupported corpus shard manifest")
     for name in ("train", "validation", "test"):
         shard = shard_dir / f"{name}.jsonl"
         if not shard.is_file(): raise FileNotFoundError(f"missing {name}.jsonl shard")
@@ -79,7 +94,7 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
     if not math.isfinite(learning_rate) or learning_rate <= 0: raise ValueError("learning_rate must be finite and positive")
     if not math.isfinite(weight_decay) or weight_decay < 0: raise ValueError("weight_decay must be finite and non-negative")
     if ff_dim is None: ff_dim = 4 * d_model
-    shard_root = Path(shard_dir); manifest = _load_manifest(shard_root)
+    shard_root = _resolve_shard_dir(shard_dir); manifest = _load_manifest(shard_root)
     shard_hashes = dict(manifest["shard_sha256"])
     random.seed(seed); torch.manual_seed(seed)
     if torch.cuda.is_available(): torch.cuda.manual_seed_all(seed)
