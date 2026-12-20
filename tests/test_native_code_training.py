@@ -204,6 +204,8 @@ class NativeCodeTrainingTests(unittest.TestCase):
             first = train(self.corpus, self.codec, temp, epochs=1, **common)
             self.assertEqual(len(first["history"]), 1)
             legacy_checkpoint = torch.load(Path(temp) / "last.pt", map_location="cpu", weights_only=False)
+            legacy_checkpoint["training_config"].pop("codebook_release_binding", None)
+            legacy_checkpoint.pop("codebook_release_binding", None)
             for entry in legacy_checkpoint["history"]:
                 entry.pop("learning_rate_used", None)
             legacy_path = Path(temp) / "legacy.pt"
