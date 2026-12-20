@@ -9,6 +9,8 @@ try:
 except ImportError:
     raise unittest.SkipTest("report verification tests require PyTorch")
 
+from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
+
 from experiments.adgi_model_output.verify_native_code_training_report import (
     verify_training_report,
 )
@@ -55,6 +57,25 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["best_validation"] = best["best_validation"]
         else:
             report["best_checkpoint"]["best_validation"] = best["best_validation"]
+        codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("alpha", DICTIONARY_CODE_BASE + 501, language="en", kind="word")
+        ])
+        evidence_data = root / "test_evaluation_data.jsonl"
+        evidence_data.write_text(json.dumps({"document_id": "test-1", "text": "alpha"}, ensure_ascii=False) + "\\n", encoding="utf-8")
+        evidence_codebook = root / "test_evaluation_codebook.json"
+        evidence_codebook.write_text(json.dumps(codec.to_metadata(), ensure_ascii=False), encoding="utf-8")
+        report["codebook_sha256"] = codec.codebook_sha256
+        if schema == "adgi-native-code-lm-stream-report-v1":
+            report["shard_manifest_sha256"] = "manifest-digest"
+            report["shard_sha256"] = {"test": "test-shard-digest"}
+        report["test_evaluation_evidence"] = {
+            "schema": "adgi-native-code-test-evidence-v1",
+            "status": "inputs-preserved-replay-pending",
+            "split": "test",
+            "data": {"file": evidence_data.name, "sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest(), "records": 1, "bytes": evidence_data.stat().st_size},
+            "codebook": {"file": evidence_codebook.name, "sha256": hashlib.sha256(evidence_codebook.read_bytes()).hexdigest()},
+            **({"source_corpus_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_shard_manifest_sha256": "manifest-digest", "source_test_shard_sha256": "test-shard-digest"}),
+        }
         report_path = root / "training_report.json"
         report_path.write_text(json.dumps(report), encoding="utf-8")
         return report_path, report, last_path, best_path
