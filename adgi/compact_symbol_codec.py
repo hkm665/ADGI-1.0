@@ -328,7 +328,7 @@ class ADGICompactSymbolCodec:
         }
 
     def measure_corpus(self, texts) -> dict:
-        """Measure a corpus, charging symbol-table metadata once and each stream header."""
+        """Measure a corpus, charging both codebooks once and each stream header."""
         values = list(texts)
         if any(not isinstance(text, str) for text in values):
             raise TypeError("corpus texts must all be strings")
