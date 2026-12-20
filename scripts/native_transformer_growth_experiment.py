@@ -139,8 +139,9 @@ def run_seed(seed: int) -> dict:
             "loss": float(stage_b_loss.item()),
             "upstream_grad_norms": stage_b_upstream_grad_norms,
         },
-        "parameter_count_parent": sum(p.numel() for p in parent.parameters()),
-        "parameter_count_candidate": sum(p.numel() for p in child.parameters()),
+        "total_parameter_count_parent": sum(p.numel() for p in parent.parameters()),
+        "total_parameter_count_candidate": sum(p.numel() for p in child.parameters()),
+        "trainable_parameter_count_candidate_after_stage_b": sum(p.numel() for p in child.parameters() if p.requires_grad),
     }
 
 
