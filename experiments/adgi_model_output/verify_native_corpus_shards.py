@@ -77,6 +77,10 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
             db.execute("PRAGMA journal_mode=OFF")
             db.execute("PRAGMA synchronous=OFF")
             db.execute("CREATE TABLE nodes (document_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, component_size INTEGER NOT NULL)")
+            # Component membership is queried once per component during replay.
+            # Without this covering index, that loop degenerates into a full nodes
+            # table scan for every component (quadratic on mostly-singleton corpora).
+            db.execute("CREATE INDEX nodes_parent_document ON nodes(parent_id, document_id COLLATE BINARY)")
             db.execute("CREATE TABLE identity_keys (namespace TEXT NOT NULL, identity_value TEXT NOT NULL, first_document_id TEXT NOT NULL, PRIMARY KEY(namespace, identity_value))")
             db.execute("CREATE TABLE content_keys (digest TEXT NOT NULL, byte_length INTEGER NOT NULL, byte_offset INTEGER NOT NULL, representative_id TEXT NOT NULL, PRIMARY KEY(digest, byte_length, byte_offset))")
             db.execute("CREATE INDEX content_lookup ON content_keys(digest, byte_length)")
@@ -191,12 +195,14 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                 if node_row is None:
                     break
                 find(node_row[0])
-            roots = db.execute("SELECT DISTINCT parent_id FROM nodes ORDER BY CAST(parent_id AS BLOB)")
+            roots = db.execute("SELECT DISTINCT parent_id FROM nodes ORDER BY parent_id COLLATE BINARY")
             component_count = 0
             largest_component = 0
             component_counts = {"train": 0, "validation": 0, "test": 0}
             for (root_id,) in roots:
-                members = db.execute("SELECT document_id FROM nodes WHERE parent_id = ? OR document_id = ? ORDER BY CAST(document_id AS BLOB)", (root_id, root_id))
+                # Every root is self-parented after the flattening pass, so
+                # parent_id alone enumerates the complete component.
+                members = db.execute("SELECT document_id FROM nodes WHERE parent_id = ? ORDER BY document_id COLLATE BINARY", (root_id,))
                 digest = hashlib.sha256()
                 member_count = 0
                 for (member_id,) in members:
@@ -215,8 +221,8 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                 else:
                     name = "test"
                 members_for_assignment = db.execute(
-                    "SELECT document_id FROM nodes WHERE parent_id = ? OR document_id = ? ORDER BY CAST(document_id AS BLOB)",
-                    (root_id, root_id),
+                    "SELECT document_id FROM nodes WHERE parent_id = ? ORDER BY document_id COLLATE BINARY",
+                    (root_id,),
                 )
                 db.executemany(
                     "INSERT INTO assignments(document_id, split, component_sha256, component_size) VALUES (?, ?, ?, ?)",
