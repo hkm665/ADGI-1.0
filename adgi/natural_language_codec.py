@@ -206,6 +206,67 @@ class FixedWidthNaturalLanguageCodec:
                 index = end
             if add_eos:
                 yield EOS_CODE, length, length
+    def iter_encode_utf32_file(self, source, scalar_count: int, *, add_bos: bool = True, add_eos: bool = False):
+        """Encode a seekable UTF-32LE scalar spool with bounded auxiliary RAM."""
+        import mmap
+        if isinstance(scalar_count, bool) or not isinstance(scalar_count, int) or scalar_count < 0:
+            raise ValueError("scalar_count must be a non-negative integer")
+        source.flush()
+        source.seek(0)
+        if source.seek(0, 2) != scalar_count * 4:
+            raise ValueError("UTF-32LE spool size does not match scalar_count")
+        source.seek(0)
+        length = scalar_count
+        max_surface = max((len(entry.surface) for entry in self.entries), default=1)
+        ring_size = max_surface + 1
+        best = [0] * ring_size
+        with tempfile.TemporaryFile(mode="w+b") as choices:
+            choices.truncate(length * 12)
+            mapping = mmap.mmap(source.fileno(), length * 4, access=mmap.ACCESS_READ) if length else None
+            try:
+                def char_at(index):
+                    value = struct.unpack_from("<I", mapping, index * 4)[0]
+                    if value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
+                        raise ValueError("UTF-32LE spool contains a non-scalar value")
+                    return chr(value)
+                for start in range(length - 1, -1, -1):
+                    end_choice = start + 1
+                    code_choice = RAW_UNICODE_BASE + ord(char_at(start))
+                    best_count = 1 + best[end_choice % ring_size]
+                    node = self._trie
+                    end = start
+                    limit = min(length, start + max_surface)
+                    while end < limit and char_at(end) in node:
+                        node = node[char_at(end)]
+                        end += 1
+                        code = node.get(None)
+                        if code is None:
+                            continue
+                        candidate = 1 + best[end % ring_size]
+                        if candidate < best_count or (
+                            candidate == best_count
+                            and (end - start > end_choice - start or (end == end_choice and code < code_choice))
+                        ):
+                            best_count, end_choice, code_choice = candidate, end, code
+                    best[start % ring_size] = best_count
+                    choices.seek(start * 12)
+                    choices.write(struct.pack(">QI", end_choice, code_choice))
+                if add_bos:
+                    yield BOS_CODE, 0, 0
+                index = 0
+                while index < length:
+                    choices.seek(index * 12)
+                    end, code = struct.unpack(">QI", choices.read(12))
+                    if end <= index or end > length:
+                        raise RuntimeError("spooled codec segmentation contains an invalid span")
+                    yield code, index, end
+                    index = end
+                if add_eos:
+                    yield EOS_CODE, length, length
+            finally:
+                if mapping is not None:
+                    mapping.close()
+
     def encode(self, text: str, *, add_bos: bool = True, add_eos: bool = False) -> list[int]:
         return [code for code, _, _ in self.encode_with_offsets(text, add_bos=add_bos, add_eos=add_eos)]
 
