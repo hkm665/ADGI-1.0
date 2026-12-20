@@ -201,7 +201,7 @@ def prepare_shards(
                             handles[name].write(block)
                             digesters[name].update(block)
                         provenance_row = {"document_id": document_id, **(provenance or {})}
-                        provenance_bytes = (json.dumps(provenance_row, ensure_ascii=False, separators=(",", ":")) + "\\n").encode("utf-8")
+                        provenance_bytes = (json.dumps(provenance_row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
                         provenance_handle.write(provenance_bytes)
                         provenance_hasher.update(provenance_bytes)
                         provenance_rows += 1
