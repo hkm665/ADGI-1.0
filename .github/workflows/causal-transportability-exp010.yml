@@ -32,6 +32,7 @@ jobs:
           cache: pip
       - run: python -m pip install --upgrade pip numpy
       - name: Verify source and tests
+        # Includes the isolated CT-EXP-018 candidate; formal simulation remains separately gated.
         run: |
           python -m py_compile experiments/causal_transportability/run_mmd_exp010.py experiments/causal_transportability/hilbert_empirical_bernstein.py
           python -m unittest tests.test_mmd_exp010 tests.test_hilbert_empirical_bernstein -v
