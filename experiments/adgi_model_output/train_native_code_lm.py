@@ -462,7 +462,6 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     if "best_checkpoint" in checkpoint:
         best_checkpoint = checkpoint["best_checkpoint"]
         _validate_best_checkpoint_file(best_checkpoint, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
-        _atomic_torch_save(best_checkpoint, best_path)
     else:
         # Legacy v1 checkpoints rely on their separately saved best.pt artifact.
         _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
@@ -478,6 +477,8 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     if torch.device(device).type == "cuda":
         torch.cuda.set_rng_state_all([state.cpu() for state in checkpoint["cuda_rng_states"]])
     random.setstate(checkpoint["python_rng_state"])
+    if "best_checkpoint" in checkpoint:
+        _atomic_torch_save(best_checkpoint, best_path)
     return (
         int(checkpoint["epoch"]) + 1,
         float(checkpoint["best_validation_nll"]),
