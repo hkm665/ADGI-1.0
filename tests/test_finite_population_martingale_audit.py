@@ -426,6 +426,12 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         for item in result["covariance_diagnostics"].values():
             self.assertTrue(item["numpy_default_matches_manual_svd"])
             self.assertEqual(len(item["standard_normal_sha256"]), 64)
+            self.assertEqual(item["rng_bit_generator"], "PCG64")
+            self.assertEqual(len(item["rng_initial_state_sha256"]), 64)
+            self.assertEqual(len(item["rng_post_draw_state_sha256"]), 64)
+            self.assertEqual(len(item["svd_u_sha256"]), 64)
+            self.assertEqual(len(item["svd_singular_values_sha256"]), 64)
+            self.assertEqual(len(item["svd_vh_sha256"]), 64)
             self.assertEqual(len(item["svd_factor_sha256"]), 64)
             self.assertEqual(len(item["cholesky_factor_sha256"]), 64)
         source = result["covariance_diagnostics"]["source"]
