@@ -11,6 +11,7 @@ except ImportError as exc:  # pragma: no cover
 
 from .native_code_transformer import ADGINativeCodeLanguageModel
 from .natural_language_codec import FixedWidthNaturalLanguageCodec
+from .codebook_registry import verify_checkpoint_release_binding
 
 
 SUPPORTED_CHECKPOINT_SCHEMAS = {
@@ -44,6 +45,9 @@ def load_native_code_checkpoint(
         raise ValueError("checkpoint codebook digest does not match the supplied codec")
     if checkpoint.get("codebook_metadata") != codec.to_metadata():
         raise ValueError("checkpoint codebook metadata/version does not match the supplied codec")
+    release_binding = checkpoint.get("codebook_release_binding")
+    if release_binding is not None and not verify_checkpoint_release_binding(codec, release_binding):
+        raise ValueError("checkpoint codebook release identity does not match the supplied codec")
     model_config = checkpoint.get("model_config")
     if not isinstance(model_config, Mapping):
         raise ValueError("checkpoint model_config must be a mapping")
@@ -67,6 +71,7 @@ def load_native_code_checkpoint(
     info = {
         "schema": schema,
         "codebook_sha256": codec.codebook_sha256,
+        "codebook_release_binding": release_binding,
         "model_config": config,
         "epoch": checkpoint.get("epoch"),
         "best_epoch": checkpoint.get("best_epoch"),
