@@ -50,6 +50,18 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertEqual(json.loads(lease.read_text(encoding="utf-8")), payload)
             self.assertEqual(list(leases.glob("*.tmp")), [])
 
+    def test_failed_lease_rename_leaves_no_visible_json_lease(self):
+        with tempfile.TemporaryDirectory() as temp:
+            leases = Path(temp)
+            with mock.patch(
+                "adgi.generation_lifecycle.os.replace",
+                side_effect=OSError("simulated atomic rename failure"),
+            ):
+                with self.assertRaises(OSError):
+                    _write_lease_atomic(leases, {"generation_id": "generation-test"})
+            self.assertEqual(list(leases.glob("*.json")), [])
+            self.assertEqual(list(leases.glob("*.tmp")), [])
+
     def test_interrupted_lease_write_leaves_no_visible_json_lease(self):
         with tempfile.TemporaryDirectory() as temp:
             leases = Path(temp)
