@@ -241,6 +241,19 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_scheduler, invalid_scheduler_path)
             with self.assertRaisesRegex(ValueError, "scheduler last_epoch must be an integer"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_scheduler_path)
+            invalid_history = dict(checkpoint)
+            invalid_history["history"] = [dict(item) for item in checkpoint["history"]]
+            invalid_history["history"][0]["epoch"] = 2
+            invalid_history_path = Path(temp) / "invalid_history.pt"
+            torch.save(invalid_history, invalid_history_path)
+            with self.assertRaisesRegex(ValueError, "history epochs must be contiguous"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_history_path)
+            invalid_stale = dict(checkpoint)
+            invalid_stale["stale_epochs"] = checkpoint["stale_epochs"] + 1
+            invalid_stale_path = Path(temp) / "invalid_stale.pt"
+            torch.save(invalid_stale, invalid_stale_path)
+            with self.assertRaisesRegex(ValueError, "stale_epochs does not match history"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_stale_path)
             missing_adam_moment = dict(checkpoint)
             missing_adam_moment["optimizer_state"] = dict(checkpoint["optimizer_state"])
             missing_adam_moment["optimizer_state"]["state"] = {
