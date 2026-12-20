@@ -61,7 +61,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             InformationUnit("alpha", DICTIONARY_CODE_BASE + 501, language="en", kind="word")
         ])
         evidence_data = root / "test_evaluation_data.jsonl"
-        evidence_data.write_text(json.dumps({"document_id": "test-1", "text": "alpha"}, ensure_ascii=False) + "\\n", encoding="utf-8")
+        evidence_data.write_text(json.dumps({"document_id": "test-1", "text": "alpha"}, ensure_ascii=False) + "\n", encoding="utf-8")
         evidence_codebook = root / "test_evaluation_codebook.json"
         evidence_codebook.write_text(json.dumps(codec.to_metadata(), ensure_ascii=False), encoding="utf-8")
         report["codebook_sha256"] = codec.codebook_sha256
