@@ -538,3 +538,14 @@ If each of J estimators has a valid finite-sample certificate with failure proba
 Estimator independence must therefore be represented as a typed vector (data provenance, sampling split, model/function class, assumptions, feature/measurement mapping, implementation/build, validation authority), not a binary flag. A two-sample test can detect some discrepancies under its alternatives and power; failure to reject is not proof of equality. Agreement of density-ratio estimates does not establish causal identification, outcome-model validity, support, or decision safety.
 
 The conditional logistic certificate in the heavy-tail audit was corrected to include the factor 2 in the ERM oracle inequality. Its sampling term is \(2B[\sqrt{\log(4K/\alpha)/(2n_S)}+\sqrt{\log(4K/\alpha)/(2n_T)}]\).
+
+
+## Direct MMD/RKHS functional transport bound (CT-EXP-015)
+
+A density-ratio-free alternative is available when the shared conditional treatment-effect function \(\tau\) belongs to a declared RKHS with \(\|\tau\|_{H_k}\le B_\tau\) and the kernel is bounded by \(k(x,x)\le\kappa^2\). Under conditional-effect invariance \(\tau_T=\tau_S=\tau\):
+\[
+|\psi_T-\psi_S|\le B_\tau\operatorname{MMD}_k(P_T,P_S).
+\]
+A finite-sample Hilbert mean-embedding bound gives an upper confidence limit for MMD directly from independent source/target covariate samples, without fitting \(dP_T/dP_S\). Combining it with a valid source ATE interval yields a target ATE interval by union-bound coverage. If target conditional effects drift by \(\delta\), an explicit bound \(|E_T\delta|\le\Gamma\) must be added.
+
+This avoids the EXP-009 severe Gaussian infinite ratio-second-moment path, but replaces it with substantive RKHS norm and effect-invariance assumptions. MMD does not certify support overlap, causal identification, or outcome measurement. See [Direct MMD transport bound](causal-transportability-direct-mmd-transport-bound-v1.md).
