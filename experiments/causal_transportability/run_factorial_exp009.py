@@ -28,10 +28,19 @@ def _basis(x, kind):
         return np.column_stack([linear, a*a, b*b, c*c, d*d, a*b, a*c, a*d, b*c, b*d, c*d])
     raise ValueError(kind)
 
+def _sigmoid_stable(eta):
+    eta = np.asarray(eta, dtype=float)
+    out = np.empty_like(eta)
+    positive = eta >= 0
+    out[positive] = 1.0 / (1.0 + np.exp(-eta[positive]))
+    exp_eta = np.exp(eta[~positive])
+    out[~positive] = exp_eta / (1.0 + exp_eta)
+    return out
+
 def _fit_logit(z, y):
     beta = np.zeros(z.shape[1]); penalty = np.eye(z.shape[1]) * 1e-3; penalty[0, 0] = 0
     for _ in range(120):
-        p = 1 / (1 + np.exp(-np.clip(z @ beta, -30, 30)))
+        p = _sigmoid_stable(z @ beta)
         w = np.maximum(p * (1-p), 1e-8)
         h = z.T @ (w[:, None] * z) + penalty
         g = z.T @ (y-p) - penalty @ beta
@@ -59,20 +68,24 @@ def _folds(n, rng, groups=None):
 def _ratio_weights(xs, xt, kind, crossfit, rng, sg=None, tg=None):
     ns, nt = len(xs), len(xt)
     z = _basis(np.vstack([xs, xt]), kind); labels = np.r_[np.zeros(ns), np.ones(nt)]
+    # Logistic domain odds are exp(eta) directly. Computing them from eta avoids
+    # probability clipping/rounding; overflow is an explicit estimator failure.
     if not crossfit:
         beta = _fit_logit(z, labels)
-        p = 1 / (1 + np.exp(-np.clip(z @ beta, -30, 30)))
-        ps = p[:ns]
+        eta_source = z[:ns] @ beta
     else:
         fs = _folds(ns, rng, sg); ft = _folds(nt, rng, tg)
-        ps = np.empty(ns)
+        eta_source = np.empty(ns)
         for k in range(FOLDS):
             train = np.r_[fs != k, ft != k]
             test_s = fs == k
             beta = _fit_logit(z[train], labels[train])
-            ps[test_s] = 1 / (1 + np.exp(-np.clip(_basis(xs[test_s], kind) @ beta, -30, 30)))
-    # Preserve the raw fitted odds; do not clip probabilities or weights.
-    return (ps / (1-ps)) * (ns / nt)
+            eta_source[test_s] = _basis(xs[test_s], kind) @ beta
+    with np.errstate(over="raise", invalid="raise"):
+        weights = np.exp(eta_source) * (ns / nt)
+    if not np.all(np.isfinite(weights)) or np.any(weights <= 0):
+        raise FloatingPointError("non-finite or non-positive raw density-ratio weight")
+    return weights
 
 def _outcome_predictions(xs, a, y, xt, kind, crossfit, rng, sg=None, tg=None):
     ns, nt = len(xs), len(xt)
