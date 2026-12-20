@@ -48,7 +48,7 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             forged = json.loads(lines[0])
             forged["document_family_id"] = "forged-family"
             lines[0] = json.dumps(forged, ensure_ascii=False, separators=(",", ":"))
-            sidecar.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+            sidecar.write_text("\n".join(lines) + "\n", encoding="utf-8")
             updated = json.loads((generation / "manifest.json").read_text(encoding="utf-8"))
             updated["source_provenance"]["sha256"] = hashlib.sha256(sidecar.read_bytes()).hexdigest()
             (generation / "manifest.json").write_text(json.dumps(updated), encoding="utf-8")
