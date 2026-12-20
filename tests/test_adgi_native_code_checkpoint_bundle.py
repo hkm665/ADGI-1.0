@@ -223,6 +223,26 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_digest)
 
+            ambiguous_best = Path(temporary) / "ambiguous-best.pt"
+            torch.save(checkpoint["best_checkpoint"], ambiguous_best)
+            with self.assertRaisesRegex(ValueError, "must not be supplied"):
+                migrate_native_checkpoint_file(
+                    source, parent, child, model, optimizer,
+                    Path(temporary) / "ambiguous-destination",
+                    source_best_checkpoint_path=ambiguous_best,
+                )
+            self.assertFalse((Path(temporary) / "ambiguous-destination").exists())
+
+            invalid_history = copy.deepcopy(checkpoint)
+            invalid_history["history"][0]["validation_nll_per_code"] = float("nan")
+            invalid_history_path = Path(temporary) / "nan-history.pt"
+            torch.save(invalid_history, invalid_history_path)
+            with self.assertRaisesRegex(ValueError, "invalid validation metric"):
+                migrate_native_checkpoint_file(
+                    invalid_history_path, parent, child, model, optimizer,
+                    Path(temporary) / "nan-history-destination",
+                )
+
             published = migrate_native_checkpoint_file(
                 source, parent, child, model, optimizer, destination,
                 generation_id="migrated-generation",
