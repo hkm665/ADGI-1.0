@@ -78,3 +78,8 @@ An isolated utility module now exists at `experiments/causal_transportability/ru
 ## 7. Focused cloud validation
 
 Dedicated GitHub Actions run 50587260990 completed SUCCESS on the utility/test/workflow commit. Python 3.12.16 compiled the scaling module and ran all five deterministic tests; all passed. This validates only the scaling utility and its arithmetic/indexing tests. It does not validate an MMD simulation, interval coverage or runtime at full sample sizes. The frozen EXP-010 primary runner/artifact was not rerun or modified.
+
+
+## 8. Blockwise runtime benchmark implementation
+
+The expanded deterministic cloud suite passed on run 50587388827: 7/7 tests, including blockwise empirical MMD equivalence to a naive full-matrix RBF V-statistic (absolute comparison tolerance 1e-12) and the severe-small-source cap path. A separate benchmark runner now measures repeated wall-clock timings for nested sample caps through full available sample sizes (equal 2,400/2,400 and unequal 700/2,400), records median/min/max runtime, empirical MMD, exact pair-count proxy and the McDiarmid-added target half-width, and emits a JSON artifact. Its dedicated Actions run 50587505198 is queued at the time of this update. No timing result is claimed until that run completes. This benchmark is synthetic and runner-specific; it does not measure peak RSS or establish portable performance guarantees.
