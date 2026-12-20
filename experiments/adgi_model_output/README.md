@@ -126,3 +126,16 @@ Use `adgi.native_code_checkpoint.load_native_code_checkpoint(path, codec)`
 to load either `best.pt` or `last.pt` for inference/export. It validates the
 exact codebook metadata and dictionary-code identity buffers before returning
 an evaluation-mode native model.
+
+
+To export vectors directly from a validated checkpoint:
+
+```bash
+python -m experiments.adgi_model_output.export_native_context_vectors \
+  --annotations annotated-occurrences.jsonl \
+  --codebook codebook.json \
+  --checkpoint runs/native-adgi/best.pt \
+  --output native-context-vectors.jsonl
+```
+
+This command uses the strict checkpoint loader before generating vectors.
