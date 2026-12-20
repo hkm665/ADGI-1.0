@@ -121,6 +121,13 @@ def _load_manifest(shard_dir):
     if manifest.get("schema") in ("adgi-native-corpus-shards-v3", "adgi-native-corpus-shards-v4"):
         if shard_dir.name != manifest.get("generation_id") or shard_dir.parent.name != "generations":
             raise ValueError("v3 shard manifest does not match its immutable generation directory")
+    if manifest.get("schema") == "adgi-native-corpus-shards-v4":
+        source_digest = manifest.get("source_corpus_sha256")
+        source_bytes = manifest.get("source_corpus_bytes")
+        if not isinstance(source_digest, str) or len(source_digest) != 64 or any(ch not in "0123456789abcdef" for ch in source_digest):
+            raise ValueError("v4 shard manifest source corpus SHA-256 is invalid")
+        if isinstance(source_bytes, bool) or not isinstance(source_bytes, int) or source_bytes < 1:
+            raise ValueError("v4 shard manifest source corpus byte length is invalid")
     for name in ("train", "validation", "test"):
         shard = shard_dir / f"{name}.jsonl"
         if not shard.is_file(): raise FileNotFoundError(f"missing {name}.jsonl shard")
