@@ -1,8 +1,9 @@
 """Disk-spooled NFC + whitespace normalization for UTF-32LE document spools.
 
-Normalization is performed on canonical segments, not arbitrary fixed-size
-chunks. A segment is closed at a new starter except for Hangul L/V/T
-composition sequences. This preserves NFC composition across I/O boundaries.
+Normalization is performed on safe boundaries, not arbitrary fixed-size
+chunks. A boundary is accepted only when NFC of the pending segment plus the
+candidate scalar equals the concatenation of their independent NFC forms.
+This detects Hangul and other canonical compositions across I/O boundaries.
 """
 from __future__ import annotations
 
@@ -12,24 +13,16 @@ import tempfile
 import unicodedata
 
 
-_HANGUL_L = range(0x1100, 0x1113)
-_HANGUL_V = range(0x1161, 0x1176)
-_HANGUL_T = range(0x11A8, 0x11C3)
-_HANGUL_S_BASE = 0xAC00
-_HANGUL_S_END = 0xD7A3
-
-
-def _hangul_continues(segment: list[str], char: str) -> bool:
-    value = ord(char)
-    if value in _HANGUL_V and segment and ord(segment[-1]) in _HANGUL_L:
-        return True
-    if value in _HANGUL_T and segment:
-        last = ord(segment[-1])
-        if _HANGUL_S_BASE <= last <= _HANGUL_S_END and (last - _HANGUL_S_BASE) % 28 == 0:
-            return True
-        if len(segment) >= 2 and ord(segment[-2]) in _HANGUL_L and ord(segment[-1]) in _HANGUL_V:
-            return True
-    return False
+def _is_safe_boundary(segment: list[str], char: str) -> bool:
+    if not segment or unicodedata.combining(char) != 0:
+        return False
+    pending = "".join(segment)
+    # A ccc=0 scalar can still compose with the preceding starter (Hangul
+    # is the important algorithmic example). Test the actual NFC boundary.
+    return (
+        unicodedata.normalize("NFC", pending + char)
+        == unicodedata.normalize("NFC", pending) + unicodedata.normalize("NFC", char)
+    )
 
 
 def iter_utf32_scalars(spool, *, read_bytes: int = 65536):
@@ -49,13 +42,18 @@ def iter_utf32_scalars(spool, *, read_bytes: int = 65536):
             yield chr(value)
 
 
-def normalized_identity_spool(text_spool, *, read_bytes: int = 65536):
+def normalized_identity_spool(
+    text_spool, *, read_bytes: int = 65536, max_segment_scalars: int = 65536
+):
     """Return (normalized_utf8_spool, sha256_hex, byte_length).
 
-    The returned spool is caller-owned. Memory use is proportional to the
-    current canonical combining segment, not the complete document. The
-    original source text spool is left positioned at EOF.
+    The returned spool is caller-owned. The pending normalization segment is
+    capped by max_segment_scalars; exceeding the cap fails closed rather than
+    allowing an adversarial combining sequence to consume unbounded RAM.
+    The original source text spool is left positioned at EOF.
     """
+    if max_segment_scalars < 1:
+        raise ValueError("max_segment_scalars must be positive")
     output = tempfile.TemporaryFile(mode="w+b")
     digest = hashlib.sha256()
     byte_length = 0
@@ -85,10 +83,15 @@ def normalized_identity_spool(text_spool, *, read_bytes: int = 65536):
 
     try:
         for char in iter_utf32_scalars(text_spool, read_bytes=read_bytes):
-            if unicodedata.combining(char) == 0 and segment and not _hangul_continues(segment, char):
+            if _is_safe_boundary(segment, char):
                 emit("".join(segment))
                 segment.clear()
             segment.append(char)
+            if len(segment) > max_segment_scalars:
+                raise ValueError(
+                    "Unicode normalization segment exceeds max_segment_scalars; "
+                    "refusing an unbounded in-memory normalization segment"
+                )
         if segment:
             emit("".join(segment))
         output.flush()
