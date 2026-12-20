@@ -50,12 +50,18 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertTrue(all("learning_rate_used" in item for item in resumed_report["history"]))
             extended_dir=root/"extended"
             train_streaming(shard_dir,codec,extended_dir,**{**common,"epochs":1,"patience":5})
-            extended_report=train_streaming(shard_dir,codec,extended_dir,**{**common,"epochs":2,"patience":5},resume_from=extended_dir/"last_stream.pt")
+            legacy_checkpoint=torch.load(extended_dir/"last_stream.pt",map_location="cpu",weights_only=False)
+            for entry in legacy_checkpoint["history"]:
+                entry.pop("learning_rate_used",None)
+            legacy_path=extended_dir/"legacy_stream.pt"
+            torch.save(legacy_checkpoint,legacy_path)
+            extended_report=train_streaming(shard_dir,codec,extended_dir,**{**common,"epochs":2,"patience":5},resume_from=legacy_path)
+            self.assertNotIn("learning_rate_used",extended_report["history"][0])
+            self.assertIn("learning_rate_used",extended_report["history"][1])
             extended_checkpoint=torch.load(extended_dir/"last_stream.pt",map_location="cpu",weights_only=False)
             self.assertEqual(extended_checkpoint["scheduler_state"]["T_max"],2)
             self.assertEqual(extended_report["history"][-1]["epoch"],2)
-            self.assertAlmostEqual(extended_report["history"][-1]["learning_rate_used"],common["learning_rate"]*0.5,places=7)
-            self.assertAlmostEqual(extended_report["history"][0]["learning_rate_used"],common["learning_rate"],places=7)
+            self.assertAlmostEqual(extended_report["history"][-1]["learning_rate_used"],extended_report["history"][0]["learning_rate"]*0.5,places=7)
             changed_shards=root/"changed_shards"
             shutil.copytree(shard_dir,changed_shards)
             changed_train=changed_shards/"train.jsonl"
