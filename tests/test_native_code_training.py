@@ -252,6 +252,13 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_scheduler, invalid_scheduler_path)
             with self.assertRaisesRegex(ValueError, "scheduler last_epoch must be an integer"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_scheduler_path)
+            invalid_scheduler_progress = dict(checkpoint)
+            invalid_scheduler_progress["scheduler_state"] = dict(checkpoint["scheduler_state"])
+            invalid_scheduler_progress["scheduler_state"]["last_epoch"] -= 1
+            invalid_scheduler_progress_path = Path(temp) / "invalid_scheduler_progress.pt"
+            torch.save(invalid_scheduler_progress, invalid_scheduler_progress_path)
+            with self.assertRaisesRegex(ValueError, "scheduler progress does not match completed epoch"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_scheduler_progress_path)
             invalid_history = dict(checkpoint)
             invalid_history["history"] = [dict(item) for item in checkpoint["history"]]
             invalid_history["history"][0]["epoch"] = 2
