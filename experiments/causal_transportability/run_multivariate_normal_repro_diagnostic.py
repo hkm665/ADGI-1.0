@@ -91,6 +91,12 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
             "svd_vh_sha256": array_sha256(vh),
             "svd_factor_sha256": array_sha256(svd_factor),
             "cholesky_factor_sha256": array_sha256(cholesky_factor),
+            # Small 4x4 matrices are retained to compare basis orientation,
+            # not merely hash equality, across controlled BLAS dispatch runs.
+            "svd_u": u.tolist(),
+            "svd_vh": vh.tolist(),
+            "svd_factor": svd_factor.tolist(),
+            "cholesky_factor": cholesky_factor.tolist(),
             "svd_sample_sha256": array_sha256(svd_sample),
             "cholesky_sample_sha256": array_sha256(cholesky_sample),
             "numpy_default_sample_sha256": array_sha256(numpy_sample),
