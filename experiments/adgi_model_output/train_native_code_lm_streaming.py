@@ -145,6 +145,35 @@ def _validate_rng_checkpoint(checkpoint, device):
                 raise ValueError(f"checkpoint CUDA RNG state {index} is invalid") from exc
 
 
+def _validate_best_checkpoint_file(best_path, model, codec, config, history, best_validation):
+    if not best_path.is_file():
+        raise FileNotFoundError("resume requires the matching best.pt in the same output directory")
+    best = torch.load(best_path, map_location="cpu", weights_only=False)
+    if not isinstance(best, Mapping):
+        raise ValueError("best checkpoint must contain a mapping")
+    required = ("schema", "model_config", "codebook_metadata", "codebook_sha256", "model_state", "best_epoch", "best_validation")
+    missing = [key for key in required if key not in best]
+    if missing:
+        raise ValueError(f"best checkpoint is missing required fields: {', '.join(missing)}")
+    expected_epoch = min(range(1, len(history) + 1), key=lambda index: history[index - 1]["validation_nll_per_code"])
+    if best["schema"] != "adgi-native-code-lm-best-v1" or best["model_config"] != config:
+        raise ValueError("best checkpoint schema/model configuration mismatch")
+    if best["codebook_metadata"] != codec.to_metadata() or best["codebook_sha256"] != codec.codebook_sha256:
+        raise ValueError("best checkpoint codebook mismatch")
+    if best["best_epoch"] != expected_epoch:
+        raise ValueError("best checkpoint epoch does not match training history")
+    saved_validation = best["best_validation"]
+    if not isinstance(saved_validation, Mapping) or not math.isclose(float(saved_validation.get("nll_per_code", float("nan"))), float(best_validation), rel_tol=1e-7, abs_tol=1e-9):
+        raise ValueError("best checkpoint validation loss does not match training history")
+    if not isinstance(best["model_state"], Mapping):
+        raise ValueError("best checkpoint model state must be a mapping")
+    try:
+        probe_model = copy.deepcopy(model)
+        probe_model.load_state_dict(best["model_state"], strict=True)
+    except (RuntimeError, TypeError, ValueError) as exc:
+        raise ValueError("best checkpoint model state is incompatible") from exc
+
+
 def _preflight_training_state(model, optimizer, scheduler, checkpoint):
     """Validate optimizer tensor shapes and dry-run all state loads before mutation."""
     optimizer_state = checkpoint["optimizer_state"]
@@ -299,6 +328,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config), ("training_config", training_config)):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
         _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale)
+        _validate_best_checkpoint_file(output / "best.pt", model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
         _preflight_training_state(model, optimizer, scheduler, checkpoint)
         model.load_state_dict(checkpoint["model_state"], strict=True); optimizer.load_state_dict(checkpoint["optimizer_state"]); scheduler.load_state_dict(checkpoint["scheduler_state"])
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
