@@ -102,3 +102,9 @@ To run the corpus benchmark, use
 --corpus corpus.jsonl --codebook codebook.json --output report.json`.
 It builds a frequency-ranked symbol mapping and compares raw UTF-8, four-byte
 fixed-width ADGI codes, and compact framed symbols with both codebooks charged.
+
+
+By default, frequency allocation includes only codes observed in the supplied
+frequency map, so unused dictionary entries do not inflate symbol-table
+metadata. Use `include_unseen=True` only when intentionally preallocating
+symbols for the entire codebook.
