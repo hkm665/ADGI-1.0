@@ -6,6 +6,7 @@ from experiments.causal_transportability.hilbert_empirical_bernstein import (
     hilbert_empirical_bernstein_from_gram,
     hilbert_empirical_bernstein_mmd,
     weighted_rkhs_distance_from_grams,
+    rbf_gram,
 )
 
 
@@ -32,6 +33,7 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
 
     def test_predictable_weights_are_bounded_and_reproducible(self):
         x = np.random.default_rng(7).normal(size=(30, 5))
+        x /= np.linalg.norm(x, axis=1, keepdims=True)
         gram = gram_from_features(x)
         a = hilbert_empirical_bernstein_from_gram(gram, 0.01)
         b = hilbert_empirical_bernstein_from_gram(gram, 0.01)
@@ -73,6 +75,18 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             result["weighted_empirical_mmd"] + result["source_radius"] + result["target_radius"]
         )
         self.assertGreaterEqual(result["mmd_upper"], result["weighted_empirical_mmd"])
+
+    def test_rbf_gram_diagonal_is_one_and_same_sample_distance_is_zero(self):
+        x = np.random.default_rng(13).normal(size=(14, 4))
+        k = rbf_gram(x, bandwidth=1.3)
+        self.assertTrue(np.allclose(np.diag(k), 1.0))
+        result = hilbert_empirical_bernstein_mmd(k, k, k, 0.025)
+        self.assertAlmostEqual(result["weighted_empirical_mmd"], 0.0, places=10)
+        self.assertGreater(result["mmd_upper"], 0.0)
+
+    def test_declared_norm_bound_is_enforced(self):
+        with self.assertRaises(ValueError):
+            hilbert_empirical_bernstein_from_gram(np.array([[4.0]]), 0.05, bound=1.0)
 
     def test_invalid_inputs_fail_closed(self):
         with self.assertRaises(ValueError):
