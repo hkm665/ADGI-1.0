@@ -16,7 +16,8 @@ from experiments.adgi_model_output.verify_native_code_training_report import (
 
 class NativeTrainingReportVerifierTests(unittest.TestCase):
     def _write_case(self, root: Path, schema: str = "adgi-native-code-lm-training-report-v1"):
-        last = {"epoch": 2, "best_validation_nll": 0.4, "model_state": {}}
+        history = [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}]
+        last = {"epoch": 2, "best_validation_nll": 0.4, "history": history, "model_state": {}}
         best = {"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}, "model_state": {}}
         last_path = root / "last.pt"
         best_path = root / "best.pt"
@@ -121,6 +122,28 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["best_validation"] = {"nll_per_code": 0.9}
             report_path.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "report best_validation does not match best checkpoint"):
+                verify_training_report(report_path)
+
+    def test_rejects_last_checkpoint_history_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, last_path, _ = self._write_case(Path(temp))
+            torch.save(
+                {
+                    "epoch": 2,
+                    "best_validation_nll": 0.4,
+                    "history": [
+                        {"epoch": 1, "validation_nll_per_code": 0.4},
+                        {"epoch": 2, "validation_nll_per_code": 0.7},
+                    ],
+                    "model_state": {},
+                },
+                last_path,
+            )
+            report["artifact_manifest"]["last_checkpoint"]["sha256"] = hashlib.sha256(
+                last_path.read_bytes()
+            ).hexdigest()
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "last checkpoint history does not match report history"):
                 verify_training_report(report_path)
 
     def test_rejects_best_checkpoint_validation_loss_mismatch(self):
