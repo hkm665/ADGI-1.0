@@ -262,7 +262,7 @@ Commit `4df5a5f996eb43badade7c5bc311e9ce2e314387` changes the verifier to:
 - rely on the post-compression disjoint-set invariant that every root is self-parented, so `parent_id = root` includes the root and all members without the OR predicate;
 - use SQLite BINARY ordering for component roots and members, preserving UTF-8 byte-order semantics while allowing the index to satisfy ordered membership scans.
 
-This is an optimization of the independent verifier only; it does not change grouping edges, component digest encoding, split assignment, or shard bytes. The commit's Push and PR CI runs are pending. The 50k benchmark must be rerun on this revision before claiming an improvement; the previous 145 s measurement remains the only measured result so far.
+This is an optimization of the independent verifier only; it does not change grouping edges, component digest encoding, split assignment, or shard bytes. At the time this section was first drafted, the commit's Push and PR CI runs were pending. Both subsequently completed successfully, and the post-optimization measurements are recorded below.
 
 
 #### Post-optimization 50k rerun
@@ -290,3 +290,40 @@ Updated measurements from the same deterministic synthetic benchmark inputs:
 The 50k independent replay fell from 144.970 s before the index/query change to 15.592 s after it (about 9.3x faster). The 10k replay also fell from 7.946 s to 3.090 s. Preparation remained approximately linear with corpus size. Both rerun reports have `status=VALIDATED` and `independent_replay_verified=true`.
 
 This is a strong synthetic engineering result for the specific mostly-paired component distribution. It does not establish performance for highly connected or pathological identity graphs, nor for a real corpus. The 1k all-in-one-component control still fails closed, as required. A 100k synthetic run is now a reasonable next controlled scale gate, but it should retain the same correctness checks and should not replace the real-corpus pilot requirement.
+
+
+### 15. 100,000-document synthetic scale gate (2026-12-20)
+
+The 100k gate was added in commit `b179f65c40836cb52cd18f74e9b9efc95a7e281e` and ran the full preparation + independent source-to-shard replay path at 10k, 50k, and 100k, followed by the 1k all-in-one-component fail-closed control.
+
+CI:
+- Push run `50618898624`: SUCCESS.
+- Pull Request run `50618902921`: SUCCESS.
+- Both Linux native-code-model and Windows generation-lock jobs: SUCCESS.
+- The 100k step, all lower-size benchmark steps, giant-component control, and artifact upload all completed successfully.
+- Push artifact `17363606549`, ZIP SHA-256 `2a0661d68dc44ec4491984f4e523cd95146216edd01a52f709d99b5d4e18364a`.
+- Pull Request artifact `17362543897`, ZIP SHA-256 `13f982829268aa0bd62ede6399ed1e8c59b3cd216c11a88fc80b946b5d1b2111`.
+
+For 100,000 synthetic documents (50,000 connected components; largest component 2 documents), the PR-run report measured:
+
+| Metric | Measured |
+|---|---:|
+| Source bytes | 17,700,000 |
+| Preparation | 44.770 s |
+| Independent source-to-shard replay | 44.149 s |
+| Process RSS high-water | 298,561,536 bytes |
+| Sampled peak SQLite files | 77,497,856 bytes |
+| Train / validation / test documents | 80,032 / 9,930 / 10,038 |
+| Train / validation / test fractions | 80.032% / 9.930% / 10.038% |
+| Replayed components | 50,000 |
+| Independent replay | VALIDATED |
+
+The Push-run 100k report also validated all 50,000 components, with 75.932 s preparation, 75.230 s independent replay, 294,461,440 bytes process RSS high-water, and 77,451,264 sampled SQLite bytes. Its corresponding 10k and 50k stages were also slower than the PR run (7.60/7.44 s and 37.88/37.51 s versus 4.47/4.32 s and 23.16/21.80 s), indicating substantial runner-time variability or contention. Therefore, do not treat the PR-run and Push-run timing difference as a code regression; both are successful independent repetitions of the same deterministic inputs. The near-identical RSS and SQLite footprints are more stable across the two runs.
+
+The 1,000-document all-in-one-family control again returned `FAILED_CLOSED_EMPTY_PARTITION`; it did not split the giant component to force all partitions to exist.
+
+#### Interpretation and limits
+
+The v5 pipeline now has successful end-to-end synthetic runs through 100k documents, including independent reconstruction of every connected component and exact source-to-shard replay. For this benchmark's mostly paired identity graph (maximum component size 2), process RSS remained approximately 294–299 MB from 10k through 100k, while sampled SQLite storage scaled from about 7.8 MB to 77.5 MB.
+
+This does **not** establish scaling for large/transitive/high-degree identity components, a real user corpus, semantic near-duplicate detection, or production resource requirements. The benchmark RSS is a process-wide high-water mark, not a per-stage isolated peak; SQLite sampling occurs every 5 ms and may miss transient peaks. A real-corpus pilot remains mandatory before changing the default from v4 to v5. The v5 strategy remains opt-in.
