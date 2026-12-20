@@ -287,7 +287,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                     }
                     (lease_dir / f"{lease_index}.json").write_text(json.dumps(payload), encoding="utf-8")
                 names.append(name)
-            (output / "CURRENT").write_text(names[-1] + "\\n", encoding="utf-8")
+            (output / "CURRENT").write_text(names[-1] + "\n", encoding="utf-8")
             result = collect_old_generations(output, keep_last=1)
             self.assertEqual(result["current"], names[-1])
             self.assertEqual(set(result["retained"]), set(names))
