@@ -39,14 +39,22 @@ def hilbert_empirical_bernstein_from_gram(
     """
     g = _validate_gram(gram)
     n = g.shape[0]
-    if np.max(np.diag(g)) > bound * bound + 1e-9:
-        raise ValueError("Gram diagonal violates the declared feature-norm bound")
+    try:
+        alpha, bound, smoothness, c1, c2 = (
+            float(alpha), float(bound), float(smoothness), float(c1), float(c2)
+        )
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("alpha, bound, smoothness, c1, and c2 must be numeric scalars") from None
+    if not all(np.isfinite(value) for value in (alpha, bound, smoothness, c1, c2)):
+        raise ValueError("alpha, bound, smoothness, c1, and c2 must be finite")
     if not 0.0 < alpha < 1.0:
         raise ValueError("alpha must lie strictly between zero and one")
     if bound <= 0 or smoothness <= 0:
         raise ValueError("bound and smoothness must be positive")
     if not 0.0 < c1 <= 0.8 or not 0.0 < c2 <= 1.0:
         raise ValueError("require c1 in (0, 0.8] and c2 in (0, 1]")
+    if np.max(np.diag(g)) > bound * bound + 1e-9:
+        raise ValueError("Gram diagonal violates the declared feature-norm bound")
 
     lambdas = np.empty(n, dtype=float)
     residual_sq = np.empty(n, dtype=float)
@@ -113,6 +121,10 @@ def hilbert_empirical_bernstein_from_gram(
         float(np.dot(psi, residual_sq)) / (4.0 * bound)
         + 4.0 * bound * log_term
     ) / cumulative_lambda
+    if not np.isfinite(radius) or not np.all(np.isfinite(weighted_coeff)):
+        raise ArithmeticError("confidence radius and weights must remain finite")
+    if np.any(weighted_coeff < 0.0) or not np.isclose(weighted_coeff.sum(), 1.0):
+        raise ArithmeticError("weighted RKHS mean coefficients must form a probability vector")
 
     return {
         "weights": weighted_coeff.copy(),
