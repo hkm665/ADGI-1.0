@@ -1,25 +1,52 @@
-# Native codebook migration: durable checkpoint bundle contract (design v0.1)
+# Native codebook migration: durable checkpoint bundle (v0.1)
 
-## Status
+## Status and scope
 
-Design contract only. This document does not claim that durable checkpoint migration,
-a migration CLI, or rollback support has been implemented. The currently validated
-`migrate_native_code_training_state` API remains an in-memory transaction.
+Implemented as an **opt-in migration API and explicit CLI**. It is not wired into
+ordinary training, automatic checkpoint loading, or automatic resume. No
+production tokenizer/model-generation behavior is switched by this feature.
 
-## Goal
+The migration path expands an append-only codebook while preserving the native
+Transformer's existing parameters and Adam/AdamW optimizer state by stable code
+ID. New dictionary output rows remain inactive until explicitly activated.
+Migration does not establish semantic equivalence for newly added codes.
 
-Turn a validated parent-to-child codebook migration into a crash-consistent,
-auditable checkpoint generation without mutating or replacing the source checkpoint.
-The durable operation must preserve the complete training checkpoint envelope,
-including optimizer/scheduler/RNG/history/configuration fields, while replacing
-only the model and optimizer state plus codebook identity fields that must change.
+## Implemented components
 
-The migration must remain opt-in. It must not be invoked automatically by ordinary
-training or checkpoint loading.
+- `adgi/codebook_registry.py`
+  - validates root/child release manifests and append-only ancestry;
+  - binds checkpoints to the release manifest and its SHA-256;
+  - migrates the native Transformer model, copying unchanged state and mapping
+    dictionary rows by stable code ID;
+  - migrates Adam/AdamW moments by full parameter name, preserving old rows
+    and initializing new-row moments to zero;
+  - provides a staged in-memory model+optimizer migration transaction.
+- `adgi/native_code_checkpoint_bundle.py`
+  - publishes immutable generation directories with checkpoint, migration
+    manifest, and bundle manifest;
+  - records file SHA-256/size inventory and validates strict JSON;
+  - stages on the destination filesystem, fsyncs files, atomically renames the
+    generation, and updates `CURRENT` using compare-and-swap;
+  - uses an exclusive writer lock and supports verification and rollback;
+  - verifies checkpoint model-state and optimizer-state digests, optimizer
+    parameter-group options, child release binding, reconstructed codec digest,
+    model dictionary-code identity, and embedded best-checkpoint identity/state.
+- `adgi/native_code_checkpoint_migration.py`
+  - validates source checkpoint identity and source model/optimizer state against
+    caller-supplied parent objects;
+  - migrates last and embedded best-checkpoint model states and updates child
+    release identity;
+  - preserves the remaining checkpoint envelope and never overwrites the source;
+  - supports no-write `dry_run` and durable publication.
+- `experiments/adgi_model_output/migrate_native_code_checkpoint.py`
+  - explicit CLI requiring source checkpoint, parent/child release manifests,
+    child codebook metadata, destination root, and migration options;
+  - current CLI supports the native trainer's canonical single optimizer
+    parameter group and parameter order; unsupported group layouts fail closed.
 
-## Immutable generation layout
+## Durable generation and verification contract
 
-A destination root contains immutable generation directories and one small pointer:
+A destination root contains:
 
 ```text
 migration-root/
@@ -31,176 +58,65 @@ migration-root/
       bundle-manifest.json
 ```
 
-- A generation ID is unique and never reused.
-- The source checkpoint is read-only and remains available for rollback.
-- A generation directory is never modified after publication.
-- `CURRENT` contains exactly one validated generation ID and a newline.
-- Readers resolve `CURRENT`, validate its syntax, then validate the selected
-  bundle before loading any state.
-- Orphan generation directories not referenced by `CURRENT` are safe leftovers
-  from a crash before pointer publication; they are not considered active.
+A generation is immutable after publication. The source checkpoint remains
+untouched. The bundle manifest records each payload file's SHA-256 and byte
+length. The migration manifest binds parent/child release identity, source
+checkpoint identity, migration reports, optimizer parameter-group mapping and
+options, and state digests. The verifier independently checks the serialized
+checkpoint against those values rather than trusting only the outer file hash.
 
-## Commit protocol
+Publication stages files beneath the destination root, flushes them, reads them
+back, verifies their contents, atomically renames the staging directory, and
+then atomically replaces `CURRENT` after checking the expected prior pointer.
+A failure before pointer replacement leaves the prior `CURRENT` unchanged.
+A failure after replacement but before final durability confirmation is reported
+as an uncertain publication outcome, not success. Orphan generation directories
+are not active unless referenced by `CURRENT`.
 
-All staging must occur under the destination root, on the same filesystem as
-`generations/` and `CURRENT`.
+## Important limitations
 
-1. Validate source checkpoint schema, exact parent codec metadata/digest,
-   optional release binding, model configuration, optimizer type, optimizer
-   parameter groups, and source state digests. Do not mutate source objects.
-2. Run the existing in-memory model+optimizer migration and build a complete
-   destination checkpoint mapping. Preserve unrelated checkpoint fields
-   byte-semantically where serialization permits; explicitly update model state,
-   optimizer state, codebook metadata/digest, release binding, and migration
-   provenance. Do not silently reset scheduler, RNG, history, or corpus identity.
-3. Create a unique staging directory under `generations/`. Write checkpoint,
-   migration manifest, and bundle manifest using exclusive creation. Flush each
-   file and fsync it; fsync the staging directory after entries are created.
-4. Reopen the serialized checkpoint and manifests from disk. Validate schema,
-   child codebook/release binding, model dictionary-code identity, optimizer
-   parameter-group structure, and all file/state digests. No publication occurs
-   before this read-back succeeds.
-5. Rename the staging directory to its final immutable generation name using
-   same-filesystem atomic directory rename. Fsync `generations/`.
-6. Write a temporary CURRENT pointer in the destination root, flush and fsync
-   it, atomically replace CURRENT, then fsync the destination root directory.
-   The pointer replacement is the publication/commit point.
-7. Return success only after the pointer has been reread and the referenced
-   generation has passed full verification.
+- The CLI currently requires the native trainer's canonical single optimizer
+  parameter group. The lower-level library migration supports validated
+  parameter-group layouts, but the CLI intentionally fails closed on other
+  layouts.
+- The migration API requires an embedded `best_checkpoint` snapshot. A legacy
+  checkpoint whose best state exists only in a separate `best.pt` file is not
+  yet supported by this migration entry point.
+- The source checkpoint is loaded with PyTorch checkpoint deserialization.
+  Only migrate checkpoint files from a trusted source; this is not a safe
+  untrusted-file import format.
+- POSIX directory fsync is attempted. On Windows, directory fsync is reported
+  unsupported; do not interpret this as a power-loss durability guarantee.
+- A crashed writer can leave a stale exclusive lock. Operator inspection and
+  recovery are required; do not automatically delete a lock based only on age.
+- Network filesystem durability and cross-filesystem atomic rename are outside
+  the guarantee.
+- SHA-256 manifests provide internal integrity and consistency, not a digital
+  signature, publisher authorization, or external trust anchor.
+- Migration is opt-in. A migrated checkpoint must still pass the ordinary
+  strict loader and trainer resume validation before training resumes.
 
-If any step before pointer replacement fails, the previous CURRENT remains
-unchanged. A fully renamed but unreferenced generation is an orphan, not a
-partially committed active checkpoint. If failure occurs after pointer replacement
-but before the final directory fsync, the operation must report an uncertain
-durability outcome rather than claiming success; recovery re-reads CURRENT and
-verifies the selected generation.
+## Tests and CI
 
-Atomic rename is only promised within one filesystem. Cross-device staging is
-prohibited. Directory fsync support differs by platform/filesystem; unsupported
-durability primitives must be surfaced explicitly in the report rather than
-silently described as crash-proof. Network filesystems are outside the initial
-guarantee unless separately tested.
+Focused tests cover immutable publication/read-back, tampering, compare-and-swap,
+rollback, writer exclusion, path traversal rejection, dry-run, source immutability,
+and end-to-end migration. The workflow also runs the migration CLI help/contract
+smoke check.
 
-## Manifest contracts
+For commit `783c1c042220b39e53c4109c2a07437066739fa2`, the latest observed CI
+state was:
+- durable checkpoint bundle/migration tests: passed in both push and PR jobs;
+- migration CLI contract smoke check: passed in both jobs;
+- Windows generation-lock job: passed in both jobs;
+- remaining model, corpus, and scale regression steps: still running at the
+  time of this documentation update.
 
-### migration-manifest.json
+These focused passes are not a claim that the complete workflow is green.
+Synthetic corpus scale tests are engineering benchmarks, not real-corpus
+performance evidence. Private source corpora and identifiers must not be
+uploaded to public GitHub or CI.
 
-Schema: `adgi-native-code-checkpoint-migration-v1`.
+## Acceptance boundary
 
-Required fields:
-
-- migration schema and generation ID;
-- parent/child release IDs and codebook SHA-256 digests;
-- source checkpoint SHA-256 and source schema;
-- source/destination model-state SHA-256;
-- source/destination optimizer-state SHA-256;
-- canonical model/optimizer migration reports;
-- optimizer implementation name and exact source/destination parameter-group
-  layout/options summaries;
-- preserved training envelope identity: model config, training config,
-  corpus digest, epoch/history summary, scheduler presence, RNG-state presence;
-- creation software/runtime identity;
-- persistence protocol/version and explicit durability capability report;
-- canonical payload SHA-256, excluding the digest field itself.
-
-### bundle-manifest.json
-
-Schema: `adgi-native-code-checkpoint-bundle-v1`.
-
-Contains the generation ID and SHA-256 + byte length for every payload file.
-It also records the migration-manifest payload digest. The bundle manifest is
-validated independently from the checkpoint contents.
-
-No manifest hash is a digital signature. Hashes establish internal integrity,
-not publisher authorization or an external trust anchor.
-
-## API and CLI contract
-
-The first implementation should expose a library API before adding a CLI.
-The API accepts the source checkpoint path, parent/child release manifests,
-destination root, and explicit options. It must return a structured report.
-
-- `dry_run=True`: performs every semantic validation and in-memory migration,
-  reports expected output identity, and writes no files or pointers.
-- normal mode: executes the commit protocol above.
-- `verify`: independently verifies a generation without loading it for training.
-- `rollback`: atomically changes CURRENT to a previously verified immutable
-  generation. It never deletes or edits the newer generation.
-- `resume`: not a special migration behavior; ordinary resume may use a
-  migrated checkpoint only after the standard strict checkpoint loader and
-  trainer resume validation pass.
-
-The CLI must require explicit parent and child release manifests and must never
-infer the child release from the current working tree.
-
-## Acceptance tests
-
-1. Successful migration produces a generation that round-trips the complete
-   checkpoint envelope and loads strictly with the child codec.
-2. Old dictionary rows and Adam/AdamW moments remain exact by stable code ID;
-   new rows remain inactive and new optimizer moments are zero.
-3. Scheduler, RNG, epoch, history, corpus digest, model config, training config,
-   and best-checkpoint metadata are preserved or explicitly transformed by a
-   schema-defined rule; no silent omission is allowed.
-4. Dry-run leaves destination root, CURRENT, and source checkpoint unchanged.
-5. Corrupt source checkpoint, wrong parent release, wrong child chain, unsupported
-   optimizer, altered parameter-group layout, or invalid optimizer tensor fails
-   before publication.
-6. Injected failures during each write/fsync/read-back/rename stage leave the
-   previous CURRENT unchanged. Orphan staging/final directories are harmless.
-7. Corrupt checkpoint, migration manifest, bundle manifest, file size, or digest
-   is rejected by verify and by the strict loader path.
-8. Rollback only targets an existing fully verified generation and atomically
-   restores its pointer; invalid targets leave CURRENT unchanged.
-9. Two concurrent writers cannot publish over one another without an explicit
-   compare-and-swap expectation on the prior CURRENT generation.
-10. POSIX and Windows CI exercise supported atomic replacement semantics; any
-    platform limitation is represented in the report and tests, not hidden.
-
-## Non-goals and safety boundaries
-
-- No automatic migration during normal training.
-- No deletion of parent checkpoints or old generations.
-- No automatic activation of newly added dictionary output rows.
-- No claim that composition initialization establishes semantic equivalence.
-- No claim that a self-hashed manifest is signed or trusted.
-- No claim of power-loss durability on filesystems/platforms whose directory
-  flush and rename guarantees have not been verified.
-- No change to production tokenizer, `ADGINativeTransformer.forward`, or
-  model-generation behavior in this milestone.
-
-
-## Implementation progress (2026-12-20)
-
-The first durable-bundle implementation is now present:
-
-- `adgi/native_code_checkpoint_bundle.py`: immutable generation publication,
-  SHA-256/size inventory, strict JSON manifest parsing, checkpoint read-back,
-  same-filesystem staging rename, compare-and-swap `CURRENT`, exclusive writer
-  lock, verification, and verified-generation rollback.
-- `adgi/native_code_checkpoint_migration.py`: opt-in source-checkpoint
-  orchestration. It verifies source codec identity, source model state, and
-  source optimizer state against the supplied live objects; migrates both the
-  last model/optimizer and the embedded best-checkpoint model; preserves the
-  remaining checkpoint envelope; supports a no-write dry run; then publishes
-  the immutable bundle.
-- `tests/test_adgi_native_code_checkpoint_bundle.py`: bundle round-trip,
-  integrity tampering, compare-and-swap, rollback, writer lock, traversal
-  rejection, dry-run, source immutability, and end-to-end migration tests.
-
-This is an opt-in library API, not a CLI and not automatic trainer behavior.
-The caller still constructs the parent model and optimizer using the source
-checkpoint's model/optimizer configuration before invoking migration. The
-source checkpoint is never overwritten.
-
-Durability boundary: file fsync and atomic replacement are used. POSIX
-directory fsync is attempted and surfaced in the result. On Windows the
-implementation reports directory fsync as unsupported rather than claiming
-power-loss durability. A failure after CURRENT replacement is reported as an
-uncertain publication outcome and requires a fresh verify/read of CURRENT.
-The writer lock is exclusive; a process crash can leave a stale lock that
-requires operator inspection/removal. Network filesystems are not covered by
-the initial guarantee.
-
-The first CI run for the new implementation is pending; no test-pass claim is
-made until both workflow jobs finish.
+This milestone does not authorize merge, release, deployment, automatic resume
+integration, or activation of new dictionary rows. PR #273 remains Draft/Open.
