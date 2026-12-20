@@ -26,7 +26,7 @@ def array_sha256(values: np.ndarray) -> str:
     array = np.asarray(values, dtype="<f8", order="C")
     digest = hashlib.sha256()
     digest.update(json.dumps(list(array.shape), separators=(",", ":")).encode())
-    digest.update(b"\\0")
+    digest.update(bytes([0]))
     digest.update(array.tobytes(order="C"))
     return digest.hexdigest()
 
@@ -126,7 +126,7 @@ def main() -> None:
     args = parser.parse_args()
     result = diagnose(args.seed, args.n, args.bandwidth)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n")
+    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + chr(10))
     print(json.dumps({
         "status": result["status"],
         "output": str(args.output),
