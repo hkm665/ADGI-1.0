@@ -120,3 +120,9 @@ The benchmark report includes the reusable `symbol_codebook_metadata` object;
 pass it with the matching lexical codec to
 `ADGICompactSymbolCodec.from_metadata(codec, metadata)` to reconstruct the
 exact wire symbol mapping.
+
+
+Use `adgi.native_code_checkpoint.load_native_code_checkpoint(path, codec)`
+to load either `best.pt` or `last.pt` for inference/export. It validates the
+exact codebook metadata and dictionary-code identity buffers before returning
+an evaluation-mode native model.
