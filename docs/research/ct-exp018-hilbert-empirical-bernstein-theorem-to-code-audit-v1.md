@@ -994,4 +994,30 @@ The current pilot runner constructs `rbf_gram(x_s)`, `rbf_gram(x_t)`, and `rbf_g
 
 For \(N_S=N_T=2400\), a dense full cross-Gram block has 5.76 million entries (about 46 MB in float64), before the two within-domain blocks; this is feasible in isolation but increases per-replicate memory and kernel work. A first feature-to-Gram adapter is now implemented as finite_population_martingale_population_mmd_from_features. It accepts the raw source/target parent rows, selected parent indices, RBF bandwidth, and an explicit dense-Gram storage ceiling; it builds all three full-parent RBF blocks and calls the population-MMD helper. It reports the exact persistent Gram storage requirement and fails closed before allocation when the configured ceiling is exceeded. For 2400/2400 parents, the three persistent float64 blocks require 138,240,000 bytes (about 131.84 MiB); this excludes temporary arrays inside the RBF builder, so the guard is not a peak-RSS guarantee.
 
-The adapter validates the alpha budget, feature bound, bandwidth, selected-index type/range/distinctness, and dense-Gram storage ceiling before allocating the parent Gram blocks. Its tests compare the feature adapter with the explicit three-Gram call path and reject over-budget storage, mismatched feature dimensions, duplicate indices, and non-finite alpha. It is a dense adapter, not yet a blockwise low-memory builder. The next engineering step is to measure runtime and peak memory on representative parent sizes, then decide whether a blockwise coefficient/Gram calculation is necessary before any runner integration. The existing pilot, preregistration, and McDiarmid fallback remain unchanged until that comparison is independently validated.
+The adapter validates the alpha budget, feature bound, bandwidth, selected-index type/range/distinctness, and dense-Gram storage ceiling before allocating the parent Gram blocks. Its tests compare the feature adapter with the explicit three-Gram call path and reject over-budget storage, mismatched feature dimensions, duplicate indices, and non-finite alpha. It is a dense adapter, not yet a blockwise low-memory builder.
+
+### Exact-drift full-parent engineering smoke
+
+The first full-parent smoke exposed why the deterministic drift envelope should not be charged when the complete parent Gram is observed: the envelope was 0.212917 per 2400-unit domain and 0.730000 for the 700-unit source, while the realized weighted drift norms were only 0.0046–0.0055 and 0.0223, respectively. The implementation was changed to add the exact realized Gram norm to the martingale radius, retaining the deterministic envelope as an independently checked upper bound.
+
+The exact-drift version passed GitHub Actions Run #50635145703 at code/test commit d47703b1adcf2529014adcfd5f909e22275ff559:
+- 63 tests passed;
+- full-parent RBF adapter smoke completed for 2400/2400 and 700/2400 parent sizes;
+- the existing 5-replicate-per-cell CT-EXP-018 engineering smoke produced 30 rows and passed independent artifact validation;
+- formal-coverage-study remained SKIPPED.
+Artifact ID: 17369817041.
+
+The full-parent smoke artifact reported:
+
+| Scenario | Exact source drift | Exact target drift | Finite-parent MMD upper | Population MMD upper | Analytic population MMD truth | beta-scaled one-sided expansion |
+|---|---:|---:|---:|---:|---:|---:|
+| moderate (2400, 2400) | 0.005475 | 0.004614 | 0.539116 | 0.710007 | 0.045215 | 0.142001 |
+| severe-small-source (700, 2400) | 0.022268 | 0.005307 | 0.591272 | 0.834932 | 0.086272 | 0.166986 |
+
+The outer radii remain 0.170891 and 0.243660, respectively. Even after exact drift correction, the population MMD upper is much wider than the analytic truth in these two single-seed engineering cases; this is a conservatism/efficiency warning, not a coverage failure or success. No adoption decision follows.
+
+Resource measurements on the GitHub runner:
+- 2400/2400 parents: 138,240,000 bytes (131.84 MiB) persistent Gram storage, 1.276 seconds for the adapter, process peak RSS 355.46 MiB;
+- 700/2400 parents: 63,440,000 bytes (60.50 MiB) persistent Gram storage, 0.702 seconds; reported process peak RSS is cumulative across both cases.
+
+This shows the dense adapter is practical at the current synthetic parent sizes on the tested CI runner; a blockwise builder is not presently required for this scale. The full-parent calculation remains a research-only engineering smoke, not a coverage experiment. The existing pilot, preregistration, and McDiarmid fallback remain unchanged.
