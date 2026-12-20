@@ -46,6 +46,12 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
     )
     best_path = report_file.parent / report["artifact_manifest"]["best_checkpoint"]["file"]
     model, checkpoint_info = load_native_code_checkpoint(best_path, codec, device=device)
+    release_binding = report.get("codebook_release_binding")
+    training_config = report.get("training_config")
+    if not isinstance(training_config, dict) or training_config.get("codebook_release_binding") != release_binding:
+        raise ValueError("report codebook release binding does not match training configuration")
+    if checkpoint_info.get("codebook_release_binding") != release_binding:
+        raise ValueError("replayed checkpoint codebook release identity does not match report")
     eval_config = evidence["evaluation_config"]
     batch_size = eval_config["batch_size"]
     max_length = eval_config["max_sequence_length"]
