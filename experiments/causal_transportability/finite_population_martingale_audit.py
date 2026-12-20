@@ -322,8 +322,9 @@ def finite_population_martingale_population_mmd(
 
     source_outer_parts = outer_radii(source_gram)
     target_outer_parts = outer_radii(target_gram)
-    source_outer = source_outer_parts[outer_method]
-    target_outer = target_outer_parts[outer_method]
+    outer_key = "hilbert_eb" if outer_method == "hilbert_eb_exact_shift" else "mcdiarmid"
+    source_outer = source_outer_parts[outer_key]
+    target_outer = target_outer_parts[outer_key]
     population_upper = (
         inner["mmd_upper_to_finite_parent_means"] + source_outer + target_outer
     )
