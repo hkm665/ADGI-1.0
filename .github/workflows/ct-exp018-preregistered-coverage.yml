@@ -9,6 +9,7 @@ on:
       - 'experiments/causal_transportability/validate_ct_exp018_failure_artifacts.py'
       - 'experiments/causal_transportability/run_hilbert_eb_pilot.py'
       - 'experiments/causal_transportability/hilbert_empirical_bernstein.py'
+      - 'experiments/causal_transportability/hilbert_eb_streaming_prototype.py'
       - 'experiments/causal_transportability/run_mmd_exp010.py'
       - 'tests/test_ct_exp018_coverage_runner.py'
       - 'tests/test_ct_exp018_analytic_truth_audit.py'
@@ -41,7 +42,7 @@ jobs:
         run: python -m pip install --upgrade pip numpy scipy
       - name: Compile dedicated runner and validator
         run: |
-          python -m py_compile experiments/causal_transportability/run_ct_exp018_coverage.py experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py experiments/causal_transportability/analytic_truth_audit.py experiments/causal_transportability/hilbert_empirical_bernstein.py
+          python -m py_compile experiments/causal_transportability/run_ct_exp018_coverage.py experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py experiments/causal_transportability/analytic_truth_audit.py experiments/causal_transportability/hilbert_empirical_bernstein.py experiments/causal_transportability/hilbert_eb_streaming_prototype.py
           python -m unittest tests.test_ct_exp018_coverage_runner tests.test_ct_exp018_analytic_truth_audit tests.test_hilbert_empirical_bernstein -v
       - name: Run five-replicate-per-cell engineering smoke
         run: |
