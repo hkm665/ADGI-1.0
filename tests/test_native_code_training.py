@@ -587,7 +587,9 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                         ).hexdigest(),
                     }
                 report["test_evaluation_evidence"] = {
-                    "schema": "adgi-native-code-test-evidence-v1",
+                    "schema": "adgi-native-code-test-evidence-v2",
+                    "evaluator_version": "native-code-test-evaluator-v2",
+                    "runtime": {"device_type": "cpu", "torch_version": str(torch.__version__)},
                     "status": "inputs-preserved-replay-pending",
                     "split": "test",
                     "data": {
