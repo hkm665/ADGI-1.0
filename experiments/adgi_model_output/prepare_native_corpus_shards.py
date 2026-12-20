@@ -17,6 +17,7 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
+import warnings
 
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
@@ -261,16 +262,8 @@ def prepare_shards(
         # transaction. Legacy flat-file readers can still observe an interrupted
         # mirror refresh after a crash; canonical readers must resolve CURRENT.
         with _exclusive_publish_lock(output):
-            for name in (*counts.keys(), "manifest"):
-                source_path = generation_dir / (f"{name}.jsonl" if name != "manifest" else "manifest.json")
-                fd, mirror_tmp_name = tempfile.mkstemp(prefix=f".{name}-mirror-", suffix=".tmp", dir=output)
-                os.close(fd)
-                mirror_tmp = Path(mirror_tmp_name)
-                try:
-                    shutil.copyfile(source_path, mirror_tmp)
-                    os.replace(mirror_tmp, output / (f"{name}.jsonl" if name != "manifest" else "manifest.json"))
-                finally:
-                    mirror_tmp.unlink(missing_ok=True)
+            # Commit the canonical generation first. If this atomic replace fails,
+            # compatibility mirrors remain untouched and the generation is cleaned.
             os.replace(pointer_tmp, output / "CURRENT")
             published = True
             try:
@@ -281,6 +274,25 @@ def prepare_shards(
                     os.close(directory_fd)
             except OSError:
                 pass
+            # Mirrors are non-authoritative. A mirror I/O failure must not make
+            # callers believe the already-published canonical generation rolled back.
+            try:
+                for name in (*counts.keys(), "manifest"):
+                    source_path = generation_dir / (f"{name}.jsonl" if name != "manifest" else "manifest.json")
+                    fd, mirror_tmp_name = tempfile.mkstemp(prefix=f".{name}-mirror-", suffix=".tmp", dir=output)
+                    os.close(fd)
+                    mirror_tmp = Path(mirror_tmp_name)
+                    try:
+                        shutil.copyfile(source_path, mirror_tmp)
+                        os.replace(mirror_tmp, output / (f"{name}.jsonl" if name != "manifest" else "manifest.json"))
+                    finally:
+                        mirror_tmp.unlink(missing_ok=True)
+            except OSError as exc:
+                warnings.warn(
+                    f"canonical corpus generation {generation_id} is active, "
+                    f"but compatibility mirrors could not be fully refreshed: {exc}",
+                    RuntimeWarning,
+                )
         return manifest
     finally:
         for path in temp_paths.values():
