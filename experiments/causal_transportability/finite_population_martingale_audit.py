@@ -402,4 +402,13 @@ def finite_population_martingale_population_mmd_from_features(
     result["gram_storage_bytes"] = int(gram_bytes)
     result["gram_storage_mib"] = float(gram_bytes / (1024.0 ** 2))
     result["max_gram_storage_bytes"] = max_gram_storage_bytes
+    # For normalized RBF, k(x,y) is nonnegative and k(x,x)=1, so
+    # MMD(P,Q)^2 <= E k(X,X') + E k(Y,Y') <= 2.
+    result["kernel_mmd_diameter_upper"] = math.sqrt(2.0)
+    result["finite_parent_mmd_upper_capped"] = min(
+        float(result["finite_parent_mmd_upper"]), math.sqrt(2.0)
+    )
+    result["population_mmd_upper_capped"] = min(
+        float(result["population_mmd_upper"]), math.sqrt(2.0)
+    )
     return result
