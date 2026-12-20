@@ -268,6 +268,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                 ("best-metric", lambda payload: payload["best_checkpoint"]["best_validation"].__setitem__("nll_per_code", 1.25), "best checkpoint epoch or metric"),
                 ("last-metric", lambda payload: payload.__setitem__("best_validation_nll", 1.25), "embedded best checkpoint epoch or metric"),
                 ("stale-counter", lambda payload: payload.__setitem__("stale_epochs", 2), "embedded best checkpoint epoch or metric"),
+                ("training-config-binding", lambda payload: payload["training_config"].__setitem__("codebook_release_binding", None), "training configuration release binding mismatch"),
             ):
                 tampered_root = Path(temporary) / suffix
                 shutil.copytree(destination, tampered_root)
