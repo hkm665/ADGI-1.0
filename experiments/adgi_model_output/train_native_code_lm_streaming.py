@@ -77,6 +77,9 @@ def _load_manifest(shard_dir):
     if not path.is_file(): raise FileNotFoundError("prepared shard manifest.json is required")
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("schema") not in ("adgi-native-corpus-shards-v1", "adgi-native-corpus-shards-v2", "adgi-native-corpus-shards-v3"): raise ValueError("unsupported corpus shard manifest")
+    if manifest.get("schema") == "adgi-native-corpus-shards-v3":
+        if shard_dir.name != manifest.get("generation_id") or shard_dir.parent.name != "generations":
+            raise ValueError("v3 shard manifest does not match its immutable generation directory")
     for name in ("train", "validation", "test"):
         shard = shard_dir / f"{name}.jsonl"
         if not shard.is_file(): raise FileNotFoundError(f"missing {name}.jsonl shard")
