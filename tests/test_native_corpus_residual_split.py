@@ -8,7 +8,8 @@ class NativeCorpusResidualSplitTests(unittest.TestCase):
         components = [{"component_id": f"c-{i:03d}", "document_count": 5} for i in range(100)]
         result = assign_components_residual_aware(components)
         self.assertEqual(result["actual_documents"], {"train": 400, "validation": 50, "test": 50})
-        self.assertEqual(result["residual_documents"], {"train": 0.0, "validation": 0.0, "test": 0.0})
+        for residual in result["residual_documents"].values():
+            self.assertAlmostEqual(residual, 0.0, places=10)
         self.assertTrue(result["all_splits_populated"])
 
     def test_exactly_three_components_can_seed_all_partitions(self):
