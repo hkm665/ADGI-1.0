@@ -206,6 +206,15 @@ class NativeCodeTrainingTests(unittest.TestCase):
             train(self.corpus, self.codec, temp, **common)
             checkpoint_path = Path(temp) / "last.pt"
             checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+            early_stop = dict(checkpoint)
+            early_stop["stale_epochs"] = common["patience"]
+            early_stop_path = Path(temp) / "early_stop.pt"
+            torch.save(early_stop, early_stop_path)
+            early_stop_report = train(
+                self.corpus, self.codec, temp,
+                **common, resume_from=early_stop_path,
+            )
+            self.assertEqual(len(early_stop_report["history"]), 1)
             incomplete = dict(checkpoint)
             incomplete.pop("history")
             incomplete_path = Path(temp) / "incomplete.pt"
