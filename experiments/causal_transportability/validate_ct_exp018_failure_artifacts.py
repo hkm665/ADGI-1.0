@@ -42,10 +42,14 @@ def validate(summary_path: Path, partial_rows_path: Path, failures_path: Path) -
 
     failure = failures["failure"]
     phase = failure.get("phase")
-    if phase not in {"preflight", "replicate", "runner_summary"}:
+    if not isinstance(phase, str) or phase not in {"preflight", "replicate", "runner_summary"}:
         raise ValueError(f"unknown failure phase: {phase!r}")
     if not str(failure.get("exception_type", "")).strip() or not str(failure.get("message", "")).strip():
         raise ValueError("failure exception details must be non-empty")
+    if phase == "replicate":
+        for field in ("replicate", "data_seed"):
+            if not isinstance(failure.get(field), int) or isinstance(failure.get(field), bool):
+                raise ValueError(f"replicate failure {field} must be an integer")
     if failure.get("traceback") is not None and not isinstance(failure["traceback"], str):
         raise ValueError("failure traceback must be a string when present")
 
