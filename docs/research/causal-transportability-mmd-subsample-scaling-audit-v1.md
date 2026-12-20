@@ -106,3 +106,8 @@ This is a runtime feasibility signal, not a coverage experiment or a portable sp
 
 
 The exact benchmark JSON is archived in-repository at `experiments/causal_transportability/results/ct-exp017-runtime-benchmark-50587505198.json` (Actions artifact ID 17349678767; ZIP SHA-256 `0f0864fc40629d6a36abc9716dc89732e6935c1b1e11228905c99fde629a76c4`). This makes the measured values reproducible from the repository without relying only on the expiring Actions artifact.
+
+
+## CT-EXP-017 resumable formal extension implementation
+
+A paired batch runner and integrity-checking aggregator are now in the repository. The formal extension is frozen at 1,000 replicate IDs per scenario/bandwidth, 10 non-overlapping batches of 100, four nested MMD caps per replicate, 24,000 raw rows total. The same generated source trial and target covariates are reused across caps; source/target subsample prefixes are nested and selected independently of observed values using deterministic seed offsets. Each batch emits raw JSONL, a per-batch summary and provenance with SHA-256 digests. The aggregator refuses missing/duplicate batches, digest mismatches, duplicate keys, incomplete replicate sequences or wrong row/group counts; it then reports coverage and Wilson 95% Monte Carlo intervals. Formal batches are gated behind explicit workflow_dispatch input run_formal=true. Ordinary pushes run tests, a five-replicate end-to-end pilot and the timing benchmark, not the formal 1,000-replicate simulation. This preserves the EXP-010 primary artifact and prevents accidental costly execution.
