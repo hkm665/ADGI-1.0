@@ -42,6 +42,38 @@ class ADGIJointCodeObjective(nn.Module):
         self.middle = nn.Linear(d_model, 256)
         self.low = nn.Linear(d_model, 256)
         self.dictionary_size = len(codes)
+        self.register_buffer("active_dictionary_mask", torch.ones(len(codes), dtype=torch.bool))
+
+    def set_active_dictionary_codes(self, active_codes):
+        """Explicitly activate a subset of registered dictionary codes."""
+        values = list(active_codes)
+        if any(isinstance(code, bool) or not isinstance(code, int) for code in values):
+            raise TypeError("active dictionary codes must be integers")
+        if len(values) != len(set(values)):
+            raise ValueError("active dictionary codes must be unique")
+        positions = {code: index for index, code in enumerate(self.dictionary_codes.tolist())}
+        unknown = [code for code in values if code not in positions]
+        if unknown:
+            raise ValueError(f"cannot activate unknown dictionary code: {unknown[0]}")
+        with torch.no_grad():
+            self.active_dictionary_mask.zero_()
+            if values:
+                indices = torch.tensor([positions[code] for code in values], device=self.active_dictionary_mask.device)
+                self.active_dictionary_mask[indices] = True
+
+    def _load_from_state_dict(
+        self, state_dict, prefix, local_metadata, strict,
+        missing_keys, unexpected_keys, error_msgs,
+    ):
+        # Checkpoints predating explicit activation treated every registered
+        # dictionary row as active. Preserve that behavior when loading them.
+        key = prefix + "active_dictionary_mask"
+        if key not in state_dict:
+            state_dict[key] = torch.ones_like(self.active_dictionary_mask)
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict,
+            missing_keys, unexpected_keys, error_msgs,
+        )
 
     def _targets(self, target_codes, ignore_pad):
         if target_codes.dtype not in (torch.int32, torch.int64):
@@ -62,6 +94,8 @@ class ADGIJointCodeObjective(nn.Module):
             safe = pos.clamp_max(self.dictionary_size - 1)
             dictionary = active & (pos < self.dictionary_size) & self.dictionary_codes[safe].eq(flat)
             dict_index = safe
+        if dictionary.any() and bool((~self.active_dictionary_mask[dict_index[dictionary]]).any().item()):
+            raise ValueError("dictionary target code is not yet active")
         recognized = pad | special | unicode | dictionary
         if not bool(recognized.all()):
             bad = int(flat[~recognized][0])
@@ -94,6 +128,7 @@ class ADGIJointCodeObjective(nn.Module):
             joint[special] += lp.gather(1, flat[special, None]).squeeze(1)
         if dictionary.any():
             logits = self.dictionary(h[dictionary])[:, :self.dictionary_size]
+            logits = logits.masked_fill(~self.active_dictionary_mask.unsqueeze(0), float("-inf"))
             lp = F.log_softmax(logits, -1)
             joint[dictionary] += lp.gather(1, dict_index[dictionary, None]).squeeze(1)
         if unicode.any():
