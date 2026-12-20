@@ -26,7 +26,7 @@ from experiments.causal_transportability.run_mmd_exp010 import (
 )
 
 
-def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512) -> dict:
+def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, *, on_record=None, progress=None) -> dict:
     if replicates < 5 or subsample < 64:
         raise ValueError("pilot requires at least five replicates and subsample >=64")
     source_cov = covariance("source")
@@ -39,6 +39,9 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512) 
             records = []
             for replicate in range(replicates):
                 data_seed = seed + scenario_index * 1_000_000 + int(ell * 1000) * 10_000 + replicate
+                if progress is not None:
+                    progress.clear()
+                    progress.update({"cell": f"{scenario}|ell={ell:g}", "replicate": replicate, "data_seed": data_seed})
                 xs, xt, treatment, observed = draw_replicate(data_seed, cfg, ell)
                 rng = np.random.default_rng(data_seed + 91_337)
                 ns, nt = min(subsample, len(xs)), min(subsample, len(xt))
@@ -89,6 +92,8 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512) 
                     "candidate_source_radius": candidate["source_radius"],
                     "candidate_target_radius": candidate["target_radius"],
                 })
+                if on_record is not None:
+                    on_record(f"{scenario}|ell={ell:g}", records[-1])
 
             old_cov = np.mean([r["old_mmd_covers"] for r in records])
             new_cov = np.mean([r["candidate_mmd_covers"] for r in records])
