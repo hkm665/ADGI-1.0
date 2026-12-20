@@ -85,19 +85,16 @@ Primary \(\alpha_M=0.025\). Independently verify the Hilbert-space concentration
 
 ## 6. Source ATE interval
 
-Use the randomized fixed allocation difference in arm means. Since the DGP and noise variance are known for this synthetic experiment:
+Use the randomized fixed allocation difference in arm means. Because \(0\le\tau(X)\le\beta\), Hoeffding's lemma makes the centered effect term sub-Gaussian with variance proxy \(\beta^2/4\). Adding independent Gaussian noise of variance 1 gives arm-1 outcomes a valid sub-Gaussian proxy \(1+\beta^2/4\); arm-0 outcomes have proxy 1. Conditional on the fixed randomized arm counts, the difference in arm means is therefore sub-Gaussian with proxy
 \[
-V_S=\frac{1+\beta^2\operatorname{Var}_{P_S}(k_\ell(X,0))}{n_1}
-+\frac{1}{n_0}.
+V_{SG}=\frac{1+\beta^2/4}{n_1}+\frac{1}{n_0}.
 \]
-For Gaussian \(X\), compute \(E[k]\) and \(E[k^2]\) analytically from determinant identities, then \(\operatorname{Var}(k)=E[k^2]-E[k]^2\).
-
-Primary source interval is the conservative Chebyshev interval:
+Use the finite-sample two-sided interval
 \[
 [L_S,U_S]=[\widehat\psi_S-r_S,\widehat\psi_S+r_S],
-\quad r_S=\sqrt{V_S/\alpha_S},
+\quad r_S=\sqrt{2V_{SG}\log(2/\alpha_S)},
 \]
-with \(\alpha_S=0.025\). Conditional on fixed arm counts, this has at least \(1-\alpha_S\) coverage by Chebyshev. Also report a prespecified studentized interval as a secondary efficiency diagnostic, but do not use it as the formal guaranteed interval unless its coverage is separately established.
+with \(\alpha_S=0.025\). This has at least \(1-\alpha_S\) coverage under the stated independent sampling and fixed-allocation design. Also report a prespecified studentized interval as a secondary efficiency diagnostic, but do not use it as the formal guaranteed interval unless its coverage is separately established.
 
 The target interval is:
 \[
