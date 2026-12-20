@@ -109,7 +109,7 @@ def _one(seed,cfg,ratio_model,crossfit,bootstraps):
     for _ in range(bootstraps):
         si=brng.integers(0,len(xs),len(xs)); ti=brng.integers(0,len(xt),len(xt))
         try:
-            v,_,_=_estimate(xs[si],a[si],y[si],xt[ti],ratio_model,True,brng,si,ti)
+            v,_,_=_estimate(xs[si],a[si],y[si],xt[ti],ratio_model,crossfit,brng,si,ti)
             if np.isfinite(v): vals.append(v)
         except np.linalg.LinAlgError:
             continue
@@ -142,10 +142,10 @@ def run(replicates=60,seed=20261227,bootstraps=BOOTSTRAPS):
       "seed":seed,"replicates_per_variant_scenario":replicates,"bootstrap_resamples":bootstraps,"folds":FOLDS,
       "runtime":{"python":sys.version.split()[0],"numpy":np.__version__,"platform":platform.platform()},
       "runner":{"path":str(src),"sha256":hashlib.sha256(src.read_bytes()).hexdigest()},
-      "design":{"ratio_model":"Logistic domain classifier; degree-4 polynomial is correctly specified for log density ratio in this Beta family only approximately; degree-1 is deliberately misspecified.",
+      "design":{"ratio_model":"Logistic domain classifier; exact_beta uses [1, log(X), log(1-X)] and is correctly specified for the Beta-to-Beta log density ratio; misspecified_linear uses [1, X].",
        "crossfit":"Five-fold domain-stratified out-of-fold domain probabilities; ratio estimated only from held-out source rows.",
        "estimator":"Augmented inverse-odds weighted target ATE; source treatment randomized P(A=1)=0.5; outcome regressions degree-4 polynomial.",
-       "bootstrap":"Stratified source/target resampling and complete refit of ratio and outcome models; bootstrap ratio is cross-fitted in all variants.",
+       "bootstrap":"Stratified source/target resampling and complete refit of ratio and outcome models; each bootstrap refit preserves the same in-sample or cross-fit ratio-estimation procedure as its point estimator.",
        "raw_ess":"Computed from learned, untruncated source weights before any clipping; ESS<100 is a benchmark abstention diagnostic, not a universal threshold."},
       "summaries":summary,"replicate_records":records,
       "limitations":["Synthetic one-dimensional Beta covariate shift and randomized source treatment only.",
