@@ -199,7 +199,7 @@ def event_set() -> list[dict[str, Any]]:
          "source": "trusted", "event_time": 30},
         {"id": "x1", "kind": "assert", "proposition": "X", "value": False,
          "source": "independent", "event_time": 12},
-        {"id": "y1", "kind": "assert", "proposition": "Y", "value": True,
+        {"id": "y1", "kind": "assert", "proposition": "Y", "value": False,
          "source": "trusted", "event_time": 13},
     ]
 
