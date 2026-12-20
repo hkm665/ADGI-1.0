@@ -199,8 +199,24 @@ def prepare_shards(
             if path.is_file():
                 with path.open("rb") as handle:
                     os.fsync(handle.fileno())
+        try:
+            staging_fd = os.open(staging_dir, os.O_RDONLY)
+            try:
+                os.fsync(staging_fd)
+            finally:
+                os.close(staging_fd)
+        except OSError:
+            pass
         generation_dir = generations / generation_id
         os.replace(staging_dir, generation_dir)
+        try:
+            generations_fd = os.open(generations, os.O_RDONLY)
+            try:
+                os.fsync(generations_fd)
+            finally:
+                os.close(generations_fd)
+        except OSError:
+            pass
         pointer_tmp = output / f".CURRENT.{uuid.uuid4().hex}.tmp"
         with pointer_tmp.open("w", encoding="utf-8", newline="\n") as handle:
             handle.write(generation_id + "\n")
