@@ -41,19 +41,16 @@ def audit_source_provenance_leakage(shard_dir, provenance_jsonl=None, *, generat
         with generation_lease as generation:
             manifest_path = generation / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            provenance_meta = manifest.get("source_provenance")
-            if supplied_provenance is None:
-                if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
-                    raise ValueError("generation does not contain a source provenance sidecar")
-                provenance = generation / provenance_meta["file"]
-                expected_provenance_sha = provenance_meta.get("sha256")
-                if not provenance.is_file() or _sha256(provenance) != expected_provenance_sha:
-                    raise ValueError("generation source provenance sidecar SHA-256 mismatch")
-            else:
-                provenance = supplied_provenance
-            provenance_sha = _sha256(provenance)
             if manifest.get("schema") != "adgi-native-corpus-shards-v4":
                 raise ValueError("unsupported shard manifest schema")
+            provenance_meta = manifest.get("source_provenance")
+            if not isinstance(provenance_meta, dict) or provenance_meta.get("file") != "source_provenance.jsonl":
+                raise ValueError("generation does not contain a source provenance sidecar")
+            expected_provenance_sha = provenance_meta.get("sha256")
+            provenance = supplied_provenance if supplied_provenance is not None else generation / provenance_meta["file"]
+            if not provenance.is_file() or _sha256(provenance) != expected_provenance_sha:
+                raise ValueError("generation source provenance sidecar SHA-256 mismatch")
+            provenance_sha = expected_provenance_sha
             selected_generation = manifest.get("generation_id")
             if selected_generation != generation.name:
                 raise ValueError("shard manifest generation_id mismatch")
