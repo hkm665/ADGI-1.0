@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
+from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
 
 
 class NativeCorpusGroupAwareShardTests(unittest.TestCase):
@@ -67,6 +68,67 @@ class NativeCorpusGroupAwareShardTests(unittest.TestCase):
             self.assertEqual(partition_of["source-A"], partition_of["source-B"])
             self.assertEqual(partition_of["url-A"], partition_of["url-B"])
             self.assertEqual(sum(manifest["document_counts"].values()), len(rows))
+            replay = verify_source_to_shards(source, output)
+            self.assertTrue(replay["valid"])
+            self.assertTrue(replay["group_aware_verified"])
+            self.assertEqual(replay["component_count"], manifest["split"]["component_count"])
+            self.assertEqual(replay["document_counts"], manifest["document_counts"])
+
+
+    def test_v5_replay_rejects_provenance_tampering_even_after_manifest_digest_update(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.jsonl"
+            rows = [
+                {"document_id": f"record-{index:04d}", "text": f"body {index}",
+                 "document_family_id": f"family-{index // 2:04d}"}
+                for index in range(600)
+            ]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            output = root / "shards"
+            manifest = prepare_shards(
+                source, output, train_fraction=0.7, validation_fraction=0.15,
+                split_strategy="group_aware",
+            )
+            generation = output / "generations" / manifest["generation_id"]
+            sidecar = generation / "source_provenance.jsonl"
+            sidecar_rows = sidecar.read_text(encoding="utf-8").splitlines()
+            forged = json.loads(sidecar_rows[0])
+            forged["document_family_id"] = "forged-family"
+            sidecar_rows[0] = json.dumps(forged, ensure_ascii=False, separators=(",", ":"))
+            sidecar.write_text("\\n".join(sidecar_rows) + "\\n", encoding="utf-8")
+            manifest_path = generation / "manifest.json"
+            changed = json.loads(manifest_path.read_text(encoding="utf-8"))
+            import hashlib
+            changed["source_provenance"]["sha256"] = hashlib.sha256(sidecar.read_bytes()).hexdigest()
+            manifest_path.write_text(json.dumps(changed), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "source provenance sidecar differs from source corpus metadata"):
+                verify_source_to_shards(source, output)
+
+    def test_v5_replay_rejects_shard_tampering_even_after_manifest_digest_update(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.jsonl"
+            rows = [
+                {"document_id": f"record-{index:04d}", "text": f"body {index}"}
+                for index in range(600)
+            ]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            output = root / "shards"
+            manifest = prepare_shards(
+                source, output, train_fraction=0.7, validation_fraction=0.15,
+                split_strategy="group_aware",
+            )
+            generation = output / "generations" / manifest["generation_id"]
+            shard = generation / "train.jsonl"
+            shard.write_bytes(shard.read_bytes().replace(b"body", b"evil", 1))
+            manifest_path = generation / "manifest.json"
+            changed = json.loads(manifest_path.read_text(encoding="utf-8"))
+            import hashlib
+            changed["shard_sha256"]["train"] = hashlib.sha256(shard.read_bytes()).hexdigest()
+            manifest_path.write_text(json.dumps(changed), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "shard content or group-aware split membership"):
+                verify_source_to_shards(source, output)
 
     def test_v4_default_remains_unchanged(self):
         with tempfile.TemporaryDirectory() as temp:
