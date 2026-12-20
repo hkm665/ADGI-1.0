@@ -213,3 +213,32 @@ directories are fsynced where the platform supports directory fsync.
 Acceptance still requires the PR CI suite and tests proving malformed input
 does not replace the active generation, unsafe pointers are rejected, and the
 trainer reads the generation selected by `CURRENT`.
+
+## Reader leases and safe generation collection
+
+The shared lifecycle lock serializes three operations: publisher pointer changes,
+reader lease acquisition, and generation collection. A trainer acquires the
+lock, resolves `CURRENT`, creates and fsyncs a lease record inside that
+immutable generation, and only then releases the lock. The lease remains for
+the complete training run and is removed on normal exit. The trainer reads the
+pinned generation path rather than resolving `CURRENT` again, so a later
+publisher cannot redirect an in-flight run.
+
+The collector acquires the same lock, always retains `CURRENT`, retains at
+least `keep_last` recent generations, and removes only generations with no
+live lease. A local lease is considered dead only when `os.kill(pid, 0)`
+proves the process no longer exists. A lease from another host, a malformed
+lease, or an unreadable lease is retained conservatively. This favors leaked
+disk space over deleting data that might still be in use. Process-ID reuse can
+also conservatively retain a stale lease; it cannot cause an active lease to be
+mistaken for a dead process on the same host under the supported local-filesystem
+assumption.
+
+Run collection explicitly with
+`python -m experiments.adgi_model_output.collect_native_corpus_generations
+--output-dir PATH --keep-last 2`. Collection is not automatic. Do not use this
+advisory-lock protocol as a distributed lease service on filesystems whose lock
+semantics are not reliable. A hard process kill may leave a lease file; local
+dead-PID detection makes it reclaimable, while unknown-host leases require
+operator review. The lock and lease protocol must be validated on every
+supported operating system and filesystem before production use.
