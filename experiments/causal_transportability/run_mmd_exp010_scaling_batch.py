@@ -31,7 +31,9 @@ def wilson_interval(successes: int, n: int, z: float = 1.959963984540054) -> tup
     den = 1.0 + z * z / n
     center = (p + z * z / (2.0 * n)) / den
     half = z * np.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n)) / den
-    return float(center - half), float(center + half)
+    lower = 0.0 if successes == 0 else float(center - half)
+    upper = 1.0 if successes == n else float(center + half)
+    return lower, upper
 
 
 def run_batch(batch_index: int, batch_size: int = 100, total_replicates: int = 1000,
