@@ -883,3 +883,67 @@ The research prototype now includes:
 - rejection tests for negative Gram diagonals, malformed cross-block dimensions, and non-finite alpha.
 
 The code and tests have been written to the research branch. They have not yet been executed by a repository test runner or GitHub Actions at this exact HEAD. The combinatorial test cases are test definitions, not reported runtime results. Until exact-head tests pass, this extension remains an unverified research prototype. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate remains NOT ADOPTED and McDiarmid remains fallback.
+
+
+## 43. Outer iid-parent uncertainty: a conservative population-MMD extension
+
+Section 42 deliberately stopped at the two fixed finite-parent means. If each parent population is itself an iid sample from a larger domain population, a separate outer concentration term can be added. This closes the mathematical gap for a population-level MMD bound under the additional iid-parent assumption; it does not apply to arbitrary dependent, stratified, time-series, or adaptively selected parent datasets.
+
+For one domain, let \(Z_1,\ldots,Z_N\) be iid Hilbert feature vectors with \(\|Z_i\|\le B\), population mean \(\mu=\mathbb E Z_i\), and parent mean \(\mu_N=N^{-1}\sum_i Z_i\). Independence within this domain gives
+
+\[
+\mathbb E\|\mu_N-\mu\|^2
+=\frac{1}{N}\left(\mathbb E\|Z_1\|^2-\|\mu\|^2\right)
+\le \frac{B^2}{N},
+\qquad
+\mathbb E\|\mu_N-\mu\|\le\frac{B}{\sqrt N}.
+\]
+
+Changing one parent observation changes \(\|\mu_N-\mu\|\) by at most \(2B/N\). McDiarmid's bounded-differences inequality therefore gives, for any \(\delta\in(0,1)\),
+
+\[
+\Pr\left[
+\|\mu_N-\mu\|>
+\frac{B}{\sqrt N}
++B\sqrt{\frac{2\log(1/\delta)}{N}}
+\right]
+\le\delta.
+\]
+
+Define this outer radius as \(R_{\mathrm{outer}}(N,B,\delta)\). For source and target, use the Section 42 conditional finite-parent construction with inner budgets \(\alpha_{MMD}/4\) per domain, and use the outer bound with another \(\alpha_{MMD}/4\) per domain. The four failure events sum to at most \(\alpha_{MMD}\); no cross-domain independence is needed for this union bound.
+
+The resulting population-level statement is
+
+\[
+\boxed{
+\operatorname{MMD}(P_S,P_T)
+\le
+\|\widehat\mu_S-\widehat\mu_T\|
++R_{S,\mathrm{inner}}+R_{T,\mathrm{inner}}
++R_{S,\mathrm{outer}}+R_{T,\mathrm{outer}}
+}
+\]
+
+with probability at least \(1-\alpha_{MMD}\), provided that:
+1. source parent observations are iid within source and target parent observations are iid within target;
+2. all parent feature vectors have norm at most \(B\) in the same RKHS;
+3. each within-parent subsample is a uniform random ordered sample without replacement, independent of the parent feature values;
+4. source, target, and cross-domain Gram blocks are restrictions of the same kernel feature map.
+
+The source and target parent samples may be dependent on one another; the proof uses a union bound, not independence between domains. Dependence within either parent sample, however, invalidates the stated outer McDiarmid derivation unless a separate concentration argument is supplied.
+
+### Prototype extension and probability ledger
+
+The research helper finite_population_martingale_population_mmd adds the two outer radii to the Section 42 finite-parent bound. Its four equal error allocations are:
+- inner source: \(\alpha_{MMD}/4\);
+- inner target: \(\alpha_{MMD}/4\);
+- outer source: \(\alpha_{MMD}/4\);
+- outer target: \(\alpha_{MMD}/4\).
+
+The outer radius is evaluated separately using each parent size \(N_S\) and \(N_T\). The result returns the finite-parent upper bound, each outer radius, the four alpha allocations, and the explicit iid-within-domain assumption. A corresponding arithmetic test checks the radius formula and the four-way budget sum.
+
+### Interpretation boundary
+
+This is a valid but potentially conservative hybrid: empirical-Bernstein martingale confidence balls handle the inner without-replacement subsampling, while an expectation bound plus McDiarmid handles outer iid-parent sampling. It is not a pure empirical-Bernstein bound for the underlying population MMD. The outer terms may dominate at modest parent sizes, so no efficiency claim follows from the derivation.
+
+This population-MMD result still does not establish causal transportability by itself. The target-ATE bridge assumptions, including conditional-effect invariance or a separately justified finite drift allowance, must also hold and be accounted for in the total probability budget. It is not wired into CT-EXP-018, does not alter its preregistration or fallback, and has no formal coverage evidence. The new implementation and tests have been written but have not been executed at the exact current branch HEAD.
