@@ -88,3 +88,10 @@ one-character strings to the most frequent entries, then two-character
 strings; pass `existing_mapping` to extend without changing earlier
 assignments. The remaining entries use UTF-8 fallback. This assignment helper
 does not change the native Transformer's internal integer code identities.
+
+
+For corpus-level byte accounting, call `compact_codec.measure_corpus(texts)`.
+It charges every per-document frame header, the lexical codebook metadata and
+the compact symbol-table metadata once, and compares the result with both raw
+UTF-8 text and the existing four-byte fixed-width ADGI code stream. This is
+the relevant measurement; per-symbol character counts alone are insufficient.
