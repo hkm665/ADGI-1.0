@@ -174,6 +174,14 @@ def _fsync_directory(path: Path) -> None:
 
 def _write_lease_atomic(leases_dir: Path, payload: dict) -> Path:
     """Publish a complete lease atomically; interrupted temp files are not leases."""
+    # pin_current_generation calls this while holding the process lock, so no
+    # other cooperating writer can still own one of these temporary files.
+    for abandoned in leases_dir.glob(".*.tmp"):
+        try:
+            abandoned.unlink(missing_ok=True)
+        except OSError:
+            # Stale temporary files are harmless and never treated as leases.
+            pass
     lease_path = leases_dir / f"{uuid.uuid4().hex}.json"
     temporary_path = leases_dir / f".{lease_path.stem}.tmp"
     try:
