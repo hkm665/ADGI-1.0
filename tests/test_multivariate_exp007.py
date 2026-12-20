@@ -7,7 +7,7 @@ class MultivariateTests(unittest.TestCase):
  def test_quadratic_basis_has_interactions(self):
   z=_phi(np.array([[1.,2.,3.,4.]]))
   self.assertEqual(z.shape,(1,15))
-  self.assertAlmostEqual(z[0,10],2.0)
+  self.assertAlmostEqual(z[0,9],2.0)
  def test_linear_domain_basis_dimension(self):
   self.assertEqual(_ratio_phi(np.zeros((3,4)),"linear").shape,(3,5))
  def test_crossfit_weights_positive_finite(self):
