@@ -269,27 +269,30 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_lr_path)
             best_path = Path(temp) / "best.pt"
             saved_best = torch.load(best_path, map_location="cpu", weights_only=False)
-            invalid_best = dict(saved_best)
-            invalid_best["best_epoch"] = int(saved_best["best_epoch"]) + 1
-            torch.save(invalid_best, best_path)
+            invalid_best = dict(checkpoint)
+            invalid_best["best_checkpoint"] = dict(saved_best)
+            invalid_best["best_checkpoint"]["best_epoch"] = int(saved_best["best_epoch"]) + 1
+            invalid_best_path = Path(temp) / "invalid_best_epoch.pt"
+            torch.save(invalid_best, invalid_best_path)
             with self.assertRaisesRegex(ValueError, "best checkpoint epoch does not match training history"):
-                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=Path(temp) / "last.pt")
-            torch.save(saved_best, best_path)
-            invalid_best_weights = dict(saved_best)
-            invalid_best_weights["model_state"] = dict(saved_best["model_state"])
-            first_weight = next(iter(invalid_best_weights["model_state"]))
-            invalid_best_weights["model_state"][first_weight] = invalid_best_weights["model_state"][first_weight].reshape(-1)[:1]
-            torch.save(invalid_best_weights, best_path)
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_best_path)
+            invalid_best_weights = dict(checkpoint)
+            invalid_best_weights["best_checkpoint"] = dict(saved_best)
+            invalid_best_weights["best_checkpoint"]["model_state"] = dict(saved_best["model_state"])
+            first_weight = next(iter(invalid_best_weights["best_checkpoint"]["model_state"]))
+            invalid_best_weights["best_checkpoint"]["model_state"][first_weight] = invalid_best_weights["best_checkpoint"]["model_state"][first_weight].reshape(-1)[:1]
+            invalid_best_weights_path = Path(temp) / "invalid_best_weights.pt"
+            torch.save(invalid_best_weights, invalid_best_weights_path)
             with self.assertRaisesRegex(ValueError, "best checkpoint model state is incompatible"):
-                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=Path(temp) / "last.pt")
-            torch.save(saved_best, best_path)
-            invalid_best_metric = dict(saved_best)
-            invalid_best_metric["best_validation"] = dict(saved_best["best_validation"])
-            invalid_best_metric["best_validation"]["nll_per_code"] = float("nan")
-            torch.save(invalid_best_metric, best_path)
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_best_weights_path)
+            invalid_best_metric = dict(checkpoint)
+            invalid_best_metric["best_checkpoint"] = dict(saved_best)
+            invalid_best_metric["best_checkpoint"]["best_validation"] = dict(saved_best["best_validation"])
+            invalid_best_metric["best_checkpoint"]["best_validation"]["nll_per_code"] = float("nan")
+            invalid_best_metric_path = Path(temp) / "invalid_best_metric.pt"
+            torch.save(invalid_best_metric, invalid_best_metric_path)
             with self.assertRaisesRegex(ValueError, "best checkpoint validation loss must be finite"):
-                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=Path(temp) / "last.pt")
-            torch.save(saved_best, best_path)
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_best_metric_path)
             invalid_history = dict(checkpoint)
             invalid_history["history"] = [dict(item) for item in checkpoint["history"]]
             invalid_history["history"][0]["epoch"] = 2
