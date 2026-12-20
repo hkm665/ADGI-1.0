@@ -41,18 +41,6 @@ def _spools_equal(left, right, right_offset: int, byte_length: int, *, chunk_siz
     return True
 
 
-def _find_identity(db, identity_file, digest_hex: str, byte_length: int):
-    rows = db.execute(
-        "SELECT byte_offset, split FROM content_groups WHERE digest = ? AND byte_length = ?",
-        (digest_hex, byte_length),
-    )
-    for offset, split in rows:
-        # Digest and length are an index, not proof of equality.
-        if _spools_equal(identity_file, identity_file, offset, byte_length):
-            return split
-    return None
-
-
 def _resolve_identity(db, identity_file, normalized_spool, digest_hex: str,
                       byte_length: int, train_fraction: float,
                       validation_fraction: float, *, insert: bool):
@@ -198,7 +186,7 @@ def prepare_shards(
             ],
         }
         manifest_tmp = output / ".manifest.json.tmp"
-        manifest_tmp.write_text(__import__("json").dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        manifest_tmp.write_text(__import__("json").dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(manifest_tmp, output / "manifest.json")
         return manifest
     finally:
