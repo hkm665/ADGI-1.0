@@ -11,6 +11,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import time
 import uuid
@@ -308,7 +309,10 @@ def collect_old_generations(output_dir: Path, *, keep_last: int = 1) -> dict:
         # generation out of the public namespace but before deleting it.
         pending = []
         for tombstone in generations_root.iterdir():
-            if not tombstone.name.startswith(".gc-"):
+            # Only reclaim names produced by the publisher itself:
+            # .gc-generation-<32 lowercase hex>-<32 lowercase hex UUID hex>.
+            # Never treat an arbitrary user-created ".gc-*" path as owned data.
+            if re.fullmatch(r"\.gc-generation-[0-9a-f]{32}-[0-9a-f]{32}", tombstone.name) is None:
                 continue
             try:
                 if tombstone.is_symlink() or not tombstone.is_dir():
