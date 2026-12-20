@@ -524,7 +524,7 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                     }
                 report = {
                     "schema": schema,
-                    "history": [{"epoch": 1}, {"epoch": 2}],
+                    "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}],
                     "artifact_manifest": artifacts,
                     "test": {"nll_per_code": 0.5},
                     "test_evaluated_checkpoint": {
@@ -550,7 +550,7 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
             torch.save({"best_epoch": 1}, root / "best.pt")
             report = {
                 "schema": "adgi-native-code-lm-training-report-v1",
-                "history": [{"epoch": 1}, {"epoch": 2}],
+                "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}],
                 "best_epoch": 1,
                 "artifact_manifest": {
                     "last_checkpoint": {"file": "last.pt", "sha256": "0" * 64, "epoch": 2},
