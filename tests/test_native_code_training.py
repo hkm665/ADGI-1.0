@@ -234,6 +234,13 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_optimizer, invalid_optimizer_path)
             with self.assertRaisesRegex(ValueError, "optimizer tensor shape mismatch"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_optimizer_path)
+            invalid_scheduler = dict(checkpoint)
+            invalid_scheduler["scheduler_state"] = dict(checkpoint["scheduler_state"])
+            invalid_scheduler["scheduler_state"]["last_epoch"] = True
+            invalid_scheduler_path = Path(temp) / "invalid_scheduler.pt"
+            torch.save(invalid_scheduler, invalid_scheduler_path)
+            with self.assertRaisesRegex(ValueError, "scheduler last_epoch must be an integer"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_scheduler_path)
             invalid_rng = dict(checkpoint)
             invalid_rng["python_rng_state"] = None
             invalid_rng_path = Path(temp) / "invalid_rng.pt"
