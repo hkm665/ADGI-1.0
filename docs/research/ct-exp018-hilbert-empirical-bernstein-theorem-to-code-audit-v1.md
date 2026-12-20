@@ -500,3 +500,35 @@ A final reusable-interface pass found that the Hilbert empirical-Bernstein core 
 After the recurrence, the implementation now also fails closed unless the confidence radius and all weighted coefficients are finite, coefficients are nonnegative, and their sum is one within numerical tolerance. This is a structural invariant of the weighted RKHS mean, not a new statistical assumption. Added tests reject NaN and both infinities for bound, smoothness, c1 and c2, and independently assert a finite positive radius and a normalized nonnegative weight vector on a valid RBF Gram matrix.
 
 No theorem constants, lambda recurrence, residual definition, kernel, sampling order, alpha budget, or coverage protocol were changed. These checks protect the implementation's numeric domain; they do not prove finite-sample coverage, nor do they turn the marginal iid interpretation into a conditional-on-parent-sample guarantee.
+
+
+## 34. Conditional finite-parent sampling is a different filtration
+
+The iid interpretation in §32.2 is strictly marginal over both the iid parent observations and the value-independent random index draw. Conditioning on a realized finite parent population changes the stochastic process. If the parent feature vectors are \(z_1,\ldots,z_N\), with \(\|z_i\|\le B\) and parent mean \(\mu_N=N^{-1}\sum_i z_i\), an ordered sample without replacement has, after \(k\) draws, conditional mean for the next draw equal to the mean of the \(N-k\) remaining vectors:
+
+\[
+ m_k=\frac{N\mu_N-\sum_{j=1}^k X_j}{N-k}.
+\]
+
+In general \(m_k\ne\mu_N\). The deviation has the deterministic pathwise bound
+
+\[
+\|m_k-\mu_N\|
+ =\frac{k}{N}\|m_k-\bar X_{1:k}\|
+ \le \frac{2Bk}{N},
+\]
+
+where \(\bar X_{1:k}\) is the mean of the first \(k\) selected vectors. Thus the finite-parent permutation sequence does not satisfy the theorem's constant conditional-mean premise \(\mathbb E[X_{t+1}\mid\mathcal F_t]=\mu\) with \(\mu=\mu_N\), except in special populations/prefixes. The marginal iid statement remains valid because, before conditioning on the parent values, any fixed set of distinct indices selects independent identically distributed parent observations.
+
+For predictable nonnegative weights, the parent-mean target admits the pathwise decomposition
+
+\[
+\left\|\frac{\sum_{t=1}^m\lambda_tX_t}{\sum_{t=1}^m\lambda_t}-\mu_N\right\|
+\le
+\left\|\frac{\sum_{t=1}^m\lambda_t(X_t-m_{t-1})}{\sum_{t=1}^m\lambda_t}\right\|
++\frac{\sum_{t=1}^m\lambda_t\,2B(t-1)/N}{\sum_{t=1}^m\lambda_t},
+\]
+
+with \(m_0\) interpreted as the parent mean before any draw. This identifies a possible finite-population drift correction, but it does **not** validate the current confidence radius: applying a martingale empirical-Bernstein theorem to \(X_t-m_{t-1}\) would require a matching predictable variance/residual process for these centered increments. The current implementation's residuals are \(\|X_t-\bar\mu_{t-1}\|^2\), not residuals of the centered martingale differences, so simply adding the displayed drift term or replacing \(B\) by \(2B\) is not a justified patch.
+
+A deterministic regression test now enumerates all permutations of a four-point unit-norm population, verifies the conditional-mean drift bound \(2Bk/N\), and confirms that at least one conditional mean differs from the fixed parent mean. This test validates the finite-population identity and the boundary of the current theorem claim; it is not a coverage test. A conditional-on-parent-sample confidence ball requires a dedicated finite-population or martingale theorem and a correspondingly derived variance process. Until then, CT-EXP-018 claims only the unconditional iid-parent-sampling interpretation.
