@@ -1,4 +1,4 @@
-"""Compare hash baseline with residual-aware component allocation on synthetic groups.
+"""Compare hash baseline with weighted count/byte residual allocation on synthetic groups.
 
 The benchmark is synthetic engineering evidence, not a claim about private corpora.
 """
@@ -55,12 +55,12 @@ def _metrics(components, assignments, fractions):
 
 def run_comparison():
     fractions = {"train": 0.8, "validation": 0.1, "test": 0.1}
+    weights = (0.0, 0.25, 0.5, 0.75, 1.0)
     reports = {}
     for scenario, sizes in _fixtures().items():
         components = []
         for index, count in enumerate(sizes):
-            # Deterministic heterogeneous payload sizes prevent document count
-            # from silently standing in for bytes.
+            # Deterministic heterogeneous payload sizes expose count/byte trade-offs.
             mean_record_bytes = 180 + ((index * 37) % 521)
             components.append({
                 "component_id": _component_digest(index, count),
@@ -73,30 +73,36 @@ def run_comparison():
             hash_assignments[item["component_id"]] = (
                 "train" if bucket < 8000 else "validation" if bucket < 9000 else "test"
             )
-        residual_result = assign_components_residual_aware(
-            [{"component_id": item["component_id"], "document_count": item["document_count"]}
-             for item in components]
-        )
+        weighted_results = {}
+        for weight in weights:
+            result = assign_components_residual_aware(
+                components, byte_balance_weight=weight
+            )
+            weighted_results[str(weight)] = {
+                "algorithm": result["algorithm"],
+                "byte_balance_weight": weight,
+                "metrics": _metrics(components, result["component_assignments"], fractions),
+            }
         reports[scenario] = {
             "component_count": len(components),
             "total_documents": sum(item["document_count"] for item in components),
             "total_bytes": sum(item["byte_count"] for item in components),
             "hash_baseline": _metrics(components, hash_assignments, fractions),
-            "residual_aware": _metrics(components, residual_result["component_assignments"], fractions),
-            "residual_algorithm": residual_result["algorithm"],
+            "weighted_residual_strategies": weighted_results,
             "largest_component_documents": max(sizes),
         }
     return {
-        "schema": "adgi-native-corpus-residual-comparison-v1",
+        "schema": "adgi-native-corpus-multidimensional-residual-comparison-v2",
         "input_kind": "synthetic_only",
         "split_fractions": fractions,
+        "byte_balance_weights": list(weights),
         "scenarios": reports,
         "adoption_status": "NOT_ADOPTED",
         "limitations": [
-            "residual-aware objective currently optimizes document counts only",
-            "byte residuals are measured but not optimized",
+            "byte sizes are synthetic estimates rather than production measurements",
+            "weighted greedy assignment is deterministic but not globally optimal",
+            "normalized objective weights do not guarantee acceptable worst-partition bounds",
             "synthetic distributions do not establish real-corpus performance",
-            "greedy assignment is deterministic but not globally optimal",
         ],
     }
 
@@ -108,7 +114,7 @@ def main(argv=None):
     report = run_comparison()
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
