@@ -60,12 +60,17 @@ def _evaluate(model, shard, codec, *, max_length, batch_size, shuffle_buffer, se
 def _resolve_shard_dir(shard_dir):
     root = Path(shard_dir)
     pointer = root / "CURRENT"
+    if pointer.is_symlink():
+        raise ValueError("corpus CURRENT pointer must not be a symbolic link")
     if not pointer.is_file():
         return root
+    generations = root / "generations"
+    if generations.is_symlink() or not generations.is_dir():
+        raise ValueError("corpus generations directory is missing or unsafe")
     generation_id = pointer.read_text(encoding="utf-8").strip()
     if not generation_id or Path(generation_id).name != generation_id or not generation_id.startswith("generation-"):
         raise ValueError("invalid corpus CURRENT generation pointer")
-    generation = root / "generations" / generation_id
+    generation = generations / generation_id
     if generation.is_symlink() or not generation.is_dir():
         raise FileNotFoundError(f"CURRENT points to missing corpus generation or unsafe path: {generation_id}")
     return generation
