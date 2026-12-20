@@ -158,6 +158,34 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
             self.assertTrue(previous_generation.is_dir())
 
+    def test_post_replace_exception_never_deletes_current_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            rows = [{"document_id": f"after-{i}", "text": f"post replace failure text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + chr(10) for row in rows), encoding="utf-8")
+            output = root / "out"
+            real_replace = os.replace
+
+            def replace_current_then_raise(src, dst):
+                result = real_replace(src, dst)
+                if Path(dst).name == "CURRENT":
+                    raise OSError("injected failure after CURRENT replacement")
+                return result
+
+            with mock.patch(
+                "experiments.adgi_model_output.prepare_native_corpus_shards.os.replace",
+                side_effect=replace_current_then_raise,
+            ):
+                with self.assertRaisesRegex(OSError, "after CURRENT replacement"):
+                    prepare_shards(source, output)
+
+            current_id = (output / "CURRENT").read_text(encoding="utf-8").strip()
+            current_generation = output / "generations" / current_id
+            self.assertTrue(current_generation.is_dir())
+            manifest = json.loads((current_generation / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["generation_id"], current_id)
+
     def test_failed_current_pointer_replace_keeps_previous_generation_active(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
