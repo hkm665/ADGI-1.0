@@ -140,6 +140,9 @@ def migrate_dictionary_model_rows(old_embedding, old_output, new_dictionary_code
         raise ValueError("new dictionary code outside reserved dictionary range")
     if len(new_codes) != len(set(new_codes)):
         raise ValueError("new dictionary codes must be unique")
+    # Module constructors sort code IDs internally; migration indices must use
+    # that exact canonical order or weights can be silently attached to wrong IDs.
+    new_codes.sort()
     if old_embedding.dictionary_codes.numel() != old_output.dictionary_codes.numel():
         raise ValueError("old embedding and output codebooks disagree")
     old_codes = old_embedding.dictionary_codes.detach().cpu().tolist()
