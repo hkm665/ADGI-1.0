@@ -160,10 +160,14 @@ def _validate_best_checkpoint_file(best_path, model, codec, config, history, bes
         raise ValueError("best checkpoint schema/model configuration mismatch")
     if best["codebook_metadata"] != codec.to_metadata() or best["codebook_sha256"] != codec.codebook_sha256:
         raise ValueError("best checkpoint codebook mismatch")
-    if best["best_epoch"] != expected_epoch:
+    saved_epoch = best["best_epoch"]
+    if isinstance(saved_epoch, bool) or not isinstance(saved_epoch, int) or saved_epoch <= 0 or saved_epoch != expected_epoch:
         raise ValueError("best checkpoint epoch does not match training history")
     saved_validation = best["best_validation"]
-    if not isinstance(saved_validation, Mapping) or not math.isclose(float(saved_validation.get("nll_per_code", float("nan"))), float(best_validation), rel_tol=1e-7, abs_tol=1e-9):
+    saved_best_nll = saved_validation.get("nll_per_code") if isinstance(saved_validation, Mapping) else None
+    if isinstance(saved_best_nll, bool) or not isinstance(saved_best_nll, (int, float)) or not math.isfinite(saved_best_nll):
+        raise ValueError("best checkpoint validation loss must be finite")
+    if not math.isclose(float(saved_best_nll), float(best_validation), rel_tol=1e-7, abs_tol=1e-9):
         raise ValueError("best checkpoint validation loss does not match training history")
     if not isinstance(best["model_state"], Mapping):
         raise ValueError("best checkpoint model state must be a mapping")
