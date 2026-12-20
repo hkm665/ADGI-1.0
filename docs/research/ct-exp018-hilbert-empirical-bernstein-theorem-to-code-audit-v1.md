@@ -491,3 +491,12 @@ A regression test now checks the pointwise identity between the DGP's \(\tau\) a
 ### 32.3 Scope and remaining qualification
 
 The above validates the intended theorem assumptions for the synthetic simulation under its iid/independent-random-stream model. It does not validate arbitrary caller-supplied row order, dependent real-world samples, cluster sampling, temporal dependence, or conditional-on-the-realized-parent-sample inference. Such data require a theorem and sampling design that explicitly handle dependence or without-replacement conditioning. No theorem claim is made for those settings. The formal coverage study remains the separate empirical check of finite-sample behavior; engineering smoke and this assumption audit are not coverage evidence.
+
+
+## 33. Finite theorem-parameter contract and confidence-ball output invariants
+
+A final reusable-interface pass found that the Hilbert empirical-Bernstein core checked interval domains for alpha and the tuning constants, but did not explicitly require the declared feature-norm bound and RKHS smoothness multiplier to be finite. A non-finite smoothness multiplier could propagate into a non-finite radius instead of failing at the parameter boundary. The core now converts the five scalar theorem parameters (alpha, bound, smoothness, c1, c2) to numeric scalars and rejects non-finite values before any recurrence. Positivity/range restrictions remain unchanged.
+
+After the recurrence, the implementation now also fails closed unless the confidence radius and all weighted coefficients are finite, coefficients are nonnegative, and their sum is one within numerical tolerance. This is a structural invariant of the weighted RKHS mean, not a new statistical assumption. Added tests reject NaN and both infinities for bound, smoothness, c1 and c2, and independently assert a finite positive radius and a normalized nonnegative weight vector on a valid RBF Gram matrix.
+
+No theorem constants, lambda recurrence, residual definition, kernel, sampling order, alpha budget, or coverage protocol were changed. These checks protect the implementation's numeric domain; they do not prove finite-sample coverage, nor do they turn the marginal iid interpretation into a conditional-on-parent-sample guarantee.
