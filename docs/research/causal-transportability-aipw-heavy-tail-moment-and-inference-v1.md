@@ -323,3 +323,99 @@ These must remain separate typed evidence fields. An empirical ESS or a small ob
 - For fixed \(\Omega\), verify exact target-mass interval coverage; for data-selected \(\Omega\), verify discovery/evaluation separation or simultaneous correction.
 - Propagate uncertainty in \(p\), \(\psi_\Omega\), L/U and \(\delta_c\) into the original-target partial-identification interval; test worst-case endpoint combinations and preserve unbounded endpoints.
 - Ensure finite-sample ESS, max observed weight, fitted ratio calibration, L1 ratio-error certificate and population q-moment claims remain distinct outputs.
+
+
+## 16. Conditional L1 density-ratio certificate from bounded logistic risk
+
+The L1 certificate required in Section 14 cannot be obtained distribution-free for arbitrary \((P_S,P_T)\). A useful **conditional** certificate is available under an explicit bounded-ratio and model-approximation contract.
+
+Assume mutually absolutely continuous distributions and known constants
+
+\[
+0<m\le w(x)=dP_T/dP_S(x)\le M<\infty
+\]
+
+on the declared evaluation domain. Form a balanced domain-classification problem with label D=0 for source and D=1 for target. Its Bayes posterior is
+
+\[
+\eta(x)=P(D=1\mid X=x)=\frac{w(x)}{1+w(x)}.
+\]
+
+Let \(a=m/(1+m)\), \(b=M/(1+M)\). Restrict every candidate classifier \(f\) to \([a,b]\), and use logistic log-loss. Define the balanced population risk
+
+\[
+R(f)=\tfrac12 E_S[-\log(1-f(X))]
++\tfrac12 E_T[-\log f(X)].
+\]
+
+Let \(\mathcal F\) be a finite, prespecified class of K candidate functions and let \(\widehat f\) be its empirical risk minimizer on independent source and target training samples of sizes \(n_S,n_T\). Define its approximation error
+
+\[
+\varepsilon_{app}=\inf_{f\in\mathcal F}R(f)-R(\eta).
+\]
+
+Each loss is bounded by
+
+\[
+B=\max\{-\log a,-\log(1-b)\}.
+\]
+
+By Hoeffding and a union bound, with probability at least \(1-\alpha\),
+
+\[
+R(\widehat f)-R(\eta)
+\le \varepsilon_{app}
++B\left[
+\sqrt{\frac{\log(4K/\alpha)}{2n_S}}+
+\sqrt{\frac{\log(4K/\alpha)}{2n_T}}
+\right]
+=:\mathcal E_\alpha.
+\]
+
+The conditional logistic risk is Bernoulli KL divergence and is 4-strongly convex in its probability argument. Thus
+
+\[
+E_{P}[(\widehat f-\eta)^2]
+\le \tfrac12\{R(\widehat f)-R(\eta)\},
+\quad P=\tfrac12(P_S+P_T).
+\]
+
+Map the fitted posterior to a density ratio \(\widehat w=\widehat f/(1-\widehat f)\). Since the derivative of this map is at most \((1+M)^2\) on [a,b], and \(E_S[g]\le2E_P[g]\) for nonnegative g,
+
+\[
+E_S[|\widehat w-w|]
+\le 2(1+M)^2\sqrt{\mathcal E_\alpha/2}
+\]
+
+with probability at least \(1-\alpha\). This supplies the \(\varepsilon_w\) term in Section 14 **only if** the stated ratio bounds and approximation-error bound are themselves justified.
+
+### 16.1 Critical limitations
+
+- The ratio envelope \([m,M]\) must be justified on the exact declared domain; observed min/max weights do not prove it.
+- \(\varepsilon_{app}\) is not measured by training loss. It needs a valid structural assumption, an external approximation certificate, or a separately justified function-class approximation bound. Otherwise this result is conditional and cannot be advertised as a fully data-certified L1 bound.
+- A finite prespecified class is used here for a transparent bound. Infinite classes require a valid complexity control (e.g. VC-subgraph/pseudodimension or another uniform-convergence result) with the same bounded-loss and approximation caveats.
+- Severe Gaussian EXP-009 has an unbounded density ratio, so no finite global M exists. This certificate cannot be applied globally to that scenario. On a prespecified compact region, a local envelope may hold, but it certifies only that region; excluded target mass and its causal contribution remain separate.
+- A lower envelope m>0 is also required for the displayed bounded log-loss argument. If only an upper envelope is known, a different one-sided or tail-sensitive proof is required.
+- The certificate concerns the density ratio in L1 under source measure. It does not establish causal identification, outcome-model validity, tail moments beyond the stated domain, or confidence-interval coverage.
+
+## 17. Impossibility boundary and compiler statuses
+
+Without restrictions on the distribution pair or density-ratio function class, finite samples cannot provide a nontrivial distribution-free upper confidence bound for \(E_S|\widehat w-w|\): two distributions can agree arbitrarily closely on observed samples while differing in a low-probability region with large likelihood ratio. The missing tail mass can dominate the L1 error while remaining unseen. Therefore no empirical calibration plot, finite maximum observed weight, ESS, or held-out log-loss alone proves global L1 accuracy.
+
+The compiler must distinguish:
+- `L1_RATIO_BOUND_CERTIFIED_CONDITIONAL`: envelope and approximation assumptions are explicit, versioned and accepted; the finite-sample bound is computed.
+- `L1_RATIO_BOUND_LOCAL_ONLY`: certificate applies only to a declared region; residual domain is not certified.
+- `L1_RATIO_BOUND_MODEL_DEPENDENT`: empirical/model diagnostics exist but no accepted approximation certificate.
+- `L1_RATIO_BOUND_UNAVAILABLE`: no defensible envelope or function-class guarantee.
+- `L1_RATIO_BOUND_INVALIDATED`: data, domain, model class, fitting procedure or assumptions changed.
+
+Only the first status can be inserted as a certified \(\varepsilon_w\) into Section 14, and only over its exact domain and snapshot. Local-only certification must retain an explicit residual-mass component. None of these statuses alone establishes transportability or licenses a causal decision.
+
+## 18. Additional acceptance tests
+
+- On bounded-ratio synthetic distributions with known m/M and a correctly specified finite class, verify empirical coverage of the stated L1 upper bound.
+- Inject known nonzero approximation error; verify that omitting \(\varepsilon_{app}\) causes a test failure and including it restores the declared bound.
+- Verify that empirical extrema, ESS, held-out calibration and log-loss cannot set the envelope or approximation certificate automatically.
+- On severe Gaussian EXP-009, verify global bounded-ratio certification is rejected; on a fixed compact Omega, permit only a domain-scoped certificate and preserve residual target mass.
+- Change the ratio domain, snapshot, classifier class, fitting split, or envelope version and verify the old certificate is invalidated.
+- Verify that local L1 certification cannot be silently promoted to global \(\delta_c\) certification or global causal transportability.
