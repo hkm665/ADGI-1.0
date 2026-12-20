@@ -10,6 +10,8 @@ on:
       - "adgi/streaming_normalization.py"
       - "adgi/disk_backed_identity.py"
       - "adgi/generation_lifecycle.py"
+      - "adgi/codebook_registry.py"
+      - "tests/test_adgi_codebook_registry.py"
       - "adgi/natural_language_model_interface.py"
       - "adgi/induced_language_grounding.py"
       - "experiments/adgi_model_output/**"
