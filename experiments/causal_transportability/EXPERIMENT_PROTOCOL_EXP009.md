@@ -130,3 +130,7 @@ Every outer replicate remains in the coverage denominator. If fewer than the pre
 ## Point-estimator failure accounting
 
 A point-estimator failure (linear algebra failure, raw density-ratio overflow, non-finite/non-positive weight, or invalid fit) must not abort the whole experiment or delete the outer replicate. The raw row records `point_estimator_success=false`, null estimate/bias/ESS/max-weight/CI, and all bootstrap refits unavailable for that row. Summaries report point-estimator success rate; bias and RMSE are explicitly conditional on point-estimator success; ESS and max-weight summaries state their valid-only denominator. Unconditional coverage counts any point-estimator or interval unavailability as noncoverage. The raw rows preserve every planned outer replicate, including failures.
+
+## Cross-fitted domain-classifier prior correction
+
+The domain classifier is trained on the source/target observations remaining after each held-out fold is removed. Its fitted posterior odds therefore encode that training subset's empirical class prior. For held-out source observations in fold k, convert odds to the source-to-target density ratio using the fold-specific multiplier \(n_{S,-k}/n_{T,-k}\), not the full-sample \(n_S/n_T\). In-sample fitting uses \(n_S/n_T\). This distinction matters when source and target sample sizes differ and fold allocations fluctuate. The runner records raw weights without clipping; non-finite results remain explicit estimator failures.
