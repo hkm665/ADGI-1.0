@@ -114,9 +114,33 @@ if torch is not None:
             self.kind_head = nn.Linear(d_model, 3)
             self.special_head = nn.Linear(d_model, 3)
             self.dictionary_head = nn.Linear(d_model, max(1, self.dictionary_size))
+            # Active rows define the conditional dictionary support. Inactive
+            # newly registered codes receive exactly zero probability until
+            # an explicit activation step.
+            self.register_buffer(
+                "active_dictionary_mask",
+                torch.ones(self.dictionary_size, dtype=torch.bool),
+                persistent=True,
+            )
             self.unicode_high_head = nn.Linear(d_model, UNICODE_HIGH_SIZE)
             self.unicode_mid_head = nn.Linear(d_model, UNICODE_MID_SIZE)
             self.unicode_low_head = nn.Linear(d_model, UNICODE_LOW_SIZE)
+
+        def set_active_dictionary_codes(self, active_codes):
+            """Set the exact active dictionary support by stable code identity."""
+            values = list(active_codes)
+            if any(isinstance(code, bool) or not isinstance(code, int) for code in values):
+                raise TypeError("active dictionary codes must be integers")
+            if len(values) != len(set(values)):
+                raise ValueError("active dictionary codes must be unique")
+            positions = {code: index for index, code in enumerate(self.dictionary_codes.tolist())}
+            unknown = [code for code in values if code not in positions]
+            if unknown:
+                raise ValueError(f"active code is not in this codebook: {unknown[0]}")
+            mask = torch.zeros_like(self.active_dictionary_mask)
+            for code in values:
+                mask[positions[code]] = True
+            self.active_dictionary_mask.copy_(mask)
 
         def forward(self, hidden_states):
             if hidden_states.shape[-1] != self.kind_head.in_features:
@@ -127,10 +151,15 @@ if torch is not None:
                 kind_logits[..., self.KIND_DICTIONARY] = float("-inf")
             special_logits = self.special_head(hidden_states).clone()
             special_logits[..., PAD_CODE] = float("-inf")
+            dictionary_logits = self.dictionary_head(hidden_states)
+            if self.dictionary_size:
+                dictionary_logits = dictionary_logits.masked_fill(
+                    ~self.active_dictionary_mask, float("-inf")
+                )
             return {
                 "kind_logits": kind_logits,
                 "special_logits": special_logits,
-                "dictionary_logits": self.dictionary_head(hidden_states),
+                "dictionary_logits": dictionary_logits,
                 "unicode_high_logits": self.unicode_high_head(hidden_states),
                 "unicode_mid_logits": self.unicode_mid_head(hidden_states),
                 "unicode_low_logits": self.unicode_low_head(hidden_states),
@@ -161,6 +190,8 @@ if torch is not None:
             recognized = special | raw | dictionary | (~valid)
             if not bool(recognized.all().item()):
                 raise ValueError(f"target contains unknown fixed-width ADGI code: {int(flat[~recognized][0].item())}")
+            if dictionary.any() and not bool(self.active_dictionary_mask[dictionary_indices[dictionary]].all().item()):
+                raise ValueError("target dictionary code is registered but not yet active")
 
             kind_target = torch.full_like(flat, self.KIND_SPECIAL)
             kind_target[dictionary] = self.KIND_DICTIONARY
