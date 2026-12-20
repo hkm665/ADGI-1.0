@@ -1,4 +1,4 @@
-import hashlib, json, tempfile, unittest
+import hashlib, json, shutil, tempfile, unittest
 import torch
 from unittest.mock import patch
 import experiments.adgi_model_output.train_native_code_lm_streaming as streaming_module
@@ -29,6 +29,14 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             with patch.object(streaming_module,"_atomic_save",side_effect=save_then_interrupt):
                 with self.assertRaisesRegex(RuntimeError,"simulated streaming interruption"):
                     train_streaming(shard_dir,codec,resumed_dir,**common)
+            early_stop_dir=root/"early_stop"; early_stop_dir.mkdir()
+            shutil.copy2(resumed_dir/"best.pt",early_stop_dir/"best.pt")
+            early_stop_checkpoint=torch.load(resumed_dir/"last_stream.pt",map_location="cpu",weights_only=False)
+            early_stop_checkpoint["stale_epochs"]=common["patience"]
+            torch.save(early_stop_checkpoint,early_stop_dir/"early_stop.pt")
+            early_stop_report=train_streaming(shard_dir,codec,early_stop_dir,resume_from=early_stop_dir/"early_stop.pt",**common)
+            self.assertEqual(len(early_stop_report["history"]),1)
+            self.assertFalse((early_stop_dir/"last_stream.pt").exists())
             resumed_report=train_streaming(shard_dir,codec,resumed_dir,resume_from=resumed_dir/"last_stream.pt",**common)
             self.assertFalse(continuous_report["memory_contract"]["corpus_materialized"])
             self.assertEqual(continuous_report["history"],resumed_report["history"])
