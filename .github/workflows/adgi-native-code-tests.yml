@@ -33,6 +33,7 @@ on:
       - "tests/test_native_shard_iterator.py"
       - "tests/test_native_streaming_training.py"
       - "tests/test_native_code_checkpoint.py"
+      - "tests/test_native_training_report_verifier.py"
       - "tests/test_compact_symbol_codec.py"
       - ".github/workflows/adgi-native-code-tests.yml"
   workflow_dispatch:
@@ -138,6 +139,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_native_streaming_training.py" -v
       - name: Run strict native checkpoint loading tests
         run: python -m unittest discover -s tests -p "test_native_code_checkpoint.py" -v
+      - name: Run independent native training report verification tests
+        run: python -m unittest discover -s tests -p "test_native_training_report_verifier.py" -v
       - name: Run compact one-/two-character symbol codec tests
         run: python -m unittest discover -s tests -p "test_compact_symbol_codec.py" -v
       - name: Run compact symbol corpus benchmark tests
