@@ -92,6 +92,10 @@ class CompactSymbolCodecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             ADGICompactSymbolCodec.from_metadata(self.codec, altered)
 
+    def test_rejects_sequence_control_symbols(self):
+        with self.assertRaisesRegex(ValueError, "sequence-control"):
+            ADGICompactSymbolCodec(self.codec, {1: "A"})
+
     def test_rejects_symbol_table_bound_to_another_codec(self):
         other = FixedWidthNaturalLanguageCodec([
             InformationUnit("different", DICTIONARY_CODE_BASE + 900, language="en")
