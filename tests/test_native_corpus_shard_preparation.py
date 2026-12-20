@@ -120,7 +120,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "corpus.jsonl"
-            source_bytes = "".join(json.dumps(row) + "\\n" for row in rows).encode("utf-8")
+            source_bytes = "".join(json.dumps(row) + "\n" for row in rows).encode("utf-8")
             source.write_bytes(source_bytes)
             manifest = prepare_shards(source, root / "out")
             self.assertEqual(manifest["source_corpus_sha256"], __import__("hashlib").sha256(source_bytes).hexdigest())
@@ -135,7 +135,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "corpus.jsonl"
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             import experiments.adgi_model_output.prepare_native_corpus_shards as shard_module
             original_iter = shard_module._iter_records
             calls = {"count": 0}
@@ -144,7 +144,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                 calls["count"] += 1
                 yield from original_iter(path, chunk_size=chunk_size)
                 if calls["count"] == 2:
-                    source.write_text("source changed after shard emission\\n", encoding="utf-8")
+                    source.write_text("source changed after shard emission\n", encoding="utf-8")
 
             with mock.patch.object(shard_module, "_iter_records", side_effect=mutate_after_second_pass):
                 with self.assertRaisesRegex(RuntimeError, "source corpus changed during shard preparation"):
