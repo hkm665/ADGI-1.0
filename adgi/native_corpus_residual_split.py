@@ -61,7 +61,6 @@ def assign_components_residual_aware(
     actual = {name: 0 for name in SPLITS}
     assignments = {}
     ordered = sorted(normalized, key=lambda row: (-row[1], row[0].encode("utf-8")))
-    seed_order = sorted(SPLITS, key=lambda name: (-fractions[name], name))
     seed_components = sorted(normalized, key=lambda row: (row[1], row[0].encode("utf-8")))[:3]
 
     def seed_loss(split_order: tuple[str, ...]) -> tuple[float, tuple[str, ...]]:
