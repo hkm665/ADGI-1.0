@@ -10,7 +10,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
     def test_atomic_byte_write_preserves_exact_source_bytes(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "test_evidence.jsonl"
-            payload = b'{"document_id":"one","text":"alpha"}\\r\\n{"document_id":"two","text":"beta"}\\n'
+            payload = b'{"document_id":"one","text":"alpha"}\r\n{"document_id":"two","text":"beta"}\n'
             streaming_module._atomic_write_bytes(payload, path)
             self.assertEqual(path.read_bytes(), payload)
             self.assertEqual(list(Path(temp).glob("test_evidence.jsonl.*.tmp")), [])
