@@ -283,7 +283,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                     "sha256": hashlib.sha256(checkpoint_bytes).hexdigest(),
                     "size_bytes": len(checkpoint_bytes),
                 }
-                bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\\n")
+                bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\n")
                 with self.assertRaisesRegex(ValueError, message):
                     verify_checkpoint_bundle(tampered_root)
 
