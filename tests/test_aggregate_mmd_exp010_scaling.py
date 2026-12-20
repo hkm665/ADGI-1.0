@@ -28,7 +28,7 @@ def fixture_source_stats(scenario: str, ell: float, replicate: int):
 
 def make_fixture(root: Path):
     for batch in range(10):
-        folder = root / f"batch-{batch}"
+        folder = root / f"ct-exp017-scaling-batch-{batch}"
         folder.mkdir(parents=True)
         start, stop = batch * 100, (batch + 1) * 100
         rows = []
@@ -323,6 +323,14 @@ class TestScalingAggregator(unittest.TestCase):
             stray.parent.mkdir()
             stray.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unexpected batch artifact directory contents"):
+                aggregate(root)
+
+    def test_artifact_directory_name_must_match_declared_batch_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            (root / "ct-exp017-scaling-batch-3").rename(root / "ct-exp017-scaling-batch-8-renamed")
+            with self.assertRaisesRegex(ValueError, "artifact directory name does not match batch"):
                 aggregate(root)
 
     def test_extra_orphan_summary_artifact_is_rejected(self):
