@@ -593,3 +593,6 @@ The scaling extension now has an isolated utility module `experiments/causal_tra
 
 
 CT-EXP-017 focused cloud validation completed: GitHub Actions run 50587260990 SUCCESS; Python 3.12.16 compilation passed and all five deterministic scaling tests passed. This is limited to utility correctness (nested deterministic sample prefixes, unequal-n correction, monotonic width/work behavior, reference constants and input validation). It is not a formal coverage experiment and does not change the EXP-010 primary artifact.
+
+
+CT-EXP-017 implementation has advanced beyond formula-only scaling: the 7-test focused suite passed in Actions run 50587388827, including blockwise-versus-naive MMD equivalence and unequal sample availability. A separate benchmark runner measures 3 repeated timings at each nested cap through full available sample counts for equal 2400/2400 and severe-small 700/2400 designs, and emits timing/metric JSON as an artifact. Its Actions run 50587505198 is queued; no runtime numbers are yet validated. This is not a formal coverage experiment and does not alter EXP-010 primary data.
