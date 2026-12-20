@@ -80,3 +80,11 @@ digest is included in each stream header.
 This prototype does not replace internal integer identities consumed by the
 Transformer. Use `measure(text)` to include stream and block framing overhead;
 do not infer compression from symbol length alone.
+
+
+A corpus-frequency mapping can be created with
+`build_frequency_symbol_mapping(codec, code_frequencies)`. The helper assigns
+one-character strings to the most frequent entries, then two-character
+strings; pass `existing_mapping` to extend without changing earlier
+assignments. The remaining entries use UTF-8 fallback. This assignment helper
+does not change the native Transformer's internal integer code identities.
