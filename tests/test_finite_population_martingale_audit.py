@@ -5,6 +5,7 @@ import numpy as np
 
 from experiments.causal_transportability.finite_population_martingale_audit import (
     finite_population_martingale_confidence_ball,
+    finite_population_martingale_mmd,
 )
 
 
@@ -68,6 +69,59 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             finite_population_martingale_confidence_ball(
                 self.gram, np.asarray([0, 1]), 0.05, bound=0.5
+            )
+
+
+    def test_negative_parent_gram_diagonal_is_rejected(self):
+        invalid = self.gram.copy()
+        invalid[0, 0] = -0.1
+        with self.assertRaisesRegex(ValueError, "diagonal must be nonnegative"):
+            finite_population_martingale_confidence_ball(
+                invalid, np.asarray([0, 1]), 0.05, bound=1.0
+            )
+
+    def test_two_domain_bound_covers_exact_finite_parent_mmd_for_all_orders(self):
+        source = self.population.copy()
+        target = np.asarray(
+            [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
+        )
+        source_gram = source @ source.T
+        target_gram = target @ target.T
+        cross_gram = source @ target.T
+        exact_parent_mmd = np.linalg.norm(source.mean(axis=0) - target.mean(axis=0))
+
+        for source_order in itertools.permutations(range(len(source))):
+            for target_order in itertools.permutations(range(len(target))):
+                result = finite_population_martingale_mmd(
+                    source_gram,
+                    target_gram,
+                    cross_gram,
+                    np.asarray(source_order),
+                    np.asarray(target_order),
+                    0.05,
+                    bound=1.0,
+                )
+                self.assertGreaterEqual(
+                    result["mmd_upper_to_finite_parent_means"],
+                    exact_parent_mmd - 1e-10,
+                )
+                self.assertAlmostEqual(result["alpha_source"], 0.025)
+                self.assertAlmostEqual(result["alpha_target"], 0.025)
+                self.assertFalse(result["outer_parent_sampling_uncertainty_included"])
+                self.assertEqual(
+                    result["conditional_scope"], "FIXED_FINITE_PARENT_POPULATIONS"
+                )
+
+    def test_two_domain_bound_rejects_bad_cross_gram_shape_and_alpha(self):
+        with self.assertRaisesRegex(ValueError, "cross parent Gram dimensions"):
+            finite_population_martingale_mmd(
+                self.gram, self.gram, np.zeros((3, 4)),
+                np.asarray([0, 1]), np.asarray([0, 1]), 0.05,
+            )
+        with self.assertRaises(ValueError):
+            finite_population_martingale_mmd(
+                self.gram, self.gram, self.gram,
+                np.asarray([0, 1]), np.asarray([0, 1]), float("nan"),
             )
 
 
