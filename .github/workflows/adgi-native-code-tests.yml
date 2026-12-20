@@ -162,3 +162,4 @@ jobs:
       - name: Run joint-objective and output-head experiment checks
         working-directory: experiments/adgi_model_output
         run: python run_all.py
+# Source-provenance leakage audit is part of the native corpus quality gate.
