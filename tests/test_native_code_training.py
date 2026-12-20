@@ -16,6 +16,7 @@ from adgi.natural_language_codec import (
     InformationUnit,
 )
 import experiments.adgi_model_output.train_native_code_lm as trainer_module
+from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
 from experiments.adgi_model_output.train_native_code_lm import (
     build_examples,
     encode_document_chunks,
@@ -139,6 +140,9 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(report["codebook_sha256"], self.codec.codebook_sha256)
             self.assertEqual(report["model_config"]["d_model"], 8)
             self.assertEqual(report["training_config"]["epochs"], 2)
+            replay = replay_test_evaluation(report_path, device="cpu")
+            self.assertTrue(replay["valid"])
+            self.assertEqual(replay["mode"], "independent-test-evaluation-replay")
             split_ids = report["split_document_ids"]
             self.assertFalse(set(split_ids["train"]) & set(split_ids["validation"]))
             self.assertFalse(set(split_ids["train"]) & set(split_ids["test"]))
