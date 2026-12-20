@@ -726,3 +726,8 @@ Actions run `50596972264` completed SUCCESS: focused suite **21/21**, runtime be
 ### CI failure and artifact-layout hardening (pending validation)
 
 Runs #40 and #41 failed because the test fixture used a legacy batch summary missing batch_size, replicate bounds, total_replicates and alpha metadata. The metadata gate correctly rejected it; downstream tamper tests consequently failed before reaching their intended checks. The fixture has been brought into line with the frozen protocol. Aggregation now also rejects orphan summary files and any per-batch directory that is not exactly the flat triplet provenance.json / rows.jsonl / summary.json. Two tests cover nested stray files and orphan summaries. Commits: a92dc818, f79716c6, 65dd1376. Intermediate runs #42/#43 are not final validation of the latest test commit. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE; formal simulation remains unrun.
+
+
+### Run #44 pass; batch rerun overwrite protection (pending latest CI)
+
+Actions #44 completed SUCCESS: focused suite 25/25, runtime benchmark SUCCESS and five-replicate pilot SUCCESS; formal matrix jobs skipped on push. Batch runner now refuses to overwrite an existing artifact triplet unless overwrite=True is explicit; it also refuses untracked output-directory entries. Tests cover no-opt-in refusal, explicit replacement and stray-file rejection. Runner commit b31281cf and test commit 2aa4fbe2; Actions #45/#46 pending, #46 includes latest tests. Formal 1,000-replicate simulation remains unrun; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
