@@ -520,3 +520,17 @@ Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This branch-scoped ex
 ### Post-run implementation audit clarification
 
 The runner's `crossfit` flag is passed to `_weights()` only. The outcome regressions in `_outcomes()` are fitted once on the full source sample in every variant; they are not cross-fitted and their residuals are not out-of-fold. Therefore labels such as `linear_crossfit` and `quadratic_crossfit` mean **domain-classifier cross-fitting only**, not a fully cross-fitted augmented estimator. This does not invalidate the recorded execution or its descriptive metrics, but it narrows their interpretation further. The experiment provides no evidence about full nuisance cross-fitting or its orthogonality/inference benefits. Future protocols and result tables must name this factor explicitly and independently vary ratio-model fitting and outcome-model fitting. The report's primary results should be read with this clarification.
+
+
+## CT-EXP-009 final cloud run and artifact audit
+
+- Branch: `chatgpt/causal-transportability-exp009-20261220`; executed commit `77075078ebd89ab2ddb8b0b0c25473961fb5b6d0`.
+- GitHub Actions run [50583896339](https://github.com/hkm665/ADGI-1.0/actions/runs/50583896339): SUCCESS. Exact runner blob verification, compile, focused tests, factorial simulation and artifact upload all completed successfully.
+- Runner blob `afaa94ecac43b84769d383b504f9276c212ebfba`; artifact 17348649352; SHA-256 `ad95f71961530a8fd9eacb44934d0910bd697c05ac40125cbb249bd1e6f1941f`.
+- Artifact includes 1,800 raw rows (3 scenarios × 20 cells × 30 outer replicates), summary and cloud provenance. ZIP digest independently recomputed; commit/blob binding matches; all rows and cells present; 1,800 point estimates and intervals valid; all bootstrap refits succeeded.
+- Post-run analytic re-scoring uses exact target ATE 0.477 moderate and 0.503 severe. The both-wrong AIPW cell has bias about -0.032/-0.047/-0.048 across moderate/severe/severe-small-source; correcting either nuisance substantially reduces bias.
+- Correct quadratic ratio fitting is not automatically more efficient: in severe-small-source it reduces median ESS to about 340 (versus 696 for linear ratio) and raises IPW RMSE to about 0.152 (versus 0.087). Severe population E_S[w²] is infinite; finite-sample ESS and 30×30 bootstrap coverage do not establish finite-variance inference.
+- Cross-fitting effects are mixed. Coverage has only 30 outer replicates (3.33-point resolution) and 30 bootstrap refits; descriptive only.
+- Target covariance wording erratum: target matrices have constant off-diagonal covariance, not equicorrelation. The run's actual matrices and outputs are unchanged.
+
+The artifact and report improve reproducibility, but they do not close production readiness. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This branch-scoped synthetic experiment is not full-repository CI, real-world validation or production certification.
