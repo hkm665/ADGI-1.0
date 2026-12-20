@@ -459,6 +459,7 @@ def train(
                 codec=codec,
                 history=history,
                 corpus_digest=corpus_digest,
+                device=device,
             ),
             output / "last.pt",
         )
