@@ -1,0 +1,174 @@
+# CT-EXP-010 Methodological Note — Estimator-Specific Moments, AIPW Residual Tails and Heavy-Tail Inference
+
+## Status
+
+This is a theory and protocol-design note derived from the exact CT-EXP-009 source/target Gaussian covariance matrices and its randomized-treatment outcome DGP. It does not modify EXP-009's frozen runner, estimator, artifact or results. Numerical moment boundaries below are deterministic matrix calculations, not Monte Carlo estimates.
+
+## 1. Do not assign the true density-ratio moment condition to every doubly robust estimator
+
+Let (w^*(x)=dP_T(x)/dP_S(x)), let (w_0(x)) be the probability limit of the fitted ratio nuisance, and let (m_a(x)) be the probability limit of the outcome nuisance. For the source randomized treatment (e(x)=1/2), the AIPW estimating contribution can be written
+
+[
+phi_{S,0}=w_0(X)left{rac{A}{e(X)}[Y-m_1(X)]-rac{1-A}{1-e(X)}[Y-m_0(X)]ight}.
+]
+
+The target empirical plug-in contribution is based on (m_1(X)-m_0(X)) for target observations.
+
+Conditionally on (X=x), define residual means (r_a(x)=mu_a(x)-m_a(x)) and residual variances (sigma_a^2(x)=operatorname{Var}(Ymid A=a,X=x,S)). Under randomized treatment,
+
+[
+E[phi_{S,0}^2mid X=x]
+=w_0(x)^2left{
+rac{sigma_1^2(x)+r_1(x)^2}{e(x)}
++rac{sigma_0^2(x)+r_0(x)^2}{1-e(x)}
+ight}.
+]
+
+The conditional mean is (w_0(x)[r_1(x)-r_0(x)]); subtracting its squared value gives the conditional variance. Therefore a sufficient and, when the conditional variance is bounded away from zero in the tail, necessary source-side finite-variance condition is
+
+[
+E_Sleft[w_0(X)^2left{
+rac{sigma_1^2(X)}{e(X)}
++rac{sigma_0^2(X)}{1-e(X)}
+ight}ight]<infty,
+]
+
+together with integrability of the residual-mean component and finite variance of the target plug-in (m_1(X)-m_0(X)) under (P_T).
+
+**Important estimator-specific distinction:**
+- If the ratio nuisance is consistently estimated, (w_0=w^*), the true density-ratio second moment enters the source residual variance.
+- If the outcome contrast is correct but the ratio nuisance converges to a deliberately misspecified (w_0), the AIPW population bias can still be zero, and the residual variance depends on (w_0^2), not automatically on ((w^*)^2). A lighter-tailed misspecified ratio can yield finite variance, but this does not make it a correct density ratio or establish robustness to outcome-model error.
+- If the outcome model is correct and one uses a pure g-computation estimator (mathbb P_T[m_1-m_0]), the weighted residual correction can be omitted. This may avoid the heavy ratio tail, but sacrifices double robustness and makes inference depend directly on outcome-model correctness.
+- A finite variance for one fitted estimator does not establish a finite semiparametric efficiency bound for the unrestricted transport problem.
+
+For EXP-009, the outcome noise is independent Gaussian with variance one in both arms and (e=1/2). When (m_a=mu_a), the conditional variance of the source residual correction is exactly (4w_0(X)^2). Hence if the ratio nuisance is correctly specified, finite source-side variance requires (E_S[(w^*)^2]<infty), which fails in the severe scenario. This conclusion is specific to the non-degenerate homoskedastic noise and the correctly learned ratio path; it must not be generalized to every DR implementation regardless of its nuisance limits.
+
+## 2. General Gaussian q-th moment boundary
+
+For nonsingular zero-mean Gaussian source and target distributions,
+
+[
+P_S=N(0,Sigma_S),qquad P_T=N(0,Sigma_T),qquad w=f_T/f_S,
+]
+
+the q-th ratio moment for (q>1) is
+
+[
+E_S[w^q]=int f_T(x)^q f_S(x)^{1-q},dx.
+]
+
+Combining Gaussian exponents shows that this integral is finite if and only if
+
+[
+M_q=qSigma_T^{-1}-(q-1)Sigma_S^{-1}succ0.
+]
+
+At a singular boundary it diverges; positive definiteness is strict. The familiar second-moment test is the special case (q=2). Since (M_1=Sigma_T^{-1}succ0), some moment above one always exists for these nonsingular Gaussian pairs, even when the second moment is infinite.
+
+For the exact CT-EXP-009 covariance matrices, numerical eigenvalue root-finding gives the upper q-moment boundaries:
+
+| Scenario | Largest q boundary | Consequence |
+|---|---:|---|
+| Moderate | approximately 5.71271 | (E_S[w^q]) finite for (1<q<5.71271); diverges at/above boundary |
+| Severe | approximately 1.87460 | (E_S[w^q]) finite for (1<q<1.87460); second moment already infinite |
+
+The severe and severe-small-source scenarios share the same covariance pair, so they share the same population moment boundary. Reducing sample size changes finite-sample behavior, not this population threshold.
+
+For EXP-009's independent Gaussian outcome noise, (E_S[|wepsilon|^q]=E_S[w^q]E[|epsilon|^q]). Thus the correctly ratio-weighted residual contribution has finite q-th absolute moment only below the same q boundary. This gives a sharper diagnostic than a binary “ESS passes/fails”: the severe design has a nontrivial interval of moments above one but below two. It is compatible with a finite mean and infinite variance; it does not by itself prove a particular stable-law limit or tail-index estimate for the fitted estimator.
+
+## 3. What the moment boundary does and does not imply
+
+- (E_S[w]=1) by the density-ratio identity; the population target mean can remain well-defined while (E_S[w^2]=infty).
+- A finite first absolute moment supports a law-of-large-numbers route under suitable iid/integrability conditions; it does not give a (sqrt n) Gaussian central limit theorem.
+- Infinite second moment invalidates the ordinary finite-variance CLT argument for the correctly weighted residual component. The actual estimator limit may depend on tail regular variation, nuisance estimation, dependence and target-sample contributions; do not infer a stable law from the q-boundary alone.
+- Cross-fitting separates nuisance fitting from evaluation and can control overfitting/remainder terms. It cannot change (M_q), make a population moment finite, or by itself restore root-n normality.
+- Ordinary n-out-of-n percentile bootstrap is not automatically valid for infinite-variance means or heavy-tailed asymptotically linear statistics. Under specific regular-variation and domain-of-attraction conditions it may be inconsistent; m-out-of-n bootstrap or subsampling can sometimes work with justified tuning and rate normalization. Neither is a universal drop-in fix, and tail-index estimation adds uncertainty.
+- The 30×30 EXP-009 bootstrap is descriptive finite-sample evidence only. Successful bootstrap refits are not a proof of bootstrap consistency.
+
+## 4. Inference paths and their trade-offs
+
+| Path | What it can provide | What it gives up / must prove |
+|---|---|---|
+| Correct outcome g-computation | Avoids the explicit density-ratio residual term; may have ordinary variance if target prediction has finite variance | No protection against outcome-model misspecification; model extrapolation/transport invariance must be justified |
+| AIPW with a bounded or lighter-tailed misspecified (w_0) | Can retain zero population bias when outcome contrast is correct; may have finite estimator variance | Not robust to outcome misspecification unless ratio is also correct; nuisance-limit and remainder conditions must be explicit |
+| Correct-ratio AIPW | Preserves the canonical transport correction and double robustness | Severe design has infinite ratio second moment with non-degenerate residual noise; conventional root-n inference is not justified by standard finite-variance theory |
+| Robust tail-aware inference | May provide inference under a specified heavy-tail domain of attraction | Requires explicit tail model, rate, tuning, diagnostics and coverage validation; cannot be asserted from ESS alone |
+| Trimming / clipping / winsorization | Can control empirical extremes and create finite-variance procedures | Changes estimator and generally introduces bias; must define the target, truncation rule and sensitivity/bias bound |
+| Target-population restriction | Defines a population with better overlap/moments, if such a region exists | Changes estimand to a restricted target population; must report excluded target mass and selection rule |
+| Partial identification / sensitivity bounds | Can preserve uncertainty when point identification or stable estimation is not supportable | Requires explicit outcome/range/transport assumptions and reports a set, not a fabricated point estimate |
+
+## 5. Target restriction: the estimand must be explicit
+
+For a prespecified region (Omega), define target retained mass (p_T(Omega)=P_T(XinOmega)) and restricted target distribution
+
+[
+P_T^Omega(X)=P_T(Xmid XinOmega).
+]
+
+The restricted target ATE is
+
+[
+psi_T^Omega=E_T[	au(X)mid XinOmega],
+]
+
+with density ratio
+
+[
+w_Omega(x)=rac{dP_T^Omega}{dP_S}(x)
+=rac{mathbf 1(xinOmega)w^*(x)}{p_T(Omega)}
+]
+
+when the support condition holds. This is not the original (psi_T). A compiler must bind (Omega), how it was selected, (p_T(Omega)), excluded target mass, the restricted estimand and the new ratio-moment diagnostics into a new Claim revision.
+
+A valid restriction protocol must:
+1. choose (Omega) using prespecified scientific/business criteria or an explicitly nested discovery/validation process, not optimize it against favorable outcomes;
+2. verify source support on the retained target region;
+3. calculate or bound retained target mass and uncertainty;
+4. recompute (E_S[w_Omega^q]) and the estimator-specific weighted residual moments;
+5. report both (psi_T^Omega) and the difference from the original target estimand when identifiable/bounded;
+6. abstain if retained mass is too small, region selection is unstable, or required moments remain unbounded.
+
+A restriction does not automatically solve the problem. A bounded region can improve Gaussian tail behavior, but the boundary, retained mass and resulting estimand must be disclosed.
+
+## 6. Partial identification without silently changing the population
+
+If the original target population must be retained, do not quietly trim extreme weights and continue calling the result the same ATE. Instead consider:
+- a partially identified set under explicit bounds on outcomes/effect modifiers or transport deviations;
+- sensitivity functions for effect differences between source and target;
+- a target-mass decomposition into an overlap-supported region and an unsupported/unstable remainder, with the latter bounded using defensible outcome limits;
+- data collection or a target randomized/labelled sample to identify the unresolved contribution.
+
+If (Y) or (	au(X)) has no credible finite range or other tail restrictions, a finite informative bound for the unresolved target remainder may not exist. “Partial identification” is not a license to invent a narrow interval.
+
+## 7. Required typed diagnostics for the Transportability Compiler
+
+Do not compress these into one overlap score:
+
+1. `SUPPORT_ABSOLUTE_CONTINUITY`: whether target support is dominated by source support.
+2. `RATIO_MOMENT_ORDER_Q`: q and the proof/estimate of (E_S[w^q]) finiteness.
+3. `WEIGHTED_RESIDUAL_MOMENT_Q`: q-moment of the actual estimator residual contribution using its fitted nuisance limit and conditional residual variance.
+4. `TARGET_PLUGIN_VARIANCE`: variance/integrability of (m_1-m_0) under target distribution.
+5. `NUISANCE_REMAINDER_RATE`: estimator-specific product-rate and empirical-process conditions.
+6. `TAIL_DOMAIN_EVIDENCE`: assumed/estimated tail family, uncertainty and validation scope.
+7. `INFERENCE_METHOD_VALIDITY`: theorem/assumption bundle for CLT, robust interval, subsampling or bootstrap.
+8. `RESTRICTED_ESTIMAND_BINDING`: exact region, target retained mass and new estimand if restriction is used.
+9. `PARTIAL_IDENTIFICATION_SET`: assumptions, bounds, identified set and unresolved target mass.
+10. `FINITE_SAMPLE_DIAGNOSTICS`: ESS, maximum weight, quantiles and failure rates, explicitly marked as sample diagnostics rather than population moment proofs.
+
+A positive support result cannot imply finite moments. A correct nuisance label cannot imply low variance. A finite empirical ESS cannot prove finite population moments. A valid identification result cannot imply a valid confidence interval.
+
+## 8. Proposed acceptance tests for the next experiment
+
+- For Gaussian pairs, verify analytic (M_q) positive-definiteness decisions against numerical integration/simulation at q values below and above the computed boundary.
+- Verify q=2 reduces exactly to the existing second-moment criterion.
+- Construct a correctly specified outcome model with non-degenerate noise and true ratio weights; demonstrate finite mean but infinite second moment in the severe design without claiming finite-sample simulations “prove infinity.”
+- Compare correct-ratio AIPW, outcome-only g-computation and a prespecified lighter-tailed misspecified-ratio AIPW; separately report bias, variance, target estimand and model assumptions.
+- Verify that changing (Omega) changes the estimand identity and Claim revision; no report may label (psi_T^Omega) as the unrestricted target ATE.
+- Evaluate ordinary bootstrap and at least one tail-aware alternative only under a stated tail model and predeclared tuning; report failure and coverage with adequate outer repetitions.
+- Preserve full failed-run denominators and raw replicate-level output.
+
+## 9. Conclusion
+
+Double robustness is a bias/identification property under assumptions, not a blanket finite-variance or inference guarantee. The relevant moment condition belongs to the actual weighted residual contribution of the estimator, which depends on the fitted ratio nuisance and conditional outcome residual variance. For the exact EXP-009 severe Gaussian pair, the true ratio has finite moments only up to q approximately 1.87460, while its second moment is infinite. This makes the distinction between mean existence, finite variance and inferential calibration explicit.
+
+No clipping, trimming, target restriction, alternative bootstrap, production threshold or implementation freeze is authorized by this note. Those require a separately versioned protocol and experiment.
