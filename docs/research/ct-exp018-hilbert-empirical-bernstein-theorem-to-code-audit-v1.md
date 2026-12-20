@@ -265,3 +265,34 @@ EXP-010 Run #47 (50616907286, commit 68319a5ff44f416349bd444756e64d489f204265) p
 Streaming was slightly slower at 512, approximately comparable at 1,024, and faster at 2,048 in this single run. This remains an engineering microbenchmark, not a general performance guarantee.
 
 CT-EXP-018 Run #65 (50616907296, same tested commit) passed 31 tests and the 5×6 engineering smoke; independent validator and upload succeeded, while the formal coverage job was SKIPPED. Downloaded Artifact 17362775119 has SHA-256 508515b0da86f7746fb0c41fd133cefbecd8d516028669c8bfd962fd691c59bc, matching GitHub digest. Post-download validation confirmed 30 rows, six cells, five replicates per cell, and VALIDATED_COMPLETE_AND_RECOMPUTED status. No formal coverage conclusion was generated.
+
+
+## 19. Finite coordinates near floating-point overflow
+
+The finite-input contract exposed one remaining numerical edge case: finite coordinates near \(10^{200}\) can have overflowing squared norms, and opposite-sign coordinates near \(10^{308}\) can overflow during direct subtraction. The norm-expansion path could consequently produce non-finite intermediate distances even though the RBF kernel value is well-defined.
+
+The RBF constructor now detects rows with non-finite norm-expansion intermediates as well as cancellation-suspect pairs. It recomputes only those pairs from direct coordinate differences, divides by the bandwidth before squaring, and uses a scaled Euclidean norm. If the coordinate subtraction itself overflows, it scales the operands first and subtracts in standardized coordinates. This preserves a finite standardized distance for inputs such as \(+10^{308}\) and \(-10^{308}\) with bandwidth \(10^{308}\), whose kernel similarity is exactly \(\exp(-2)\).
+
+The new regression test covers:
+- adjacent representable values around \(10^{200}\), where squared norms overflow but the standardized pairwise distance is small;
+- opposite-sign \(10^{308}\) coordinates with bandwidth \(10^{308}\), checking \(\exp(-2)\);
+- \(10^{200}\) versus zero with bandwidth \(10^{-200}\), checking safe kernel underflow to zero;
+- finite outputs and exact unit diagonal for within-domain Gram matrices.
+
+The first version of the new test had an incorrect expected value: it asserted zero for the pair \(+10^{200}\), \(-10^{200}\) at bandwidth \(10^{200}\), whereas the correct standardized distance is 2 and the kernel value is \(\exp(-2)\). EXP-010 Run #49 (50617305951) and CT-EXP-018 Run #67 (50617305894) initially exposed this test-fixture error. The expectation was corrected to the analytic value; no implementation tolerance was relaxed.
+
+After correction, EXP-010 Run #50 (50617305951, commit 6c6861537b4f0e297679811546dacef438286c99) passed all 34 focused tests, the 30-replicate-per-cell exploratory pilot, the scaling benchmark, and both Artifact uploads. The formal EXP-010 simulation was SKIPPED. Downloaded pilot Artifact 17362616996 has SHA-256 d05111178cea007ed1517a01fc0ec9afc9a5a2e82ba557c397ef360cf86ebdf0; benchmark Artifact 17362358362 has SHA-256 f688eca917232d3cd5826dc8db161176ba3773dc7fdd6656d4d40e92a409b1e2. Both match their GitHub artifact digests.
+
+The updated benchmark at dimension 8, bandwidth 1.5, and block size 128:
+
+| Per-domain cap | Full Gram bytes | Streaming estimated feature + max block bytes | Estimated memory ratio | Full-Gram seconds | Streaming seconds | Center abs difference | Upper abs difference |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 | 6 MiB | 0.5625 MiB | 9.375% | 0.096487 | 0.071673 | \(1.80\times10^{-16}\) | \(1.67\times10^{-16}\) |
+| 1,024 | 24 MiB | 1.125 MiB | 4.6875% | 0.263664 | 0.216973 | \(1.67\times10^{-16}\) | \(2.22\times10^{-16}\) |
+| 2,048 | 96 MiB | 2.25 MiB | 2.34375% | 0.923569 | 0.670474 | \(1.47\times10^{-15}\) | \(1.50\times10^{-15}\) |
+
+In this run, streaming was faster at all three caps. The memory ratio remains an explicit feature-plus-largest-block array-size estimate, not a measured peak-RSS comparison; elapsed times remain specific to this runner.
+
+CT-EXP-018 Run #68 (50617305894, same tested commit) passed compilation, all engineering smoke steps, independent validation, and Artifact upload; the formal 30,000-replicate study was SKIPPED. Downloaded Artifact 17363005280 has SHA-256 0c5453336e1565f505159479f26004967b5a287105717f04f06fd15a9cef3056, matching the GitHub digest. The archive contains 30 raw rows across six cells, five replicates per cell, with validator status VALIDATED_COMPLETE_AND_RECOMPUTED, recomputed coverage flags and seed mapping, and no coverage decision because formal=false.
+
+The robust RBF constructor remains subject to ordinary finite-precision limitations when the input coordinates themselves have already lost information before entering this function. The tests establish stable handling of the represented floating-point values; they do not recover precision absent from those values. Streaming remains a research prototype and is not connected to the frozen formal runner.
