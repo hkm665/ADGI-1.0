@@ -6,6 +6,27 @@ from pathlib import Path
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
 class NativeStreamingTrainerTests(unittest.TestCase):
+    def test_atomic_stream_checkpoint_save_preserves_previous_file_on_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "last_stream.pt"
+            original = b"previous valid streaming checkpoint"
+            path.write_bytes(original)
+            with patch.object(streaming_module.torch, "save", side_effect=OSError("simulated serialization failure")):
+                with self.assertRaisesRegex(OSError, "simulated serialization failure"):
+                    streaming_module._atomic_save({"epoch": 2}, path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("last_stream.pt.*.tmp")), [])
+
+            with patch.object(streaming_module.os, "replace", side_effect=OSError("simulated replace failure")):
+                with self.assertRaisesRegex(OSError, "simulated replace failure"):
+                    streaming_module._atomic_save({"epoch": 2}, path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("last_stream.pt.*.tmp")), [])
+
+            streaming_module._atomic_save({"epoch": 2}, path)
+            self.assertEqual(torch.load(path, map_location="cpu", weights_only=False), {"epoch": 2})
+            self.assertEqual(list(Path(temp).glob("last_stream.pt.*.tmp")), [])
+
     def test_tiny_streaming_train_and_epoch_resume(self):
         codec = FixedWidthNaturalLanguageCodec([InformationUnit("alpha", DICTIONARY_CODE_BASE + 10, language="en", kind="word"), InformationUnit("beta", DICTIONARY_CODE_BASE + 11, language="en", kind="word")])
         with tempfile.TemporaryDirectory() as temp:
