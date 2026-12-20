@@ -86,3 +86,29 @@ is a bounded smoke rather than an unrestricted memory stress test.
 
 The benchmark's CI result must be inspected before recording measured runtime
 or memory values. Until that result exists, no performance claim is made.
+
+
+### Run #22 measured engineering results
+
+GitHub Actions Run #22 (`50602871360`) completed SUCCESS. Focused source/tests,
+the existing 30-replicate paired pilot, the new larger-cap benchmark, and both
+artifact uploads all succeeded; formal-simulation was SKIPPED.
+
+The downloaded benchmark artifact (ID `17356263581`) reports:
+
+| Per-domain cap | Runtime (s) | Three Gram blocks | RSS high-water after cap (KiB) | MMD upper |
+|---:|---:|---:|---:|---:|
+| 512 | 0.043007 | 6 MiB | 52,824 | 0.414622 |
+| 1,024 | 0.189214 | 24 MiB | 94,736 | 0.309757 |
+| 2,048 | 1.059306 | 96 MiB | 225,908 | 0.209029 |
+
+All three caps returned finite bounds and normalized source/target weights.
+Runtime grew by about 4.4x from 512 to 1,024 and 5.6x from 1,024 to 2,048;
+the Gram-block storage grew quadratically as expected. RSS is a process
+high-water mark, not an isolated per-cap allocation measurement. These values
+are specific to the GitHub-hosted runner and this deterministic synthetic
+benchmark, not a general hardware performance guarantee.
+
+The decreasing MMD upper across caps is an observed outcome for this one
+synthetic sample sequence. It is not evidence of improved coverage or a
+monotonicity theorem. The candidate remains NOT ADOPTED.
