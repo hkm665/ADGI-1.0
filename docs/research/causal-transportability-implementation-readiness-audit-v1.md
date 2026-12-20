@@ -738,3 +738,10 @@ Actions #44 completed SUCCESS: focused suite 25/25, runtime benchmark SUCCESS an
 The batch runner now stages explicit replacements before swapping directories, preserving the previous successful artifact set if simulation fails. Workflow artifact names include `github.run_attempt`; download pattern is scoped to the current attempt with `merge-multiple: false`. Aggregation now enforces the exact ten batch directories, expected artifact-name-to-batch mapping, and run-attempt namespace. These controls address the immutable artifact semantics of `actions/upload-artifact@v4` and prevent cross-attempt mixing. Upstream behavior reference: https://github.com/actions/upload-artifact/blob/main/docs/MIGRATION.md.
 
 CI history: #47 passed on the atomic runner implementation; #50/#51 exposed stale fixture directory naming after enforcing artifact names; #55 exposed two remaining stale `batch-*` globs and an outdated orphan-summary assertion. Those were test-only contract mismatches, corrected in the latest test commit `c6b873d60c41c6f90c82ec95d152aea6b34cffe8`. Run #59 (head `82a0ac6449ef00d6b3118eab6e8c78711bbc03c9`) is the authoritative run for those corrections; later run #58 will not include the final glob correction. Formal 1,000-replicate simulation remains unrun. Status stays NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Raw-row reconciliation audit and latest test correction
+
+Source review confirms batch summaries are independently recalculated from raw rows and checked field-by-field. The final global result is also recomputed from the concatenated raw rows after exact replicate-sequence, duplicate-key, scenario-cell, and count checks; analytic truths, source replay, MMD bounds, target intervals, and coverage flags are revalidated. Therefore summary files are not treated as the source of truth.
+
+Run #60 had one test-only `NameError` because `patch` was not imported by the new workflow-attempt isolation test; the other 32 focused tests passed. Added the import in `8c4dc6f620bacda0de1188fe21dfbb4277bd06be`. Run #61 is pending. No formal 1,000-replicate experiment has run; implementation readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
