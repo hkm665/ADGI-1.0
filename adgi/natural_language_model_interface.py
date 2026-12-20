@@ -330,6 +330,14 @@ if torch is not None:
                 raise ValueError("codes and context_queries must have matching leading dimensions and d_model")
             if not context_queries.is_floating_point():
                 raise TypeError("context_queries must be floating-point")
+            if codes.device != self.dictionary_codes.device:
+                raise ValueError("codes must be on the same device as the prototype bank")
+            if context_queries.device != self.prototypes.device:
+                raise ValueError("context_queries must be on the same device as the prototype bank")
+            if codes.device != context_queries.device:
+                raise ValueError("codes and context_queries must be on the same device")
+            if not bool(torch.isfinite(context_queries).all().item()):
+                raise ValueError("context_queries must be finite")
             flat = codes.to(torch.long).reshape(-1)
             query = context_queries.reshape(-1, self.d_model)
             selected = torch.zeros(
