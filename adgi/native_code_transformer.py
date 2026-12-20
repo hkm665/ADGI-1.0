@@ -31,6 +31,8 @@ def _require_torch() -> None:
 
 
 if torch is not None:
+    from .native_code_objective import ADGIJointCodeObjective
+
     class ADGINativeContextEncoder(nn.Module):
         """Pre-norm Transformer encoder over ADGI information-unit codes.
 
@@ -200,7 +202,70 @@ if torch is not None:
             index = torch.tensor(positions, device=hidden_states.device, dtype=torch.long)
             return hidden_states[batch_index].index_select(0, index).mean(dim=0)
 
+
+    class ADGINativeCodeLanguageModel(nn.Module):
+        """Native ADGI code language model: encoder plus joint next-code objective.
+
+        Inputs and targets are ADGI code IDs. For next-code training, callers
+        provide equally shaped shifted tensors, e.g. input=x[:, :-1] and
+        target=x[:, 1:]. The objective averages joint NLL over non-PAD targets.
+        """
+
+        def __init__(
+            self,
+            dictionary_codes: Sequence[int],
+            d_model: int = 256,
+            n_heads: int = 8,
+            n_layers: int = 6,
+            ff_dim: int | None = None,
+            dropout: float = 0.1,
+            max_sequence_length: int = 2048,
+            causal: bool = True,
+        ):
+            super().__init__()
+            if not causal:
+                raise ValueError("next-code language modeling requires causal=True")
+            self.encoder = ADGINativeContextEncoder(
+                dictionary_codes=dictionary_codes,
+                d_model=d_model,
+                n_heads=n_heads,
+                n_layers=n_layers,
+                ff_dim=ff_dim,
+                dropout=dropout,
+                max_sequence_length=max_sequence_length,
+                causal=True,
+            )
+            self.objective = ADGIJointCodeObjective(dictionary_codes, d_model)
+
+        def forward(self, input_codes, target_codes=None, *, valid_mask=None):
+            hidden = self.encoder(input_codes, valid_mask=valid_mask)
+            result = {"hidden_states": hidden}
+            if target_codes is None:
+                return result
+            if target_codes.shape != input_codes.shape:
+                raise ValueError("shifted target_codes must have the same shape as input_codes")
+            if target_codes.device != input_codes.device:
+                raise ValueError("input_codes and target_codes must be on the same device")
+            target_active = target_codes.ne(PAD_CODE)
+            input_valid = input_codes.ne(PAD_CODE) if valid_mask is None else (
+                valid_mask & input_codes.ne(PAD_CODE)
+            )
+            if bool((target_active & ~input_valid).any().item()):
+                raise ValueError("non-padding targets cannot align to masked input positions")
+            objective = self.objective(hidden, target_codes)
+            result.update(objective)
+            return result
+
+        @torch.no_grad()
+        def encode_texts(self, codec: FixedWidthNaturalLanguageCodec, texts: Sequence[str], *, device=None):
+            return self.encoder.encode_texts(codec, texts, device=device)
+
+
 else:  # pragma: no cover
     class ADGINativeContextEncoder:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
+    class ADGINativeCodeLanguageModel:  # type: ignore[no-redef]
         def __init__(self, *args, **kwargs):
             _require_torch()
