@@ -561,7 +561,9 @@ a prefix or guesses where a symbol ends. Unassigned dictionary expressions
 and raw Unicode fall back to UTF-8 blocks, preserving exact text.
 
 The stream header includes magic, format version and the full SHA-256 symbol
-codebook digest. `measure()` reports the complete stream size including the
+codebook digest. Symbol metadata is bound to both the lexical codebook digest
+and its explicit version string, so identical entries under a different
+declared codebook version are not silently treated as the same release. `measure()` reports the complete stream size including the
 37-byte stream header and all block headers. Short strings may therefore grow
 rather than shrink; only corpus-level measurements can establish a storage
 benefit.
