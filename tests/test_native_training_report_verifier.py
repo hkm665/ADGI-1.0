@@ -31,6 +31,12 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "schema": schema,
             "history": [{"epoch": 1}, {"epoch": 2}],
             **best_epoch_field,
+            "test": {"nll_per_code": 0.5},
+            "test_evaluated_checkpoint": {
+                "file": "best.pt",
+                "sha256": hashlib.sha256(best_path.read_bytes()).hexdigest(),
+                "epoch": 1,
+            },
             "artifact_manifest": {
                 "last_checkpoint": {
                     "file": "last.pt",
@@ -94,6 +100,14 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["artifact_manifest"]["last_checkpoint"]["file"] = "../last.pt"
             report_path.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "plain filename"):
+                verify_training_report(report_path)
+
+    def test_rejects_test_metrics_bound_to_another_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluated_checkpoint"]["epoch"] = 2
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "not bound to the verified best checkpoint"):
                 verify_training_report(report_path)
 
     def test_rejects_boolean_checkpoint_epoch(self):
