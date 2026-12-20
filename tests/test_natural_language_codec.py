@@ -86,6 +86,17 @@ class FixedWidthNaturalLanguageCodecTests(unittest.TestCase):
         self.assertIn("encoded_to_source_byte_ratio", report)
         self.assertTrue(report["round_trip_exact"])
 
+
+    def test_decode_rejects_surrogate_fallback_codes(self):
+        from adgi.natural_language_codec import RAW_UNICODE_BASE
+        with self.assertRaisesRegex(ValueError, "invalid Unicode scalar"):
+            self.codec.decode([RAW_UNICODE_BASE + 0xD800])
+
+    def test_decode_accepts_maximum_unicode_scalar(self):
+        from adgi.natural_language_codec import RAW_UNICODE_BASE
+        code = RAW_UNICODE_BASE + 0x10FFFF
+        self.assertEqual(self.codec.decode([code]), "\\U0010ffff")
+
     def test_rejects_non_scalar_surrogate_text(self):
         with self.assertRaisesRegex(ValueError, "surrogate"):
             self.codec.encode("bad\ud800text")
