@@ -1,16 +1,17 @@
 """Export ADGI-native contextual vectors for the document-disjoint evaluator.
 
-This module accepts a caller-constructed, trained ADGI native model and codec.
-It deliberately does not load arbitrary checkpoints: checkpoint metadata and
-codebook lineage must be validated by the caller before model construction.
+The CLI loads only checkpoints whose exact codec metadata and model code
+identities pass the strict native checkpoint loader.
 """
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
 from adgi.natural_language_codec import FixedWidthNaturalLanguageCodec
+from adgi.native_code_checkpoint import load_native_code_checkpoint
 
 
 REQUIRED_FIELDS = {
@@ -106,9 +107,63 @@ def export_native_context_vectors(
 def write_jsonl(records: Iterable[Mapping], path: str | Path) -> int:
     """Write exported occurrence records as UTF-8 JSONL and return row count."""
     target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
     count = 0
     with target.open("w", encoding="utf-8") as handle:
         for record in records:
             handle.write(json.dumps(dict(record), ensure_ascii=False, allow_nan=False) + "\n")
             count += 1
     return count
+
+
+
+def load_annotation_jsonl(path: str | Path) -> list[dict]:
+    """Load annotated occurrence JSONL; each row is validated by the exporter."""
+    rows = []
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON on annotation line {line_number}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"annotation line {line_number} must be a JSON object")
+            rows.append(row)
+    if not rows:
+        raise ValueError("annotation JSONL must contain at least one occurrence")
+    return rows
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--annotations", required=True, help="JSONL of human-annotated expression spans")
+    parser.add_argument("--codebook", required=True, help="JSON from codec.to_metadata()")
+    parser.add_argument("--checkpoint", required=True, help="Validated native best.pt or last.pt")
+    parser.add_argument("--output", required=True, help="Output occurrence-vector JSONL")
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--device", default="cpu")
+    args = parser.parse_args(argv)
+
+    codec_metadata = json.loads(Path(args.codebook).read_text(encoding="utf-8"))
+    codec = FixedWidthNaturalLanguageCodec.from_metadata(codec_metadata)
+    model, checkpoint_info = load_native_code_checkpoint(
+        args.checkpoint, codec, device=args.device
+    )
+    annotations = load_annotation_jsonl(args.annotations)
+    vectors = export_native_context_vectors(
+        annotations, model, codec, batch_size=args.batch_size
+    )
+    count = write_jsonl(vectors, args.output)
+    print(json.dumps({
+        "exported_occurrences": count,
+        "output": str(args.output),
+        "codebook_sha256": codec.codebook_sha256,
+        "checkpoint": checkpoint_info,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
