@@ -1,0 +1,122 @@
+{
+  "block": 128,
+  "experiment": "CT-EXP-017-runtime-benchmark",
+  "limitations": [
+    "Synthetic timing benchmark on the GitHub-hosted runner only.",
+    "Timing is not a portable performance guarantee.",
+    "Peak resident memory is not directly measured; blockwise working memory is bounded by the configured block and sample dimension.",
+    "No interval coverage or formal 1000-replicate experiment is performed."
+  ],
+  "rows": [
+    {
+      "added_target_ate_half_width": 0.07001089651473671,
+      "block": 128,
+      "complete_kernel_pair_count": 786432,
+      "empirical_mmd": 0.10131298331470193,
+      "max_seconds": 0.02855253200000263,
+      "median_seconds": 0.009393906999999757,
+      "min_seconds": 0.008551294000000098,
+      "n_source": 512,
+      "n_target": 512,
+      "repeats": 3,
+      "scenario": "equal_2400"
+    },
+    {
+      "added_target_ate_half_width": 0.04950517968251996,
+      "block": 128,
+      "complete_kernel_pair_count": 3145728,
+      "empirical_mmd": 0.09599514781637265,
+      "max_seconds": 0.030241286999999062,
+      "median_seconds": 0.02892447800000042,
+      "min_seconds": 0.028449321000000083,
+      "n_source": 1024,
+      "n_target": 1024,
+      "repeats": 3,
+      "scenario": "equal_2400"
+    },
+    {
+      "added_target_ate_half_width": 0.03500544825736836,
+      "block": 128,
+      "complete_kernel_pair_count": 12582912,
+      "empirical_mmd": 0.09446956707087308,
+      "max_seconds": 0.29575032900000053,
+      "median_seconds": 0.18132519100000266,
+      "min_seconds": 0.1542653929999993,
+      "n_source": 2048,
+      "n_target": 2048,
+      "repeats": 3,
+      "scenario": "equal_2400"
+    },
+    {
+      "added_target_ate_half_width": 0.03233664795919222,
+      "block": 128,
+      "complete_kernel_pair_count": 17280000,
+      "empirical_mmd": 0.09360926832010229,
+      "max_seconds": 0.21341565000000173,
+      "median_seconds": 0.2096499279999975,
+      "min_seconds": 0.20811836900000102,
+      "n_source": 2400,
+      "n_target": 2400,
+      "repeats": 3,
+      "scenario": "equal_2400"
+    },
+    {
+      "added_target_ate_half_width": 0.07001089651473671,
+      "block": 128,
+      "complete_kernel_pair_count": 786432,
+      "empirical_mmd": 0.10623299460429757,
+      "max_seconds": 0.010815171000000845,
+      "median_seconds": 0.01017595700000129,
+      "min_seconds": 0.010133887999998592,
+      "n_source": 512,
+      "n_target": 512,
+      "repeats": 3,
+      "scenario": "severe_small_source"
+    },
+    {
+      "added_target_ate_half_width": 0.054690508481149196,
+      "block": 128,
+      "complete_kernel_pair_count": 2255376,
+      "empirical_mmd": 0.09462982711105852,
+      "max_seconds": 0.028294411999997493,
+      "median_seconds": 0.027438614000001138,
+      "min_seconds": 0.024259269000001638,
+      "n_source": 700,
+      "n_target": 1024,
+      "repeats": 3,
+      "scenario": "severe_small_source"
+    },
+    {
+      "added_target_ate_half_width": 0.0474406427685734,
+      "block": 128,
+      "complete_kernel_pair_count": 6117904,
+      "empirical_mmd": 0.09243491964467668,
+      "max_seconds": 0.07626497700000101,
+      "median_seconds": 0.07556969800000246,
+      "min_seconds": 0.07410195900000005,
+      "n_source": 700,
+      "n_target": 2048,
+      "repeats": 3,
+      "scenario": "severe_small_source"
+    },
+    {
+      "added_target_ate_half_width": 0.04610624261948533,
+      "block": 128,
+      "complete_kernel_pair_count": 7930000,
+      "empirical_mmd": 0.0941736589730692,
+      "max_seconds": 0.11310708600000297,
+      "median_seconds": 0.09880815200000015,
+      "min_seconds": 0.09652066199999965,
+      "n_source": 700,
+      "n_target": 2400,
+      "repeats": 3,
+      "scenario": "severe_small_source"
+    }
+  ],
+  "runtime": {
+    "numpy": "2.5.5",
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "python": "3.12.16"
+  },
+  "seed": 20261220
+}
