@@ -563,3 +563,12 @@ Added a finite-sample contract for \(\delta_c=1-E_S[\min(w,c)]\). With an indepe
 For fixed target region Omega, retained mass p needs a binomial confidence interval. Data-adaptive selection requires discovery/evaluation separation or valid simultaneous/selective inference. Uncertainty in p, regional effect, excluded-region bounds and delta_c must propagate jointly. ESS/max weight cannot substitute for ratio-error or population-moment evidence.
 
 This is a theory and audit deliverable; no clipping implementation, threshold choice or estimator deployment was made. EXP-009's frozen runner was not changed. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
+
+
+## CT-EXP-013 theory audit — conditional L1 ratio-error certificate
+
+Added a finite-class logistic density-ratio bound under explicit assumptions: known domain envelope \(0<m\le w\le M\), classifier outputs restricted to the induced posterior interval, independent source/target training samples, finite prespecified class K, and a valid approximation-error bound. The derived high-probability L1 source-measure error bound is \(2(1+M)^2\sqrt{\mathcal E_\alpha/2}\), where \(\mathcal E_\alpha\) contains the approximation error and bounded-loss Hoeffding terms.
+
+Critical result: no nontrivial distribution-free global L1 ratio certificate is available from finite samples alone without distribution/function-class restrictions. Held-out log-loss, calibration, ESS and observed maximum weights cannot certify unseen tails. EXP-009 severe Gaussian has unbounded global ratio; only local compact-domain certification can be considered, with excluded target mass separately accounted for.
+
+Added typed compiler statuses: CONDITIONAL, LOCAL_ONLY, MODEL_DEPENDENT, UNAVAILABLE and INVALIDATED. This is theory only; no estimator/clipping implementation or production threshold was added. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
