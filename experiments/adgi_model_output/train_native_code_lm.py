@@ -263,10 +263,17 @@ def train(
     device: str | None = None,
     resume_from: str | Path | None = None,
 ) -> dict:
-    if batch_size <= 0 or epochs <= 0 or patience <= 0:
-        raise ValueError("batch_size, epochs, and patience must be positive")
-    if learning_rate <= 0 or weight_decay < 0:
-        raise ValueError("learning_rate must be positive and weight_decay non-negative")
+    for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(f"{name} must be a positive integer")
+    if not math.isfinite(learning_rate) or learning_rate <= 0:
+        raise ValueError("learning_rate must be finite and positive")
+    if not math.isfinite(weight_decay) or weight_decay < 0:
+        raise ValueError("weight_decay must be finite and non-negative")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise TypeError("seed must be an integer")
+    if ff_dim is None:
+        ff_dim = 4 * d_model
     random.seed(seed)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
@@ -382,9 +389,18 @@ def train(
         raise ValueError("best checkpoint codebook digest mismatch")
     model.load_state_dict(best["model_state"], strict=True)
     test_metrics = evaluate(model, examples["test"], batch_size=batch_size, device=device)
+    split_document_ids = {
+        name: sorted(row["document_id"] for row in rows)
+        for name, rows in splits.items()
+    }
+    split_manifest_sha256 = hashlib.sha256(
+        json.dumps(split_document_ids, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     report = {
         "schema": "adgi-native-code-lm-training-report-v1",
         "device": str(device),
+        "split_document_ids": split_document_ids,
+        "split_manifest_sha256": split_manifest_sha256,
         "model_config": config,
         "training_config": training_config,
         "codebook_sha256": codec.codebook_sha256,
