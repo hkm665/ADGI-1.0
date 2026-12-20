@@ -1,6 +1,7 @@
 """Numerical contracts for function-preserving Transformer depth growth."""
 import copy
 import unittest
+from dataclasses import replace
 
 try:
     import torch
@@ -23,10 +24,13 @@ class NativeTransformerGrowthTests(unittest.TestCase):
 
     def insert_identity_block(self, parent, position):
         child = copy.deepcopy(parent)
-        block = TransformerBlock(parent.config)
+        child.config = replace(parent.config, n_layers=len(parent.layers) + 1)
+        block = TransformerBlock(child.config)
         torch.nn.init.zeros_(block.attention.o_proj.weight)
         torch.nn.init.zeros_(block.feed_forward.down_proj.weight)
         child.layers.insert(position, block)
+        if child.config.n_layers != len(child.layers):
+            raise AssertionError("candidate config depth must match actual layer count")
         return child, block
 
     def test_48_layer_parent_is_logit_identical_after_identity_insert_at_edges_and_middle(self):
@@ -44,6 +48,7 @@ class NativeTransformerGrowthTests(unittest.TestCase):
                     actual = child(tokens)["logits"]
                 self.assertTrue(torch.equal(expected, actual))
                 self.assertEqual(len(child.layers), 49)
+                self.assertEqual(child.config.n_layers, 49)
 
     def test_staged_activation_reaches_upstream_only_after_output_projection_moves(self):
         torch.manual_seed(4102)
@@ -76,6 +81,8 @@ class NativeTransformerGrowthTests(unittest.TestCase):
         self.assertGreater(block.feed_forward.down_proj.weight.grad.norm().item(), 0.0)
         self.assertTrue(all(p.grad is None for p in upstream.values()))
         optimizer_a.step()
+        self.assertGreater(block.attention.o_proj.weight.detach().norm().item(), 0.0)
+        self.assertGreater(block.feed_forward.down_proj.weight.detach().norm().item(), 0.0)
         self.assertTrue(all(torch.equal(upstream_before[n], p.detach()) for n, p in upstream.items()))
 
         for parameter in block.parameters():
