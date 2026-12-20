@@ -636,3 +636,43 @@ The larger descriptive interval-width reduction at \(\ell=2\) coincides with a s
 Because all observed \(\lambda_t\) equal \(c_1\), merely reporting cap-hit fractions is no longer sufficient. The next non-formal diagnostic should expose the *uncapped* λ proposal (the `raw_lambda` immediately before `min(raw_lambda, c1)`) and its ratio to \(c_1\), while leaving the actual capped sequence, recurrence, residuals, confidence radius, alpha allocation, kernel, sample size, and preregistration unchanged. This will distinguish mild cap contact from extreme overshoot and show whether the saturation is driven by the initial prior variance term, the residual accumulation, or both. Any alternative predictable schedule would require a separate theorem-to-code proof and a separately preregistered comparison; no tuning change is justified by this pilot alone.
 
 All six cells again report 30/30 covers, with the same small-pilot exact-binomial uncertainty described in §37. These observations remain engineering/efficiency diagnostics only. They are not coverage evidence, do not adopt the candidate, and do not replace McDiarmid as the fallback. Formal 30,000-replicate coverage remains unrun and requires explicit authorization.
+
+## 39. Uncapped predictable-weight telemetry: every proposal overshoots, with bandwidth-dependent severity
+
+The EXP-010 Run #71 pilot artifact was downloaded and inspected directly (artifact id 17365539881; ZIP SHA-256 `d66f87b8e54cbd6ed8345ceb933ba5a5ceb866bcd8cd021a87be7de5e1882165`). It is explicitly labeled `EXPLORATORY_NOT_FORMAL_COVERAGE_VALIDATION`, with 30 paired replicates in each of six prespecified cells and 512 observations per domain. The artifact includes the uncapped `raw_lambda` sequence while preserving the original applied value `lambda=min(raw_lambda,c1)`.
+
+Across all 180 replicate-cell records and both domains:
+
+- The uncapped proposal exceeded (c_1=0.5) at **every** step: overshoot fraction = 1.0.
+- The minimum observed raw proposal was still above the cap (cell/domain averages of per-replicate minima range from approximately 0.527 to 0.631).
+- The largest raw proposal was 1.126407 in every cell/domain summary, i.e. 2.252815 times the cap.
+- Consequently, the applied sequence remains exactly (lambda_t=0.5), so the realized normalized weights are uniform in this pilot.
+
+Cell-level mean raw-proposal-to-cap ratios are:
+
+| Cell | Source mean raw/cap | Target mean raw/cap | Source residual component | Target residual component |
+|---|---:|---:|---:|---:|
+| moderate, ell=1 | 1.1873 | 1.1944 | 0.085524 | 0.084320 |
+| moderate, ell=2 | 1.5079 | 1.5226 | 0.052612 | 0.051701 |
+| severe, ell=1 | 1.1873 | 1.1774 | 0.085414 | 0.087098 |
+| severe, ell=2 | 1.5008 | 1.4505 | 0.053003 | 0.056802 |
+| severe, small source, ell=1 | 1.1868 | 1.1750 | 0.085442 | 0.087259 |
+| severe, small source, ell=2 | 1.5005 | 1.4499 | 0.052999 | 0.056963 |
+
+The common maximum proposal is not an artifact of later observations: at (t=0), the implementation has (\widehat v_0=c_2B^2=0.25), and therefore
+
+\[
+\lambda^{\mathrm{raw}}_0
+=\sqrt{\frac{2(4B)^2\log(2/\alpha)}{n c_2B^2}}
+=1.126407\ldots
+\]
+
+for the frozen (n=512,\alpha=0.0125,B=1,c_2=0.25). Subsequent proposals use the accumulated prior residuals through (t-1). Their remaining above-cap values show that the initial overshoot is not removed by the observed residual accumulation in these pilot sequences.
+
+The (ell=2) cells have higher mean raw/cap ratios but materially smaller residual-radius components than the (ell=1) cells. This is internally consistent with the raw proposal formula: lower accumulated residuals reduce the estimated variance denominator and raise the next proposal. It is not evidence that larger raw proposals improve coverage or that the cap should be raised. Since all applied weights are capped, the proposal variation does not create adaptive weights in this pilot.
+
+### Research consequence
+
+The present cap (c_1=0.5) is active for every observation in this pilot, and the uncapped proposal never falls below it. Therefore, a new predictable schedule could only change realized weights by changing the cap or the underlying variance/residual process; simply observing `raw_lambda` does not provide a valid reason to do so. The next theoretical task is to determine whether a less conservative predictable cap can be justified under the exact theorem assumptions, including the required range constraint and all probability-budget conditions. Any such schedule must be analyzed as a distinct candidate and preregistered separately before comparative coverage claims.
+
+No algorithm, tuning parameter, sample size, kernel, seed mapping, confidence-radius formula, or formal protocol was changed. The new pilot remains exploratory only; 30 replicates per cell are not coverage certification. Candidate remains NOT ADOPTED, McDiarmid remains fallback, and the formal 30,000-replicate study remains unrun and unauthorized.
