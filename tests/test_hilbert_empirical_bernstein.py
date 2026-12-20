@@ -205,6 +205,27 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertTrue(np.allclose(shifted_yy, expected_yy, rtol=1e-12, atol=1e-12))
         self.assertTrue(np.allclose(shifted_xy, expected_xy, rtol=1e-12, atol=1e-12))
 
+
+    def test_high_dimensional_large_offset_and_duplicate_points(self):
+        rng = np.random.default_rng(20261229)
+        source = rng.integers(-8, 9, size=(40, 64)).astype(float) / 4.0
+        target = rng.integers(-8, 9, size=(36, 64)).astype(float) / 4.0
+        source[1] = source[0]
+        target[2] = target[0]
+        offset = np.full(64, 1e12)
+        bandwidth = 1.25
+        source_reference = rbf_gram(source, bandwidth=bandwidth)
+        target_reference = rbf_gram(target, bandwidth=bandwidth)
+        cross_reference = rbf_gram(source, target, bandwidth=bandwidth)
+        source_shifted = rbf_gram(source + offset, bandwidth=bandwidth)
+        target_shifted = rbf_gram(target + offset, bandwidth=bandwidth)
+        cross_shifted = rbf_gram(source + offset, target + offset, bandwidth=bandwidth)
+        self.assertTrue(np.allclose(source_shifted, source_reference, rtol=1e-11, atol=1e-11))
+        self.assertTrue(np.allclose(target_shifted, target_reference, rtol=1e-11, atol=1e-11))
+        self.assertTrue(np.allclose(cross_shifted, cross_reference, rtol=1e-11, atol=1e-11))
+        self.assertTrue(np.array_equal(np.diag(source_shifted), np.ones(len(source))))
+        self.assertTrue(np.array_equal(np.diag(target_shifted), np.ones(len(target))))
+
     def test_streaming_matches_full_gram_with_large_common_offset(self):
         rng = np.random.default_rng(20261228)
         source = rng.normal(size=(40, 6))
