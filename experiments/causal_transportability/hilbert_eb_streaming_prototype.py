@@ -20,7 +20,12 @@ def hilbert_empirical_bernstein_from_features(
     c1: float = 0.5,
     c2: float = 0.25,
 ) -> dict:
-    """Compute one domain's predictable-lambda EB ball using kernel rows only."""
+    """Compute one domain's predictable-lambda EB ball using kernel rows only.
+
+    Input order is the observation order used by the predictable process. It
+    must be fixed independently of feature values; this routine deliberately
+    does not sort observations or claim permutation-invariant output.
+    """
     x = np.asarray(features, dtype=float)
     if x.ndim != 2 or x.shape[0] < 1 or x.shape[1] < 1:
         raise ValueError("features must be a nonempty two-dimensional array")
@@ -127,7 +132,12 @@ def hilbert_empirical_bernstein_mmd_streaming(
     c1: float = 0.5,
     c2: float = 0.25,
 ) -> dict:
-    """Two-domain MMD upper bound; only a source-by-block cross Gram is resident."""
+    """Two-domain MMD upper bound; only a source-by-block cross Gram is resident.
+
+    Within each domain, caller-supplied row order is preserved and must be
+    chosen independently of observed feature values. block_size changes
+    only cross-Gram accumulation partitioning, not observation order.
+    """
     xs = np.asarray(source_features, dtype=float)
     xt = np.asarray(target_features, dtype=float)
     if xs.ndim != 2 or xt.ndim != 2 or xs.shape[1] != xt.shape[1]:
