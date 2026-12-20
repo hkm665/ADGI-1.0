@@ -1,0 +1,329 @@
+"""Crash-consistent publication of migrated native-code checkpoints.
+
+This module provides the durable bundle layer only. It deliberately does not
+perform model construction or optimizer migration; callers pass a fully
+migrated checkpoint mapping and its migration manifest.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import uuid
+from typing import Mapping
+
+BUNDLE_SCHEMA = "adgi-native-code-checkpoint-bundle-v1"
+MIGRATION_SCHEMA = "adgi-native-code-checkpoint-migration-v1"
+_POINTER_NAME = "CURRENT"
+_LOCK_NAME = ".migration.lock"
+
+
+def _canonical(value: object) -> bytes:
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _fsync_directory(path: Path) -> bool:
+    """Flush directory metadata where the platform exposes directory handles."""
+    if os.name == "nt":
+        return False
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    descriptor = os.open(path, flags)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    return True
+
+
+def _write_fsynced(path: Path, data: bytes, *, exclusive: bool = True) -> None:
+    flags = os.O_WRONLY | os.O_CREAT
+    flags |= os.O_EXCL if exclusive else os.O_TRUNC
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb", closefd=False) as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _strict_json(data: bytes) -> dict:
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError(f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
+    value = json.loads(
+        data.decode("utf-8"),
+        object_pairs_hook=pairs,
+        parse_constant=lambda token: (_ for _ in ()).throw(
+            ValueError(f"non-finite JSON constant: {token}")
+        ),
+    )
+    if not isinstance(value, dict):
+        raise ValueError("manifest must be a JSON object")
+    return value
+
+
+def _current_generation(root: Path) -> str | None:
+    pointer = root / _POINTER_NAME
+    if not pointer.exists():
+        return None
+    raw = pointer.read_text(encoding="ascii")
+    if not raw.endswith("\n") or raw.count("\n") != 1:
+        raise ValueError("CURRENT pointer must contain exactly one newline-terminated generation ID")
+    generation = raw[:-1]
+    if not generation or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for ch in generation):
+        raise ValueError("CURRENT pointer contains an invalid generation ID")
+    return generation
+
+
+def _checkpoint_bytes(payload: Mapping[str, object]) -> bytes:
+    import io
+    import torch
+
+    buffer = io.BytesIO()
+    torch.save(dict(payload), buffer)
+    return buffer.getvalue()
+
+
+def _load_checkpoint(path: Path):
+    import torch
+    return torch.load(path, map_location="cpu", weights_only=False)
+
+
+def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None) -> dict:
+    """Verify all bundle file hashes and checkpoint/manifest identity."""
+    root = Path(root)
+    if generation_id is None:
+        generation_id = _current_generation(root)
+    if generation_id is None:
+        raise FileNotFoundError("no CURRENT checkpoint generation is published")
+    if not isinstance(generation_id, str) or not generation_id or Path(generation_id).name != generation_id:
+        raise ValueError("invalid generation_id")
+    directory = root / "generations" / generation_id
+    bundle_path = directory / "bundle-manifest.json"
+    migration_path = directory / "migration-manifest.json"
+    checkpoint_path = directory / "checkpoint.pt"
+    bundle = _strict_json(bundle_path.read_bytes())
+    migration = _strict_json(migration_path.read_bytes())
+    if bundle.get("schema") != BUNDLE_SCHEMA or bundle.get("generation_id") != generation_id:
+        raise ValueError("bundle manifest schema or generation identity mismatch")
+    if migration.get("schema") != MIGRATION_SCHEMA:
+        raise ValueError("unsupported migration manifest schema")
+    files = bundle.get("files")
+    if not isinstance(files, dict) or set(files) != {"checkpoint.pt", "migration-manifest.json"}:
+        raise ValueError("bundle manifest file inventory is invalid")
+    for name, path in (("checkpoint.pt", checkpoint_path), ("migration-manifest.json", migration_path)):
+        record = files[name]
+        data = path.read_bytes()
+        if not isinstance(record, dict) or record.get("sha256") != _sha256(data) or record.get("size_bytes") != len(data):
+            raise ValueError(f"bundle file integrity check failed: {name}")
+    migration_digest = _sha256(_canonical({
+        key: value for key, value in migration.items()
+        if key != "manifest_payload_sha256"
+    }))
+    if migration.get("manifest_payload_sha256") != migration_digest:
+        raise ValueError("migration manifest payload digest mismatch")
+    checkpoint = _load_checkpoint(checkpoint_path)
+    if not isinstance(checkpoint, dict):
+        raise ValueError("checkpoint payload must be a mapping")
+    if checkpoint.get("migration_generation_id") != generation_id:
+        raise ValueError("checkpoint generation identity mismatch")
+    if checkpoint.get("migration_manifest_sha256") != migration_digest:
+        raise ValueError("checkpoint migration manifest binding mismatch")
+    return {
+        "generation_id": generation_id,
+        "checkpoint_sha256": files["checkpoint.pt"]["sha256"],
+        "migration_manifest_sha256": migration_digest,
+        "checkpoint": checkpoint,
+        "durability": bundle.get("durability"),
+    }
+
+
+def publish_checkpoint_bundle(
+    checkpoint: Mapping[str, object],
+    migration_manifest: Mapping[str, object],
+    destination_root: str | Path,
+    *,
+    expected_current: str | None = None,
+    generation_id: str | None = None,
+) -> dict:
+    """Publish a complete checkpoint generation and atomically switch CURRENT.
+
+    The caller must pass a fully migrated checkpoint mapping. The source
+    checkpoint is not opened or modified by this function.
+    """
+    import copy
+
+    if not isinstance(checkpoint, Mapping):
+        raise TypeError("checkpoint must be a mapping")
+    if not isinstance(migration_manifest, Mapping):
+        raise TypeError("migration_manifest must be a mapping")
+    if migration_manifest.get("schema") != MIGRATION_SCHEMA:
+        raise ValueError("unsupported migration manifest schema")
+    manifest = copy.deepcopy(dict(migration_manifest))
+    supplied_digest = manifest.pop("manifest_payload_sha256", None)
+    computed_digest = _sha256(_canonical(manifest))
+    if supplied_digest != computed_digest:
+        raise ValueError("migration manifest payload digest is missing or invalid")
+    manifest["manifest_payload_sha256"] = computed_digest
+
+    root = Path(destination_root)
+    root.mkdir(parents=True, exist_ok=True)
+    generations = root / "generations"
+    generations.mkdir(exist_ok=True)
+    lock = root / _LOCK_NAME
+    lock_fd = None
+    staging = None
+    try:
+        try:
+            lock_fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError as exc:
+            raise RuntimeError("another checkpoint migration publisher holds the lock") from exc
+        os.write(lock_fd, f"pid={os.getpid()}\n".encode("ascii"))
+        os.fsync(lock_fd)
+
+        previous = _current_generation(root)
+        if previous != expected_current:
+            raise RuntimeError(
+                f"CURRENT compare-and-swap failed: expected {expected_current!r}, found {previous!r}"
+            )
+        generation_id = generation_id or uuid.uuid4().hex
+        if not isinstance(generation_id, str) or not generation_id or Path(generation_id).name != generation_id:
+            raise ValueError("generation_id must be a non-empty path-safe identifier")
+        final_directory = generations / generation_id
+        if final_directory.exists():
+            raise FileExistsError(f"generation already exists: {generation_id}")
+
+        payload = dict(checkpoint)
+        payload.pop("migration_generation_id", None)
+        payload.pop("migration_manifest_sha256", None)
+        payload["migration_generation_id"] = generation_id
+        payload["migration_manifest_sha256"] = computed_digest
+        checkpoint_data = _checkpoint_bytes(payload)
+        migration_data = _canonical(manifest) + b"\n"
+        staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=generations))
+        checkpoint_path = staging / "checkpoint.pt"
+        migration_path = staging / "migration-manifest.json"
+        _write_fsynced(checkpoint_path, checkpoint_data)
+        _write_fsynced(migration_path, migration_data)
+        durability = {
+            "file_fsync": True,
+            "staging_directory_fsync": _fsync_directory(staging),
+            "generation_parent_fsync": None,
+            "pointer_directory_fsync": None,
+            "directory_fsync_supported": os.name != "nt",
+        }
+        bundle = {
+            "schema": BUNDLE_SCHEMA,
+            "generation_id": generation_id,
+            "files": {
+                "checkpoint.pt": {"sha256": _sha256(checkpoint_data), "size_bytes": len(checkpoint_data)},
+                "migration-manifest.json": {"sha256": _sha256(migration_data), "size_bytes": len(migration_data)},
+            },
+            "durability": durability,
+        }
+        _write_fsynced(staging / "bundle-manifest.json", _canonical(bundle) + b"\n")
+        _fsync_directory(staging)
+
+        # Verify the serialized bytes before making the generation visible.
+        staged_bundle = _strict_json((staging / "bundle-manifest.json").read_bytes())
+        staged_migration = _strict_json(migration_path.read_bytes())
+        if staged_bundle.get("generation_id") != generation_id:
+            raise ValueError("staged bundle generation mismatch")
+        if staged_migration != manifest:
+            raise ValueError("staged migration manifest read-back mismatch")
+        loaded = _load_checkpoint(checkpoint_path)
+        if loaded.get("migration_generation_id") != generation_id:
+            raise ValueError("staged checkpoint generation mismatch")
+        if loaded.get("migration_manifest_sha256") != computed_digest:
+            raise ValueError("staged checkpoint manifest binding mismatch")
+
+        os.replace(staging, final_directory)
+        staging = None
+        durability["generation_parent_fsync"] = _fsync_directory(generations)
+
+        pointer_tmp = root / f".CURRENT-{uuid.uuid4().hex}.tmp"
+        _write_fsynced(pointer_tmp, f"{generation_id}\n".encode("ascii"))
+        os.replace(pointer_tmp, root / _POINTER_NAME)
+        try:
+            durability["pointer_directory_fsync"] = _fsync_directory(root)
+        except OSError:
+            # CURRENT may already have been replaced. Report an uncertain
+            # durability outcome; never pretend the prior pointer is intact.
+            raise RuntimeError("CURRENT was replaced but directory fsync failed; durability outcome is uncertain")
+        verified = verify_checkpoint_bundle(root, generation_id)
+        return {
+            "status": "published",
+            "generation_id": generation_id,
+            "previous_generation_id": previous,
+            "checkpoint_sha256": verified["checkpoint_sha256"],
+            "migration_manifest_sha256": computed_digest,
+            "durability": durability,
+        }
+    finally:
+        if staging is not None and staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        if lock_fd is not None:
+            os.close(lock_fd)
+            try:
+                lock.unlink()
+            except FileNotFoundError:
+                pass
+
+
+def rollback_checkpoint_bundle(
+    destination_root: str | Path,
+    target_generation_id: str,
+    *,
+    expected_current: str,
+) -> dict:
+    """Atomically point CURRENT at an already verified immutable generation."""
+    root = Path(destination_root)
+    lock = root / _LOCK_NAME
+    lock_fd = None
+    try:
+        try:
+            lock_fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError as exc:
+            raise RuntimeError("another checkpoint migration publisher holds the lock") from exc
+        os.write(lock_fd, f"pid={os.getpid()}\n".encode("ascii"))
+        os.fsync(lock_fd)
+        current = _current_generation(root)
+        if current != expected_current:
+            raise RuntimeError(
+                f"CURRENT compare-and-swap failed: expected {expected_current!r}, found {current!r}"
+            )
+        verify_checkpoint_bundle(root, target_generation_id)
+        pointer_tmp = root / f".CURRENT-{uuid.uuid4().hex}.tmp"
+        _write_fsynced(pointer_tmp, f"{target_generation_id}\n".encode("ascii"))
+        os.replace(pointer_tmp, root / _POINTER_NAME)
+        durable = _fsync_directory(root)
+        return {
+            "status": "rolled_back",
+            "generation_id": target_generation_id,
+            "previous_generation_id": current,
+            "directory_fsync_supported": durable,
+        }
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
+            try:
+                lock.unlink()
+            except FileNotFoundError:
+                pass
