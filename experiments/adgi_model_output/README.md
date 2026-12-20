@@ -66,3 +66,17 @@ Chunk boundaries reset context with BOS/EOS. Corpus provenance, source
 duplicate audits, and large-scale convergence remain separate validation
 requirements; this baseline does not claim semantic understanding or reduced
 storage/bit cost.
+
+
+## Compact one-/two-character wire symbols
+
+`adgi/compact_symbol_codec.py` provides a separate wire representation for
+original text. Construct it with an explicit mapping from stable ADGI
+dictionary code values to literal one- or two-character printable-ASCII
+symbols. It uses width-declared blocks rather than prefix parsing; unmapped
+information units use reversible UTF-8 fallback. The full symbol-codebook
+digest is included in each stream header.
+
+This prototype does not replace internal integer identities consumed by the
+Transformer. Use `measure(text)` to include stream and block framing overhead;
+do not infer compression from symbol length alone.
