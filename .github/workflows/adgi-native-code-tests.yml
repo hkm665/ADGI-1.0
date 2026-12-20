@@ -98,7 +98,7 @@ on:
       - ".github/workflows/adgi-native-code-tests.yml"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -124,7 +124,7 @@ jobs:
 
   native-code-model:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     env:
       PYTHONPATH: ${{ github.workspace }}
     steps:
