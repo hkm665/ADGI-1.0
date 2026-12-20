@@ -262,6 +262,7 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
             "adgi-native-corpus-shards-v1",
             "adgi-native-corpus-shards-v2",
             "adgi-native-corpus-shards-v3",
+            "adgi-native-corpus-shards-v4",
         ):
             raise ValueError("preserved source shard manifest is invalid")
         manifest_shards = source_manifest.get("shard_sha256")
