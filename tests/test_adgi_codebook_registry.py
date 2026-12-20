@@ -6,7 +6,8 @@ from adgi.codebook_registry import (
     verify_release_chain, migrate_dictionary_model_rows,
     initialize_new_dictionary_rows_from_composition, initialize_new_dictionary_rows_from_contexts,
     extract_expression_context_vectors,
-    migrate_adam_optimizer_state,
+    migrate_adam_optimizer_state, checkpoint_release_binding,
+    verify_checkpoint_release_binding,
 )
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit,
@@ -57,6 +58,34 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         self.assertTrue(verify_checkpoint_binding(self.root, binding))
         binding["codebook_digest"] = "0" * 64
         self.assertFalse(verify_checkpoint_binding(self.root, binding))
+
+    def test_release_manifest_is_strictly_bound_to_codec(self):
+        manifest = self.root.to_manifest()
+        binding = checkpoint_release_binding(self.base, manifest)
+        self.assertEqual(binding["codebook_release_id"], "release-1")
+        self.assertEqual(binding["codebook_digest"], self.base.codebook_sha256)
+        self.assertTrue(verify_checkpoint_release_binding(self.base, binding))
+
+        tampered = dict(binding)
+        tampered["manifest"] = dict(binding["manifest"])
+        tampered["manifest"]["release_id"] = "forged-release"
+        self.assertFalse(verify_checkpoint_release_binding(self.base, tampered))
+
+        wrong_codec = FixedWidthNaturalLanguageCodec(
+            [InformationUnit("different", DICTIONARY_CODE_BASE + 9)], version="v1"
+        )
+        with self.assertRaisesRegex(ValueError, "digest does not match"):
+            checkpoint_release_binding(wrong_codec, manifest)
+
+    def test_release_manifest_rejects_incomplete_or_ambiguous_parent_identity(self):
+        manifest = self.root.to_manifest()
+        manifest["parent_release_id"] = "parent-without-digest"
+        with self.assertRaisesRegex(ValueError, "both be present or absent"):
+            checkpoint_release_binding(self.base, manifest)
+        manifest = self.root.to_manifest()
+        manifest["entry_count"] = True
+        with self.assertRaisesRegex(ValueError, "entry_count"):
+            checkpoint_release_binding(self.base, manifest)
 
     def test_model_row_migration_preserves_old_parameters_exactly(self):
         torch.manual_seed(23)
