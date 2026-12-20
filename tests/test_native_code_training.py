@@ -153,6 +153,37 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(len(resumed["history"]), 2)
             self.assertEqual(resumed["history"][-1]["epoch"], 2)
 
+    def test_epoch_boundary_resume_matches_uninterrupted_training(self):
+        common = dict(
+            d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+            dropout=0.0, max_sequence_length=16, batch_size=2,
+            patience=5, learning_rate=1e-3, seed=29, device="cpu",
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            continuous_dir = Path(temp) / "continuous"
+            resumed_dir = Path(temp) / "resumed"
+            train(self.corpus, self.codec, continuous_dir, epochs=2, **common)
+            train(self.corpus, self.codec, resumed_dir, epochs=1, **common)
+            train(
+                self.corpus, self.codec, resumed_dir, epochs=2,
+                resume_from=resumed_dir / "last.pt", **common,
+            )
+            continuous = torch.load(continuous_dir / "last.pt", map_location="cpu", weights_only=False)
+            resumed = torch.load(resumed_dir / "last.pt", map_location="cpu", weights_only=False)
+            self.assertEqual(continuous["epoch"], resumed["epoch"])
+            self.assertEqual(continuous["history"], resumed["history"])
+            self.assertEqual(continuous["scheduler_state"], resumed["scheduler_state"])
+            self.assertEqual(continuous["optimizer_state"]["param_groups"], resumed["optimizer_state"]["param_groups"])
+            self.assertEqual(continuous["optimizer_state"]["state"].keys(), resumed["optimizer_state"]["state"].keys())
+            for key, value in continuous["model_state"].items():
+                self.assertTrue(torch.equal(value, resumed["model_state"][key]), key)
+            for parameter_id, state in continuous["optimizer_state"]["state"].items():
+                for key, value in state.items():
+                    if torch.is_tensor(value):
+                        self.assertTrue(torch.equal(value, resumed["optimizer_state"]["state"][parameter_id][key]), key)
+                    else:
+                        self.assertEqual(value, resumed["optimizer_state"]["state"][parameter_id][key])
+
     def test_resume_rejects_changed_training_corpus(self):
         with tempfile.TemporaryDirectory() as temp:
             common = dict(
