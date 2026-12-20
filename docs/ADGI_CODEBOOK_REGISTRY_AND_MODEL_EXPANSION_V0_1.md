@@ -91,3 +91,31 @@ old-code KL divergence and task retention while learning the new entries.
 The model checkpoint must save the output head's persistent activation mask
 together with the codebook release binding. Loading a checkpoint with an
 incompatible codebook remains an error unless an explicit migration is used.
+
+
+## Composition-based initialization (experimental)
+
+The registry module now provides
+`initialize_new_dictionary_rows_from_composition(...)`. It first verifies the
+parent/child release lineage, then segments each newly admitted surface using
+the **parent codec only**. This prevents a new expression from explaining
+itself through its own newly assigned code.
+
+For each new code:
+1. Encode its surface with the parent release (BOS/EOS omitted).
+2. Embed those constituent parent codes using the old input embedding.
+3. Initialize the new input row with the mean constituent embedding.
+4. Initialize the new output row and bias from the mean of constituent
+   dictionary output rows. If the composition contains no dictionary codes,
+   use the mean old dictionary output row as a neutral fallback (or zeros if
+   the parent dictionary is empty).
+
+The helper writes only new rows. Existing embedding/output rows are not changed.
+The new code remains inactive after initialization; activation remains a
+separate explicit operation.
+
+This is a low-cost warm start, not a claim that the mean is semantically
+optimal. It discards constituent order and interaction, and it does not use
+corpus context. The next comparison should test mean, position-aware
+composition, and context-derived initialization on held-out expression
+recognition and old-task retention.
