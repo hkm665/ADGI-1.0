@@ -12,6 +12,7 @@ from experiments.causal_transportability.finite_population_martingale_audit impo
     finite_population_martingale_mmd,
     finite_population_martingale_population_mmd,
     finite_population_martingale_population_mmd_from_features,
+    full_parent_hilbert_eb_population_mmd_from_grams,
 )
 
 
@@ -228,6 +229,41 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             + result["alpha_outer_source"]
             + result["alpha_outer_target"],
             alpha,
+        )
+
+
+    def test_full_parent_hilbert_eb_path_uses_unweighted_center_and_two_event_budget(self):
+        source = self.population.copy()
+        target = np.asarray(
+            [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
+        )
+        source_gram = source @ source.T
+        target_gram = target @ target.T
+        cross_gram = source @ target.T
+        alpha = 0.05
+        result = full_parent_hilbert_eb_population_mmd_from_grams(
+            source_gram, target_gram, cross_gram, alpha, bound=1.0
+        )
+        from experiments.causal_transportability.hilbert_empirical_bernstein import (
+            weighted_rkhs_distance_from_grams,
+        )
+        empirical = weighted_rkhs_distance_from_grams(
+            source_gram,
+            target_gram,
+            cross_gram,
+            np.full(len(source), 1.0 / len(source)),
+            np.full(len(target), 1.0 / len(target)),
+        )
+        self.assertAlmostEqual(result["full_parent_empirical_mmd"], empirical)
+        self.assertAlmostEqual(result["alpha_source"], alpha / 2.0)
+        self.assertAlmostEqual(result["alpha_target"], alpha / 2.0)
+        self.assertAlmostEqual(
+            result["population_mmd_upper"],
+            empirical + result["source_outer_radius"] + result["target_outer_radius"],
+        )
+        self.assertEqual(
+            result["method"],
+            "FULL_PARENT_UNWEIGHTED_MMD_PLUS_HILBERT_EB_EXACT_CENTER_SHIFT",
         )
 
 
