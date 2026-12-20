@@ -12,6 +12,7 @@ import torch
 from experiments.adgi_model_output.native_code_evaluation_contract import (
     EVALUATOR_VERSION,
     EVIDENCE_SCHEMA,
+    evaluation_config,
     evaluation_source_identity,
     trainer_source_for_report_schema,
 )
@@ -249,6 +250,12 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         return path, item
     data_path, data_info = verify_evidence_file("data")
     codebook_path, _ = verify_evidence_file("codebook")
+    declared_evaluation_config = evidence.get("evaluation_config")
+    expected_evaluation_config = evaluation_config(
+        report["schema"], dict(report_training_config), dict(report_model_config)
+    )
+    if not isinstance(declared_evaluation_config, Mapping) or dict(declared_evaluation_config) != expected_evaluation_config:
+        raise ValueError("test evaluation configuration does not match the deterministic evaluation contract")
     evidence_batch_size = evidence.get("batch_size")
     configured_batch_size = report_training_config.get("batch_size")
     evidence_max_length = evidence.get("max_sequence_length")
