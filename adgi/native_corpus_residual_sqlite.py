@@ -13,6 +13,47 @@ SPLIT_NAMES = ("train", "validation", "test")
 ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement"
 
 
+def _objective_after_swap(
+    doc_counts, byte_counts, targets_docs, targets_bytes, weight,
+    current_split, partner_split, doc_delta, byte_delta,
+):
+    """Evaluate one two-partition swap without allocating projected dictionaries."""
+    train_docs, validation_docs, test_docs = (
+        doc_counts["train"], doc_counts["validation"], doc_counts["test"]
+    )
+    train_bytes, validation_bytes, test_bytes = (
+        byte_counts["train"], byte_counts["validation"], byte_counts["test"]
+    )
+    if current_split == "train":
+        train_docs += doc_delta
+        train_bytes += byte_delta
+    elif current_split == "validation":
+        validation_docs += doc_delta
+        validation_bytes += byte_delta
+    else:
+        test_docs += doc_delta
+        test_bytes += byte_delta
+    if partner_split == "train":
+        train_docs -= doc_delta
+        train_bytes -= byte_delta
+    elif partner_split == "validation":
+        validation_docs -= doc_delta
+        validation_bytes -= byte_delta
+    else:
+        test_docs -= doc_delta
+        test_bytes -= byte_delta
+
+    doc_loss = 0.0
+    doc_loss += ((train_docs - targets_docs["train"]) / targets_docs["train"]) ** 2
+    doc_loss += ((validation_docs - targets_docs["validation"]) / targets_docs["validation"]) ** 2
+    doc_loss += ((test_docs - targets_docs["test"]) / targets_docs["test"]) ** 2
+    byte_loss = 0.0
+    byte_loss += ((train_bytes - targets_bytes["train"]) / targets_bytes["train"]) ** 2
+    byte_loss += ((validation_bytes - targets_bytes["validation"]) / targets_bytes["validation"]) ** 2
+    byte_loss += ((test_bytes - targets_bytes["test"]) / targets_bytes["test"]) ** 2
+    return (1.0 - weight) * doc_loss + weight * byte_loss
+
+
 def assign_sqlite_components(
     db: sqlite3.Connection,
     *,
@@ -173,13 +214,10 @@ def assign_sqlite_components(
                 partner_split = candidate_splits[partner_id]
                 if partner_split == current_split:
                     continue
-                projected_docs = dict(doc_counts)
-                projected_bytes = dict(byte_counts)
-                projected_docs[current_split] += partner_count - count
-                projected_bytes[current_split] += partner_bytes - byte_count
-                projected_docs[partner_split] += count - partner_count
-                projected_bytes[partner_split] += byte_count - partner_bytes
-                candidate_loss = objective(projected_docs, projected_bytes)
+                candidate_loss = _objective_after_swap(
+                    doc_counts, byte_counts, targets_docs, targets_bytes, weight,
+                    current_split, partner_split, partner_count - count, partner_bytes - byte_count,
+                )
                 if candidate_loss < best_loss - 1e-18:
                     best_loss = candidate_loss
                     best_partner = (partner_id, partner_count, partner_bytes, partner_split)
