@@ -431,5 +431,26 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         self.assertNotEqual(_array_sha256(first), _array_sha256(reshaped))
 
 
+    def test_numerical_environment_records_versions_rng_and_covariance_factors(self):
+        from experiments.causal_transportability.run_finite_parent_mmd_smoke import (
+            _numerical_environment,
+        )
+
+        metadata = _numerical_environment()
+        self.assertTrue(metadata["python_version"])
+        self.assertTrue(metadata["numpy_version"])
+        self.assertTrue(metadata["scipy_version"])
+        self.assertEqual(metadata["rng_bit_generator"], "PCG64")
+        self.assertIn("svd", metadata["multivariate_normal_method"])
+        self.assertEqual(
+            set(metadata["covariance_provenance"]),
+            {"source", "moderate", "severe"},
+        )
+        for provenance in metadata["covariance_provenance"].values():
+            self.assertEqual(len(provenance["matrix_sha256"]), 64)
+            self.assertEqual(len(provenance["cholesky_sha256"]), 64)
+            self.assertTrue(provenance["eigenvalues"])
+
+
 if __name__ == "__main__":
     unittest.main()
