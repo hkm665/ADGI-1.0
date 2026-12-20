@@ -4,6 +4,7 @@ import math
 import os
 import tempfile
 import unittest
+from functools import lru_cache
 
 import numpy as np
 from pathlib import Path
@@ -17,6 +18,14 @@ from experiments.causal_transportability.run_mmd_exp010 import (
 )
 
 
+@lru_cache(maxsize=20000)
+def fixture_source_stats(scenario: str, ell: float, replicate: int):
+    cfg = SCENARIOS[scenario]
+    data_seed = 20261220 + list(SCENARIOS).index(scenario) * 1_000_000 + int(ell * 1000) * 10_000 + replicate
+    _, _, treatment, outcome = draw_replicate(data_seed, cfg, ell)
+    return source_ate_interval(outcome, treatment)
+
+
 def make_fixture(root: Path):
     for batch in range(10):
         folder = root / f"batch-{batch}"
@@ -26,9 +35,7 @@ def make_fixture(root: Path):
         for scenario, cfg in SCENARIOS.items():
             for ell in (1.0, 2.0):
                 for replicate in range(start, stop):
-                    data_seed = 20261220 + list(SCENARIOS).index(scenario) * 1_000_000 + int(ell * 1000) * 10_000 + replicate
-                    _, _, fixture_treatment, fixture_outcome = draw_replicate(data_seed, cfg, ell)
-                    fixture_estimate, fixture_low, fixture_high, fixture_radius = source_ate_interval(fixture_outcome, fixture_treatment)
+                    fixture_estimate, fixture_low, fixture_high, fixture_radius = fixture_source_stats(scenario, ell, replicate)
                     for cap_index, (ns, nt) in enumerate(scaling_caps(cfg["n_source"], cfg["n_target"])):
                         mmd_upper = mmd_upper_bound(0.01, ns, nt, ALPHA_MMD)
                         target_low, target_high = fixture_low - BETA * mmd_upper, fixture_high + BETA * mmd_upper
