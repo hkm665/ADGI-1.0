@@ -25,6 +25,12 @@ jobs:
         run: python -m compileall -q adgi tests
       - name: Transformer architecture numerical tests
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
+      - name: 48-to-49 function-preserving growth contracts
+        run: python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
+      - name: 48-to-49 function-preserving growth experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_experiment.py --output artifacts/native_transformer_growth_experiment.json
       - name: Canonical 48-layer profile forward and backward contract
         run: python -m unittest discover -s tests -p 'test_native_48l_profile.py' -v
       - name: Full-context compute, compaction and PICE gradient tests
@@ -104,6 +110,7 @@ jobs:
           path: |
             artifacts/context_*_experiment.json
             artifacts/native_decode_benchmark_smoke.json
+            artifacts/native_transformer_growth_experiment.json
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
           if-no-files-found: warn
