@@ -121,11 +121,31 @@ def _validate_rng_checkpoint(checkpoint, device):
 
 
 def _preflight_training_state(model, optimizer, scheduler, checkpoint):
-    """Dry-run state loading on deep copies before mutating live training objects."""
+    """Validate optimizer tensor shapes and dry-run all state loads before mutation."""
+    optimizer_state = checkpoint["optimizer_state"]
+    saved_groups = optimizer_state.get("param_groups")
+    saved_states = optimizer_state.get("state")
+    if not isinstance(saved_groups, list) or not isinstance(saved_states, Mapping):
+        raise ValueError("checkpoint optimizer state has invalid param_groups/state")
+    live_groups = optimizer.param_groups
+    if len(saved_groups) != len(live_groups):
+        raise ValueError("checkpoint optimizer parameter-group count mismatch")
+    for saved_group, live_group in zip(saved_groups, live_groups):
+        saved_ids = saved_group.get("params") if isinstance(saved_group, Mapping) else None
+        live_params = live_group.get("params", [])
+        if not isinstance(saved_ids, list) or len(saved_ids) != len(live_params):
+            raise ValueError("checkpoint optimizer parameter count mismatch")
+        for parameter_id, parameter in zip(saved_ids, live_params):
+            state = saved_states.get(parameter_id, {})
+            if not isinstance(state, Mapping):
+                raise ValueError("checkpoint optimizer parameter state must be a mapping")
+            for name, value in state.items():
+                if torch.is_tensor(value) and value.ndim > 0 and value.shape != parameter.shape:
+                    raise ValueError(f"checkpoint optimizer tensor shape mismatch for {name}")
     try:
         probe_model, probe_optimizer, probe_scheduler = copy.deepcopy((model, optimizer, scheduler))
         probe_model.load_state_dict(checkpoint["model_state"], strict=True)
-        probe_optimizer.load_state_dict(checkpoint["optimizer_state"])
+        probe_optimizer.load_state_dict(optimizer_state)
         probe_scheduler.load_state_dict(checkpoint["scheduler_state"])
     except Exception as exc:
         raise ValueError("checkpoint model/optimizer/scheduler state is incompatible") from exc
