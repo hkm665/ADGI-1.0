@@ -68,3 +68,8 @@ Before a long cloud run:
 This is not evidence that larger subsets will achieve a particular empirical width or coverage. It is an exact scaling calculation for the existing finite-sample correction and a complexity analysis of the current complete-kernel statistic. The target interval still depends on source ATE validity, conditional-effect invariance, a justified RKHS norm cap, fixed kernel selection, and a valid target covariate sampling frame.
 
 CT-EXP-016 remains rejected for adoption. The operative EXP-010 McDiarmid bound is unchanged. EXP-009 remains frozen. Overall implementation readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
+
+
+## 6. CT-EXP-017 implementation status
+
+An isolated utility module now exists at `experiments/causal_transportability/run_mmd_exp010_scaling.py`. It provides deterministic nested, value-independent subsample indices; exact unequal-source/target McDiarmid correction accounting; the added target half-width; complete-kernel pair-count proxy; and prespecified cap generation. Five deterministic tests cover nesting/reproducibility, unequal sizes, monotonic correction/work behavior, reference constants and invalid inputs. A separate focused GitHub Actions workflow runs only these tests; it does not rerun or overwrite the frozen EXP-010 primary simulation. At the time of this document update, the new workflow result is pending. No 1,000-replicate scaling experiment has yet run.
