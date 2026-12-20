@@ -229,9 +229,9 @@ def prepare_shards(
                 handle.write(generation_id + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
-            # Serialize compatibility mirrors and the active pointer as one publisher
-                # transaction. Legacy flat-file readers can still observe an interrupted
-                # mirror refresh after a crash; canonical readers must resolve CURRENT.
+            # Serialize generation finalization, pointer publication, and mirrors as one
+            # lifecycle transaction. Legacy flat-file readers can still observe an interrupted
+            # mirror refresh after a crash; canonical readers must resolve CURRENT.
             # Commit the canonical generation first. If this atomic replace fails,
             # compatibility mirrors remain untouched and the generation is cleaned.
             os.replace(pointer_tmp, output / "CURRENT")
