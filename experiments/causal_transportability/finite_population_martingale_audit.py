@@ -173,6 +173,9 @@ def finite_population_martingale_mmd(
     source_gram = np.asarray(source_parent_gram, dtype=float)
     target_gram = np.asarray(target_parent_gram, dtype=float)
     cross_gram = np.asarray(cross_parent_gram, dtype=float)
+    for name, matrix in (("source", source_gram), ("target", target_gram)):
+        if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1] or matrix.shape[0] < 1:
+            raise ValueError(f"{name} parent Gram must be a nonempty square matrix")
     if cross_gram.shape != (source_gram.shape[0], target_gram.shape[0]):
         raise ValueError("cross parent Gram dimensions do not match source and target parents")
     if not np.all(np.isfinite(cross_gram)):
