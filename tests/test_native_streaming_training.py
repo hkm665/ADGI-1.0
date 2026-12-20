@@ -62,6 +62,12 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid,resumed_dir/"invalid_epoch.pt")
             with self.assertRaisesRegex(ValueError,"epoch must be a positive integer"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_epoch.pt")
+            invalid_model=dict(resumed); invalid_model["model_state"]=dict(resumed["model_state"])
+            model_key=next(iter(invalid_model["model_state"]))
+            invalid_model["model_state"][model_key]=torch.zeros(1)
+            torch.save(invalid_model,resumed_dir/"invalid_model.pt")
+            with self.assertRaisesRegex(ValueError,"model/optimizer/scheduler state is incompatible"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_model.pt")
             invalid_rng=dict(resumed); invalid_rng["python_rng_state"]=None
             torch.save(invalid_rng,resumed_dir/"invalid_rng.pt")
             with self.assertRaisesRegex(ValueError,"python_rng_state is invalid"):
