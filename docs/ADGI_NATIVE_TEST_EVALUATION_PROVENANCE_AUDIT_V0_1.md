@@ -265,3 +265,21 @@ Negative coverage includes:
 The verifier is wired into the native-code CI workflow and its push/PR path filters. The source-manifest v4 validation suite completed successfully in PR workflow `50611396972` (Linux and Windows jobs SUCCESS; report-verifier suite 31 tests, shard-preparation suite 33 tests). The newly added source-to-shard verifier tests are awaiting the workflow triggered by the latest commits.
 
 This verifier establishes a reproducible source-to-partition byte comparison **when the original corpus file is supplied**. It does not authenticate the original corpus publisher, guarantee the source file remained immutable outside the verifier's before/after checks, or prove that the corpus itself is free from near-duplicates or source-provenance leakage.
+
+### Training-report-bound source-to-shard replay (2026-12-20)
+
+The streaming trainer now copies two additional immutable lineage identifiers into test-evaluation evidence for v4 shard generations: `source_corpus_sha256` and `source_generation_id`. These identify the original JSONL bytes and the exact immutable shard generation used by that training run.
+
+The report verifier accepts an optional pair of arguments:
+`--source-corpus ORIGINAL.jsonl --shard-dir PREPARED_SHARDS/`.
+When both are supplied for a streaming report, it independently replays the original corpus against the **recorded generation ID**, then requires the replayed source digest, generation ID, test-shard digest, and exact manifest bytes digest to match the report's preserved evidence. Supplying only one argument is rejected. Regular-training reports do not claim this streaming-shard proof.
+
+To make this robust when `CURRENT` has advanced since training, generation lifecycle now provides `pin_generation(root, generation_id)`, which registers a reader lease for a named immutable generation under the same exclusive lifecycle lock used by current-generation pinning. This prevents GC from deleting the historical generation during verification. The report replay test deliberately publishes a different generation after constructing the report and verifies that the historical generation is still selected by its recorded ID.
+
+Example invocation:
+
+```bash
+python -m experiments.adgi_model_output.verify_native_code_training_report stream_training_report.json --source-corpus ORIGINAL.jsonl --shard-dir PREPARED_SHARDS/
+```
+
+A successful result reports `source_to_shard_replay_verified: true` and includes the replayed source digest, generation ID, per-shard hashes, and counts. Without the optional original corpus and shard root, the report verifier retains its narrower artifact-integrity/input-preservation scope and does not claim source-to-shard replay.
