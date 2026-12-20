@@ -147,7 +147,7 @@ def run() -> dict[str, Any]:
     incremental = IncrementalEvaluator(graph)
     inc_initial, invalidated_initial = incremental.update(initial, set(initial))
     checks.append({"name": "initial incremental evaluation matches full recomputation",
-                   "passed": all(inc_initial[k] == full_initial[k] for k in full_initial),
+                   "passed": all(inc_initial[k] == full_initial[k] for k in graph.rules),
                    "detail": {"full_computations": initial_count,
                               "incremental_computations": incremental.computed}})
 
@@ -159,7 +159,7 @@ def run() -> dict[str, Any]:
     inc_one, affected_one = incremental.update(changed_one, {"L0"})
     incremental_one_count = incremental.computed - before_count
     checks.append({"name": "single-leaf update equals full recomputation",
-                   "passed": all(inc_one[k] == full_one[k] for k in full_one),
+                   "passed": all(inc_one[k] == full_one[k] for k in graph.rules),
                    "detail": {"full_computations": full_one_count,
                               "incremental_computations": incremental_one_count,
                               "invalidated_nodes": affected_one}})
@@ -174,7 +174,7 @@ def run() -> dict[str, Any]:
     inc_two, affected_two = incremental.update(changed_two, {"L1", "L2"})
     incremental_two_count = incremental.computed - before_count
     checks.append({"name": "overlapping multi-leaf invalidation is deduplicated and correct",
-                   "passed": all(inc_two[k] == full_two[k] for k in full_two)
+                   "passed": all(inc_two[k] == full_two[k] for k in graph.rules)
                    and incremental_two_count == affected_two,
                    "detail": {"full_computations": full_two_count,
                               "incremental_computations": incremental_two_count,
@@ -198,7 +198,7 @@ def run() -> dict[str, Any]:
     inc_conflict, affected_conflict = incremental.update(changed_status, {"L0"})
     conflict_count = incremental.computed - before_count
     checks.append({"name": "conflict propagation matches full evaluation",
-                   "passed": all(inc_conflict[k] == full_conflict[k] for k in full_conflict),
+                   "passed": all(inc_conflict[k] == full_conflict[k] for k in graph.rules),
                    "detail": {"full_conflict_nodes": sum(x["status"] == "conflict" for x in full_conflict.values()),
                               "incremental_computations": conflict_count,
                               "invalidated_nodes": affected_conflict}})
@@ -211,7 +211,7 @@ def run() -> dict[str, Any]:
     inc_restored, affected_restored = incremental.update(restored, {"L0"})
     restore_count = incremental.computed - before_count
     checks.append({"name": "restoring a changed base restores matching derived states and versions",
-                   "passed": all(inc_restored[k] == full_restored[k] for k in full_restored)
+                   "passed": all(inc_restored[k] == full_restored[k] for k in graph.rules)
                    and inc_restored["ROOT"]["version"] == full_restored["ROOT"]["version"],
                    "detail": {"incremental_computations": restore_count,
                               "invalidated_nodes": affected_restored}})
