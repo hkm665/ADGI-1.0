@@ -605,6 +605,7 @@ def migrate_native_adam_optimizer_state(
     migrated_parameters = 0
     migrated_state_tensors = 0
     zeroed_new_rows = 0
+    staged_optimizer_states = []
 
     for name, old_parameter in old_named.items():
         if old_parameter not in old_optimized:
@@ -642,8 +643,13 @@ def migrate_native_adam_optimizer_state(
                     f"unsupported native optimizer state tensor shape for {name}.{state_name}"
                 )
             migrated_state_tensors += 1
-        new_optimizer.state[new_parameter] = copied_state
+        staged_optimizer_states.append((new_parameter, copied_state))
         migrated_parameters += 1
+
+    # Commit only after every parameter and every state tensor has validated.
+    # A rejected migration therefore leaves the destination optimizer untouched.
+    for new_parameter, copied_state in staged_optimizer_states:
+        new_optimizer.state[new_parameter] = copied_state
 
     return {
         "optimizer": type(old_optimizer).__name__,
@@ -653,6 +659,85 @@ def migrate_native_adam_optimizer_state(
         "zeroed_optimizer_state_rows": zeroed_new_rows,
         "parameter_identity": "full-model-parameter-name",
     }
+
+def _native_model_state_digest(model) -> str:
+    """Hash a model state by sorted tensor names, dtypes, shapes, and bytes."""
+    import hashlib
+    import torch
+
+    digest = hashlib.sha256()
+    for name, value in sorted(model.state_dict().items()):
+        if not torch.is_tensor(value):
+            raise TypeError(f"native model state entry must be a tensor: {name}")
+        tensor = value.detach().cpu().contiguous()
+        digest.update(name.encode("utf-8") + bytes([0]))
+        digest.update(str(tensor.dtype).encode("ascii") + bytes([0]))
+        digest.update(_canonical(list(tensor.shape)) + bytes([0]))
+        digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
+    return digest.hexdigest()
+
+
+def migrate_native_code_training_state(
+    parent: CodebookRelease,
+    child: CodebookRelease,
+    old_model,
+    old_optimizer,
+    *,
+    strategy: str = "mean",
+    position_decay: float = 0.5,
+) -> tuple[object, object, dict]:
+    """Build a complete in-memory model+Adam(/W) migration as one transaction.
+
+    The source model and optimizer are never mutated. The destination model and
+    optimizer are returned only after both migrations validate completely.
+    The returned manifest binds parent/child releases and source/destination
+    model-state digests. Callers must persist the returned objects and manifest
+    together using their checkpoint's atomic-write protocol.
+    """
+    import copy
+    import torch
+
+    new_model, model_report = migrate_native_code_language_model(
+        parent, child, old_model, strategy=strategy,
+        position_decay=position_decay,
+    )
+    if not isinstance(old_optimizer, (torch.optim.Adam, torch.optim.AdamW)):
+        raise TypeError("only torch.optim.Adam and torch.optim.AdamW state migration is supported")
+    old_named = dict(old_model.named_parameters())
+    new_named = dict(new_model.named_parameters())
+    parameter_groups = []
+    for group in old_optimizer.param_groups:
+        new_group = {
+            key: copy.deepcopy(value)
+            for key, value in group.items()
+            if key != "params"
+        }
+        mapped = []
+        for parameter in group["params"]:
+            name = next((name for name, value in old_named.items() if value is parameter), None)
+            if name is None or name not in new_named:
+                raise ValueError("old optimizer contains parameters outside the native model")
+            mapped.append(new_named[name])
+        new_group["params"] = mapped
+        parameter_groups.append(new_group)
+    new_optimizer = type(old_optimizer)(parameter_groups)
+    optimizer_report = migrate_native_adam_optimizer_state(
+        old_optimizer, new_optimizer, old_model, new_model,
+    )
+    manifest = {
+        "schema": "adgi-native-code-training-migration-v1",
+        "parent_release_id": parent.release_id,
+        "parent_codebook_digest": parent.digest,
+        "child_release_id": child.release_id,
+        "child_codebook_digest": child.digest,
+        "source_model_state_sha256": _native_model_state_digest(old_model),
+        "destination_model_state_sha256": _native_model_state_digest(new_model),
+        "model_migration": model_report,
+        "optimizer_migration": optimizer_report,
+        "optimizer_state_migrated": True,
+        "persistence": "caller-must-atomically-persist-model-optimizer-and-manifest",
+    }
+    return new_model, new_optimizer, manifest
 
 def extract_expression_context_vectors(
     parent: CodebookRelease,
