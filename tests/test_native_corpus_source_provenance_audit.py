@@ -56,6 +56,13 @@ class NativeCorpusSourceProvenanceAuditTests(unittest.TestCase):
             self.assertEqual(finding["identity_field"], "document_family_id")
             self.assertEqual({row["document_id"] for row in finding["documents"]}, pair)
 
+    def test_rejects_generation_sidecar_digest_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            shard_root, manifest, sidecar, _ = self._fixture(Path(temp))
+            sidecar.write_bytes(sidecar.read_bytes() + b" ")
+            with self.assertRaisesRegex(ValueError, "generation source provenance sidecar SHA-256 mismatch"):
+                audit_source_provenance_leakage(shard_root, generation_id=manifest["generation_id"])
+
     def test_rejects_sidecar_missing_document(self):
         with tempfile.TemporaryDirectory() as temp:
             shard_root, manifest, sidecar, _ = self._fixture(Path(temp))
