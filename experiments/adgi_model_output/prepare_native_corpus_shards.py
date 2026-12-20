@@ -280,9 +280,23 @@ def prepare_shards(
         db_path.unlink(missing_ok=True)
         if staging_dir.exists():
             shutil.rmtree(staging_dir, ignore_errors=True)
-        # A generation that never became CURRENT is unreachable by readers.
+        # A failure can be delivered after os.replace(CURRENT) has taken
+        # effect but before the next Python statement sets published.
+        # Re-check the authoritative pointer under the lifecycle lock before
+        # deleting an apparently unpublished generation. If the pointer is
+        # unreadable or the lock cannot be acquired, retain the generation:
+        # an orphan is recoverable by GC; deleting CURRENT's target is not.
         if generation_dir is not None and not published and generation_dir.exists():
-            shutil.rmtree(generation_dir, ignore_errors=True)
+            try:
+                with exclusive_generation_lock(output):
+                    current_pointer = output / "CURRENT"
+                    current_generation = None
+                    if current_pointer.is_file() and not current_pointer.is_symlink():
+                        current_generation = current_pointer.read_text(encoding="utf-8").strip()
+                    if current_generation != generation_dir.name:
+                        shutil.rmtree(generation_dir)
+            except (OSError, ValueError):
+                pass
         if pointer_tmp is not None:
             pointer_tmp.unlink(missing_ok=True)
 
