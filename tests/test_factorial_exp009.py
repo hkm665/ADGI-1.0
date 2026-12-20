@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from experiments.causal_transportability.run_factorial_exp009 import (
-    _cov, _basis, _folds, _ratio_weights, _outcome_predictions, _estimate, _one, SCENARIOS
+    _cov, _basis, _folds, _sigmoid_stable, _ratio_weights, _outcome_predictions, _estimate, _one, SCENARIOS
 )
 
 class FactorialNuisanceTests(unittest.TestCase):
@@ -26,6 +26,20 @@ class FactorialNuisanceTests(unittest.TestCase):
         folds = _folds(len(groups), np.random.default_rng(9), groups)
         for group in np.unique(groups):
             self.assertEqual(len(np.unique(folds[groups == group])), 1)
+
+    def test_stable_sigmoid_handles_extreme_logits_without_clipping(self):
+        p = _sigmoid_stable(np.array([-1000.0, -5.0, 0.0, 5.0, 1000.0]))
+        self.assertEqual(p[0], 0.0)
+        self.assertEqual(p[2], 0.5)
+        self.assertEqual(p[-1], 1.0)
+
+    def test_density_ratio_overflow_is_failure_not_silent_clipping(self):
+        rng = np.random.default_rng(121)
+        xs = rng.normal(size=(20,4)); xt = rng.normal(size=(20,4))
+        with patch("experiments.causal_transportability.run_factorial_exp009._fit_logit",
+                   return_value=np.array([1000.0,0,0,0,0])):
+            with self.assertRaises(FloatingPointError):
+                _ratio_weights(xs, xt, "linear", False, rng)
 
     def test_ratio_crossfit_weights_are_positive_and_finite(self):
         rng = np.random.default_rng(12)
