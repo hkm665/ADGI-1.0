@@ -135,9 +135,23 @@ def collect_old_generations(output_dir: Path, *, keep_last: int = 1) -> dict:
     with exclusive_generation_lock(root):
         current = _resolve_current_locked(root).name
         generations_root = root / "generations"
+        def publication_order(path: Path):
+            # Reader lease creation changes the generation directory mtime.
+            # Use the immutable publication marker instead, so merely reading
+            # an old generation cannot make it look like a recent publication.
+            marker = path / ".published"
+            try:
+                return (marker.stat().st_mtime_ns, path.name)
+            except OSError:
+                # Backward compatibility for generations created before markers.
+                try:
+                    return ((path / "manifest.json").stat().st_mtime_ns, path.name)
+                except OSError:
+                    return (path.stat().st_mtime_ns, path.name)
+
         candidates = sorted(
             (p for p in generations_root.iterdir() if p.name.startswith("generation-") and p.is_dir() and not p.is_symlink()),
-            key=lambda p: (p.stat().st_mtime_ns, p.name),
+            key=publication_order,
             reverse=True,
         )
         keep_names = {p.name for p in candidates[:keep_last]}
