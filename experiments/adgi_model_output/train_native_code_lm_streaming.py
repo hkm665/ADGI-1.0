@@ -28,6 +28,19 @@ def _sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1024 * 1024), b""): digest.update(block)
     return digest.hexdigest()
 
+def _atomic_write_text(content: str, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
 def _atomic_save(payload, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
@@ -357,6 +370,8 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         if "best_checkpoint" in checkpoint:
             _atomic_save(best_checkpoint, output / "best.pt")
         start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
+    report_path = output / "stream_training_report.json"
+    report_path.unlink(missing_ok=True)
     for epoch in (range(start_epoch, epochs + 1) if stale < patience else ()):
         epoch_learning_rate = float(optimizer.param_groups[0]["lr"])
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
