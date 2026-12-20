@@ -426,6 +426,8 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     }
     test_data_path = output / "test_evaluation_data.jsonl"
     _atomic_write_bytes((shard_root / "test.jsonl").read_bytes(), test_data_path)
+    source_manifest_path = output / "test_evaluation_source_manifest.json"
+    _atomic_write_bytes((shard_root / "manifest.json").read_bytes(), source_manifest_path)
     codebook_path = output / "test_evaluation_codebook.json"
     _atomic_write_text(json.dumps(codec.to_metadata(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", codebook_path)
     test_evaluation_evidence = {
@@ -437,6 +439,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         "split": "test",
         "data": {"file": test_data_path.name, "sha256": _sha256(test_data_path), "records": sum(1 for line in test_data_path.open("r", encoding="utf-8") if line.strip()), "bytes": test_data_path.stat().st_size},
         "codebook": {"file": codebook_path.name, "sha256": _sha256(codebook_path)},
+        "source_manifest": {"file": source_manifest_path.name, "sha256": _sha256(source_manifest_path)},
         "source_shard_manifest_sha256": hashlib.sha256((shard_root / "manifest.json").read_bytes()).hexdigest(),
         "source_test_shard_sha256": shard_hashes["test"],
         "max_sequence_length": max_sequence_length,
