@@ -191,10 +191,12 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
                      "mcdiarmid_target_covers", "candidate_target_covers"):
             if not isinstance(row[flag], bool):
                 raise ValueError(f"{flag} must be boolean")
-        if row["candidate_source_radius"] < 0 or row["candidate_target_radius"] < 0:
+        if min(row["source_ate_radius"], row["candidate_source_radius"], row["candidate_target_radius"]) < 0:
             raise ValueError("negative confidence radius")
-        if row["candidate_mmd_upper"] < 0 or row["mcdiarmid_mmd_upper"] < 0:
-            raise ValueError("negative MMD upper bound")
+        if min(row["population_mmd"], row["weighted_empirical_mmd"], row["candidate_mmd_upper"], row["mcdiarmid_mmd_upper"]) < 0:
+            raise ValueError("negative MMD value or upper bound")
+        if row["source_ate_low"] > row["source_ate_high"]:
+            raise ValueError("source ATE interval endpoints are reversed")
         scenario, ell_text = cell.split("|ell=", 1)
         analytic_truth = truth_for(scenario, float(ell_text))
         for truth_name, truth_value in analytic_truth.items():
