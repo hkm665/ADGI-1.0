@@ -139,3 +139,28 @@ python -m experiments.adgi_model_output.export_native_context_vectors \
 ```
 
 This command uses the strict checkpoint loader before generating vectors.
+
+
+## Disk-backed corpus split preparation
+
+For corpora too large to hold as Python document objects during split preparation,
+run:
+
+```bash
+python -m experiments.adgi_model_output.prepare_native_corpus_shards \
+  --corpus corpus.jsonl \
+  --output-dir prepared-corpus
+```
+
+The two-pass preparer stores normalized full-document identities and unique
+document IDs in a temporary SQLite database, then streams original JSONL
+records into deterministic train/validation/test shards. NFC and whitespace
+normalized exact duplicates are kept in the same partition. It writes a
+manifest with shard hashes and split policy. The temporary database is removed
+after completion.
+
+This is a streaming, disk-backed **preparation** stage only. The existing
+`train_native_code_lm.py` still loads documents and encoded examples into
+memory. Sharded streaming training, resumable shard cursors, near-duplicate
+detection, provenance auditing, and large-corpus throughput measurements are
+not yet implemented.
