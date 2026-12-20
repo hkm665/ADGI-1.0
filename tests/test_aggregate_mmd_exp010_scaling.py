@@ -4,6 +4,7 @@ import math
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from functools import lru_cache
 
 import numpy as np
