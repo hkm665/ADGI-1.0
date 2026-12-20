@@ -176,8 +176,11 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
 
             # Flatten all trees once, then hash each component's sorted document IDs.
             cursor = db.execute("SELECT document_id FROM nodes")
-            for (document_id,) in cursor:
-                find(document_id)
+            while True:
+                node_row = cursor.fetchone()
+                if node_row is None:
+                    break
+                find(node_row[0])
             roots = db.execute("SELECT DISTINCT parent_id FROM nodes ORDER BY CAST(parent_id AS BLOB)")
             component_count = 0
             largest_component = 0
@@ -185,13 +188,13 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
             for (root_id,) in roots:
                 members = db.execute("SELECT document_id FROM nodes WHERE parent_id = ? OR document_id = ? ORDER BY CAST(document_id AS BLOB)", (root_id, root_id))
                 digest = hashlib.sha256()
-                member_ids = []
+                member_count = 0
                 for (member_id,) in members:
                     encoded = member_id.encode("utf-8")
                     digest.update(len(encoded).to_bytes(8, "big"))
                     digest.update(encoded)
-                    member_ids.append(member_id)
-                if not member_ids:
+                    member_count += 1
+                if member_count == 0:
                     raise ValueError("v5 replay found an empty connected component")
                 component_sha = digest.hexdigest()
                 bucket = int.from_bytes(bytes.fromhex(component_sha)[:8], "big") % 10000
@@ -201,10 +204,17 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     name = "validation"
                 else:
                     name = "test"
-                db.executemany("INSERT INTO assignments(document_id, split, component_sha256, component_size) VALUES (?, ?, ?, ?)", ((member_id, name, component_sha, len(member_ids)) for member_id in member_ids))
+                members_for_assignment = db.execute(
+                    "SELECT document_id FROM nodes WHERE parent_id = ? OR document_id = ? ORDER BY CAST(document_id AS BLOB)",
+                    (root_id, root_id),
+                )
+                db.executemany(
+                    "INSERT INTO assignments(document_id, split, component_sha256, component_size) VALUES (?, ?, ?, ?)",
+                    ((member_id, name, component_sha, member_count) for (member_id,) in members_for_assignment),
+                )
                 component_count += 1
-                largest_component = max(largest_component, len(member_ids))
-                component_counts[name] += len(member_ids)
+                largest_component = max(largest_component, member_count)
+                component_counts[name] += member_count
 
             if component_count != split.get("component_count") or largest_component != split.get("largest_component_documents"):
                 raise ValueError("v5 component count/maximum size does not match source-derived graph")
