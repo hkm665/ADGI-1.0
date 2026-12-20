@@ -21,6 +21,7 @@ _COMMON_EVALUATOR_SOURCES = (
     "adgi/natural_language_model_interface.py",
     "adgi/streaming_jsonl.py",
     "adgi/native_code_checkpoint.py",
+    "adgi/codebook_registry.py",
     "adgi/native_code_transformer.py",
 )
 _TRAINER_SOURCES = {
