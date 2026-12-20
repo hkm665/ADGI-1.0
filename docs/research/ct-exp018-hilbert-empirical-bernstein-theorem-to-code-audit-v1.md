@@ -1185,3 +1185,40 @@ Interpretation:
 4. Parent-size growth itself reduces the observed EB radii and MMD upper in this one fixed nested-prefix sample, but this is not evidence of coverage or a population-level monotonicity guarantee. It is an engineering path observation.
 
 The previous hypothesis that c2 might materially alter many steps near the initial crossing is not supported in this moderate-domain sweep: only the earliest one or two proposals hit the cap. A more informative next study would inspect smaller source domains (where Section 46 observed high cap-hit fractions) and jointly vary source/target parent sizes, rather than spending more compute on large balanced domains. Keep c2=0.25 as the frozen research baseline; no candidate adoption or preregistration change is warranted.
+
+
+## 48. Severe source-small / target-large parent-size sweep
+
+The balanced moderate-domain sweep in Section 47 showed almost no sustained cap activity. This section tests the more relevant asymmetric setting: severe target covariance, a fixed target parent of 2816 rows, and nested source prefixes of 512, 700, 1024, and 1536 rows. The same maximum source/target draw is reused across all source prefixes. We compare c2 in {0.125, 0.25, 0.50}, with c1=0.50, bandwidth=1, and the same per-domain alpha allocation.
+
+GitHub Actions Run #50637412691 passed on code commit e9b1452fca1b41450073e93bc9c4290089f6541f:
+- runner compilation and focused tests passed;
+- full-parent resource smoke passed;
+- 5-replicate-per-cell engineering smoke passed;
+- independent artifact validation passed (30 raw rows, 6 cells, 5 replicates/cell; summaries, coverage flags, and seed mapping recomputed);
+- formal-coverage-study remained SKIPPED.
+Artifact ID 17370970381; ZIP SHA256 dfeeedd4822f3f305cc53db7d62f74617027f8df3a4cd55b5bdd3ef52cb66332. The asymmetric extension contains 12 additional records.
+
+| Source n | Target n | c2 | Source cap-hit | Target cap-hit | Source EB radius | Target EB radius | Population MMD upper |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 | 2816 | .125 | 100.00% | 0.0355% | .163941 | .062760 | .337400 |
+| 512 | 2816 | .25 | 100.00% | 0% | .163941 | .062750 | .337362 |
+| 512 | 2816 | .50 | 100.00% | 0% | .163941 | .062718 | .337198 |
+| 700 | 2816 | .125 | 94.86% | 0.0355% | .142629 | .062760 | .306710 |
+| 700 | 2816 | .25 | 94.71% | 0% | .142611 | .062750 | .306688 |
+| 700 | 2816 | .50 | 93.43% | 0% | .142579 | .062718 | .306561 |
+| 1024 | 2816 | .125 | 0.1953% | 0.0355% | .112666 | .062760 | .278281 |
+| 1024 | 2816 | .25 | 0.1953% | 0% | .112649 | .062750 | .278243 |
+| 1024 | 2816 | .50 | 0.0977% | 0% | .112583 | .062718 | .278025 |
+| 1536 | 2816 | .125 | 0.0651% | 0.0355% | .087956 | .062760 | .250151 |
+| 1536 | 2816 | .25 | 0.0651% | 0% | .087937 | .062750 | .250095 |
+| 1536 | 2816 | .50 | 0% | 0% | .087897 | .062718 | .249857 |
+
+Key observations:
+1. This one realized source path exhibits a striking transition: the first 512 source rows are capped for all 512 steps; the first 700 rows remain capped for roughly 93–95% of steps; by 1024 rows, only one or two steps are capped. This is not implied by the initial raw-lambda threshold alone. The predictable variance proxy's realized residual path is decisive.
+2. The target's 2816-row sequence is essentially never capped. Its initial raw lambda is 0.679249 for c2=.125, 0.480302 for c2=.25, and 0.339625 for c2=.50.
+3. When the source sequence is heavily capped (n=512 or 700), changing c2 barely moves its EB radius because the lambda sequence remains pinned to c1. Even at n=1536, the source radius changes by only about 0.000059 across the c2 endpoints.
+4. The final population MMD upper changes by only 0.000202 (n=512), 0.000149 (n=700), 0.000256 (n=1024), and 0.000294 (n=1536) across c2 endpoints. c2 is still a weak final-bound lever in this single-seed sweep.
+5. The upper bound decreases as the source prefix grows in this fixed nested sample, but this is an observed path result, not a population-level monotonicity theorem or coverage evidence.
+
+The abrupt cap-hit transition across source prefixes warns against interpreting cap-hit fraction as a deterministic function of n. It depends on the realized residual trajectory and prefix ordering. The next discriminating experiment should repeat this asymmetric grid over multiple independent parent seeds and record the full raw-lambda/residual trajectories or at least their quantiles and cap-run lengths. Do not select c2 from this one seed. Keep c2=0.25 frozen; the full-parent route remains research-only and no candidate adoption is warranted.
