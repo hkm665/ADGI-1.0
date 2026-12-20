@@ -135,6 +135,7 @@ class ADGICompactSymbolCodec:
         self.symbol_to_code = {symbol: code for code, symbol in self.code_to_symbol.items()}
         canonical = {
             "schema": SCHEMA,
+            "codec_version": codec.version,
             "codec_sha256": codec.codebook_sha256,
             "symbols": [
                 {"code": code, "symbol": symbol}
@@ -146,6 +147,7 @@ class ADGICompactSymbolCodec:
     def to_metadata(self) -> dict:
         return {
             "schema": SCHEMA,
+            "codec_version": self.codec.version,
             "codec_sha256": self.codec.codebook_sha256,
             "symbols": [
                 {"code": code, "symbol": symbol}
@@ -160,6 +162,8 @@ class ADGICompactSymbolCodec:
     ) -> "ADGICompactSymbolCodec":
         if not isinstance(metadata, Mapping) or metadata.get("schema") != SCHEMA:
             raise ValueError("unsupported ADGI compact-symbol metadata")
+        if metadata.get("codec_version") != codec.version:
+            raise ValueError("compact-symbol metadata is bound to a different natural-language codebook version")
         if metadata.get("codec_sha256") != codec.codebook_sha256:
             raise ValueError("compact-symbol metadata is bound to a different natural-language codebook")
         rows = metadata.get("symbols")
