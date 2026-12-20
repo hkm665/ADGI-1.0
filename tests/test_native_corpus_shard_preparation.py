@@ -28,8 +28,25 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertEqual(len(locations), len(rows))
             self.assertTrue(all(first["document_counts"][key] > 0 for key in ("train", "validation", "test")))
             self.assertTrue((root / "out1" / "manifest.json").is_file())
-            self.assertEqual(json.loads((root / "out1" / "manifest.json").read_text(encoding="utf-8"))["schema"], "adgi-native-corpus-shards-v2")
-            self.assertEqual(_load_manifest(root / "out1")["schema"], "adgi-native-corpus-shards-v2")
+            self.assertEqual(json.loads((root / "out1" / "manifest.json").read_text(encoding="utf-8"))["schema"], "adgi-native-corpus-shards-v3")
+                        self.assertEqual(_load_manifest(root / "out1")["schema"], "adgi-native-corpus-shards-v3")
+            generation_id = (root / "out1" / "CURRENT").read_text(encoding="utf-8").strip()
+            generation_dir = root / "out1" / "generations" / generation_id
+            self.assertTrue(generation_dir.is_dir())
+            self.assertEqual(json.loads((generation_dir / "manifest.json").read_text(encoding="utf-8"))["generation_id"], generation_id)
+            for split in ("train", "validation", "test"):
+                self.assertEqual((generation_dir / f"{split}.jsonl").read_bytes(), (root / "out1" / f"{split}.jsonl").read_bytes())
+
+    def test_current_pointer_rejects_path_traversal_and_missing_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "generations").mkdir()
+            (root / "CURRENT").write_text("../outside" + chr(10), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid corpus CURRENT"):
+                _load_manifest(root)
+            (root / "CURRENT").write_text("generation-missing" + chr(10), encoding="utf-8")
+            with self.assertRaisesRegex(FileNotFoundError, "missing corpus generation"):
+                _load_manifest(root)
 
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
