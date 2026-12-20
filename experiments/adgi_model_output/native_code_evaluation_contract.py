@@ -1,10 +1,29 @@
-"""Versioned runtime identity for native ADGI test-evaluation replay."""
+"""Versioned runtime and source identity for native ADGI test-evaluation replay."""
 from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
 
 import torch
 
 EVALUATOR_VERSION = "native-code-test-evaluator-v2"
 EVIDENCE_SCHEMA = "adgi-native-code-test-evidence-v2"
+SOURCE_IDENTITY_SCHEMA = "adgi-native-code-evaluator-source-v1"
+
+# These modules participate directly in reconstructing the evaluated model,
+# encoding preserved test inputs, or computing test metrics.
+_COMMON_EVALUATOR_SOURCES = (
+    "experiments/adgi_model_output/native_code_evaluation_contract.py",
+    "experiments/adgi_model_output/replay_native_code_test_evaluation.py",
+    "adgi/natural_language_codec.py",
+    "adgi/native_code_checkpoint.py",
+    "adgi/native_code_transformer.py",
+)
+_TRAINER_SOURCES = {
+    "regular": "experiments/adgi_model_output/train_native_code_lm.py",
+    "streaming": "experiments/adgi_model_output/train_native_code_lm_streaming.py",
+}
 
 
 def evaluation_runtime(device: torch.device | str) -> dict[str, str]:
@@ -13,3 +32,41 @@ def evaluation_runtime(device: torch.device | str) -> dict[str, str]:
         "device_type": resolved.type,
         "torch_version": str(torch.__version__),
     }
+
+
+def evaluation_source_identity(trainer_source: str | Path) -> dict[str, object]:
+    """Hash the exact evaluator and model/data implementation files on disk.
+
+    This is a content identity check, not a signed build attestation: a party
+    able to replace both source and report can recompute the hashes.
+    """
+    root = Path(__file__).resolve().parents[2]
+    trainer_path = Path(trainer_source).resolve()
+    try:
+        trainer_relative = trainer_path.relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ValueError("evaluator trainer source must be inside the repository") from exc
+    if trainer_relative not in _TRAINER_SOURCES.values():
+        raise ValueError("unsupported evaluator trainer source")
+    paths = sorted(set(_COMMON_EVALUATOR_SOURCES + (trainer_relative,)))
+    files: dict[str, str] = {}
+    for relative in paths:
+        source_path = root / relative
+        if not source_path.is_file():
+            raise ValueError(f"evaluator source file is missing: {relative}")
+        files[relative] = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    canonical = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "schema": SOURCE_IDENTITY_SCHEMA,
+        "algorithm": "sha256",
+        "files": files,
+        "sha256": hashlib.sha256(canonical).hexdigest(),
+    }
+
+
+def trainer_source_for_report_schema(schema: str) -> str:
+    if schema == "adgi-native-code-lm-training-report-v1":
+        return _TRAINER_SOURCES["regular"]
+    if schema == "adgi-native-code-lm-stream-report-v1":
+        return _TRAINER_SOURCES["streaming"]
+    raise ValueError("unsupported native-code training report schema")
