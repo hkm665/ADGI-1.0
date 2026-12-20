@@ -61,10 +61,25 @@ def _load_manifest(generation: Path) -> dict:
     manifest_path = generation / "manifest.json"
     if not manifest_path.is_file():
         raise FileNotFoundError("prepared shard manifest.json is required")
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate object key in corpus shard manifest: {key}")
+            result[key] = value
+        return result
+
+    def reject_constant(value):
+        raise ValueError(f"non-finite constant in corpus shard manifest: {value}")
+
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("corpus shard manifest is invalid JSON") from exc
+        manifest = json.loads(
+            manifest_path.read_text(encoding="utf-8"),
+            object_pairs_hook=unique_object,
+            parse_constant=reject_constant,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ValueError("corpus shard manifest is invalid strict JSON") from exc
     if not isinstance(manifest, dict):
         raise ValueError("corpus shard manifest must be an object")
     schema = manifest.get("schema")
@@ -103,7 +118,11 @@ def _load_manifest(generation: Path) -> dict:
         if not shard_path.is_file():
             raise FileNotFoundError(f"missing {name}.jsonl shard")
         expected = shard_hashes.get(name)
-        if not isinstance(expected, str) or len(expected) != 64:
+        if (
+            not isinstance(expected, str)
+            or len(expected) != 64
+            or any(char not in "0123456789abcdef" for char in expected)
+        ):
             raise ValueError(f"{name} shard SHA-256 is missing or invalid in manifest")
         if _sha256_file(shard_path) != expected:
             raise ValueError(f"{name} shard SHA-256 does not match manifest")
