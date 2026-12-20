@@ -1,16 +1,18 @@
 import json
+import io
 import multiprocessing
 import tempfile
 import threading
 import unittest
 import warnings
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
 from adgi.generation_lifecycle import collect_old_generations, generation_host_identity, pin_current_generation
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
+from experiments.adgi_model_output.benchmark_generation_gc import main as benchmark_generation_gc_main
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
 
 
@@ -267,6 +269,18 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertIn(first["generation_id"], result["retained"])
             self.assertTrue(generation.is_dir())
             self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
+
+    def test_generation_gc_benchmark_cli_reports_scan_metrics(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            status = benchmark_generation_gc_main(["--generations", "8", "--leases-per-generation", "2"])
+        self.assertEqual(status, 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["generations_scanned"], 8)
+        self.assertEqual(report["lease_records_created"], 16)
+        self.assertEqual(report["retained"], 8)
+        self.assertEqual(report["removed"], 0)
+        self.assertGreaterEqual(report["elapsed_seconds"], 0)
 
     def test_generation_gc_scans_many_generations_and_retains_unknown_leases(self):
         with tempfile.TemporaryDirectory() as temp:
