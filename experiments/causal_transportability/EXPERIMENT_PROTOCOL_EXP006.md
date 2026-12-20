@@ -26,7 +26,7 @@ w(x) = [P(D=1|x)/(1-P(D=1|x))] × (nS/nT).
 The treatment outcome regressions are fixed degree-4 arm-specific polynomial regressions. The estimator is the augmented inverse-odds weighted target ATE.
 
 ## Uncertainty propagation
-For every outer replicate, a stratified bootstrap resamples source and target independently. Each bootstrap resample refits the domain classifier and outcome regressions; density ratios are cross-fitted in the bootstrap pipeline. The percentile interval is formed from the complete-pipeline bootstrap estimates. Bootstrap is not allowed to clear a separate raw-overlap abstention gate.
+For every outer replicate, a stratified bootstrap resamples source and target independently. Each bootstrap resample refits the domain classifier and outcome regressions using the same in-sample or five-fold cross-fitted ratio procedure as the corresponding point estimator. Bootstrap duplicate copies of one original sampling unit remain assigned to the same fold when cross-fitting is used. The percentile interval is formed from the complete-pipeline bootstrap estimates. Bootstrap is not allowed to clear a separate raw-overlap abstention gate.
 
 ## Metrics
 Bias, RMSE, bootstrap 95% coverage and width, median raw ESS, frequency raw ESS<100, median maximum raw weight, and bootstrap fit success rate. No clipping is applied. All four variants and all scenarios are reported.
