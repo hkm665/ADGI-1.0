@@ -8,7 +8,7 @@ from adgi.codebook_registry import (
     extract_expression_context_vectors,
     migrate_adam_optimizer_state, checkpoint_release_binding,
     verify_checkpoint_release_binding, migrate_native_code_language_model,
-    migrate_native_adam_optimizer_state,
+    migrate_native_adam_optimizer_state, migrate_native_code_training_state,
 )
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit,
@@ -193,6 +193,79 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
             old_optimizer.state[old_transformer]["exp_avg"],
             new_optimizer.state[new_transformer]["exp_avg"],
         ))
+
+    def test_complete_native_training_state_migration_is_transactional_and_manifest_bound(self):
+        codes = [DICTIONARY_CODE_BASE + 941, DICTIONARY_CODE_BASE + 942]
+        codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("丙", codes[0], "word", "zh"),
+            InformationUnit("丁", codes[1], "word", "zh"),
+        ], version="v1")
+        parent = create_root_release("atomic-parent", codec)
+        child = extend_release(
+            parent, release_id="atomic-child", version="v2",
+            additions=[InformationUnit("丙丁", DICTIONARY_CODE_BASE + 943, "phrase", "zh")],
+        )
+        torch.manual_seed(941)
+        config = dict(d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                      dropout=0.0, max_sequence_length=16, causal=True)
+        old_model = ADGINativeCodeLanguageModel(codes, **config)
+        old_optimizer = torch.optim.AdamW(old_model.parameters(), lr=2e-3, weight_decay=0.02)
+        inputs = torch.tensor([[1, codes[0], codes[1]]], dtype=torch.long)
+        targets = torch.tensor([[codes[0], codes[1], 2]], dtype=torch.long)
+        old_optimizer.zero_grad(set_to_none=True)
+        old_model(inputs, targets)["loss"].backward()
+        old_optimizer.step()
+        old_model_digest_before = {
+            key: value.detach().clone() for key, value in old_model.state_dict().items()
+        }
+        old_optimizer_state_count = len(old_optimizer.state)
+
+        new_model, new_optimizer, manifest = migrate_native_code_training_state(
+            parent, child, old_model, old_optimizer,
+        )
+        self.assertEqual(manifest["schema"], "adgi-native-code-training-migration-v1")
+        self.assertEqual(manifest["parent_release_id"], parent.release_id)
+        self.assertEqual(manifest["child_release_id"], child.release_id)
+        self.assertEqual(len(manifest["source_model_state_sha256"]), 64)
+        self.assertEqual(len(manifest["destination_model_state_sha256"]), 64)
+        self.assertTrue(manifest["optimizer_state_migrated"])
+        self.assertEqual(manifest["persistence"], "caller-must-atomically-persist-model-optimizer-and-manifest")
+        self.assertEqual(new_optimizer.param_groups[0]["lr"], old_optimizer.param_groups[0]["lr"])
+        self.assertEqual(new_optimizer.param_groups[0]["weight_decay"], old_optimizer.param_groups[0]["weight_decay"])
+        self.assertEqual(len(old_optimizer.state), old_optimizer_state_count)
+        self.assertEqual(new_model.objective.active_dictionary_mask.tolist(), [True, True, False])
+        for key, value in old_model_digest_before.items():
+            self.assertTrue(torch.equal(value, old_model.state_dict()[key]), key)
+        self.assertGreater(len(new_optimizer.state), 0)
+
+    def test_optimizer_state_migration_does_not_partially_commit_on_invalid_late_state(self):
+        codes = [DICTIONARY_CODE_BASE + 951, DICTIONARY_CODE_BASE + 952]
+        codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("戊", codes[0], "word", "zh"),
+            InformationUnit("己", codes[1], "word", "zh"),
+        ], version="v1")
+        parent = create_root_release("atomic-failure-parent", codec)
+        child = extend_release(
+            parent, release_id="atomic-failure-child", version="v2",
+            additions=[InformationUnit("戊己", DICTIONARY_CODE_BASE + 953, "phrase", "zh")],
+        )
+        model = ADGINativeCodeLanguageModel(
+            codes, d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+            dropout=0.0, max_sequence_length=16, causal=True,
+        )
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        inputs = torch.tensor([[1, codes[0], codes[1]]], dtype=torch.long)
+        targets = torch.tensor([[codes[0], codes[1], 2]], dtype=torch.long)
+        optimizer.zero_grad(set_to_none=True)
+        model(inputs, targets)["loss"].backward()
+        optimizer.step()
+        expanded, _ = migrate_native_code_language_model(parent, child, model)
+        destination = torch.optim.AdamW(expanded.parameters(), lr=1e-3)
+        last_name, last_parameter = list(model.named_parameters())[-1]
+        optimizer.state[last_parameter]["exp_avg"] = torch.zeros(1)
+        with self.assertRaisesRegex(ValueError, "unsupported native optimizer state tensor shape"):
+            migrate_native_adam_optimizer_state(optimizer, destination, model, expanded)
+        self.assertEqual(len(destination.state), 0)
 
     def test_native_transformer_migration_rejects_unrelated_or_mismatched_parent(self):
         codes = [DICTIONARY_CODE_BASE + 911]
