@@ -29,6 +29,16 @@ def _logistic_fit(z,y):
         if np.max(np.abs(step))<1e-8: break
     return beta
 
+def _group_fold_assignments(n,rng,groups=None):
+    if groups is None:
+        groups=np.arange(n)
+    _,inverse=np.unique(np.asarray(groups),return_inverse=True)
+    unique_count=int(inverse.max())+1
+    order=rng.permutation(unique_count)
+    group_fold=np.empty(unique_count,dtype=int)
+    group_fold[order]=np.arange(unique_count)%FOLDS
+    return group_fold[inverse]
+
 def _ratio_fit(xs,xt,degree,crossfit,rng,source_groups=None,target_groups=None):
     ns,nt=len(xs),len(xt)
     x=np.concatenate([xs,xt]); domain=np.concatenate([np.zeros(ns),np.ones(nt)])
@@ -36,16 +46,10 @@ def _ratio_fit(xs,xt,degree,crossfit,rng,source_groups=None,target_groups=None):
     if not crossfit:
         p=1/(1+np.exp(-np.clip(z@_logistic_fit(z,domain),-25,25)))
     else:
-        fold=np.empty(len(x),dtype=int)
-        for idx,groups in ((np.arange(ns),source_groups),(np.arange(ns,ns+nt),target_groups)):
-            if groups is None:
-                groups=np.arange(len(idx))
-            _,inverse=np.unique(np.asarray(groups),return_inverse=True)
-            unique_count=int(inverse.max())+1
-            order=rng.permutation(unique_count)
-            group_fold=np.empty(unique_count,dtype=int)
-            group_fold[order]=np.arange(unique_count)%FOLDS
-            fold[idx]=group_fold[inverse]
+        fold=np.concatenate([
+            _group_fold_assignments(ns,rng,source_groups),
+            _group_fold_assignments(nt,rng,target_groups)
+        ])
         p=np.empty(len(x))
         for f in range(FOLDS):
             tr=fold!=f; te=~tr
