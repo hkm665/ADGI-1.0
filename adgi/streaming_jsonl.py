@@ -141,7 +141,7 @@ def _skip_value(reader):
         token.append(reader.get())
     value = "".join(token)
     if value not in ("true", "false", "null") and not re.fullmatch(
-        r"-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value
+        r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value
     ):
         raise ValueError("invalid JSON primitive")
 
