@@ -335,19 +335,35 @@ class ADGICompactSymbolCodec:
         source_bytes = sum(len(text.encode("utf-8")) for text in values)
         measurements = [self.measure(text) for text in values]
         stream_bytes = sum(item["compact_stream_bytes"] for item in measurements)
-        metadata_bytes = len(_canonical(self.to_metadata()))
-        total_storage = stream_bytes + metadata_bytes
+        symbol_metadata_bytes = len(_canonical(self.to_metadata()))
+        lexical_metadata_bytes = len(_canonical(self.codec.to_metadata()))
+        information_units = sum(item["information_unit_count"] for item in measurements)
+        fixed_width_code_bytes = information_units * 4
+        total_metadata_bytes = symbol_metadata_bytes + lexical_metadata_bytes
+        total_storage = stream_bytes + total_metadata_bytes
+        fixed_width_total = fixed_width_code_bytes + lexical_metadata_bytes
         return {
             "document_count": len(values),
             "source_utf8_bytes": source_bytes,
+            "information_unit_count": information_units,
+            "fixed_width_code_bytes": fixed_width_code_bytes,
+            "lexical_codebook_metadata_bytes": lexical_metadata_bytes,
+            "fixed_width_total_bytes_including_lexical_codebook": fixed_width_total,
+            "fixed_width_to_source_byte_ratio": (
+                fixed_width_total / source_bytes if source_bytes else 1.0
+            ),
             "compact_stream_bytes": stream_bytes,
-            "symbol_codebook_metadata_bytes": metadata_bytes,
-            "total_storage_bytes_including_codebook": total_storage,
-            "compact_to_source_byte_ratio_including_codebook": (
+            "symbol_codebook_metadata_bytes": symbol_metadata_bytes,
+            "total_codebook_metadata_bytes": total_metadata_bytes,
+            "total_storage_bytes_including_codebooks": total_storage,
+            "compact_to_source_byte_ratio_including_codebooks": (
                 total_storage / source_bytes if source_bytes else 1.0
             ),
-            "storage_bytes_saved_including_codebook": source_bytes - total_storage,
-            "information_unit_count": sum(item["information_unit_count"] for item in measurements),
+            "compact_to_fixed_width_storage_ratio": (
+                total_storage / fixed_width_total if fixed_width_total else 1.0
+            ),
+            "storage_bytes_saved_vs_source": source_bytes - total_storage,
+            "storage_bytes_saved_vs_fixed_width": fixed_width_total - total_storage,
             "one_char_symbol_units": sum(item["one_char_symbol_units"] for item in measurements),
             "two_char_symbol_units": sum(item["two_char_symbol_units"] for item in measurements),
             "utf8_fallback_units": sum(item["utf8_fallback_units"] for item in measurements),
