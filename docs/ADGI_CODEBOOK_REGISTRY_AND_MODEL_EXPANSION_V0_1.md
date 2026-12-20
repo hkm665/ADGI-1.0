@@ -498,3 +498,45 @@ it does not validate or invalidate the new model tests. A manual
 `workflow_dispatch` run is now available from the repository Actions page,
 because the integration's later file updates did not produce a new run for
 the corrected head. Do not mark the test suite passed until that run completes.
+
+
+## Native ADGI corpus training pipeline
+
+Added `experiments/adgi_model_output/train_native_code_lm.py`. It accepts a
+UTF-8 JSONL corpus containing unique `document_id` and original `text`
+fields, plus serialized codec metadata. It encodes each original text directly
+with `FixedWidthNaturalLanguageCodec`; no conventional tokenizer is involved.
+
+The pipeline currently provides:
+- deterministic SHA-256 document-level train/validation/test splitting;
+- per-document chunking with explicit BOS/EOS context resets, preventing
+  cross-document attention and bounding sequence length;
+- padded batches and next-code training with AdamW, gradient clipping and
+  cosine learning-rate scheduling;
+- validation NLL per ADGI code unit, best-checkpoint selection and held-out
+  test evaluation after model selection;
+- atomic `best.pt` and `last.pt` checkpoints, plus a JSON training report;
+- strict resume checks for codebook digest/metadata, model configuration and
+  training configuration, with optimizer, scheduler and RNG-state restoration.
+
+Example:
+
+```bash
+python -m experiments.adgi_model_output.train_native_code_lm \
+  --corpus corpus.jsonl \
+  --codebook codebook.json \
+  --output-dir runs/native-adgi \
+  --epochs 20 --batch-size 16 --d-model 128
+```
+
+The JSONL corpus schema is one JSON object per line:
+`{"document_id":"doc-0001","text":"Original natural-language text."}`.
+The codebook JSON must be produced by `codec.to_metadata()`.
+
+Important limits: the default split is deterministic but not a substitute for
+curated source-level duplicate and provenance audits; chunk boundaries reset
+context; held-out perplexity is per ADGI code unit and cannot be compared
+directly with conventional-tokenizer perplexity. This is a runnable training
+pipeline, not evidence that a large-scale corpus has been trained or that
+semantic understanding or compression gains have been achieved. Focused
+training tests have been added to GitHub Actions and await the next run.
