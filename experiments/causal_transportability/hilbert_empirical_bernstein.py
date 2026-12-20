@@ -1,0 +1,178 @@
+"""Hilbert-space empirical-Bernstein confidence balls for RKHS mean embeddings.
+
+This is an isolated research candidate. It does not replace the EXP-010
+McDiarmid production bound.
+"""
+from __future__ import annotations
+
+import math
+import numpy as np
+
+
+def _validate_gram(gram: np.ndarray) -> np.ndarray:
+    g = np.asarray(gram, dtype=float)
+    if g.ndim != 2 or g.shape[0] != g.shape[1] or g.shape[0] < 1:
+        raise ValueError("Gram matrix must be nonempty and square")
+    if not np.all(np.isfinite(g)):
+        raise ValueError("Gram matrix must contain only finite values")
+    if not np.allclose(g, g.T, rtol=1e-10, atol=1e-12):
+        raise ValueError("Gram matrix must be symmetric")
+    if np.min(np.diag(g)) < -1e-10:
+        raise ValueError("Gram diagonal must be nonnegative")
+    return g
+
+
+def hilbert_empirical_bernstein_from_gram(
+    gram: np.ndarray,
+    alpha: float,
+    *,
+    bound: float = 1.0,
+    smoothness: float = 1.0,
+    c1: float = 0.5,
+    c2: float = 0.25,
+) -> dict:
+    """Return weighted RKHS mean and Corollary-1 radius from a Gram matrix.
+
+    The observation order is the row/column order supplied by the caller and
+    must have been fixed independently of feature values. For a Hilbert space,
+    smoothness=1. The predictable lambda_t uses only residuals through t-1.
+    """
+    g = _validate_gram(gram)
+    n = g.shape[0]
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("alpha must lie strictly between zero and one")
+    if bound <= 0 or smoothness <= 0:
+        raise ValueError("bound and smoothness must be positive")
+    if not 0.0 < c1 <= 0.8 or not 0.0 < c2 <= 1.0:
+        raise ValueError("require c1 in (0, 0.8] and c2 in (0, 1]")
+
+    lambdas = np.empty(n, dtype=float)
+    residual_sq = np.empty(n, dtype=float)
+    weighted_coeff = np.empty(n, dtype=float)
+    cumulative_lambda = 0.0
+    mean_norm_sq = 0.0
+    residual_sum = 0.0
+    log_term = math.log(2.0 / alpha)
+
+    for t in range(n):
+        variance_hat_prev = (c2 * bound * bound + residual_sum) / (t + 1.0)
+        raw_lambda = math.sqrt(
+            2.0 * (4.0 * bound) ** 2 * log_term
+            / (variance_hat_prev * n)
+        )
+        lam = min(raw_lambda, c1)
+        if not (0.0 < lam <= 0.8):
+            raise ArithmeticError("predictable weight escaped theorem domain")
+
+        if t == 0:
+            inner_prev = 0.0
+            residual = float(g[t, t])
+        else:
+            previous_coeff = weighted_coeff[:t]
+            cross = g[t, :t]
+            inner_prev = float(np.dot(previous_coeff, cross))
+            residual = float(g[t, t] - 2.0 * inner_prev + mean_norm_sq)
+
+        if residual < -1e-9:
+            raise ArithmeticError(f"materially negative RKHS residual square: {residual}")
+        residual = max(0.0, residual)
+
+        new_total = cumulative_lambda + lam
+        new_mean_norm_sq = (
+            cumulative_lambda * cumulative_lambda * mean_norm_sq
+            + 2.0 * lam * cumulative_lambda * inner_prev
+            + lam * lam * float(g[t, t])
+        ) / (new_total * new_total)
+
+        lambdas[t] = lam
+        residual_sq[t] = residual
+        weighted_coeff[:t] *= cumulative_lambda / new_total
+        weighted_coeff[t] = lam / new_total
+        cumulative_lambda = new_total
+        mean_norm_sq = max(0.0, float(new_mean_norm_sq))
+        residual_sum += residual
+
+    psi = -np.log1p(-lambdas) - lambdas
+    radius = smoothness * (
+        float(np.dot(psi, residual_sq)) / (4.0 * bound)
+        + 4.0 * bound * log_term
+    ) / cumulative_lambda
+
+    return {
+        "weights": weighted_coeff.copy(),
+        "lambdas": lambdas,
+        "residual_sq": residual_sq,
+        "weighted_mean_norm_sq": mean_norm_sq,
+        "radius": float(radius),
+        "n": n,
+        "alpha": float(alpha),
+        "bound": float(bound),
+        "smoothness": float(smoothness),
+    }
+
+
+def weighted_rkhs_distance_from_grams(
+    source_gram: np.ndarray,
+    target_gram: np.ndarray,
+    cross_gram: np.ndarray,
+    source_weights: np.ndarray,
+    target_weights: np.ndarray,
+) -> float:
+    """Distance between two weighted feature means, using three Gram blocks."""
+    ss = _validate_gram(source_gram)
+    tt = _validate_gram(target_gram)
+    st = np.asarray(cross_gram, dtype=float)
+    ws = np.asarray(source_weights, dtype=float)
+    wt = np.asarray(target_weights, dtype=float)
+    if st.shape != (ss.shape[0], tt.shape[0]):
+        raise ValueError("cross Gram dimensions do not match source/target samples")
+    if ws.shape != (ss.shape[0],) or wt.shape != (tt.shape[0],):
+        raise ValueError("weight dimensions do not match sample sizes")
+    if not np.all(np.isfinite(st)) or not np.all(np.isfinite(ws)) or not np.all(np.isfinite(wt)):
+        raise ValueError("cross Gram and weights must be finite")
+    if np.any(ws < 0) or np.any(wt < 0):
+        raise ValueError("weights must be nonnegative")
+    if not np.isclose(ws.sum(), 1.0) or not np.isclose(wt.sum(), 1.0):
+        raise ValueError("each weight vector must sum to one")
+    squared = float(ws @ ss @ ws + wt @ tt @ wt - 2.0 * ws @ st @ wt)
+    if squared < -1e-8:
+        raise ArithmeticError(f"negative squared weighted RKHS distance: {squared}")
+    return math.sqrt(max(0.0, squared))
+
+
+def hilbert_empirical_bernstein_mmd(
+    source_gram: np.ndarray,
+    target_gram: np.ndarray,
+    cross_gram: np.ndarray,
+    alpha_mmd: float,
+    *,
+    bound: float = 1.0,
+    c1: float = 0.5,
+    c2: float = 0.25,
+) -> dict:
+    """Two-domain MMD upper bound with a union-bound alpha split."""
+    if not 0.0 < alpha_mmd < 1.0:
+        raise ValueError("alpha_mmd must lie strictly between zero and one")
+    alpha_domain = alpha_mmd / 2.0
+    source = hilbert_empirical_bernstein_from_gram(
+        source_gram, alpha_domain, bound=bound, c1=c1, c2=c2
+    )
+    target = hilbert_empirical_bernstein_from_gram(
+        target_gram, alpha_domain, bound=bound, c1=c1, c2=c2
+    )
+    center = weighted_rkhs_distance_from_grams(
+        source_gram, target_gram, cross_gram,
+        source["weights"], target["weights"],
+    )
+    upper = center + source["radius"] + target["radius"]
+    return {
+        "weighted_empirical_mmd": center,
+        "source_radius": source["radius"],
+        "target_radius": target["radius"],
+        "mmd_upper": float(upper),
+        "alpha_mmd": float(alpha_mmd),
+        "alpha_source": alpha_domain,
+        "alpha_target": alpha_domain,
+        "source": source,
+        "target": target,
+    }
