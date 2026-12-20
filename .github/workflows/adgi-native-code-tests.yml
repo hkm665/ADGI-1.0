@@ -37,6 +37,8 @@ jobs:
   native-code-model:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
