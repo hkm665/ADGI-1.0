@@ -515,7 +515,8 @@ The pipeline currently provides:
   cosine learning-rate scheduling;
 - validation NLL per ADGI code unit, best-checkpoint selection and held-out
   test evaluation after model selection;
-- exact split document IDs and a SHA-256 split-manifest digest in the report;
+- exact split document IDs, a SHA-256 split-manifest digest and a SHA-256
+  digest of the original corpus in the report;
 - atomic `best.pt` and `last.pt` checkpoints, plus a JSON training report;
 - strict resume checks for codebook digest/metadata, model configuration and
   training configuration, with optimizer, scheduler and RNG-state restoration.
