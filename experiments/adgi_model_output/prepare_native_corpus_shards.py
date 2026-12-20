@@ -112,6 +112,7 @@ def prepare_shards(
     db_path = Path(db_name)
     identity_file = tempfile.TemporaryFile(mode="w+b")
     temp_paths = {}
+    pointer_tmp = None
     counts = {name: 0 for name in ("train", "validation", "test")}
     digesters = {name: hashlib.sha256() for name in counts}
     try:
@@ -250,6 +251,8 @@ def prepare_shards(
         db_path.unlink(missing_ok=True)
         if staging_dir.exists():
             shutil.rmtree(staging_dir, ignore_errors=True)
+        if pointer_tmp is not None:
+            pointer_tmp.unlink(missing_ok=True)
 
 
 def main(argv=None):
