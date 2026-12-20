@@ -239,6 +239,24 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         expected = states[positions].mean(dim=0)
         self.assertTrue(torch.equal(extracted[new_code][0], expected))
 
+    def test_context_extraction_caps_occurrences_across_entire_corpus(self):
+        parent = create_root_release("extract-cap-parent", FixedWidthNaturalLanguageCodec([
+            InformationUnit("甲", DICTIONARY_CODE_BASE + 1, "word", "zh"),
+        ], version="v1"))
+        new_code = DICTIONARY_CODE_BASE + 84
+        child = extend_release(parent, release_id="extract-cap-child", version="v2", additions=[
+            InformationUnit("新词", new_code, "word", "zh"),
+        ])
+        records = []
+        for text in ("新词新词", "新词", "新词"):
+            aligned = parent.codec.encode_with_offsets(text, add_bos=True, add_eos=False)
+            states = torch.arange(len(aligned) * 2, dtype=torch.float32).reshape(len(aligned), 2)
+            records.append((text, states))
+        extracted = extract_expression_context_vectors(
+            parent, child, records, max_occurrences_per_code=2,
+        )
+        self.assertEqual(extracted[new_code].shape, (2, 2))
+
     def test_context_extraction_rejects_misaligned_hidden_states(self):
         parent = create_root_release("extract-bad-parent", FixedWidthNaturalLanguageCodec([
             InformationUnit("词", DICTIONARY_CODE_BASE + 1, "word", "zh"),
