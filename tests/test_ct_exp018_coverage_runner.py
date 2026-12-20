@@ -104,7 +104,16 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                 old_upper, new_upper = 0.30, 0.25
                 old_width, new_width = 0.62, 0.60
                 rows.append({
-                    "cell": cell, "replicate": replicate, "population_mmd": 0.1,
+                    "cell": cell, "replicate": replicate,
+                    "data_seed": 20261220 + (EXPECTED_CELLS.index(cell) // 2) * 1_000_000 + (1 + EXPECTED_CELLS.index(cell) % 2) * 10_000_000 + replicate,
+                    "source_ate_truth": 0.0, "target_ate_truth": 0.0,
+                    "source_ate_estimate": 0.0, "source_ate_low": -0.25,
+                    "source_ate_high": 0.25, "source_ate_radius": 0.25,
+                    "old_target_low": -0.25 - 0.20 * old_upper,
+                    "old_target_high": 0.25 + 0.20 * old_upper,
+                    "candidate_target_low": -0.25 - 0.20 * new_upper,
+                    "candidate_target_high": 0.25 + 0.20 * new_upper,
+                    "population_mmd": 0.1,
                     "mcdiarmid_mmd_upper": old_upper, "candidate_mmd_upper": new_upper,
                     "mcdiarmid_mmd_covers": True, "candidate_mmd_covers": True,
                     "mcdiarmid_target_covers": True, "candidate_target_covers": True,
