@@ -383,10 +383,20 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         saved_training_config = dict(saved_training_config)
         # Pre-registry streaming checkpoints omitted this optional key.
         saved_training_config.setdefault("codebook_release_binding", None)
-        if saved_training_config != training_config:
+        saved_config_without_release = {
+            key: value for key, value in saved_training_config.items()
+            if key != "codebook_release_binding"
+        }
+        expected_config_without_release = {
+            key: value for key, value in training_config.items()
+            if key != "codebook_release_binding"
+        }
+        if saved_config_without_release != expected_config_without_release:
             raise ValueError("resume training_config mismatch")
         if checkpoint.get("codebook_release_binding") != codebook_binding:
             raise ValueError("resume codebook release identity mismatch")
+        if saved_training_config != training_config:
+            raise ValueError("resume training_config mismatch")
         _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale)
         if "best_checkpoint" in checkpoint:
             best_checkpoint = checkpoint["best_checkpoint"]
