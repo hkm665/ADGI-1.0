@@ -22,16 +22,23 @@ def make_fixture(root: Path):
                         rows.append({
                             "scenario": scenario, "ell": ell, "replicate": replicate,
                             "batch_index": batch, "cap_index": cap_index,
+                            "n_source": cfg["n_source"], "n_target": cfg["n_target"],
                             "mmd_n_source": ns, "mmd_n_target": nt,
+                            "source_ate_truth": 0.1, "target_ate_truth": 0.1,
+                            "source_ate_estimate": 0.1, "source_ate_low": 0.0,
+                            "source_ate_high": 0.2, "source_ate_radius": 0.1,
+                            "population_mmd": 0.04, "empirical_mmd": 0.05, "mmd_upper": 0.1,
+                            "target_ate_low": -0.05, "target_ate_high": 0.25, "target_ate_width": 0.3,
                             "target_interval_covers": True, "source_interval_covers": True,
-                            "mmd_bound_covers": True, "target_ate_width": 0.3,
-                            "empirical_mmd": 0.05, "mmd_upper": 0.1, "population_mmd": 0.04,
+                            "mmd_bound_covers": True,
                         })
         rb = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
         sb = b"{}\n"
         (folder / "rows.jsonl").write_bytes(rb)
         (folder / "summary.json").write_bytes(sb)
         provenance = {
+            "experiment": "CT-EXP-017-MMD-subsample-scaling",
+            "raw_row_count": len(rows),
             "batch_index": batch, "replicate_start_inclusive": start,
             "replicate_stop_exclusive": stop, "seed": 20261220,
             "runner_sha256": "a" * 64,
@@ -53,6 +60,39 @@ class TestScalingAggregator(unittest.TestCase):
             self.assertEqual(result["group_count"], 24)
             self.assertTrue(all(v["replicates"] == 1000 for v in result["results"].values()))
             self.assertTrue(all(v["target_coverage"] == 1.0 for v in result["results"].values()))
+
+
+    def test_cap_index_sample_size_mismatch_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            p = root / "batch-0" / "rows.jsonl"
+            rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+            rows[0]["cap_index"] = (rows[0]["cap_index"] + 1) % 4
+            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            p.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cap_index/sample-size mismatch"):
+                aggregate(root)
+
+    def test_scenario_sample_size_mismatch_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            p = root / "batch-0" / "rows.jsonl"
+            rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+            rows[0]["n_source"] += 1
+            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            p.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "scenario sample-size mismatch"):
+                aggregate(root)
 
     def test_digest_mismatch_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
