@@ -422,7 +422,17 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         )
 
         result = diagnose(seed=20261220, n=64, bandwidth=1.0)
+        repeated = diagnose(seed=20261220, n=64, bandwidth=1.0)
         self.assertEqual(result["status"], "NON_FORMAL_FIXED_DRAW_FACTOR_DIAGNOSTIC")
+        self.assertEqual(
+            result["covariance_diagnostics"],
+            repeated["covariance_diagnostics"],
+            "fixed seed/input must reproduce RNG-state, Z, SVD-factor, and sample fingerprints",
+        )
+        self.assertEqual(
+            result["pairwise_empirical_mmd"],
+            repeated["pairwise_empirical_mmd"],
+        )
         for item in result["covariance_diagnostics"].values():
             self.assertTrue(item["numpy_default_matches_manual_svd"])
             self.assertEqual(len(item["standard_normal_sha256"]), 64)
