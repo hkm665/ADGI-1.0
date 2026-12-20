@@ -395,3 +395,9 @@ Regression tests now cover explicit split preservation, document assignment
 conflicts, partial split manifests, and exact normalized sentence leakage.
 These tests are authored but remain unexecuted until a repository runtime/CI
 run is available.
+
+
+The occurrence schema may also include an optional `language` tag (default
+`und`). Expression identity validation is language-aware: the same written
+surface in two languages is not incorrectly collapsed into one lexical entry.
+A stable ADGI code must still map to exactly one language/expression pair.
