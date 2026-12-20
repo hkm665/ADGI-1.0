@@ -527,3 +527,14 @@ E_S|\widehat w-w|\le 2(1+M)^2\sqrt{\mathcal E_\alpha/2},
 where \(\mathcal E_\alpha\) is the high-probability excess-risk bound. This is conditional on a justified global/local ratio envelope and a valid approximation-error bound; training loss does not certify either assumption.
 
 Without distribution/function-class restrictions, finite samples cannot provide a nontrivial distribution-free global L1 ratio bound: unseen low-probability regions may carry arbitrarily large likelihood ratio. Held-out log-loss, calibration plots, ESS and observed maximum weights are not substitutes. Severe Gaussian EXP-009 has unbounded global ratio, so only a prespecified compact-domain local certificate may be considered, with excluded mass retained separately. Compiler statuses distinguish conditional, local-only, model-dependent, unavailable and invalidated certificates. Full derivation: [AIPW heavy-tail moment and inference audit](causal-transportability-aipw-heavy-tail-moment-and-inference-v1.md).
+
+
+### Multi-estimator agreement is diagnostic, not truth certification
+
+For candidate ratio estimates \(\widehat w_1,\ldots,\widehat w_J\), pairwise agreement only bounds disagreement among the candidates; it does not bound their common error relative to the true \(w\). By triangle inequality, a certified anchor bound \(E_S|\widehat w_1-w|\leq b_1\), together with a separately valid discrepancy bound \(E_S|\widehat w_j-\widehat w_1|\leq d_{j1}\), implies \(E_S|\widehat w_j-w|\leq b_1+d_{j1}\). Without a truth-anchored certificate, agreement cannot establish accuracy.
+
+If each of J estimators has a valid finite-sample certificate with failure probability \(\alpha_j\), simultaneous validity follows by a union bound at failure probability at most \(\sum_j\alpha_j\); independence is not required for this coverage statement. Taking the smallest certified upper bound is valid only on that simultaneous event and only when all certificates target the same measure, domain, snapshot and ratio definition. Multiple algorithms sharing data, representation, feature map, model assumptions, labels, or implementation can share common-mode error.
+
+Estimator independence must therefore be represented as a typed vector (data provenance, sampling split, model/function class, assumptions, feature/measurement mapping, implementation/build, validation authority), not a binary flag. A two-sample test can detect some discrepancies under its alternatives and power; failure to reject is not proof of equality. Agreement of density-ratio estimates does not establish causal identification, outcome-model validity, support, or decision safety.
+
+The conditional logistic certificate in the heavy-tail audit was corrected to include the factor 2 in the ERM oracle inequality. Its sampling term is \(2B[\sqrt{\log(4K/\alpha)/(2n_S)}+\sqrt{\log(4K/\alpha)/(2n_T)}]\).
