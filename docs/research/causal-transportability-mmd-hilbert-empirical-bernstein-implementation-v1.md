@@ -61,3 +61,6 @@ After CI passes:
 - Pilot interpretation and exact per-cell values are in `causal-transportability-mmd-hilbert-empirical-bernstein-pilot-results-v1.md`.
 
 The pilot is promising but does not establish nominal finite-sample coverage. Production adoption remains blocked pending a larger preregistered coverage study and a causal-drift negative control.
+
+- Run #21: SUCCESS after adding the zero-covariate-MMD/nonzero-effect-drift negative-control test. The complete focused test command, paired pilot, and pilot artifact upload succeeded; formal-simulation was SKIPPED.
+- The negative-control test ensures that a zero empirical MMD center does not bypass the causal gate when conditional-effect invariance is unaccepted and no finite drift bound is supplied.
