@@ -94,7 +94,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_scheduler_progress.pt")
             invalid_lr=dict(resumed); invalid_lr["optimizer_state"]=dict(resumed["optimizer_state"])
             invalid_lr["optimizer_state"]["param_groups"]=[dict(group) for group in resumed["optimizer_state"]["param_groups"]]
-            invalid_lr["optimizer_state"]["param_groups"][0]["lr"]*=2
+            invalid_lr["optimizer_state"]["param_groups"][0]["lr"]+=0.123
             torch.save(invalid_lr,resumed_dir/"invalid_lr.pt")
             with self.assertRaisesRegex(ValueError,"optimizer/scheduler learning rate mismatch"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_lr.pt")
