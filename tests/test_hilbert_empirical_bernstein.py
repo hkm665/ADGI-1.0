@@ -91,6 +91,28 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         with self.assertRaises(ValueError):
             hilbert_empirical_bernstein_from_gram(np.array([[4.0]]), 0.05, bound=1.0)
 
+
+    def test_near_duplicate_and_high_correlation_gram_stability_diagnostics(self):
+        rng = np.random.default_rng(20261220)
+        base = rng.normal(size=(96, 4))
+        cases = (
+            (base * 1e-7, 1e6),
+            (base + 1e-10 * rng.normal(size=base.shape), 1e3),
+            (base, 1e-3),
+        )
+        for features, bandwidth in cases:
+            gram = rbf_gram(features, bandwidth=bandwidth)
+            result = hilbert_empirical_bernstein_mmd(gram, gram, gram, 0.025)
+            self.assertTrue(np.isfinite(result["mmd_upper"]))
+            self.assertTrue(np.isfinite(result["source"]["min_raw_residual_sq"]))
+            self.assertTrue(np.isfinite(result["target"]["min_raw_residual_sq"]))
+            self.assertGreaterEqual(result["source"]["residual_clip_count"], 0)
+            self.assertGreaterEqual(result["target"]["residual_clip_count"], 0)
+            self.assertFalse(result["weighted_center_clipped"])
+            self.assertAlmostEqual(result["weighted_empirical_mmd"], 0.0, places=10)
+            self.assertLessEqual(result["source_residual_clip_count"], result["source"]["n"])
+            self.assertLessEqual(result["target_residual_clip_count"], result["target"]["n"])
+
     def test_zero_covariate_mmd_does_not_certify_effect_invariance(self):
         x = np.random.default_rng(23).normal(size=(20, 3))
         k = rbf_gram(x, bandwidth=1.0)
