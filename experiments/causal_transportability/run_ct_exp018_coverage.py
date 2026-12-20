@@ -215,7 +215,7 @@ def main() -> None:
     def checkpoint(cell, record):
         payload = {"cell": cell, **record}
         with partial_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(payload, allow_nan=False, sort_keys=True) + "\\n")
+            handle.write(json.dumps(payload, allow_nan=False, sort_keys=True) + "\n")
 
     try:
         summary, rows = run_study(
@@ -238,7 +238,7 @@ def main() -> None:
             "replicates_per_cell_requested": args.replicates,
             "subsample_per_domain": args.subsample,
         }
-        failures_path.write_text(json.dumps(failure, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+        failures_path.write_text(json.dumps(failure, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         failed_summary = {
             "experiment": "CT-EXP-018-PREREGISTERED-PAIRED-COVERAGE",
             "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
@@ -252,7 +252,7 @@ def main() -> None:
             "failure_artifact": failures_path.name,
             "partial_rows_artifact": partial_path.name,
         }
-        args.summary.write_text(json.dumps(failed_summary, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+        args.summary.write_text(json.dumps(failed_summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         raise SystemExit(1) from exc
 
     if partial_path.exists():
