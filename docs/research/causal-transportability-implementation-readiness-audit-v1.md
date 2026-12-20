@@ -483,3 +483,19 @@ A new isolated branch, `chatgpt/causal-transportability-exp006-20261220`, contai
 
 Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This was an isolated experiment workflow, not full-repository CI or production certification.
 
+
+
+## CT-EXP-007 final cloud execution and audit
+
+- Branch: `chatgpt/causal-transportability-exp007-20261220`.
+- Execution commit: `eb4ea5e66b68469d05ccedae67a5f505880163bc`.
+- GitHub Actions run `50577983816`: SUCCESS; [run link](https://github.com/hkm665/ADGI-1.0/actions/runs/50577983816).
+- Artifact `17345739991`; contains aggregate replicate-level summary and provenance. Artifact digest: `sha256:391392a0a6cde54c864eca9c9234f332f2cd74395a0bcff304214b0659098805`.
+- Runner Git blob `615d967acc683ddb8b5bade6373413826a5bf141` verified by workflow; runner SHA-256 `28e7e7fbf6bbbbdbc16dd8ee6238e0c35fdea86b6a80d7b1f98e4ea8940adfed`.
+- Python 3.12.16 / NumPy 2.5.5; seed 20261228; 50 outer replicates × 30 bootstrap resamples per cell. Compile and five focused tests passed before simulation; formal simulation and artifact upload succeeded.
+- Four-dimensional Gaussian mean shift with shared equicorrelation 0.55: linear domain classifier is correctly specified; quadratic is richer but not inherently better.
+- Moderate RMSE 0.0478–0.0482, median raw ESS 1,830–1,862. Severe RMSE 0.1303–0.1408, median raw ESS 243–284. Severe small-source (nS=700): RMSE 0.2242–0.5733, median raw ESS 85–107; quadratic cross-fit had RMSE 0.5733 and CI width 1.9513.
+- Cross-fitting and quadratic expansion are not uniformly superior. ESS<100 remains a benchmark diagnostic, not a production threshold. This synthetic experiment does not test covariance shift, non-Gaussian support, confounding, concept shift or external validity.
+- Two earlier failed runs were excluded: one exposed an incorrect test feature index; the next exposed NumPy-array JSON serialization. The final successful run used the corrected runner and tests.
+
+Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This isolated experiment workflow is not full-repository CI or production certification.
