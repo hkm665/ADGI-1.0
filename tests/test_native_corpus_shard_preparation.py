@@ -29,7 +29,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertTrue(all(first["document_counts"][key] > 0 for key in ("train", "validation", "test")))
             self.assertTrue((root / "out1" / "manifest.json").is_file())
             self.assertEqual(json.loads((root / "out1" / "manifest.json").read_text(encoding="utf-8"))["schema"], "adgi-native-corpus-shards-v3")
-                        self.assertEqual(_load_manifest(root / "out1")["schema"], "adgi-native-corpus-shards-v3")
+            self.assertEqual(_load_manifest(root / "out1")["schema"], "adgi-native-corpus-shards-v3")
             generation_id = (root / "out1" / "CURRENT").read_text(encoding="utf-8").strip()
             generation_dir = root / "out1" / "generations" / generation_id
             self.assertTrue(generation_dir.is_dir())
