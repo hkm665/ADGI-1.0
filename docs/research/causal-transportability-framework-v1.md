@@ -590,3 +590,6 @@ The CT-EXP-016 empirical-Bernstein candidate remains unadopted. A separate deter
 ### CT-EXP-017 implementation vertical slice
 
 The scaling extension now has an isolated utility module `experiments/causal_transportability/run_mmd_exp010_scaling.py`, deterministic tests in `tests/test_mmd_exp010_scaling.py`, and a separate focused workflow `.github/workflows/causal-transportability-exp010-scaling.yml`. It generates nested value-independent sample prefixes, calculates distinct source/target McDiarmid corrections for unequal sample sizes, reports the transport half-width contribution and exact complete-Gram pair-count proxy, and proposes bounded/deduplicated caps. This does not alter the primary EXP-010 runner or its artifact. The new focused workflow is pending; no scaling simulation or coverage claim exists yet.
+
+
+CT-EXP-017 focused cloud validation completed: GitHub Actions run 50587260990 SUCCESS; Python 3.12.16 compilation passed and all five deterministic scaling tests passed. This is limited to utility correctness (nested deterministic sample prefixes, unequal-n correction, monotonic width/work behavior, reference constants and input validation). It is not a formal coverage experiment and does not change the EXP-010 primary artifact.
