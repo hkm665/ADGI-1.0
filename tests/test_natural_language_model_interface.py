@@ -131,6 +131,24 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown dictionary code"):
             bank(torch.tensor([DICTIONARY_CODE_BASE + 999]), torch.ones(1, 2))
 
+    def test_context_prototype_bank_rejects_code_device_mismatch(self):
+        bank = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=2)
+        meta_codes = torch.empty((1,), dtype=torch.long, device="meta")
+        with self.assertRaisesRegex(ValueError, "codes must be on the same device"):
+            bank(meta_codes, torch.ones(1, 2))
+
+    def test_context_prototype_bank_rejects_query_device_mismatch(self):
+        bank = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=2)
+        meta_queries = torch.empty((1, 2), dtype=torch.float32, device="meta")
+        with self.assertRaisesRegex(ValueError, "context_queries must be on the same device"):
+            bank(torch.tensor([self.codes[0]]), meta_queries)
+
+    def test_context_prototype_bank_rejects_non_finite_queries(self):
+        bank = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=2)
+        queries = torch.tensor([[float("inf"), 0.]])
+        with self.assertRaisesRegex(ValueError, "context_queries must be finite"):
+            bank(torch.tensor([self.codes[0]]), queries)
+
     def test_context_prototype_bank_rejects_non_positive_dimension(self):
         with self.assertRaisesRegex(ValueError, "d_model"):
             ContextPrototypeBank(self.codes, d_model=0)
