@@ -17,11 +17,16 @@ def _is_safe_boundary(segment: list[str], char: str) -> bool:
     if not segment or unicodedata.combining(char) != 0:
         return False
     pending = "".join(segment)
+    normalized_char = unicodedata.normalize("NFC", char)
+    # Some ccc=0 scalars canonically decompose to a leading non-starter
+    # (for example Tibetan composites). Such a scalar is not a safe boundary.
+    if not normalized_char or unicodedata.combining(normalized_char[0]) != 0:
+        return False
     # A ccc=0 scalar can still compose with the preceding starter (Hangul
     # is the important algorithmic example). Test the actual NFC boundary.
     return (
         unicodedata.normalize("NFC", pending + char)
-        == unicodedata.normalize("NFC", pending) + unicodedata.normalize("NFC", char)
+        == unicodedata.normalize("NFC", pending) + normalized_char
     )
 
 
