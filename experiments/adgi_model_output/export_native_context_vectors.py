@@ -19,6 +19,46 @@ REQUIRED_FIELDS = {
 }
 
 
+def _context_window_for_occurrence(
+    text: str,
+    codec: FixedWidthNaturalLanguageCodec,
+    *,
+    code: int,
+    start_char: int,
+    end_char: int,
+    max_sequence_length: int,
+) -> tuple[str, int, int, int, int]:
+    """Select a bounded code-unit window containing exactly the annotated unit."""
+    content_limit = max_sequence_length - 2  # Reserve BOS and EOS.
+    if content_limit < 1:
+        raise ValueError("model max_sequence_length must be at least 3")
+    offsets = codec.encode_with_offsets(text, add_bos=False, add_eos=False)
+    matches = [
+        index for index, item in enumerate(offsets)
+        if item == (code, start_char, end_char)
+    ]
+    if len(matches) != 1:
+        raise ValueError("annotated occurrence must match exactly one ADGI code unit")
+    target_index = matches[0]
+    if len(offsets) <= content_limit:
+        return text, start_char, end_char, 0, len(text)
+    left = max(0, target_index - (content_limit - 1) // 2)
+    right = min(len(offsets), left + content_limit)
+    left = max(0, right - content_limit)
+    window_start = offsets[left][1]
+    window_end = offsets[right - 1][2]
+    window_text = text[window_start:window_end]
+    local_start = start_char - window_start
+    local_end = end_char - window_start
+    # Re-segmentation at a sliced boundary must preserve the annotated unit.
+    window_offsets = codec.encode_with_offsets(
+        window_text, add_bos=False, add_eos=False
+    )
+    if sum(item == (code, local_start, local_end) for item in window_offsets) != 1:
+        raise ValueError("bounded context window changes the annotated ADGI segmentation")
+    return window_text, local_start, local_end, window_start, window_end
+
+
 def export_native_context_vectors(
     records: Sequence[Mapping],
     model,
@@ -72,28 +112,47 @@ def export_native_context_vectors(
     if not callable(getattr(pooler, "pool_character_span", None)):
         raise TypeError("model must expose pool_character_span through itself or its encoder")
 
+    max_sequence_length = getattr(pooler, "max_sequence_length", None)
+    if isinstance(max_sequence_length, bool) or not isinstance(max_sequence_length, int):
+        raise ValueError("native context encoder must expose max_sequence_length")
+    prepared = [
+        _context_window_for_occurrence(
+            row["text"], codec,
+            code=row["code"],
+            start_char=row["start_char"],
+            end_char=row["end_char"],
+            max_sequence_length=max_sequence_length,
+        )
+        for row in rows
+    ]
     output = []
     for start in range(0, len(rows), batch_size):
         batch = rows[start:start + batch_size]
-        encoded = model.encode_texts(codec, [row["text"] for row in batch])
+        windows = prepared[start:start + batch_size]
+        encoded = model.encode_texts(codec, [item[0] for item in windows])
         hidden = encoded["hidden_states"]
         offsets = encoded["offsets"]
-        for batch_index, row in enumerate(batch):
-            expected = (row["code"], row["start_char"], row["end_char"])
+        for batch_index, (row, window) in enumerate(zip(batch, windows)):
+            window_text, local_start, local_end, window_start, window_end = window
+            expected = (row["code"], local_start, local_end)
             matches = [item for item in offsets[batch_index] if item == expected]
             if len(matches) != 1:
                 raise ValueError(
                     f"record {start + batch_index} span is not represented by exactly one matching ADGI code unit"
                 )
             vector = pooler.pool_character_span(
-                hidden, offsets, batch_index, row["start_char"], row["end_char"]
+                hidden, offsets, batch_index, local_start, local_end
             )
             result = {
                 "document_id": row["document_id"],
                 "expression": row["expression"],
                 "code": row["code"],
                 "sense_id": row["sense_id"],
-                "context_text": row["text"],
+                "context_text": window_text,
+                "source_start_char": row["start_char"],
+                "source_end_char": row["end_char"],
+                "context_window_start_char": window_start,
+                "context_window_end_char": window_end,
                 "context_vector": vector.detach().float().cpu().tolist(),
             }
             if "language" in row:
