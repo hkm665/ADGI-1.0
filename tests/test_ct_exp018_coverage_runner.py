@@ -21,6 +21,7 @@ from experiments.causal_transportability.validate_ct_exp018_coverage_artifacts i
     _coverage,
     _width_summary,
     validate,
+    _load_jsonl as load_complete_jsonl,
 )
 
 
@@ -338,6 +339,45 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             rows_path.write_text("".join(json.dumps(x) + "\n" for x in rows), encoding="utf-8")
             with self.assertRaises(ValueError):
                 validate(summary_path, rows_path)
+
+
+    def test_complete_validator_rejects_truncation_duplicate_keys_boolean_numbers_and_row_reordering(self):
+        summary, rows = run_study(5, 20261220, 512, formal=False)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary_path = root / "summary.json"
+            rows_path = root / "rows.jsonl"
+            summary_path.write_text(json.dumps(summary), encoding="utf-8")
+
+            valid_lines = [json.dumps(row, allow_nan=False) for row in rows]
+            rows_path.write_text("\\n".join(valid_lines) + "\\n", encoding="utf-8")
+            self.assertEqual(validate(summary_path, rows_path)["raw_row_count"], 30)
+
+            rows_path.write_text("\\n".join(valid_lines), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "newline-terminated"):
+                validate(summary_path, rows_path)
+
+            duplicate_line = valid_lines[0].replace('{"cell":', '{"cell":"duplicate","cell":', 1)
+            rows_path.write_text(duplicate_line + "\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+                validate(summary_path, rows_path)
+
+            corrupted = [dict(row) for row in rows]
+            corrupted[0]["data_seed"] = True
+            rows_path.write_text("".join(json.dumps(row) + "\\n" for row in corrupted), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "data_seed must be an integer"):
+                validate(summary_path, rows_path)
+
+            reordered = list(rows)
+            reordered[0], reordered[1] = reordered[1], reordered[0]
+            rows_path.write_text("".join(json.dumps(row) + "\\n" for row in reordered), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "exact ordered cell/replicate schedule"):
+                validate(summary_path, rows_path)
+
+            rows_path.write_text('{"value":NaN}\\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "non-standard JSON numeric constant"):
+                load_complete_jsonl(rows_path)
+
 
     def test_workflow_preserves_interruption_sentinel_and_fails_missing_summary(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ct-exp018-preregistered-coverage.yml").read_text(encoding="utf-8")
