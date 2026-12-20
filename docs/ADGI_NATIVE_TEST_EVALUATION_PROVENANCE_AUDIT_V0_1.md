@@ -283,3 +283,11 @@ python -m experiments.adgi_model_output.verify_native_code_training_report strea
 ```
 
 A successful result reports `source_to_shard_replay_verified: true` and includes the replayed source digest, generation ID, per-shard hashes, and counts. Without the optional original corpus and shard root, the report verifier retains its narrower artifact-integrity/input-preservation scope and does not claim source-to-shard replay.
+
+#### Exact-generation pinning and report cross-binding (follow-up, 2026-12-20)
+
+The streaming report now records `source_corpus_bytes` alongside the original source SHA-256 and `source_generation_id`. The report verifier requires the preserved v4 manifest's generation ID, original source digest, and original source byte length to match those report evidence fields.
+
+The independent replay no longer relies on whichever generation happens to be named by `CURRENT`. It pins the exact generation recorded by the training run through the new `pin_generation(root, generation_id)` reader-lease API. This matters when another corpus preparation has advanced `CURRENT`: historical report verification must still inspect the exact immutable generation used for training, and the reader lease prevents concurrent garbage collection from removing it during replay.
+
+Regression coverage advances `CURRENT` to a later generation after constructing the report, then confirms replay still verifies the original generation; it also rejects report evidence whose source digest disagrees with the preserved v4 manifest.
