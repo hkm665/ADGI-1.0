@@ -56,6 +56,8 @@ def load_jsonl(path: Path) -> List[dict]:
                 item = json.loads(line)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"line {line_number}: invalid JSON: {exc}") from exc
+            if not isinstance(item, dict):
+                raise ValueError(f"line {line_number}: each JSONL row must be an object")
             missing = REQUIRED_FIELDS - item.keys()
             if missing:
                 raise ValueError(f"line {line_number}: missing fields {sorted(missing)}")
@@ -251,6 +253,20 @@ def evaluate(records: Sequence[dict], seed: int = 17,
                 ))
     if not rows:
         raise ValueError("no eligible polysemous expression groups remain after leakage/sense checks")
+    aggregate = []
+    grouped_results: Dict[Tuple[int, str], List[dict]] = defaultdict(list)
+    for result in rows:
+        grouped_results[(result["K_requested"], result["metric"])].append(result)
+    for (k, metric), group in sorted(grouped_results.items()):
+        aggregate.append({
+            "K_requested": k,
+            "metric": metric,
+            "expression_groups": len(group),
+            "mean_expression_accuracy": sum(row["accuracy"] for row in group) / len(group),
+            "mean_expression_macro_f1": sum(row["macro_f1"] for row in group) / len(group),
+            "mean_majority_baseline_accuracy": sum(row["majority_baseline_accuracy"] for row in group) / len(group),
+            "mean_majority_baseline_macro_f1": sum(row["majority_baseline_macro_f1"] for row in group) / len(group),
+        })
     return {
         "benchmark": "document_disjoint_context_prototype_retrieval_probe",
         "seed": seed,
@@ -265,6 +281,7 @@ def evaluate(records: Sequence[dict], seed: int = 17,
             for name, rows_ in partitions.items()
         },
         "expression_groups_evaluated": len({row["code"] for row in rows}),
+        "aggregate_by_K_and_metric": aggregate,
         "results": rows,
         "skipped_expression_groups": skipped,
         "limitations": [
