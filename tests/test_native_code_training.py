@@ -169,6 +169,27 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 places=7,
             )
 
+    def test_atomic_checkpoint_save_preserves_previous_file_on_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "last.pt"
+            original = b"previous valid checkpoint"
+            path.write_bytes(original)
+            with patch.object(trainer_module.torch, "save", side_effect=OSError("simulated serialization failure")):
+                with self.assertRaisesRegex(OSError, "simulated serialization failure"):
+                    trainer_module._atomic_torch_save({"epoch": 2}, path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("last.pt.*.tmp")), [])
+
+            with patch.object(trainer_module.os, "replace", side_effect=OSError("simulated replace failure")):
+                with self.assertRaisesRegex(OSError, "simulated replace failure"):
+                    trainer_module._atomic_torch_save({"epoch": 2}, path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("last.pt.*.tmp")), [])
+
+            trainer_module._atomic_torch_save({"epoch": 2}, path)
+            self.assertEqual(torch.load(path, map_location="cpu", weights_only=False), {"epoch": 2})
+            self.assertEqual(list(Path(temp).glob("last.pt.*.tmp")), [])
+
     def test_epoch_boundary_resume_matches_uninterrupted_training(self):
         common = dict(
             d_model=8, n_heads=2, n_layers=1, ff_dim=16,
