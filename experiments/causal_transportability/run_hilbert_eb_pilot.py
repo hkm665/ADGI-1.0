@@ -25,6 +25,12 @@ from experiments.causal_transportability.run_mmd_exp010 import (
     target_interval,
 )
 
+# These orders participate in the replicate seed mapping. Keep them explicit:
+# scenario_index and bandwidth are part of data_seed, so dict reordering must
+# never silently remap a preregistered cell to a different random stream.
+PRESPECIFIED_SCENARIO_ORDER = ("moderate", "severe", "severe_small_source")
+PRESPECIFIED_BANDWIDTHS = (1.0, 2.0)
+
 
 def _draw_subsample_indices(
     n_source: int, n_target: int, subsample: int, data_seed: int
@@ -43,9 +49,12 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512, 
     if replicates < 5 or subsample < 64:
         raise ValueError("pilot requires at least five replicates and subsample >=64")
     source_cov = covariance("source")
+    if set(SCENARIOS) != set(PRESPECIFIED_SCENARIO_ORDER):
+        raise RuntimeError("scenario definitions differ from the frozen CT-EXP-018 cell schedule")
     groups = {}
-    for scenario_index, (scenario, cfg) in enumerate(SCENARIOS.items()):
-        for ell in (1.0, 2.0):
+    for scenario_index, scenario in enumerate(PRESPECIFIED_SCENARIO_ORDER):
+        cfg = SCENARIOS[scenario]
+        for ell in PRESPECIFIED_BANDWIDTHS:
             source_truth = gaussian_ate(source_cov, ell)
             target_truth = gaussian_ate(covariance(cfg["target_cov"]), ell)
             mmd_truth = gaussian_rbf_mmd(source_cov, covariance(cfg["target_cov"]), ell)
