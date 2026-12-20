@@ -8,6 +8,12 @@ on:
       - 'tests/test_mmd_exp010.py'
       - '.github/workflows/causal-transportability-exp010.yml'
   workflow_dispatch:
+    inputs:
+      run_formal:
+        description: "Run the 1,000-replicate formal EXP-010 simulation"
+        required: true
+        type: boolean
+        default: false
 concurrency:
   group: causal-transportability-exp010-${{ github.ref }}
   cancel-in-progress: true
@@ -28,6 +34,7 @@ jobs:
           python -m py_compile experiments/causal_transportability/run_mmd_exp010.py
           python -m unittest tests.test_mmd_exp010 -v
   formal-simulation:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_formal == true
     needs: focused-tests
     runs-on: ubuntu-latest
     timeout-minutes: 90
