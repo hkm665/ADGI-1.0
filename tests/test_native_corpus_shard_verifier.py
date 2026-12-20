@@ -1,0 +1,59 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
+from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
+
+
+class NativeCorpusShardVerifierTests(unittest.TestCase):
+    def _prepare(self, root):
+        source = root / "source.jsonl"
+        rows = [
+            {"document_id": f"verify-{index}", "text": f"source to shard proof {index}"}
+            for index in range(120)
+        ]
+        source_bytes = "".join(json.dumps(row) + "\n" for row in rows).encode("utf-8")
+        source.write_bytes(source_bytes)
+        output = root / "shards"
+        manifest = prepare_shards(source, output)
+        return source, output, manifest, source_bytes
+
+    def test_verifies_exact_source_to_shard_membership(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, output, manifest, source_bytes = self._prepare(Path(temp))
+            result = verify_source_to_shards(source, output)
+            self.assertTrue(result["valid"])
+            self.assertEqual(result["source_corpus_sha256"], hashlib.sha256(source_bytes).hexdigest())
+            self.assertEqual(result["generation_id"], manifest["generation_id"])
+            self.assertEqual(result["document_counts"], manifest["document_counts"])
+
+    def test_rejects_different_original_source_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, output, _, _ = self._prepare(root)
+            other = root / "other.jsonl"
+            other.write_bytes(source.read_bytes().replace(b"proof 4", b"proof X", 1))
+            with self.assertRaisesRegex(ValueError, "source corpus SHA-256 does not match"):
+                verify_source_to_shards(other, output)
+
+    def test_rejects_shard_membership_tampering_even_if_manifest_hash_is_updated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, output, manifest, _ = self._prepare(root)
+            generation = output / "generations" / manifest["generation_id"]
+            shard_path = generation / "train.jsonl"
+            shard_bytes = shard_path.read_bytes()
+            self.assertIn(b"source", shard_bytes)
+            shard_path.write_bytes(shard_bytes.replace(b"source", b"tamper", 1))
+            updated = json.loads((generation / "manifest.json").read_text(encoding="utf-8"))
+            updated["shard_sha256"]["train"] = hashlib.sha256(shard_path.read_bytes()).hexdigest()
+            (generation / "manifest.json").write_text(json.dumps(updated), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "train shard content or split membership differs"):
+                verify_source_to_shards(source, output)
+
+
+if __name__ == "__main__":
+    unittest.main()
