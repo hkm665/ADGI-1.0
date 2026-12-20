@@ -164,3 +164,32 @@ This is a streaming, disk-backed **preparation** stage only. The existing
 memory. Sharded streaming training, resumable shard cursors, near-duplicate
 detection, provenance auditing, and large-corpus throughput measurements are
 not yet implemented.
+
+
+## Bounded-memory shard example iteration
+
+Prepared shards can now be encoded lazily:
+
+```python
+from experiments.adgi_model_output.iter_native_corpus_examples import (
+    iter_shard_examples, iter_batches,
+)
+
+examples = iter_shard_examples(
+    "prepared-corpus/train.jsonl",
+    codec,
+    max_input_length=256,
+    shuffle_buffer_size=2048,
+    seed=20261220,
+)
+for batch in iter_batches(examples, batch_size=16):
+    # Pass this bounded batch to the native model training step.
+    ...
+```
+
+Only the current JSONL record, its encoded chunks, and the optional bounded
+shuffle buffer are held by the iterator. It does not retain a corpus-sized
+document-ID set. The shard preparer is responsible for unique document IDs.
+This iterator and batching helper are ready for integration, but the existing
+trainer has not yet been converted to consume them; no claim of end-to-end
+streaming training is made.
