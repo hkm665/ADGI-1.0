@@ -3,9 +3,38 @@ import unittest
 from pathlib import Path
 
 from experiments.adgi_model_output.benchmark_native_corpus_residual_sharding import _sqlite_bytes, run_benchmark
+from adgi.native_corpus_residual_sqlite import _pairwise_swap_loss_delta
 
 
 class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
+    def test_pairwise_swap_delta_matches_full_objective(self):
+        names = ("train", "validation", "test")
+        targets_docs = {"train": 800.0, "validation": 100.0, "test": 100.0}
+        targets_bytes = {"train": 8000.0, "validation": 1000.0, "test": 1000.0}
+        doc_counts = {"train": 760, "validation": 130, "test": 110}
+        byte_counts = {"train": 8200, "validation": 900, "test": 900}
+        weight = 0.37
+
+        def objective(docs, sizes):
+            doc_loss = sum(((docs[n] - targets_docs[n]) / targets_docs[n]) ** 2 for n in names)
+            byte_loss = sum(((sizes[n] - targets_bytes[n]) / targets_bytes[n]) ** 2 for n in names)
+            return (1.0 - weight) * doc_loss + weight * byte_loss
+
+        delta = _pairwise_swap_loss_delta(
+            doc_counts, byte_counts, targets_docs, targets_bytes, weight,
+            "train", "validation", 17, 430, 11, 280,
+        )
+        projected_docs = dict(doc_counts)
+        projected_bytes = dict(byte_counts)
+        projected_docs["train"] += 11 - 17
+        projected_docs["validation"] += 17 - 11
+        projected_bytes["train"] += 280 - 430
+        projected_bytes["validation"] += 430 - 280
+        self.assertAlmostEqual(
+            delta, objective(projected_docs, projected_bytes) - objective(doc_counts, byte_counts),
+            places=12,
+        )
+
     def test_sqlite_sampler_finds_nested_shard_database_files(self):
         with tempfile.TemporaryDirectory() as temp:
             nested = Path(temp) / "residual-shards"
