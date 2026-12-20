@@ -100,6 +100,10 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_lr.pt")
             best_path=resumed_dir/"best.pt"
             saved_best=torch.load(best_path,map_location="cpu",weights_only=False)
+            best_path.write_bytes(b"interrupted best artifact")
+            train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"last_stream.pt")
+            repaired_best=torch.load(best_path,map_location="cpu",weights_only=False)
+            self.assertEqual(repaired_best["schema"],"adgi-native-code-lm-best-v1")
             invalid_best=dict(resumed); invalid_best["best_checkpoint"]=dict(saved_best); invalid_best["best_checkpoint"]["best_epoch"]=int(saved_best["best_epoch"])+1
             torch.save(invalid_best,resumed_dir/"invalid_best_epoch.pt")
             with self.assertRaisesRegex(ValueError,"best checkpoint epoch does not match training history"):
