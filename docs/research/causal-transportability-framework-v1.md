@@ -549,3 +549,8 @@ A density-ratio-free alternative is available when the shared conditional treatm
 A finite-sample Hilbert mean-embedding bound gives an upper confidence limit for MMD directly from independent source/target covariate samples, without fitting \(dP_T/dP_S\). Combining it with a valid source ATE interval yields a target ATE interval by union-bound coverage. If target conditional effects drift by \(\delta\), an explicit bound \(|E_T\delta|\le\Gamma\) must be added.
 
 This avoids the EXP-009 severe Gaussian infinite ratio-second-moment path, but replaces it with substantive RKHS norm and effect-invariance assumptions. MMD does not certify support overlap, causal identification, or outcome measurement. See [Direct MMD transport bound](causal-transportability-direct-mmd-transport-bound-v1.md).
+
+
+### EXP-010 validation protocol
+
+A proposed preregistered experiment is recorded at `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP010.md`. It reuses the audited EXP-009 Gaussian covariance matrices but defines a new bounded RBF-kernel-section treatment-effect DGP, with exact Gaussian ATE and population-MMD oracles. It includes a conservative source ATE interval, finite-sample MMD upper bound, a union-bound target interval, severe infinite-ratio-variance scenario, and adversarial arms for RKHS misspecification, norm uncertainty, effect drift, kernel-selection leakage, support separation and sampling-frame bias. This is a new experiment; EXP-009 remains frozen.
