@@ -169,6 +169,8 @@ if torch is not None:
                 raise ValueError(
                     f"encoded sequence length {max_length} exceeds max_sequence_length {self.max_sequence_length}"
                 )
+            if device is None:
+                device = next(self.parameters()).device
             codes = torch.full((len(encoded), max_length), PAD_CODE, dtype=torch.long, device=device)
             valid = torch.zeros((len(encoded), max_length), dtype=torch.bool, device=device)
             offsets = []
@@ -225,6 +227,7 @@ if torch is not None:
             super().__init__()
             if not causal:
                 raise ValueError("next-code language modeling requires causal=True")
+            dictionary_codes = tuple(dictionary_codes)
             self.encoder = ADGINativeContextEncoder(
                 dictionary_codes=dictionary_codes,
                 d_model=d_model,
