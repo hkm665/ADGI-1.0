@@ -96,6 +96,30 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             result = verify_training_report(report_path)
             self.assertTrue(result["valid"])
 
+    def test_rejects_test_evidence_data_digest_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"]["data"]["sha256"] = "0" * 64
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "test evaluation evidence SHA-256 mismatch"):
+                verify_training_report(report_path)
+
+    def test_rejects_missing_test_evaluation_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            del report["test_evaluation_evidence"]
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing versioned test evaluation evidence"):
+                verify_training_report(report_path)
+
+    def test_rejects_test_evidence_codebook_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["codebook_sha256"] = "0" * 64
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "codebook does not match report"):
+                verify_training_report(report_path)
+
     def test_rejects_checkpoint_digest_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:
             report_path, report, _, _ = self._write_case(Path(temp))
