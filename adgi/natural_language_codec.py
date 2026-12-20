@@ -286,7 +286,10 @@ class FixedWidthNaturalLanguageCodec:
                     continue
                 raise ValueError("special sequence markers do not decode to natural-language text")
             if RAW_UNICODE_BASE <= code < RAW_UNICODE_LIMIT:
-                parts.append(chr(code - RAW_UNICODE_BASE))
+                scalar = code - RAW_UNICODE_BASE
+                if 0xD800 <= scalar <= 0xDFFF:
+                    raise ValueError(f"invalid Unicode scalar code: {code}")
+                parts.append(chr(scalar))
             elif code in self._code_to_surface:
                 parts.append(self._code_to_surface[code])
             else:
