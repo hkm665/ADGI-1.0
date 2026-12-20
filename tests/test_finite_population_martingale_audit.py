@@ -267,6 +267,16 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
                 np.asarray([0, 1]), np.asarray([0]),
                 0.05, bandwidth=1.0,
             )
+        with self.assertRaisesRegex(ValueError, "selected indices must be distinct"):
+            finite_population_martingale_population_mmd_from_features(
+                source, target, np.asarray([0, 0]), np.asarray([0, 1]),
+                0.05, bandwidth=1.0,
+            )
+        with self.assertRaisesRegex(ValueError, "alpha_mmd must be finite"):
+            finite_population_martingale_population_mmd_from_features(
+                source, target, np.asarray([0, 1]), np.asarray([0, 1]),
+                float("nan"), bandwidth=1.0,
+            )
 
 
 if __name__ == "__main__":
