@@ -52,7 +52,7 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
     if n < 64 or not np.isfinite(bandwidth) or bandwidth <= 0:
         raise ValueError("n must be >=64 and bandwidth must be finite and positive")
     kinds = ("source", "moderate", "severe")
-    samples = {"svd": {}, "cholesky": {}, "numpy_default": {}}
+    samples = {"svd": {}, "cholesky": {}, "numpy_default": {}, "canonical_svd": {}}
     details = {}
     for index, kind in enumerate(kinds):
         matrix = covariance(kind)
@@ -116,7 +116,7 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
         }
     pairwise = {}
     for target in ("moderate", "severe"):
-        for method in ("svd", "cholesky", "numpy_default"):
+        for method in ("svd", "cholesky", "numpy_default", "canonical_svd"):
             pairwise[f"source_vs_{target}_{method}_empirical_mmd"] = empirical_rbf_mmd(
                 samples[method]["source"], samples[method][target], bandwidth
             )
