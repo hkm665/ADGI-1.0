@@ -14,6 +14,22 @@ import socket
 import uuid
 
 
+def generation_host_identity() -> str:
+    """Identify the process namespace in which PID liveness can be checked."""
+    parts = [socket.gethostname()]
+    boot_id = Path("/proc/sys/kernel/random/boot_id")
+    pid_namespace = Path("/proc/self/ns/pid")
+    try:
+        parts.append(boot_id.read_text(encoding="ascii").strip())
+    except OSError:
+        parts.append("no-boot-id")
+    try:
+        parts.append(str(os.stat(pid_namespace).st_ino))
+    except OSError:
+        parts.append("no-pid-namespace")
+    return "|".join(parts)
+
+
 @contextmanager
 def exclusive_generation_lock(output_dir: Path):
     output_dir = Path(output_dir)
@@ -73,7 +89,7 @@ def pin_current_generation(output_dir: Path):
         if leases.is_symlink():
             raise ValueError("generation lease directory must not be a symbolic link")
         lease_path = leases / f"{uuid.uuid4().hex}.json"
-        payload = {"pid": os.getpid(), "host": socket.gethostname(), "generation_id": generation.name}
+        payload = {"pid": os.getpid(), "host_identity": generation_host_identity(), "generation_id": generation.name}
         with lease_path.open("x", encoding="utf-8") as handle:
             json.dump(payload, handle, sort_keys=True)
             handle.flush()
@@ -89,10 +105,10 @@ def _lease_is_live(path: Path, generation_id: str) -> bool:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         pid = payload.get("pid")
-        host = payload.get("host")
+        host_identity = payload.get("host_identity")
         if payload.get("generation_id") != generation_id or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
             return True
-        if host != socket.gethostname():
+        if host_identity != generation_host_identity():
             return True
         try:
             os.kill(pid, 0)
