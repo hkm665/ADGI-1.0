@@ -92,7 +92,7 @@ class FactorialNuisanceTests(unittest.TestCase):
             {"bias":0.0,"truth":0.0,"ci":[None,None],"raw_ess":80.0,"max_raw_weight":4.0,"bootstrap_success":10},
         ]
         summary = _summarize_cell(rows, 30)
-        self.assertEqual(summary["coverage95"], 0.5)
+        self.assertEqual(summary["coverage95_unconditional"], 0.5)
         self.assertEqual(summary["ci_valid_rate"], 0.5)
         self.assertAlmostEqual(summary["mean_ci_width_valid_only"], 2.0)
         self.assertAlmostEqual(summary["bootstrap_success_rate"], 2/3)
@@ -103,6 +103,29 @@ class FactorialNuisanceTests(unittest.TestCase):
         self.assertEqual(summary["coverage95"], 0.0)
         self.assertEqual(summary["ci_valid_rate"], 0.0)
         self.assertIsNone(summary["mean_ci_width_valid_only"])
+
+
+    def test_point_estimator_failure_is_retained_as_outer_replicate(self):
+        data = (np.zeros((20,4)), np.tile([0,1],10), np.zeros(20), np.zeros((15,4)), .25)
+        with patch("experiments.causal_transportability.run_factorial_exp009._estimate",
+                   side_effect=FloatingPointError("raw ratio overflow")):
+            result = _one(17, SCENARIOS["moderate"], "IPW", "linear", "NOT_USED",
+                          False, False, 30, 71, data=data)
+        self.assertIsNone(result["estimate"])
+        self.assertFalse(result["point_estimator_success"])
+        self.assertEqual(result["bootstrap_failures"], 30)
+
+    def test_point_failure_counts_against_unconditional_coverage(self):
+        rows = [
+            {"bias":0.0,"truth":0.0,"estimate":0.0,"ci":[-1.0,1.0],"raw_ess":100.0,
+             "max_raw_weight":2.0,"bootstrap_success":30},
+            {"bias":None,"truth":0.0,"estimate":None,"ci":[None,None],"raw_ess":None,
+             "max_raw_weight":None,"bootstrap_success":0},
+        ]
+        summary = _summarize_cell(rows, 30)
+        self.assertEqual(summary["point_estimator_success_rate"], 0.5)
+        self.assertEqual(summary["coverage95_unconditional"], 0.5)
+        self.assertEqual(summary["ess_valid_rate"], 0.5)
 
     def test_bootstrap_preserves_estimator_and_both_fit_modes(self):
         for rcf in (False, True):
