@@ -46,8 +46,9 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
     )
     best_path = report_file.parent / report["artifact_manifest"]["best_checkpoint"]["file"]
     model, checkpoint_info = load_native_code_checkpoint(best_path, codec, device=device)
-    batch_size = report["training_config"]["batch_size"]
-    max_length = evidence["max_sequence_length"]
+    eval_config = evidence["evaluation_config"]
+    batch_size = eval_config["batch_size"]
+    max_length = eval_config["max_sequence_length"]
 
     if report["schema"] == "adgi-native-code-lm-training-report-v1":
         from experiments.adgi_model_output.train_native_code_lm import (
