@@ -30,6 +30,19 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
             self.assertEqual(result["generation_id"], manifest["generation_id"])
             self.assertEqual(result["document_counts"], manifest["document_counts"])
 
+    def test_legacy_v4_generation_remains_verifiable_without_provenance_sidecar(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, output, manifest, _ = self._prepare(Path(temp))
+            generation = output / "generations" / manifest["generation_id"]
+            manifest_path = generation / "manifest.json"
+            legacy = json.loads(manifest_path.read_text(encoding="utf-8"))
+            legacy.pop("source_provenance", None)
+            manifest_path.write_text(json.dumps(legacy), encoding="utf-8")
+            result = verify_source_to_shards(source, output)
+            self.assertTrue(result["valid"])
+            self.assertFalse(result["source_provenance_verified"])
+            self.assertIsNone(result["source_provenance_sha256"])
+
     def test_rejects_different_original_source_file(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
