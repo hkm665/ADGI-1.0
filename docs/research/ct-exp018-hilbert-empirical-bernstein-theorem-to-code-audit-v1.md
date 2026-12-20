@@ -1222,3 +1222,20 @@ Key observations:
 5. The upper bound decreases as the source prefix grows in this fixed nested sample, but this is an observed path result, not a population-level monotonicity theorem or coverage evidence.
 
 The abrupt cap-hit transition across source prefixes warns against interpreting cap-hit fraction as a deterministic function of n. It depends on the realized residual trajectory and prefix ordering. The next discriminating experiment should repeat this asymmetric grid over multiple independent parent seeds and record the full raw-lambda/residual trajectories or at least their quantiles and cap-run lengths. Do not select c2 from this one seed. Keep c2=0.25 frozen; the full-parent route remains research-only and no candidate adoption is warranted.
+
+
+## 49. Multi-seed asymmetric cap-path diagnostics (engineering protocol; execution pending)
+
+Section 48's single-seed cap-hit transition is not sufficient to characterize the distribution of cap behavior. The smoke runner already contains a five-seed asymmetric design: each seed independently generates a severe source/target parent pair; within each seed, source prefixes are nested at 512, 700, 1024, and 1536 while target size remains 2816; each source-size/seed pair is evaluated at c2 in {0.125, 0.25, 0.50}, with c1=0.50 and the existing per-domain alpha allocation. This yields 5 × 4 × 3 = 60 asymmetric sensitivity records when the runner completes. It is an engineering diagnostic only, not a coverage experiment.
+
+The current runner telemetry was extended to report, separately for source and target:
+- raw-lambda empirical quantiles (10th, 50th, 90th, 99th percentiles) and maximum;
+- squared-residual empirical quantiles (10th, 50th, 90th, 99th percentiles) and maximum;
+- cap-hit fraction, number of contiguous cap-hit runs, and longest cap-hit run;
+- existing radius components, exact center shifts, final MMD upper, runtime, and peak RSS.
+
+These additions distinguish three questions that a single cap-hit fraction conflates: whether raw proposals are generally above the cap, whether large residuals persist over the sequence, and whether capped draws occur in one long contiguous block or many short episodes. Quantiles and run lengths are descriptive summaries of the realized predictable path; they do not alter the theorem, lambda schedule, alpha ledger, c1/c2 values, or preregistration.
+
+A deterministic unit test checks quantile-field presence, cap-hit fraction, run count, and longest-run arithmetic on a hand-constructed six-step sequence. The workflow's engineering-smoke command executes the runner; its resulting JSON should contain 60 asymmetric records if the full runner finishes. Until an Actions artifact is available and independently inspected, this section reports **implementation and test intent only**: no multi-seed numerical result, runtime claim, or cap-transition generalization is asserted.
+
+The five generated parent seeds are sensitivity replicates, not the preregistered 30,000 coverage replicates. The formal coverage job remains gated behind explicit workflow dispatch with `run_formal=true`; no such dispatch is made here. Candidate remains NOT ADOPTED, McDiarmid remains the fallback, and no merge, release, or deployment is authorized.
