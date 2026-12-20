@@ -16,7 +16,7 @@ class NativeCorpusSourceProvenanceAuditTests(unittest.TestCase):
             {"document_id": f"doc-{i}", "text": f"independent corpus text document number {i} with distinct material"}
             for i in range(80)
         ]
-        source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+        source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         shard_root = root / "shards"
         manifest = prepare_shards(source, shard_root)
         split_by_id = {}
@@ -43,7 +43,7 @@ class NativeCorpusSourceProvenanceAuditTests(unittest.TestCase):
                 "source_document_id": f"source-{document_id}",
                 "document_family_id": family,
             })
-        sidecar.write_text("".join(json.dumps(row) + "\\n" for row in side_rows), encoding="utf-8")
+        sidecar.write_text("".join(json.dumps(row) + "\n" for row in side_rows), encoding="utf-8")
         return shard_root, manifest, sidecar, cross_pair
 
     def test_detects_cross_split_source_family(self):
@@ -61,7 +61,7 @@ class NativeCorpusSourceProvenanceAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             shard_root, manifest, sidecar, _ = self._fixture(Path(temp))
             rows = sidecar.read_text(encoding="utf-8").splitlines()
-            sidecar.write_text("\\n".join(rows[:-1]) + "\\n", encoding="utf-8")
+            sidecar.write_text("\n".join(rows[:-1]) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "exactly one row per shard document"):
                 audit_source_provenance_leakage(shard_root, sidecar, generation_id=manifest["generation_id"])
 
