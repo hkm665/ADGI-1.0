@@ -253,3 +253,10 @@ The production aggregator now additionally emits `paired_scaling_contrasts` for 
 - paired empirical-MMD reduction and MMD-upper-bound reduction, each with standard error and pointwise normal Monte Carlo interval.
 
 The contrasts are descriptive Monte Carlo summaries, not causal-identification tests or post-hoc claims of statistical significance. Intervals are pointwise and not multiplicity-adjusted; the report explicitly labels this limitation. The existing per-cap Wilson intervals remain the coverage summaries. The change does not alter the DGP, seed schedule, estimators, confidence levels, or acceptance thresholds. A deterministic fixture test checks all six scenario-bandwidth contrast sets, all three non-baseline caps, replicate pairing and interval structure. Commits: aggregator `4192cab92ef6ed68f1fe1080ac8ffc258c4fd468`; test `2c426b4598c73cf41f8a0c0e69a14b39b4b9dc4d`. The latest CI is triggered by these changes; no formal 1,000-replicate scientific result is claimed.
+
+
+## 30. Interpretation limits of the paired scaling contrast
+
+The new paired contrasts answer the operational question “what changed when this prespecified source/target cap pair was increased on the same replicate?” They do not separately identify the marginal contribution of increasing source MMD sample size versus target MMD sample size: in the equal-size scenarios both grow together, and in the severe-small-source scenario the available cap pairs also change both dimensions between the baseline and later cells. The analytic McDiarmid correction is decomposed by domain in each raw row, but the empirical MMD sampling contribution is not factorially isolated.
+
+Therefore the formal CT-EXP-017 report must not claim that a width or coverage change is caused by source-side growth alone or target-side growth alone. A follow-on factorial experiment would hold one domain's MMD sample size fixed while varying the other, and separately vary both, if domain-specific attribution becomes a research objective. This is a scope limitation, not a reason to alter the frozen CT-EXP-017 cells after seeing results.
