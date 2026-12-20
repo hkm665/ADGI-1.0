@@ -324,3 +324,18 @@ The latest scaling artifact reports:
 The pilot artifact is explicitly labeled EXPLORATORY_NOT_FORMAL_COVERAGE_VALIDATION. It has 30 replicates per cell and lists its limitations, including that Monte Carlo coverage at this replicate count is not certification. Its observed 100% sample coverage in the reported cells is not a finite-sample guarantee and is not evidence to adopt the candidate.
 
 CT-EXP-018 Run #69 (50617700368; code/test commit 00cc5364b4a01fa5999815bfb365a3b9a2a64c01) passed compile, 5×6 engineering smoke, independent artifact validation, and upload; the formal 30,000-replicate study was SKIPPED. Its engineering smoke Artifact 17362249441 has GitHub digest 3c396d8f9ffa1ea770f0971ab9b64fd9675c77d5ada7d5f0788107efd43a8bcd. The documentation-only follow-up commit does not change the tested implementation or test suite.
+
+
+## 21. Frozen CT-EXP-018 subsample index generation
+
+The pipeline audit confirmed that the Hilbert-EB pilot selects covariate rows with a seeded no-replacement draw and preserves the returned index order; it does not sort selected rows by their observed values. To remove reliance on an implicit default bit-generator choice, this is now explicit as NumPy Generator(PCG64(data_seed + 91,337)), drawing source indices first and target indices second from the same generator. The helper accepts only sample counts, the cap, and the data seed, so feature values cannot influence either membership or within-sample order.
+
+A regression test freezes a reference PCG64 sequence for seed 20261220, source size 100, target size 80, and cap 10:
+- source indices: [4, 81, 43, 25, 29, 54, 61, 71, 59, 50]
+- target indices: [64, 9, 10, 33, 47, 68, 41, 26, 15, 69]
+
+The test also checks deterministic repetition and no-replacement uniqueness. EXP-010 Run #55 (50618028447; final tested commit f9c5ef2c9251fc127f8b6c5540abf46c953d404e) passed all 36 focused tests, including the frozen index sequence, then passed the 30-replicate-per-cell exploratory pilot, larger-cap runtime/numerical smoke, and both artifact uploads. CT-EXP-018 Run #72 (50617998053; same tested commit) passed compilation, 5×6 engineering smoke, independent validator, and upload; the formal 30,000-replicate study was SKIPPED.
+
+Downloaded pilot Artifact 17363265524 SHA-256 is d6b8e18c9e18f02bd3d210c31cc5bf455e562aa97d31281ee55e49e2aad8a58e, matching GitHub's digest. Scaling Artifact 17362359711 SHA-256 is 158c654834b49a44f596dc97595eee6161c5795968319fb104b6dfaa1056eaea, also matching GitHub's digest. The pilot JSON has six cells, 30 replicates per cell, subsample cap 512, and the explicit EXPLORATORY_NOT_FORMAL_COVERAGE_VALIDATION label.
+
+A byte-level comparison of the pilot JSON generated before and after replacing default_rng with explicit PCG64 found identical content SHA-256 (7e605b4dae629ba388986a5f115a2cc24b104d7a4f1b9a8fc195cc402c2c24be; 216,229 bytes). Thus the explicit generator specification preserves the existing selected indices and all paired pilot outputs; it makes the ordering reproducible and auditable without changing the experiment's observed results. This does not constitute a formal coverage conclusion or authorize candidate adoption.
