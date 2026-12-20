@@ -156,7 +156,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
         expected_method = "smallest-seed largest-first multidimensional residual allocation over indivisible connected components"
     elif algorithm == "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement":
         expected_method = "smallest-seed largest-first multidimensional residual allocation with deterministic local refinement over indivisible connected components"
-    elif algorithm == "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement":
+    elif algorithm == "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement":
         expected_method = "smallest-seed largest-first multidimensional residual allocation with deterministic local and bounded pairwise-swap refinement over indivisible connected components"
     else:
         raise ValueError("v5 source-to-shard grouping algorithm is unsupported")
@@ -431,7 +431,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
 
                 refinement_passes = 0
                 refinement_moves = 0
-                if algorithm in ("smallest-seed-largest-first-multidimensional-residual-v4-local-refinement", "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement"):
+                if algorithm in ("smallest-seed-largest-first-multidimensional-residual-v4-local-refinement", "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement"):
                     for _ in range(16):
                         pass_moves = 0
                         for component_id, count, byte_count, current_split in db.execute(
@@ -473,14 +473,16 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
 
                 pairwise_refinement_passes = 0
                 pairwise_refinement_moves = 0
-                if algorithm == "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement":
+                if algorithm == "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement":
                     
                     # Bounded deterministic pairwise swaps escape one-component local minima.
-                    # All components are candidates for small corpora; at scale, a stable
-                    # 512-component anchor set bounds memory and O(K * 512) comparison work.
+                    # Preserve exhaustive candidates for <=512 components. Above that size,
+                    # cap the stable anchor set at 128 to bound O(K * 128) comparison work.
+                    anchor_limit = min(component_count, 128 if component_count > 512 else 512)
                     candidate_rows = list(db.execute(
                         "SELECT component_id, document_count, byte_count, split FROM replay_component_stats "
-                        "ORDER BY component_id COLLATE BINARY LIMIT 512"
+                        "ORDER BY component_id COLLATE BINARY LIMIT ?",
+                        (anchor_limit,),
                     ))
                     candidate_splits = {row[0]: row[3] for row in candidate_rows}
                     candidate_ids = set(candidate_splits)
@@ -569,8 +571,8 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                 residual_replay = {
                     "algorithm": algorithm,
                     "byte_balance_weight": weight,
-                    **({"refinement_passes": refinement_passes, "refinement_moves": refinement_moves} if algorithm in ("smallest-seed-largest-first-multidimensional-residual-v4-local-refinement", "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement") else {}),
-                    **({"pairwise_refinement_passes": pairwise_refinement_passes, "pairwise_refinement_moves": pairwise_refinement_moves} if algorithm == "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement" else {}),
+                    **({"refinement_passes": refinement_passes, "refinement_moves": refinement_moves} if algorithm in ("smallest-seed-largest-first-multidimensional-residual-v4-local-refinement", "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement") else {}),
+                    **({"pairwise_refinement_passes": pairwise_refinement_passes, "pairwise_refinement_moves": pairwise_refinement_moves} if algorithm == "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement" else {}),
                     "component_count": component_count,
                     "largest_component_documents": largest_component,
                     "component_document_counts": dict(component_counts),
