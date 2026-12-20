@@ -1,0 +1,20 @@
+{
+  "experiment": "ADGI-CT-EXP-007",
+  "branch": "chatgpt/causal-transportability-exp007-20261220",
+  "execution_commit": "eb4ea5e66b68469d05ccedae67a5f505880163bc",
+  "workflow_run": 50577983816,
+  "workflow_url": "https://github.com/hkm665/ADGI-1.0/actions/runs/50577983816",
+  "conclusion": "success",
+  "artifact_id": 17345739991,
+  "runner_git_blob": "615d967acc683ddb8b5bade6373413826a5bf141",
+  "runner_sha256": "28e7e7fbf6bbbbdbc16dd8ee6238e0c35fdea86b6a80d7b1f98e4ea8940adfed",
+  "seed": 20261228,
+  "outer_replicates": 50,
+  "bootstrap_resamples": 30,
+  "runtime": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "platform": "Linux x86_64"
+  },
+  "artifact_digest": "sha256:391392a0a6cde54c864eca9c9234f332f2cd74395a0bcff304214b0659098805"
+}
