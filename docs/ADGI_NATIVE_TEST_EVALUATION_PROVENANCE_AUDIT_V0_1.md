@@ -151,3 +151,16 @@ The follow-up hardening now versions the evaluation semantics separately from th
 - The report verifier checks the presence and basic shape of this runtime identity, while replay performs the exact runtime match. The verifier remains integrity/input-preservation only and does not claim metric replay.
 
 Negative tests cover unsupported evaluator versions, missing runtime identity, and replay under a different recorded PyTorch version. Regular and streaming end-to-end replay tests remain the acceptance path. This contract intentionally does not promise bitwise reproducibility across different devices or PyTorch versions; those combinations require a separately defined tolerance/compatibility policy rather than implicit acceptance.
+
+## CI follow-up: evaluator/runtime identity contract validated
+
+The evaluator/runtime identity contract in evidence schema v2 has now passed the current PR-head workflow:
+
+- Commit: `4b3023aeb860f139ad672db76018ef14c638109a`.
+- Pull-request workflow run: `50605446586`, conclusion `success`.
+- Linux `native-code-model` job: `156149615772`, conclusion `success`.
+- Windows `windows-generation-lock` job: `156149615481`, conclusion `success`.
+- The regular trainer suite ran 16 tests; the streaming trainer suite ran 5 tests; the independent report-verifier suite ran 25 tests. Each reported `OK` in the job log.
+- The regular replay test also rejects a report whose recorded PyTorch version is changed; the verifier suite rejects missing runtime identity and unsupported evaluator versions.
+
+This validates the current declared identity contract (evaluator version, PyTorch version, and device type) on the CI environment. It does not bind the evidence to a cryptographic source-code attestation, and it does not establish cross-device or cross-PyTorch-version replay equivalence. The report verifier remains integrity/input-preservation only; independent metric verification still requires the replay command.
