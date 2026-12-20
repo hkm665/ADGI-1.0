@@ -340,11 +340,16 @@ class NativeCodeTrainingTests(unittest.TestCase):
             report = train(
                 self.corpus, child.codec, child_dir, epochs=2,
                 resume_from=migrated_path,
-                codebook_release_manifest=child.to_manifest(), **common,
+                codebook_release_manifest=child.to_manifest(),
+                activate_dictionary_codes=[DICTIONARY_CODE_BASE + 403],
+                **common,
             )
             resumed = torch.load(child_dir / "last.pt", map_location="cpu", weights_only=False)
             self.assertEqual(resumed["epoch"], 2)
             self.assertEqual(resumed["codebook_sha256"], child.digest)
+            self.assertEqual(resumed["training_config"]["activated_dictionary_codes"], [DICTIONARY_CODE_BASE + 403])
+            active_mask = resumed["model_state"]["objective.active_dictionary_mask"].tolist()
+            self.assertTrue(active_mask[child.codec._code_to_dictionary_index[DICTIONARY_CODE_BASE + 403]])
             self.assertEqual(
                 resumed["codebook_release_binding"],
                 resumed["training_config"]["codebook_release_binding"],
