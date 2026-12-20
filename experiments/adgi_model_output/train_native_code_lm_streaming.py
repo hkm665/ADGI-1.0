@@ -100,7 +100,8 @@ def train_streaming(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
         if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None: torch.cuda.set_rng_state_all([x.cpu() for x in checkpoint["cuda_rng_states"]])
         random.setstate(checkpoint["python_rng_state"])
-        scheduler.T_max = epochs\n        start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
+        scheduler.T_max = epochs
+        start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
     for epoch in range(start_epoch, epochs + 1):
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
         stream = iter_shard_examples(shard_root / "train.jsonl", codec, max_input_length=max_sequence_length, shuffle_buffer_size=shuffle_buffer_size, seed=seed + epoch)
