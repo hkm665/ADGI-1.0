@@ -128,6 +128,17 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "preserved streaming test data does not match"):
                 verify_training_report(report_path)
 
+    def test_rejects_streaming_source_manifest_hash_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(
+                Path(temp), "adgi-native-code-lm-stream-report-v1"
+            )
+            manifest_path = Path(temp) / report["test_evaluation_evidence"]["source_manifest"]["file"]
+            manifest_path.write_text('{"schema":"adgi-native-corpus-shards-v1","shard_sha256":{}}', encoding="utf-8")
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "evidence SHA-256 mismatch"):
+                verify_training_report(report_path)
+
     def test_rejects_unsupported_evaluator_version(self):
         with tempfile.TemporaryDirectory() as temp:
             report_path, report, _, _ = self._write_case(Path(temp))
