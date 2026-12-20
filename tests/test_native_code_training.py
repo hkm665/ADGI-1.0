@@ -223,6 +223,17 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_model, invalid_model_path)
             with self.assertRaisesRegex(ValueError, "model/optimizer/scheduler state is incompatible"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_model_path)
+            invalid_optimizer = dict(checkpoint)
+            invalid_optimizer["optimizer_state"] = dict(checkpoint["optimizer_state"])
+            invalid_optimizer["optimizer_state"]["state"] = {
+                key: dict(value) for key, value in checkpoint["optimizer_state"]["state"].items()
+            }
+            optimizer_parameter_id = next(iter(invalid_optimizer["optimizer_state"]["state"]))
+            invalid_optimizer["optimizer_state"]["state"][optimizer_parameter_id]["exp_avg"] = torch.zeros(1)
+            invalid_optimizer_path = Path(temp) / "invalid_optimizer.pt"
+            torch.save(invalid_optimizer, invalid_optimizer_path)
+            with self.assertRaisesRegex(ValueError, "optimizer tensor shape mismatch"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_optimizer_path)
             invalid_rng = dict(checkpoint)
             invalid_rng["python_rng_state"] = None
             invalid_rng_path = Path(temp) / "invalid_rng.pt"
