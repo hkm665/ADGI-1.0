@@ -6,7 +6,7 @@ except ImportError:
     raise unittest.SkipTest("fixed-width model interface tests require PyTorch")
 
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, RAW_UNICODE_BASE
-from adgi.natural_language_model_interface import FixedWidthCodeEmbedding, FixedWidthCodeOutputHead
+from adgi.natural_language_model_interface import (\n    ContextPrototypeBank, ContextualCodeEmbedding,\n    FixedWidthCodeEmbedding, FixedWidthCodeOutputHead,\n)
 
 
 class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
@@ -53,6 +53,51 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(hidden.grad).all())
         self.assertGreater(float(head.dictionary_head.weight.grad.abs().sum()), 0.0)
         self.assertGreater(float(head.unicode_low_head.weight.grad.abs().sum()), 0.0)
+
+
+    def test_context_prototypes_select_different_senses_for_same_stable_code(self):
+        code = self.codes[0]
+        bank = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=2)
+        contexts = torch.tensor([[5., 0.], [0., 5.], [4.8, 0.1], [0.1, 4.8]])
+        report = bank.set_code_prototypes(code, contexts)
+        self.assertEqual(report["prototype_count"], 2)
+        code_ids = torch.tensor([code, code])
+        queries = torch.tensor([[8., 0.], [0., 8.]])
+        selected, has = bank(code_ids, queries)
+        self.assertTrue(bool(has.all()))
+        self.assertGreater(float(selected[0, 0]), float(selected[0, 1]))
+        self.assertGreater(float(selected[1, 1]), float(selected[1, 0]))
+        self.assertFalse(torch.allclose(selected[0], selected[1]))
+
+    def test_context_prototype_selection_is_independent_of_occurrence_order(self):
+        code = self.codes[0]
+        vectors = torch.tensor([[1., 0.], [0., 1.], [-1., 0.], [0., -1.]])
+        left = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=3)
+        right = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=3)
+        left.set_code_prototypes(code, vectors)
+        right.set_code_prototypes(code, vectors.flip(0))
+        self.assertTrue(torch.equal(left.prototypes, right.prototypes))
+        self.assertTrue(torch.equal(left.prototype_mask, right.prototype_mask))
+
+    def test_contextual_embedding_preserves_code_identity_and_falls_back_without_prototypes(self):
+        base = FixedWidthCodeEmbedding(self.codes, d_model=4)
+        bank = ContextPrototypeBank(self.codes, d_model=4, max_prototypes=2)
+        combined = ContextualCodeEmbedding(base, bank)
+        codes = torch.tensor([self.codes[0], self.codes[1]])
+        queries = torch.randn(2, 4)
+        result = combined(codes, queries)
+        self.assertTrue(torch.equal(result, base(codes)))
+        bank.set_code_prototypes(self.codes[0], torch.tensor([[1., 2., 3., 4.], [4., 3., 2., 1.]]))
+        result = combined(codes, queries)
+        self.assertFalse(torch.equal(result[0], base(codes)[0]))
+        self.assertTrue(torch.equal(result[1], base(codes)[1]))
+
+    def test_context_prototype_bank_rejects_bad_vectors_and_unknown_codes(self):
+        bank = ContextPrototypeBank(self.codes, d_model=3, max_prototypes=2)
+        with self.assertRaisesRegex(ValueError, "finite"):
+            bank.set_code_prototypes(self.codes[0], torch.tensor([[float("nan"), 0., 0.]]))
+        with self.assertRaisesRegex(ValueError, "unknown dictionary code"):
+            bank.set_code_prototypes(DICTIONARY_CODE_BASE + 999, torch.ones(1, 3))
 
     def test_padding_is_ignored_and_invalid_targets_are_rejected(self):
         head = FixedWidthCodeOutputHead(self.codes, d_model=8)
