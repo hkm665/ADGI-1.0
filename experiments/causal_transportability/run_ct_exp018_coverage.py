@@ -90,6 +90,8 @@ def run_study(replicates: int, seed: int, subsample: int, formal: bool, *, on_re
         raise ValueError("runner requires >=5 replicates and subsample >=64")
 
     pilot = run_pilot(replicates=replicates, seed=seed, subsample=subsample, on_record=on_record, progress=progress)
+    if progress is not None:
+        progress["phase"] = "runner_summary"
     rows: list[dict] = []
     summaries: dict[str, dict] = {}
     for cell in EXPECTED_CELLS:
