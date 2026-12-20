@@ -83,3 +83,23 @@ Dedicated GitHub Actions run 50587260990 completed SUCCESS on the utility/test/w
 ## 8. Blockwise runtime benchmark implementation
 
 The expanded deterministic cloud suite passed on run 50587388827: 7/7 tests, including blockwise empirical MMD equivalence to a naive full-matrix RBF V-statistic (absolute comparison tolerance 1e-12) and the severe-small-source cap path. A separate benchmark runner now measures repeated wall-clock timings for nested sample caps through full available sample sizes (equal 2,400/2,400 and unequal 700/2,400), records median/min/max runtime, empirical MMD, exact pair-count proxy and the McDiarmid-added target half-width, and emits a JSON artifact. Its dedicated Actions run 50587505198 is queued at the time of this update. No timing result is claimed until that run completes. This benchmark is synthetic and runner-specific; it does not measure peak RSS or establish portable performance guarantees.
+
+
+## 9. CT-EXP-017 runtime benchmark result (cloud)
+
+Actions run 50587505198 completed SUCCESS: focused tests and runtime-benchmark jobs both passed; artifact `ct-exp017-runtime-benchmark` (ID 17349678767) was downloaded and independently inspected. ZIP SHA-256 recomputed locally equals GitHub artifact digest `0f0864fc40629d6a36abc9716dc89732e6935c1b1e11228905c99fde629a76c4`.
+
+| Design / MMD nS,nT | Median seconds (3 repeats) | Added target half-width |
+|---|---:|---:|
+| Equal 512,512 | 0.00939 | 0.07001 |
+| Equal 1,024,1,024 | 0.02892 | 0.04951 |
+| Equal 2,048,2,048 | 0.18133 | 0.03501 |
+| Equal 2,400,2,400 | 0.20965 | 0.03234 |
+| Small-source 512,512 | 0.01018 | 0.07001 |
+| Small-source 700,1,024 | 0.02744 | 0.05469 |
+| Small-source 700,2,048 | 0.07557 | 0.04744 |
+| Small-source 700,2,400 | 0.09881 | 0.04611 |
+
+The full equal-size run is about 22.3x the 512/512 median time on this runner, for an added transport half-width reduction from 0.07001 to 0.03234. In the 700/2,400 case it is about 9.7x the 512/512 timing, reducing the added half-width to 0.04611. The observed 2,048 timing is noisy relative to adjacent sizes, illustrating why three repeats and a single hosted runner do not establish stable performance curves.
+
+This is a runtime feasibility signal, not a coverage experiment or a portable speed guarantee. Peak RSS was not directly measured. It suggests that full available MMD is computationally feasible in a single replicate on this runner, but a 1,000-replicate run would multiply this component substantially; batching/parallelism and full-run budget must be assessed before launch. The frozen EXP-010 primary result remains unchanged.
