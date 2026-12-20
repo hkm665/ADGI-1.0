@@ -105,6 +105,11 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"best checkpoint epoch does not match training history"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"last_stream.pt")
             torch.save(saved_best,best_path)
+            invalid_best_metric=dict(saved_best); invalid_best_metric["best_validation"]=dict(saved_best["best_validation"]); invalid_best_metric["best_validation"]["nll_per_code"]=float("nan")
+            torch.save(invalid_best_metric,best_path)
+            with self.assertRaisesRegex(ValueError,"best checkpoint validation loss must be finite"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"last_stream.pt")
+            torch.save(saved_best,best_path)
             invalid_history=dict(resumed); invalid_history["history"]=[dict(item) for item in resumed["history"]]
             invalid_history["history"][0]["epoch"]=2
             torch.save(invalid_history,resumed_dir/"invalid_history.pt")
