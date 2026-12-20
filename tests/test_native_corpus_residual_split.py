@@ -64,6 +64,37 @@ class NativeCorpusResidualSplitTests(unittest.TestCase):
                 train_fraction=0.8, validation_fraction=0.2,
             )
 
+    def test_weighted_objective_tracks_document_and_byte_residuals(self):
+        components = [
+            {"component_id": "a", "document_count": 40, "byte_count": 4000},
+            {"component_id": "b", "document_count": 30, "byte_count": 9000},
+            {"component_id": "c", "document_count": 20, "byte_count": 2000},
+            {"component_id": "d", "document_count": 10, "byte_count": 1000},
+            {"component_id": "e", "document_count": 5, "byte_count": 7000},
+            {"component_id": "f", "document_count": 5, "byte_count": 500},
+        ]
+        result = assign_components_residual_aware(components, byte_balance_weight=0.5)
+        self.assertEqual(result["unit"], "documents_and_bytes")
+        self.assertEqual(result["byte_balance_weight"], 0.5)
+        self.assertEqual(sum(result["actual_documents"].values()), 110)
+        self.assertEqual(sum(result["actual_bytes"].values()), 23500)
+        self.assertEqual(len(result["component_assignments"]), len(components))
+        self.assertGreaterEqual(result["max_absolute_byte_residual_fraction"], 0)
+
+    def test_positive_byte_weight_requires_complete_byte_provenance(self):
+        components = [
+            {"component_id": "a", "document_count": 2, "byte_count": 10},
+            {"component_id": "b", "document_count": 2},
+            {"component_id": "c", "document_count": 2, "byte_count": 10},
+        ]
+        with self.assertRaisesRegex(ValueError, "every component or none"):
+            assign_components_residual_aware(components, byte_balance_weight=0.5)
+        with self.assertRaisesRegex(ValueError, "requires byte_count"):
+            assign_components_residual_aware(
+                [{"component_id": str(i), "document_count": 1} for i in range(3)],
+                byte_balance_weight=0.5,
+            )
+
     def test_refuses_to_split_fewer_than_three_indivisible_components(self):
         with self.assertRaisesRegex(ValueError, "at least three indivisible components"):
             assign_components_residual_aware([
