@@ -30,12 +30,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run isolated experiment
+      - name: Run held-out composition transfer
         run: python experiments/knowledge_composition/run_experiment.py
-      - name: Preserve experiment report
+      - name: Run evidence sufficiency and contradiction stress test
+        run: python experiments/knowledge_composition/run_evidence_sufficiency.py
+      - name: Preserve experiment reports
         uses: actions/upload-artifact@v4
         with:
-          name: knowledge-composition-transfer-report
-          path: artifacts/knowledge_composition/opaque_connective_transfer.json
+          name: knowledge-composition-experiment-reports
+          path: artifacts/knowledge_composition/*.json
           if-no-files-found: error
           retention-days: 30
