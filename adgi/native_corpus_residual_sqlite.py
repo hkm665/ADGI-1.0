@@ -10,7 +10,7 @@ import math
 import sqlite3
 
 SPLIT_NAMES = ("train", "validation", "test")
-ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement"
+ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement"
 
 
 def assign_sqlite_components(
@@ -140,6 +140,74 @@ def assign_sqlite_components(
     else:
         raise RuntimeError("residual local refinement did not converge within the pass limit")
 
+
+    # Bounded deterministic pairwise swaps escape one-component local minima.
+    # All components are candidates for small corpora; at scale, a stable
+    # 512-component anchor set bounds memory and O(K * 512) comparison work.
+    pairwise_refinement_passes = 0
+    pairwise_refinement_moves = 0
+    candidate_rows = list(db.execute(
+        "SELECT component_id, document_count, byte_count, split FROM component_stats "
+        "ORDER BY component_id COLLATE BINARY LIMIT 512"
+    ))
+    candidate_splits = {row[0]: row[3] for row in candidate_rows}
+    candidate_ids = set(candidate_splits)
+    moved_splits = {}
+    for _ in range(8):
+        pass_moves = 0
+        for component_id, count, byte_count, stored_split in db.execute(
+            "SELECT component_id, document_count, byte_count, split FROM component_stats "
+            "ORDER BY component_id COLLATE BINARY"
+        ):
+            current_split = moved_splits.get(component_id, stored_split)
+            is_candidate = component_id in candidate_ids
+            best_loss = objective(doc_counts, byte_counts)
+            best_partner = None
+            for partner_id, partner_count, partner_bytes, _ in candidate_rows:
+                if partner_id == component_id:
+                    continue
+                if is_candidate and partner_id <= component_id:
+                    continue
+                partner_split = candidate_splits[partner_id]
+                if partner_split == current_split:
+                    continue
+                projected_docs = dict(doc_counts)
+                projected_bytes = dict(byte_counts)
+                projected_docs[current_split] += partner_count - count
+                projected_bytes[current_split] += partner_bytes - byte_count
+                projected_docs[partner_split] += count - partner_count
+                projected_bytes[partner_split] += byte_count - partner_bytes
+                candidate_loss = objective(projected_docs, projected_bytes)
+                if candidate_loss < best_loss - 1e-18:
+                    best_loss = candidate_loss
+                    best_partner = (partner_id, partner_count, partner_bytes, partner_split)
+            if best_partner is not None:
+                partner_id, partner_count, partner_bytes, partner_split = best_partner
+                db.execute(
+                    "UPDATE component_stats SET split = ? WHERE component_id = ?",
+                    (partner_split, component_id),
+                )
+                db.execute(
+                    "UPDATE component_stats SET split = ? WHERE component_id = ?",
+                    (current_split, partner_id),
+                )
+                doc_counts[current_split] += partner_count - count
+                byte_counts[current_split] += partner_bytes - byte_count
+                doc_counts[partner_split] += count - partner_count
+                byte_counts[partner_split] += byte_count - partner_bytes
+                moved_splits[component_id] = partner_split
+                moved_splits[partner_id] = current_split
+                if component_id in candidate_splits:
+                    candidate_splits[component_id] = partner_split
+                candidate_splits[partner_id] = current_split
+                pass_moves += 1
+        pairwise_refinement_passes += 1
+        pairwise_refinement_moves += pass_moves
+        if pass_moves == 0:
+            break
+    else:
+        raise RuntimeError("residual pairwise refinement did not converge within the pass limit")
+
     db.execute(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
         "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
@@ -170,6 +238,8 @@ def assign_sqlite_components(
         "byte_balance_weight": weight,
         "refinement_passes": refinement_passes,
         "refinement_moves": refinement_moves,
+        "pairwise_refinement_passes": pairwise_refinement_passes,
+        "pairwise_refinement_moves": pairwise_refinement_moves,
         "component_count": component_count,
         "largest_component_documents": largest_component,
         "component_document_counts": actual_docs,

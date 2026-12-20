@@ -24,7 +24,7 @@ from experiments.adgi_model_output.verify_native_corpus_shards import verify_sou
 
 
 SCHEMA = "adgi-native-corpus-residual-sharding-scale-v1"
-ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v4-local-refinement"
+ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement"
 
 
 def _rss_high_water_bytes() -> int | None:
@@ -201,6 +201,8 @@ def run_benchmark(
             "objective": allocation["objective"],
             "refinement_passes": allocation.get("refinement_passes", 0),
             "refinement_moves": allocation.get("refinement_moves", 0),
+            "pairwise_refinement_passes": allocation.get("pairwise_refinement_passes", 0),
+            "pairwise_refinement_moves": allocation.get("pairwise_refinement_moves", 0),
             "shard_bytes": {
                 name: (generation / f"{name}.jsonl").stat().st_size
                 for name in ("train", "validation", "test")
