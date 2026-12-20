@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import tempfile
 import unittest
@@ -23,6 +24,10 @@ def make_fixture(root: Path):
             for ell in (1.0, 2.0):
                 for replicate in range(start, stop):
                     for cap_index, (ns, nt) in enumerate(scaling_caps(cfg["n_source"], cfg["n_target"])):
+                        source_radius = math.sqrt(2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * math.log(2.0 / ALPHA_SOURCE))
+                        source_low, source_high = 0.1 - source_radius, 0.1 + source_radius
+                        mmd_upper = mmd_upper_bound(0.01, ns, nt, ALPHA_MMD)
+                        target_low, target_high = source_low - BETA * mmd_upper, source_high + BETA * mmd_upper
                         rows.append({
                             "scenario": scenario, "ell": ell, "replicate": replicate,
                             "batch_index": batch, "cap_index": cap_index,
@@ -33,15 +38,14 @@ def make_fixture(root: Path):
                             "source_ate_truth": gaussian_ate(covariance("source"), ell),
                             "target_ate_truth": gaussian_ate(covariance(cfg["target_cov"]), ell),
                             "source_ate_estimate": 0.1,
-                            "source_ate_radius": (2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * __import__("math").log(2.0 / ALPHA_SOURCE)) ** 0.5,
-                            "source_ate_low": 0.1 - (2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * __import__("math").log(2.0 / ALPHA_SOURCE)) ** 0.5,
-                            "source_ate_high": 0.1 + (2.0 * ((1.0 + BETA * BETA / 4.0) / (cfg["n_source"] // 2) + 1.0 / (cfg["n_source"] - cfg["n_source"] // 2)) * __import__("math").log(2.0 / ALPHA_SOURCE)) ** 0.5,
+                            "source_ate_radius": source_radius,
+                            "source_ate_low": source_low, "source_ate_high": source_high,
                             "population_mmd": gaussian_rbf_mmd(covariance("source"), covariance(cfg["target_cov"]), ell),
                             "empirical_mmd": 0.01,
-                            "mmd_upper": mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
-                            "target_ate_low": -BETA * mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
-                            "target_ate_high": 0.2 + BETA * mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
-                            "target_ate_width": 0.2 + 2 * BETA * mmd_upper_bound(0.01, ns, nt, ALPHA_MMD),
+                            "mmd_upper": mmd_upper,
+                            "target_ate_low": target_low,
+                            "target_ate_high": target_high,
+                            "target_ate_width": target_high - target_low,
                             "target_interval_covers": True, "source_interval_covers": True,
                             "mmd_bound_covers": True,
                         })
