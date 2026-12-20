@@ -131,6 +131,19 @@ class TestScalingAggregator(unittest.TestCase):
             self.assertTrue(all(v["replicates"] == 10 for v in result["results"].values()))
             contrasts = result["paired_scaling_contrasts"]
             self.assertEqual(len(contrasts), 6)
+            paired_rows = {0: {}, 1: {}}
+            for batch in range(10):
+                folder = batch_artifact_dir(root, batch)
+                for line in (folder / "rows.jsonl").read_text(encoding="utf-8").splitlines():
+                    row = json.loads(line)
+                    if row["scenario"] == "moderate" and row["ell"] == 1.0 and row["cap_index"] in paired_rows:
+                        paired_rows[row["cap_index"]][row["replicate"]] = row
+            expected_width_reduction = np.mean([
+                paired_rows[0][i]["target_ate_width"] - paired_rows[1][i]["target_ate_width"]
+                for i in range(10)
+            ])
+            observed_width_reduction = contrasts["moderate|ell=1"]["contrasts"][0]["target_width_reduction_vs_512"]["mean"]
+            self.assertAlmostEqual(observed_width_reduction, expected_width_reduction, places=12)
             for cell in contrasts.values():
                 self.assertEqual(cell["baseline_cap_index"], 0)
                 self.assertEqual(len(cell["contrasts"]), 3)
