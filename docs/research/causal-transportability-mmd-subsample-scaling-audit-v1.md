@@ -1,0 +1,70 @@
+# CT-EXP-017: Prespecified MMD Subsample-Size and Compute/Precision Scaling Audit
+
+**Status:** deterministic analytical scaling audit; no estimator or EXP-010 primary result changed.  
+**Scope:** assess whether the existing McDiarmid certificate becomes practically sharper by increasing the independently sampled covariate subset used for empirical MMD. The fixed-kernel theorem and its confidence accounting remain unchanged.
+
+## 1. Decision question
+
+EXP-010 used at most 512 covariates per domain for the empirical MMD V-statistic. The valid McDiarmid correction is therefore determined by 512, not by the full source or target sample sizes. The observed mean MMD upper limits (about 0.407–0.454) were much larger than the analytic population MMD values (about 0.037–0.086).
+
+Rather than adopt the CT-EXP-016 empirical-Bernstein candidate—which did not improve uniformly—this audit keeps the already audited McDiarmid inequality and changes only the prespecified MMD sample size.
+
+For one domain with normalized RBF kernel (k(x,x)=1), the current correction is
+[
+c(n)=rac{1}{sqrt n}+sqrt{rac{2log(2/alpha_M)}{n}}.
+]
+For equal source and target subset sizes (n), the total correction to (widehat D) is (2c(n)), and the additional target ATE half-width is (B_	au 2c(n)). With (B_	au=0.20) and (alpha_M=0.025), the values are:
+
+| Per-domain MMD n | One-domain correction | Total MMD correction | Added target ATE half-width |
+|---:|---:|---:|---:|
+| 512 | 0.175027 | 0.350054 | 0.070011 |
+| 1,024 | 0.123763 | 0.247526 | 0.049505 |
+| 2,048 | 0.087514 | 0.175027 | 0.035005 |
+| 2,400 | 0.080842 | 0.161683 | 0.032337 |
+| 4,096 | 0.061881 | 0.123763 | 0.024753 |
+| 10,000 | 0.039604 | 0.079208 | 0.015842 |
+
+These are deterministic formula evaluations, not empirical coverage results. The table excludes the random empirical MMD value and source ATE interval width.
+
+## 2. Complexity and memory
+
+The exact biased empirical MMD V-statistic requires within-source, within-target and cross-domain kernel sums. For balanced subset size (n), pairwise kernel evaluations scale as (O(n^2)); blockwise evaluation can keep memory bounded while retaining the same arithmetic order.
+
+Relative to n=512, pairwise work scales approximately as:
+
+| n | Relative pairwise work |
+|---:|---:|
+| 512 | 1× |
+| 1,024 | 4× |
+| 2,048 | 16× |
+| 2,400 | 21.97× |
+| 4,096 | 64× |
+| 10,000 | 381.47× |
+
+The concentration correction improves only as (n^{-1/2}), while exact kernel work grows as (n^2). Thus doubling n halves neither the total interval nor the full target interval width; it roughly halves only the MMD correction component while quadrupling kernel work.
+
+For a fixed compute budget, a future implementation may use unbiased incomplete U-statistics or randomized pair sampling, but their estimator range, dependence structure and concentration theorem must be derived separately. They must not inherit the complete V-statistic bound by assumption.
+
+## 3. Interpretation for the current designs
+
+- Moderate/severe: the available source and target covariate counts are 2,400 each. Using all 2,400 instead of 512 reduces the deterministic MMD correction contribution to target half-width from 0.0700 to 0.0323. This is meaningful but does not remove the source ATE radius (about 0.1212 under the current 2,400-unit source design).
+- Severe-small-source: source n=700 and target n=2,400. Using all available observations yields source and target corrections (c(700)) and (c(2400)), respectively; the combined added target half-width is approximately 0.0461. The source ATE interval remains the dominant limitation.
+- Increasing the MMD subset cannot narrow the source ATE interval. Any future report must decompose width into source-ATE uncertainty and transport-discrepancy uncertainty rather than attributing all width to MMD.
+
+## 4. Recommended next experiment
+
+Do not overwrite the frozen EXP-010 512-subset primary result. Add a separately labelled scaling extension with prespecified per-domain caps 512, 1,024, 2,048 and full available sample (2,400 where available; 700 source in severe-small-source). Use the same synthetic replicate data and fixed kernel/bandwidth, but record each cap as a distinct analysis cell. Keep the McDiarmid formula using the actual selected sample count.
+
+Before a long cloud run:
+1. Implement blockwise exact MMD and compare it against the existing implementation on identical arrays.
+2. Add deterministic tests for subset sizes, unequal source/target sizes and the exact per-domain correction.
+3. Benchmark pairwise kernel counts and wall-clock time at each cap.
+4. Verify that sampling indices are selected independently of observed values and fixed by a documented seed schedule.
+5. Run a small pilot, then the preregistered 1,000-replicate extension with raw rows and provenance.
+6. Independently recompute selected rows, interval endpoints, analytic truth and Monte Carlo uncertainty for coverage.
+
+## 5. Boundaries
+
+This is not evidence that larger subsets will achieve a particular empirical width or coverage. It is an exact scaling calculation for the existing finite-sample correction and a complexity analysis of the current complete-kernel statistic. The target interval still depends on source ATE validity, conditional-effect invariance, a justified RKHS norm cap, fixed kernel selection, and a valid target covariate sampling frame.
+
+CT-EXP-016 remains rejected for adoption. The operative EXP-010 McDiarmid bound is unchanged. EXP-009 remains frozen. Overall implementation readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
