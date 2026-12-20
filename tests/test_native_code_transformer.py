@@ -10,6 +10,7 @@ from adgi.natural_language_codec import (
     FixedWidthNaturalLanguageCodec,
     InformationUnit,
     PAD_CODE,
+    RAW_UNICODE_BASE,
 )
 from adgi.native_code_transformer import (
     ADGINativeCodeLanguageModel,
@@ -157,6 +158,29 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
     def test_next_code_language_model_requires_causal_encoder(self):
         with self.assertRaisesRegex(ValueError, "causal=True"):
             ADGINativeCodeLanguageModel([self.code], d_model=8, n_heads=2, n_layers=1, causal=False)
+
+
+    def test_native_objective_masks_codepoints_above_unicode_maximum(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        input_codes = torch.tensor([[1]], dtype=torch.long)
+        invalid_target = torch.tensor([[RAW_UNICODE_BASE + 0x110000]], dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "unknown or invalid ADGI target code"):
+            model(input_codes, invalid_target)
+
+    def test_native_objective_masks_invalid_middle_bytes_at_unicode_ceiling(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        hidden = torch.zeros((1, 1, 8), requires_grad=True)
+        target = torch.tensor([[RAW_UNICODE_BASE + 0x10FFFF]], dtype=torch.long)
+        loss = model.objective(hidden, target)["loss"]
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+        self.assertEqual(float(model.objective.middle.bias.grad[0xFF]), 0.0)
 
     def test_rejects_sequences_longer_than_position_table(self):
         with self.assertRaisesRegex(ValueError, "exceeds max_sequence_length"):
