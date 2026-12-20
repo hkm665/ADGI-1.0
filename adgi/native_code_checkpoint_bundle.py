@@ -133,24 +133,28 @@ def _checkpoint_optimizer_digest(optimizer_state: Mapping[str, object], paramete
         raise ValueError("checkpoint optimizer parameter-group count mismatch")
     digest = hashlib.sha256()
     seen_ids = set()
-    normalized_ids = set()
+    seen_names = set()
     for group_index, (group, names) in enumerate(zip(groups, parameter_groups)):
         params = group.get("params") if isinstance(group, Mapping) else None
         if not isinstance(params, list) or not isinstance(names, list) or len(params) != len(names):
             raise ValueError("checkpoint optimizer parameter-name layout mismatch")
         digest.update(_canonical({"group_index": group_index, "parameter_count": len(params)}))
         for parameter_id, name in zip(params, names):
+            if isinstance(parameter_id, bool) or not isinstance(parameter_id, int) or parameter_id < 0:
+                raise ValueError("checkpoint optimizer parameter ID is invalid")
             if parameter_id in seen_ids:
                 raise ValueError("checkpoint optimizer parameter appears in multiple groups")
             seen_ids.add(parameter_id)
-            normalized_ids.add(str(parameter_id))
-            if not isinstance(name, str) or not name:
-                raise ValueError("checkpoint optimizer parameter name is invalid")
+            if not isinstance(name, str) or not name or name in seen_names:
+                raise ValueError("checkpoint optimizer parameter name is invalid or duplicated")
+            seen_names.add(name)
             digest.update(name.encode("utf-8") + bytes([0]))
-            state = states.get(parameter_id, states.get(str(parameter_id), {}))
+            state = states.get(parameter_id, {})
             if not isinstance(state, Mapping):
                 raise ValueError("checkpoint optimizer parameter state is malformed")
             for state_name, value in sorted(state.items()):
+                if not isinstance(state_name, str) or not state_name:
+                    raise ValueError("checkpoint optimizer state key is invalid")
                 digest.update(state_name.encode("utf-8") + bytes([0]))
                 if torch.is_tensor(value):
                     tensor = value.detach().cpu().contiguous().clone()
@@ -160,9 +164,11 @@ def _checkpoint_optimizer_digest(optimizer_state: Mapping[str, object], paramete
                 else:
                     digest.update(_canonical(value))
                 digest.update(bytes([0]))
-    state_ids = {str(key) for key in states}
-    if not state_ids.issubset(normalized_ids):
-        raise ValueError("checkpoint optimizer contains state for an unknown parameter ID")
+    if any(
+        isinstance(key, bool) or not isinstance(key, int) or key not in seen_ids
+        for key in states
+    ):
+        raise ValueError("checkpoint optimizer contains state for an unknown or invalid parameter ID")
     return digest.hexdigest()
 
 def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None) -> dict:
