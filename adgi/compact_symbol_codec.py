@@ -125,6 +125,10 @@ class ADGICompactSymbolCodec:
             try:
                 surface = codec.decode([code])
             except (TypeError, ValueError) as exc:
+                if "invalid Unicode scalar" in str(exc):
+                    raise ValueError(
+                        "compact symbols may only be assigned to valid natural-language information units"
+                    ) from exc
                 raise ValueError(f"symbol mapping references unknown ADGI code: {code}") from exc
             if not surface or any(0xD800 <= ord(char) <= 0xDFFF for char in surface):
                 raise ValueError("compact symbols may only be assigned to valid natural-language information units")
