@@ -73,3 +73,8 @@ CT-EXP-016 remains rejected for adoption. The operative EXP-010 McDiarmid bound 
 ## 6. CT-EXP-017 implementation status
 
 An isolated utility module now exists at `experiments/causal_transportability/run_mmd_exp010_scaling.py`. It provides deterministic nested, value-independent subsample indices; exact unequal-source/target McDiarmid correction accounting; the added target half-width; complete-kernel pair-count proxy; and prespecified cap generation. Five deterministic tests cover nesting/reproducibility, unequal sizes, monotonic correction/work behavior, reference constants and invalid inputs. A separate focused GitHub Actions workflow runs only these tests; it does not rerun or overwrite the frozen EXP-010 primary simulation. At the time of this document update, the new workflow result is pending. No 1,000-replicate scaling experiment has yet run.
+
+
+## 7. Focused cloud validation
+
+Dedicated GitHub Actions run 50587260990 completed SUCCESS on the utility/test/workflow commit. Python 3.12.16 compiled the scaling module and ran all five deterministic tests; all passed. This validates only the scaling utility and its arithmetic/indexing tests. It does not validate an MMD simulation, interval coverage or runtime at full sample sizes. The frozen EXP-010 primary runner/artifact was not rerun or modified.
