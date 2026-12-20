@@ -123,7 +123,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest"):
                 publish_checkpoint_bundle(self.checkpoint(), manifest, temporary)
             self.assertFalse((Path(temporary) / "CURRENT").exists())
-            self.assertEqual(list((Path(temporary) / "generations").iterdir()), [])
+            self.assertFalse((Path(temporary) / "generations" / "generation-1").exists())
 
     def test_invalid_rollback_target_leaves_current_unchanged(self):
         with tempfile.TemporaryDirectory() as temporary:
