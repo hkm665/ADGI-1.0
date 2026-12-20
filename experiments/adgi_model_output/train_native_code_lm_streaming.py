@@ -448,7 +448,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         "codebook": {"file": codebook_path.name, "sha256": _sha256(codebook_path)},
         "source_manifest": {"file": source_manifest_path.name, "sha256": _sha256(source_manifest_path)},
         "source_shard_manifest_sha256": hashlib.sha256((shard_root / "manifest.json").read_bytes()).hexdigest(),
-        **({"source_corpus_sha256": manifest["source_corpus_sha256"], "source_generation_id": manifest["generation_id"]} if manifest.get("schema") == "adgi-native-corpus-shards-v4" else {}),
+        **({"source_corpus_sha256": manifest["source_corpus_sha256"], "source_corpus_bytes": manifest["source_corpus_bytes"], "source_generation_id": manifest["generation_id"]} if manifest.get("schema") == "adgi-native-corpus-shards-v4" else {}),
         "source_test_shard_sha256": shard_hashes["test"],
         "max_sequence_length": max_sequence_length,
         "batch_size": batch_size,
