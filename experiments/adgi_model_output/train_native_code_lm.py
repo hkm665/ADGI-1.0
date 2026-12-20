@@ -339,6 +339,15 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
             raise ValueError(f"checkpoint scheduler {field} must be an integer")
     if scheduler_state["T_max"] <= 0 or scheduler_state["last_epoch"] < 0 or scheduler_state["_step_count"] < 0:
         raise ValueError("checkpoint scheduler counters are out of range")
+    checkpoint_epoch = checkpoint.get("epoch")
+    saved_training_config = checkpoint.get("training_config")
+    saved_epochs = saved_training_config.get("epochs") if isinstance(saved_training_config, Mapping) else None
+    if isinstance(saved_epochs, bool) or not isinstance(saved_epochs, int) or saved_epochs <= 0:
+        raise ValueError("checkpoint training_config epochs must be a positive integer")
+    if scheduler_state["T_max"] != saved_epochs:
+        raise ValueError("checkpoint scheduler T_max does not match saved training epochs")
+    if scheduler_state["last_epoch"] != checkpoint_epoch or scheduler_state["_step_count"] != checkpoint_epoch + 1:
+        raise ValueError("checkpoint scheduler progress does not match completed epoch")
     eta_min = scheduler_state.get("eta_min")
     if isinstance(eta_min, bool) or not isinstance(eta_min, (int, float)) or not math.isfinite(eta_min):
         raise ValueError("checkpoint scheduler eta_min must be finite")
