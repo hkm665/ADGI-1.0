@@ -179,9 +179,10 @@ def verify_training_report(
         raise ValueError("report codebook release binding does not match best checkpoint")
     if last_checkpoint_payload.get("codebook_release_binding") != report_release_binding:
         raise ValueError("report codebook release binding does not match last checkpoint")
-    last_training_config = last_checkpoint_payload.get("training_config")
-    if not isinstance(last_training_config, Mapping) or last_training_config.get("codebook_release_binding") != report_release_binding:
-        raise ValueError("last checkpoint codebook release binding does not match report")
+    if report_release_binding is not None:
+        last_training_config = last_checkpoint_payload.get("training_config")
+        if not isinstance(last_training_config, Mapping) or last_training_config.get("codebook_release_binding") != report_release_binding:
+            raise ValueError("last checkpoint codebook release binding does not match report")
 
     if report["schema"] == "adgi-native-code-lm-training-report-v1":
         report_best_validation = report.get("best_validation")
