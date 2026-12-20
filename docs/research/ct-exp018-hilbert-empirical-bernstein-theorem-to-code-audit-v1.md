@@ -210,30 +210,26 @@ The streaming implementation remains a research prototype. It is not wired into 
 
 A further numerical audit found that forcing the within-domain diagonal to one does not by itself make the norm-expansion distance formula stable. For coordinates with a large common offset, \(\|x\|^2+\|y\|^2-2x^\top y\) can catastrophically cancel even when the true pairwise distance is moderate. A deterministic counterexample with points separated by 0.25, shifted by \((10^8,-10^8)\), and RBF bandwidth 0.2 caused the previous implementation to return an all-ones Gram matrix instead of the nontrivial translation-invariant kernel matrix.
 
-The RBF constructor now retains the fast norm/matrix-multiplication path for well-conditioned pairs, but identifies pairs whose computed squared distance is at or below \(\sqrt{\epsilon_{\rm machine}}\) times the norm-expansion scale and recomputes only those distances from direct coordinate differences. The direct recomputation is row-batched, avoiding an \(n\times m\times d\) temporary. The exact within-domain unit diagonal remains enforced.
+The RBF constructor now retains the fast norm/matrix-multiplication path for well-conditioned pairs, but identifies pairs whose computed squared distance is at or below \(\sqrt{\epsilon_{\rm machine}}\) times the norm-expansion scale and recomputes only those distances from direct coordinate differences. The direct recomputation is processed one source row at a time, avoiding both an \(n\times m\) cancellation-scale matrix and an \(n\times m\times d\) coordinate-difference temporary. The exact within-domain unit diagonal remains enforced.
 
-New regression tests verify within-domain and cross-domain translation invariance under the large common offset, and compare the streaming MMD result with the full-Gram reference on shifted samples. These tests are designed to prevent a false impression of streaming/full-Gram equivalence when both paths share the same unstable kernel constructor. CI verification is pending at the time this note is written.
+New regression tests verify within-domain and cross-domain translation invariance under the large common offset, and compare the streaming MMD result with the full-Gram reference on shifted samples. These tests are designed to prevent a false impression of streaming/full-Gram equivalence when both paths share the same unstable kernel constructor. CI verification passed in EXP-010 Run #43 and CT-EXP-018 Run #61.
 
 
 ## 15. Large-offset regression CI and refreshed benchmark
 
-EXP-010 focused workflow Run #43 (50616436348, tested commit 0d9659ff5abd24475be0b3ba2f8339a23c0adb8b) passed 31 tests, including both new large-offset translation-invariance tests, the exploratory paired pilot, and the refreshed scaling benchmark. The formal simulation was SKIPPED.
+EXP-010 focused workflow Run #45 (50616729355, tested commit a0b4114debe368e007f0b5e66b20a1174bd8c722) passed 32 tests, including the high-dimensional/duplicate-point translation-invariance test, the exploratory paired pilot, and the refreshed scaling benchmark. The formal simulation was SKIPPED.
 
-Downloaded benchmark Artifact 17362072991 has ZIP SHA-256 ef7fb86c51f06dd618625787e8df4c8ecae82e5f5b90da876690a84d2b73f64e, matching the GitHub artifact digest. The artifact JSON was parsed after download and confirmed the expected three caps, finite outputs, normalized weights, and Gram/streaming agreement.
+Downloaded benchmark Artifact 17361804571 has ZIP SHA-256 b070e818cdaaf9968b5abf1650edf47bf8428af2a16c6002b4f12d5f1fd41363, matching the GitHub artifact digest. The artifact JSON was parsed after download and confirmed the expected three caps, finite outputs, normalized weights, and Gram/streaming agreement.
 
-The robust distance fallback adds work when cancellation-prone pairs are present. On this run (dimension 8, bandwidth 1.5, block size 128):
+After changing cancellation fallback to process one source row at a time, the benchmark (dimension 8, bandwidth 1.5, block size 128) was:
 
 | Per-domain cap | Full Gram bytes | Streaming estimated feature + max block bytes | Estimated memory ratio | Full-Gram seconds | Streaming seconds | Center abs difference | Upper abs difference |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 512 | 6 MiB | 0.5625 MiB | 9.375% | 0.071269 | 0.094930 | \(1.80\times10^{-16}\) | \(1.67\times10^{-16}\) |
-| 1,024 | 24 MiB | 1.125 MiB | 4.6875% | 0.255766 | 0.196009 | 0 | 0 |
-| 2,048 | 96 MiB | 2.25 MiB | 2.34375% | 1.288843 | 0.498656 | \(1.71\times10^{-15}\) | \(1.72\times10^{-15}\) |
+| 512 | 6 MiB | 0.5625 MiB | 9.375% | 0.061580 | 0.066093 | \(1.80\times10^{-16}\) | \(1.67\times10^{-16}\) |
+| 1,024 | 24 MiB | 1.125 MiB | 4.6875% | 0.216461 | 0.206388 | 0 | 0 |
+| 2,048 | 96 MiB | 2.25 MiB | 2.34375% | 1.019568 | 0.632400 | \(1.47\times10^{-15}\) | \(1.50\times10^{-15}\) |
 
-Streaming remained faster at 1,024 and 2,048 in this single run, and slower at 512. The updated times supersede the earlier benchmark values for the robust-distance code version. The estimated memory ratio remains unchanged because it is based on explicit feature and kernel-block array sizes. Process high-water RSS is recorded in the artifact, but because it is a cumulative process maximum and streaming runs before Gram allocation, it should not be misread as a direct per-method peak-memory measurement.
-
-The CT-EXP-018 workflow Run #61 was triggered by the same source revision and is still in progress at the time of this documentation update; its independent artifact validation and final conclusion must be checked before declaring that workflow green.
-
-
+Streaming was slightly slower at 512, approximately comparable at 1,024, and faster at 2,048 in this single run. The estimated memory ratios are explicit feature-plus-largest-kernel-block array sizes, not measured per-method peak RSS. These figures supersede the earlier benchmark values for prior RBF distance implementations.
 ## 16. CT-EXP-018 smoke verification of the robust RBF distance path
 
 CT-EXP-018 workflow Run #61 (50616436385, tested source commit 0d9659ff5abd24475be0b3ba2f8339a23c0adb8b) completed successfully: 29 tests passed, the 5-replicate-per-cell engineering smoke completed, independent in-workflow validation passed, and the formal 30,000-replicate coverage job was SKIPPED.
@@ -241,3 +237,12 @@ CT-EXP-018 workflow Run #61 (50616436385, tested source commit 0d9659ff5abd24475
 Downloaded Artifact 17362102989 has ZIP SHA-256 a40690495b057e31414dce4e8494049918ee37dd02e79ea20aec5bae411d7ad5, matching the GitHub artifact digest. Post-download inspection confirmed exactly 30 raw rows across six cells, five replicates per cell, and validator status VALIDATED_COMPLETE_AND_RECOMPUTED. An independent post-download script separately reconstructed all replicate seeds, four coverage flags from interval endpoints and analytic truths, candidate target interval endpoints from source ATE estimate/radius plus \(\beta\) times the candidate MMD upper bound, and both width identities. All checks passed with 30 unique (cell, replicate) keys and zero discrepancies.
 
 This confirms the robust-distance correction did not break the CT-EXP-018 engineering smoke or its artifact arithmetic. It remains a smoke result only; it is not evidence of finite-sample coverage or candidate adoption.
+
+
+## 17. High-dimensional large-offset and duplicate-point stress test
+
+The RBF regression suite now also tests 64-dimensional source/target samples with duplicate points, a common coordinate offset of \(10^{12}\), and bandwidth 1.25. It compares source, target, and cross-domain Gram matrices before and after the same translation at \(10^{-11}\) tolerance, and requires exact unit diagonals. EXP-010 Run #45 passed this test as part of 32 tests.
+
+The cancellation fallback was then refactored to process suspect columns one source row at a time. This removes the full cancellation-scale matrix and the full pair-index arrays while preserving the bounded temporary of one row's suspect coordinate differences. CT-EXP-018 Run #62 (50616716539) passed 29 tests, the 5×6 engineering smoke, independent validator, and artifact upload after this refactor; formal coverage remained SKIPPED.
+
+CT-EXP-018 Run #63 (50616729419, commit a0b4114debe368e007f0b5e66b20a1174bd8c722) passed 30 tests including the new high-dimensional stress test, 5×6 engineering smoke, and independent validation. Downloaded Artifact 17362193136 has ZIP SHA-256 76bcb305d2e1438fea6f82747d7d8c7a86284db2bfe0de17f5e9b8722feccfd2, matching GitHub digest. The downloaded ZIP contains 30 rows, six cells, five replicates per cell, and validator status VALIDATED_COMPLETE_AND_RECOMPUTED. An independent post-download check reconfirmed all 30 deterministic seeds, candidate MMD and target-ATE coverage flags, target interval endpoint formula, and uniqueness of (cell, replicate), with zero discrepancies. Formal 30,000-replicate coverage remained SKIPPED.
