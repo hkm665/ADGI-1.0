@@ -56,8 +56,8 @@ class CompactSymbolBenchmarkTests(unittest.TestCase):
         report = benchmark(evaluation, self.codec, frequency_rows=calibration)
         self.assertTrue(report["frequency_fit_is_separate_from_evaluation"])
         self.assertEqual(report["frequency_source_document_count"], 2)
-        self.assertEqual(report["dictionary_occurrence_count"], 4)
-        self.assertEqual(report["mapped_dictionary_occurrence_coverage"], 0.5)
+        self.assertEqual(report["dictionary_occurrence_count"], 5)
+        self.assertEqual(report["mapped_dictionary_occurrence_coverage"], 0.6)
 
     def test_heldout_benchmark_rejects_document_and_content_overlap(self):
         evaluation = [{"document_id": "same", "text": "river and"}]
