@@ -802,7 +802,7 @@ K_Y=A K A^\top,
 K_d=D_c K D_c^\top.
 \]
 
-The first matrix is the Gram matrix of the martingale differences and is the correct input to the existing Hilbert empirical-Bernstein core with \(B'=2B\). The second gives exact drift diagnostics; its diagonal can be checked against \((2B(t-1)/N)^2\). The weighted drift norm can also be computed from \((w^\top D_c)K(w^\top D_c)^\top\), while the theorem-facing correction uses the deterministic envelope above.
+The first matrix is the Gram matrix of the martingale differences and is the correct input to the existing Hilbert empirical-Bernstein core with \(B'=2B\). The second gives exact drift diagnostics; its diagonal can be checked against \((2B(t-1)/N)^2\). The weighted drift norm can also be computed exactly from \((w^\top D_c)K(w^\top D_c)^\top\). Since the full finite-parent Gram matrix is available, this realized norm is known exactly after the sample order and weights are observed. The implementation therefore adds the exact realized weighted drift norm to the martingale radius; it also returns the deterministic envelope above as a separate audit upper bound. This is a pathwise decomposition and requires no additional confidence event.
 
 A research-only prototype is now added:
 
@@ -810,6 +810,12 @@ A research-only prototype is now added:
 - `tests/test_finite_population_martingale_audit.py`
 
 The tests enumerate all 24 permutations of a four-vector unit-norm parent population, check the centered increment bound, check every prefix's drift envelope, and verify that the weighted drift diagnostic is bounded by the deterministic correction. Additional tests reject duplicate/out-of-range indices and a false feature-norm bound.
+
+
+
+### Exact realized drift correction versus worst-case envelope
+
+The full-parent Gram matrix makes the realized weighted drift norm observable, not latent. Therefore the code uses \(\|\sum_t w_t d_t\|\), computed exactly from the parent Gram and the realized predictable weights, as the additive drift correction. The deterministic envelope \(\sum_t w_t 2B(t-1)/N\) remains available and is checked to dominate the exact norm, but is no longer charged in the primary radius. The confidence event is still solely the Hilbert empirical-Bernstein event for the martingale component; adding the exact pathwise drift norm is valid by the triangle inequality and spends no additional alpha budget. This tighter correction is available only when the full finite parent data/Gram is actually observed.
 
 ### Scope boundary
 
