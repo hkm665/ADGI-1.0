@@ -65,7 +65,7 @@ class EvidenceLedger:
         total = true_weight + false_weight
         if total == 0:
             status, value = "unknown", None
-        elif abs(true_weight - false_weight) < self.margin:
+        elif abs(true_weight - false_weight) <= self.margin:
             status, value = "conflict", None
         else:
             status = "resolved"
@@ -120,9 +120,9 @@ def run() -> dict[str, Any]:
     history_before = ledger.history("door_open", 20)
     ledger.retract("e4", "e3", "trusted", 30)
     r = ledger.resolve("door_open", 30)
-    check(r["status"] == "resolved" and r["value"] is False
+    check(r["status"] == "conflict" and r["value"] is None
           and r["source_state"].get("trusted") == "retracted",
-          "retraction removes current source vote without erasing history", checks)
+          "retraction removes current source vote and weak remainder cannot decide", checks)
     check(len(ledger.history("door_open", 30)) == len(history_before) + 1,
           "retraction is append-only", checks)
 
@@ -135,13 +135,19 @@ def run() -> dict[str, Any]:
     unknown = EvidenceLedger({"A": 0.9})
     check(unknown.resolve("unobserved", 100)["status"] == "unknown",
           "no evidence remains unknown", checks)
+    weak_only = EvidenceLedger({"weak": 0.20}, margin=0.20)
+    weak_only.assert_fact("w1", "uncertain_fact", True, "weak", 1)
+    check(weak_only.resolve("uncertain_fact", 1)["status"] == "conflict",
+          "single weak source cannot clear the evidence margin", checks)
 
-    delayed = EvidenceLedger({"A": 0.8, "B": 0.6})
+    delayed = EvidenceLedger({"A": 0.8, "B": 0.55})
     delayed.assert_fact("d1", "gate_closed", True, "A", 50)
     delayed.assert_fact("d2", "gate_closed", False, "B", 40)
-    check(delayed.resolve("gate_closed", 45)["value"] is False,
+    check(delayed.resolve("gate_closed", 45)["status"] == "resolved"
+          and delayed.resolve("gate_closed", 45)["value"] is False,
           "delayed evidence is excluded before its event time", checks)
-    check(delayed.resolve("gate_closed", 50)["value"] is True,
+    check(delayed.resolve("gate_closed", 50)["status"] == "resolved"
+          and delayed.resolve("gate_closed", 50)["value"] is True,
           "later-arriving higher reliability evidence revises state", checks)
 
     invalid_retraction_rejected = False
