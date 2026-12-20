@@ -143,3 +143,35 @@ GitHub Actions Run #52 (50614090079, tested commit 0d95c873ad8cbc66ecee10665a44e
 | 0.001 | 0 / 96 | 1.0 | 0 | 0.0 | no |
 
 The 20 clips in the nearly rank-one, near-duplicate case are at machine-roundoff scale (about \(8.9\times10^{-16}\)), far inside the \(10^{-9}\) fail-closed threshold. No weighted-mean norm was clipped, and no weighted-center distance was clipped in any case. The tests also enforce a maximum 25% residual-clip fraction in these stress cases. This is a targeted numerical stress test, not a proof of stability for arbitrary Gram matrices or all sample sizes.
+
+
+## 9. Large-n recurrence reference test
+
+A second deterministic test exercises sample sizes 512, 1,024, and 2,048 under both near-rank-one/high-bandwidth and near-identity/low-bandwidth RBF Gram matrices. At checkpoints \(t\in\{1,2,8,32,128,n/2,n\}\), it independently recomputes the prior weighted mean norm and current residual from the explicit Gram quadratic forms, then compares them with the online recurrence. It also recomputes the final weighted mean norm directly as \(w^\top K w\).
+
+Run #53 (50614279136, tested commit cd3dd3080e9b5fd1f405b352e3205355caafbde2) passed all 24 tests, the 5×6 Smoke, full artifact validation, and upload; formal remained SKIPPED. The largest observed errors were:
+
+| Sample size | Bandwidth | Maximum checkpoint residual error | Final mean-norm absolute error | Residual clips | Mean-norm clips |
+|---:|---:|---:|---:|---:|---:|
+| 512 | 1,000,000 | \(8.88\times10^{-16}\) | \(6.66\times10^{-16}\) | 0 | 0 |
+| 512 | 0.001 | 0 | \(2.39\times10^{-18}\) | 0 | 0 |
+| 1,024 | 1,000,000 | \(1.44\times10^{-15}\) | \(9.99\times10^{-16}\) | 0 | 0 |
+| 1,024 | 0.001 | 0 | \(6.51\times10^{-19}\) | 0 | 0 |
+| 2,048 | 1,000,000 | \(8.10\times10^{-15}\) | \(6.66\times10^{-15}\) | 0 | 0 |
+| 2,048 | 0.001 | 0 | \(8.67\times10^{-19}\) | 0 | 0 |
+
+No clipping occurred in these six large-n cases. These direct comparisons support numerical consistency of the Gram recurrence through n=2,048 for the tested constructions; they do not prove a uniform error bound for arbitrary inputs.
+
+## 10. Runtime and memory scaling artifact
+
+The existing EXP-010 focused workflow also completed its 30-replicate exploratory pilot and the separate larger-cap runtime smoke. The formal EXP-010 1,000-replicate job was SKIPPED. Downloaded benchmark Artifact 17361730400 has ZIP SHA-256 5416b3c5eb5735d95f2db646bded7f0c684a3800a07a983b395d4659d31adc59, matching the GitHub artifact digest.
+
+For dimension 8 and bandwidth 1.5, the benchmark reported:
+
+| Per-domain cap | Three Gram blocks | Elapsed seconds | RSS high-water after (KiB) |
+|---:|---:|---:|---:|
+| 512 | 6 MiB | 0.042237 | 54,000 |
+| 1,024 | 24 MiB | 0.220567 | 95,716 |
+| 2,048 | 96 MiB | 0.888813 | 227,056 |
+
+The Gram storage follows the expected \(3n^2\cdot8\)-byte scale for source, target, and cross blocks. Runtime is approximately quadratic over these measured caps, with the 2,048 case completing below one second on this particular GitHub-hosted runner. This is a hardware-specific engineering measurement, not a production latency guarantee or a coverage result.
