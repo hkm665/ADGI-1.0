@@ -9,6 +9,8 @@ from typing import Any, Mapping
 
 import torch
 
+from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA
+
 
 def verify_training_report(report_path: str | Path) -> dict[str, Any]:
     report_file = Path(report_path)
@@ -208,10 +210,19 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
     ):
         raise ValueError("test metrics are not bound to the verified best checkpoint")
     evidence = report.get("test_evaluation_evidence")
-    if not isinstance(evidence, Mapping) or evidence.get("schema") != "adgi-native-code-test-evidence-v1":
+    if not isinstance(evidence, Mapping) or evidence.get("schema") != EVIDENCE_SCHEMA:
         raise ValueError("training report is missing versioned test evaluation evidence")
     if evidence.get("status") != "inputs-preserved-replay-pending" or evidence.get("split") != "test":
         raise ValueError("test evaluation evidence status or split is invalid")
+    if evidence.get("evaluator_version") != EVALUATOR_VERSION:
+        raise ValueError("test evaluation evaluator version is unsupported")
+    runtime = evidence.get("runtime")
+    if not isinstance(runtime, Mapping):
+        raise ValueError("test evaluation runtime identity must be an object")
+    if runtime.get("device_type") not in ("cpu", "cuda", "mps", "xpu"):
+        raise ValueError("test evaluation runtime device_type is invalid")
+    if not isinstance(runtime.get("torch_version"), str) or not runtime["torch_version"]:
+        raise ValueError("test evaluation runtime torch_version is invalid")
     def verify_evidence_file(key: str) -> tuple[Path, Mapping[str, Any]]:
         item = evidence.get(key)
         if not isinstance(item, Mapping):
