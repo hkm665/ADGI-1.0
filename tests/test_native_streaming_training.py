@@ -82,6 +82,13 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_optimizer,resumed_dir/"invalid_optimizer.pt")
             with self.assertRaisesRegex(ValueError,"optimizer tensor shape mismatch"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_optimizer.pt")
+            best_path=resumed_dir/"best.pt"
+            best_path.write_bytes(b"preserve existing artifact on rejected resume")
+            rejected_artifact=best_path.read_bytes()
+            with self.assertRaisesRegex(ValueError,"optimizer tensor shape mismatch"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_optimizer.pt")
+            self.assertEqual(best_path.read_bytes(),rejected_artifact)
+            torch.save(saved_best,best_path)
             invalid_scheduler=dict(resumed); invalid_scheduler["scheduler_state"]=dict(resumed["scheduler_state"])
             invalid_scheduler["scheduler_state"]["last_epoch"]=True
             torch.save(invalid_scheduler,resumed_dir/"invalid_scheduler.pt")
