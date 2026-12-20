@@ -24,6 +24,7 @@ except ImportError as exc:  # pragma: no cover
     raise RuntimeError("PyTorch is required for native ADGI training") from exc
 
 from adgi.native_code_transformer import ADGINativeCodeLanguageModel
+from adgi.codebook_registry import checkpoint_release_binding
 from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_config, evaluation_runtime, evaluation_source_identity
 
 from adgi.natural_language_codec import (
@@ -225,7 +226,8 @@ def _atomic_torch_save(payload, path: Path) -> None:
 
 def _checkpoint_payload(
     model, optimizer, scheduler, *, epoch, best_validation, stale_epochs,
-    config, training_config, codec, history, corpus_digest, device, best_checkpoint
+    config, training_config, codec, history, corpus_digest, device, best_checkpoint,
+    codebook_release_binding=None,
 ):
     return {
         "schema": "adgi-native-code-lm-checkpoint-v1",
@@ -238,6 +240,7 @@ def _checkpoint_payload(
         "scheduler_state": scheduler.state_dict(),
         "codebook_metadata": codec.to_metadata(),
         "codebook_sha256": codec.codebook_sha256,
+        "codebook_release_binding": codebook_release_binding,
         "corpus_sha256": corpus_digest,
         "model_state": model.state_dict(),
         "optimizer_state": optimizer.state_dict(),
@@ -402,7 +405,7 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
         probe_scheduler.load_state_dict(checkpoint["scheduler_state"])
     except Exception as exc:
         raise ValueError("checkpoint model/optimizer/scheduler state is incompatible") from exc
-def _validate_best_checkpoint_file(best_source, model, codec, config, corpus_digest, history, best_validation):
+def _validate_best_checkpoint_file(best_source, model, codec, config, corpus_digest, history, best_validation, codebook_release_binding=None):
     best = best_source if isinstance(best_source, Mapping) else torch.load(best_source, map_location="cpu", weights_only=False)
     if not isinstance(best, Mapping):
         raise ValueError("best checkpoint must contain a mapping")
@@ -417,6 +420,8 @@ def _validate_best_checkpoint_file(best_source, model, codec, config, corpus_dig
         raise ValueError("best checkpoint codebook mismatch")
     if best["corpus_sha256"] != corpus_digest:
         raise ValueError("best checkpoint corpus mismatch")
+    if best.get("codebook_release_binding") != codebook_release_binding:
+        raise ValueError("best checkpoint codebook release identity mismatch")
     saved_epoch = best["best_epoch"]
     if isinstance(saved_epoch, bool) or not isinstance(saved_epoch, int) or saved_epoch <= 0 or saved_epoch != expected_epoch:
         raise ValueError("best checkpoint epoch does not match training history")
@@ -435,7 +440,7 @@ def _validate_best_checkpoint_file(best_source, model, codec, config, corpus_dig
         raise ValueError("best checkpoint model state is incompatible") from exc
 
 
-def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device):
+def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device, codebook_release_binding=None):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if not isinstance(checkpoint, Mapping):
         raise ValueError("native ADGI checkpoint must contain a mapping")
@@ -465,6 +470,8 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
         raise ValueError("checkpoint codebook digest does not match the supplied codec")
     if checkpoint.get("codebook_metadata") != codec.to_metadata():
         raise ValueError("checkpoint codebook metadata does not match the supplied codec")
+    if checkpoint.get("codebook_release_binding") != codebook_release_binding:
+        raise ValueError("checkpoint codebook release identity does not match")
     if checkpoint.get("corpus_sha256") != corpus_digest:
         raise ValueError("checkpoint corpus digest does not match the supplied training corpus")
     if checkpoint.get("model_config") != config:
@@ -484,10 +491,10 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale_epochs)
     if "best_checkpoint" in checkpoint:
         best_checkpoint = checkpoint["best_checkpoint"]
-        _validate_best_checkpoint_file(best_checkpoint, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
+        _validate_best_checkpoint_file(best_checkpoint, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"], codebook_release_binding)
     else:
         # Legacy v1 checkpoints rely on their separately saved best.pt artifact.
-        _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
+        _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"], codebook_release_binding)
         best_checkpoint = torch.load(best_path, map_location=device, weights_only=False)
     _preflight_training_state(model, optimizer, scheduler, checkpoint)
     model.load_state_dict(checkpoint["model_state"], strict=True)
@@ -530,6 +537,7 @@ def train(
     seed: int = 20261220,
     device: str | None = None,
     resume_from: str | Path | None = None,
+    codebook_release_manifest: Mapping[str, object] | None = None,
 ) -> dict:
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -547,6 +555,7 @@ def train(
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    codebook_binding = checkpoint_release_binding(codec, codebook_release_manifest)
     corpus_digest = corpus_sha256(corpus)
     splits = split_documents(corpus)
     examples = {
@@ -575,6 +584,7 @@ def train(
         "weight_decay": weight_decay,
         "patience": patience,
         "seed": seed,
+        "codebook_release_binding": codebook_binding,
     }
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
@@ -583,7 +593,7 @@ def train(
         best_path = output / "best.pt"
         start_epoch, best_validation, stale_epochs, history, best_checkpoint = _load_resume(
             Path(resume_from), best_path, model, optimizer, scheduler, codec,
-            config, training_config, corpus_digest, device
+            config, training_config, corpus_digest, device, codebook_binding
         )
 
     report_path = output / "training_report.json"
@@ -625,6 +635,7 @@ def train(
                 "model_config": config,
                 "codebook_metadata": codec.to_metadata(),
                 "codebook_sha256": codec.codebook_sha256,
+                "codebook_release_binding": codebook_binding,
                 "corpus_sha256": corpus_digest,
                 "model_state": copy.deepcopy(model.state_dict()),
                 "best_epoch": epoch,
@@ -654,6 +665,7 @@ def train(
                 corpus_digest=corpus_digest,
                 device=device,
                 best_checkpoint=best_checkpoint,
+                codebook_release_binding=codebook_binding,
             ),
             output / "last.pt",
         )
@@ -724,6 +736,7 @@ def train(
         "model_config": config,
         "training_config": training_config,
         "codebook_sha256": codec.codebook_sha256,
+        "codebook_release_binding": codebook_binding,
         "split_document_counts": {name: len(rows) for name, rows in splits.items()},
         "split_unique_content_counts": {
             name: len({unicodedata.normalize("NFC", " ".join(row["text"].split())) for row in rows})
@@ -759,6 +772,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", required=True, help="JSONL with document_id and text")
     parser.add_argument("--codebook", required=True, help="ADGI codec metadata JSON")
+    parser.add_argument("--codebook-release-manifest", default=None, help="Optional append-only codebook release manifest JSON")
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=16)
@@ -788,6 +802,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=args.seed,
         device=args.device,
         resume_from=args.resume_from,
+        codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
