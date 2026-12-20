@@ -168,3 +168,39 @@ infer the child release from the current working tree.
   flush and rename guarantees have not been verified.
 - No change to production tokenizer, `ADGINativeTransformer.forward`, or
   model-generation behavior in this milestone.
+
+
+## Implementation progress (2026-12-20)
+
+The first durable-bundle implementation is now present:
+
+- `adgi/native_code_checkpoint_bundle.py`: immutable generation publication,
+  SHA-256/size inventory, strict JSON manifest parsing, checkpoint read-back,
+  same-filesystem staging rename, compare-and-swap `CURRENT`, exclusive writer
+  lock, verification, and verified-generation rollback.
+- `adgi/native_code_checkpoint_migration.py`: opt-in source-checkpoint
+  orchestration. It verifies source codec identity, source model state, and
+  source optimizer state against the supplied live objects; migrates both the
+  last model/optimizer and the embedded best-checkpoint model; preserves the
+  remaining checkpoint envelope; supports a no-write dry run; then publishes
+  the immutable bundle.
+- `tests/test_adgi_native_code_checkpoint_bundle.py`: bundle round-trip,
+  integrity tampering, compare-and-swap, rollback, writer lock, traversal
+  rejection, dry-run, source immutability, and end-to-end migration tests.
+
+This is an opt-in library API, not a CLI and not automatic trainer behavior.
+The caller still constructs the parent model and optimizer using the source
+checkpoint's model/optimizer configuration before invoking migration. The
+source checkpoint is never overwritten.
+
+Durability boundary: file fsync and atomic replacement are used. POSIX
+directory fsync is attempted and surfaced in the result. On Windows the
+implementation reports directory fsync as unsupported rather than claiming
+power-loss durability. A failure after CURRENT replacement is reported as an
+uncertain publication outcome and requires a fresh verify/read of CURRENT.
+The writer lock is exclusive; a process crash can leave a stale lock that
+requires operator inspection/removal. Network filesystems are not covered by
+the initial guarantee.
+
+The first CI run for the new implementation is pending; no test-pass claim is
+made until both workflow jobs finish.
