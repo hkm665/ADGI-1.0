@@ -45,8 +45,11 @@ class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
                 resource_sampler_enabled=False,
             )
             self.assertEqual(report["status"], "VALIDATED")
-            self.assertEqual(report["sqlite_sampler_measurement_mode"], "single_final_scan")
+            self.assertEqual(report["sqlite_sampler_measurement_mode"], "single_final_scan_after_cleanup_not_a_peak")
             self.assertEqual(report["sqlite_sampler_sample_count"], 1)
+            self.assertFalse(report["sqlite_sampler_peak_measurement_available"])
+            self.assertIsNone(report["peak_sqlite_file_bytes_sampled"])
+            self.assertEqual(report["sqlite_file_bytes_at_final_scan"], 0)
             self.assertGreaterEqual(report["sqlite_sampler_total_scan_seconds"], 0.0)
             self.assertGreater(report["preparation_cpu_seconds"], 0.0)
             self.assertGreater(report["verification_cpu_seconds"], 0.0)
