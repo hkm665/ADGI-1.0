@@ -64,9 +64,19 @@ class TestMmdExp010(unittest.TestCase):
         self.assertGreater(radius, 0.0)
 
     def test_target_interval_expands_by_norm_times_mmd(self):
-        low, high = target_interval(-0.1, 0.2, 0.5, 0.2)
+        low, high = target_interval(-0.1, 0.2, 0.5, 0.2, drift_bound=0.0)
         self.assertAlmostEqual(low, -0.2)
         self.assertAlmostEqual(high, 0.3)
+
+    def test_missing_drift_bound_returns_unbounded_interval(self):
+        low, high = target_interval(-0.1, 0.2, 0.5, 0.2)
+        self.assertEqual(low, float("-inf"))
+        self.assertEqual(high, float("inf"))
+
+    def test_bounded_drift_expands_target_interval(self):
+        low, high = target_interval(-0.1, 0.2, 0.5, 0.2, drift_bound=0.1)
+        self.assertAlmostEqual(low, -0.3)
+        self.assertAlmostEqual(high, 0.4)
 
     def test_missing_rkhs_norm_certificate_blocks(self):
         gate = certification_gate(source_identified=True, rkhs_norm_certified=False,
