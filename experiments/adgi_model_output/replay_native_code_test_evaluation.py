@@ -12,7 +12,11 @@ import torch
 from adgi.natural_language_codec import FixedWidthNaturalLanguageCodec
 from adgi.native_code_checkpoint import load_native_code_checkpoint
 from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
-from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION
+from experiments.adgi_model_output.native_code_evaluation_contract import (
+    EVALUATOR_VERSION,
+    evaluation_source_identity,
+    trainer_source_for_report_schema,
+)
 
 
 def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> dict[str, Any]:
@@ -30,6 +34,11 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
         raise ValueError("replay device type does not match recorded evaluation runtime")
     if runtime.get("torch_version") != str(torch.__version__):
         raise ValueError("replay PyTorch version does not match recorded evaluation runtime")
+    expected_source = evaluation_source_identity(
+        trainer_source_for_report_schema(report.get("schema"))
+    )
+    if evidence.get("evaluator_source") != expected_source:
+        raise ValueError("evaluator source identity does not match current source files")
     data_path = report_file.parent / evidence["data"]["file"]
     codebook_path = report_file.parent / evidence["codebook"]["file"]
     codec = FixedWidthNaturalLanguageCodec.from_metadata(
