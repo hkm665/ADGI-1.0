@@ -98,6 +98,43 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         self.assertTrue(torch.equal(new_o.dictionary_head.weight[0], old_o.dictionary_head.weight[0]))
         self.assertTrue(torch.equal(new_o.dictionary_head.weight[1], old_o.dictionary_head.weight[1]))
 
+    def test_new_rows_start_inactive_and_old_output_distribution_is_preserved(self):
+        torch.manual_seed(101)
+        old_codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 2]
+        new_codes = old_codes + [DICTIONARY_CODE_BASE + 90]
+        old_e = FixedWidthCodeEmbedding(old_codes, 12)
+        old_o = FixedWidthCodeOutputHead(old_codes, 12)
+        new_e, new_o, _ = migrate_dictionary_model_rows(old_e, old_o, new_codes)
+        hidden = torch.randn(3, 12)
+        old_logits = old_o(hidden)
+        new_logits = new_o(hidden)
+        self.assertTrue(torch.equal(old_logits["kind_logits"], new_logits["kind_logits"]))
+        self.assertTrue(torch.equal(old_logits["dictionary_logits"], new_logits["dictionary_logits"][:, :len(old_codes)]))
+        self.assertTrue(torch.isneginf(new_logits["dictionary_logits"][:, -1]).all())
+        old_probs = torch.softmax(old_logits["dictionary_logits"], dim=-1)
+        new_probs = torch.softmax(new_logits["dictionary_logits"], dim=-1)
+        self.assertTrue(torch.allclose(old_probs, new_probs[:, :len(old_codes)], atol=0, rtol=0))
+        self.assertTrue(torch.equal(new_probs[:, -1], torch.zeros(3)))
+
+        # Activation is explicit and immediately adds the new code to support.
+        new_o.set_active_dictionary_codes(new_codes)
+        activated = new_o(hidden)["dictionary_logits"]
+        self.assertTrue(torch.isfinite(activated[:, -1]).all())
+        self.assertTrue(torch.all(torch.softmax(activated, dim=-1)[:, -1] > 0))
+
+    def test_inactive_dictionary_target_is_rejected_until_activation(self):
+        old_codes = [DICTIONARY_CODE_BASE + 1]
+        new_codes = old_codes + [DICTIONARY_CODE_BASE + 5]
+        old_e = FixedWidthCodeEmbedding(old_codes, 8)
+        old_o = FixedWidthCodeOutputHead(old_codes, 8)
+        _, expanded, _ = migrate_dictionary_model_rows(old_e, old_o, new_codes)
+        hidden = torch.randn(1, 1, 8)
+        target = torch.tensor([[new_codes[-1]]], dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "not yet active"):
+            expanded.loss(hidden, target)
+        expanded.set_active_dictionary_codes(new_codes)
+        self.assertTrue(torch.isfinite(expanded.loss(hidden, target)["loss"]))
+
     def test_migration_refuses_deletion(self):
         old_e = FixedWidthCodeEmbedding([DICTIONARY_CODE_BASE + 1], 8)
         old_o = FixedWidthCodeOutputHead([DICTIONARY_CODE_BASE + 1], 8)
