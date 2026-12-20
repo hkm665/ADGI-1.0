@@ -372,7 +372,9 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         start_epoch = int(checkpoint["epoch"]) + 1; best_nll = float(checkpoint["best_validation_nll"]); stale = int(checkpoint["stale_epochs"]); history = list(checkpoint.get("history", []))
     report_path = output / "stream_training_report.json"
     report_path.unlink(missing_ok=True)
+    trained_epoch = False
     for epoch in (range(start_epoch, epochs + 1) if stale < patience else ()):
+        trained_epoch = True
         epoch_learning_rate = float(optimizer.param_groups[0]["lr"])
         model.train(); sum_nll = 0.0; sum_codes = 0; train_examples = 0
         stream = iter_shard_examples(shard_root / "train.jsonl", codec, max_input_length=max_sequence_length, shuffle_buffer_size=shuffle_buffer_size, seed=seed + epoch)
@@ -398,7 +400,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     best_model, best_info = load_native_code_checkpoint(output / "best.pt", codec, device=device)
     test = _evaluate(best_model, shard_root / "test.jsonl", codec, max_length=max_sequence_length, batch_size=batch_size, shuffle_buffer=0, seed=seed, device=device)
     last_checkpoint_path = output / "last_stream.pt"
-    if not last_checkpoint_path.is_file() and resume_from is not None:
+    if not trained_epoch and resume_from is not None:
         last_checkpoint_path = Path(resume_from)
     last_checkpoint = torch.load(last_checkpoint_path, map_location="cpu", weights_only=False)
     best_checkpoint_path = output / "best.pt"
