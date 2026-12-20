@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from experiments.causal_transportability.aggregate_mmd_exp010_scaling import aggregate
+from experiments.causal_transportability.run_mmd_exp010_scaling_batch import wilson_interval
 from experiments.causal_transportability.run_mmd_exp010_scaling import scaling_caps
 from experiments.causal_transportability.run_mmd_exp010 import (
     ALPHA_MMD, ALPHA_SOURCE, BETA, SCENARIOS, covariance, gaussian_ate,
@@ -51,7 +52,27 @@ def make_fixture(root: Path):
                             "mmd_bound_covers": True,
                         })
         rb = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
-        sb = b"{}\n"
+        groups = {}
+        for row in rows:
+            key = f'{row["scenario"]}|ell={row["ell"]:g}|nS={row["mmd_n_source"]}|nT={row["mmd_n_target"]}'
+            groups.setdefault(key, []).append(row)
+        summary_groups = {}
+        for key, group in groups.items():
+            n = len(group)
+            tc = sum(bool(r["target_interval_covers"]) for r in group)
+            sc = sum(bool(r["source_interval_covers"]) for r in group)
+            mc = sum(bool(r["mmd_bound_covers"]) for r in group)
+            summary_groups[key] = {
+                "replicates": n,
+                "target_coverage": tc / n, "target_coverage_wilson_95": wilson_interval(tc, n),
+                "source_coverage": sc / n, "source_coverage_wilson_95": wilson_interval(sc, n),
+                "mmd_bound_coverage": mc / n, "mmd_bound_coverage_wilson_95": wilson_interval(mc, n),
+                "mean_target_width": float(sum(r["target_ate_width"] for r in group) / n),
+                "median_target_width": float(np.median([r["target_ate_width"] for r in group])),
+                "mean_empirical_mmd": float(sum(r["empirical_mmd"] for r in group) / n),
+                "mean_mmd_upper": float(sum(r["mmd_upper"] for r in group) / n),
+            }
+        sb = (json.dumps({"experiment": "CT-EXP-017-MMD-subsample-scaling", "batch_index": batch, "seed": 20261220, "groups": summary_groups}, sort_keys=True) + "\n").encode()
         (folder / "rows.jsonl").write_bytes(rb)
         (folder / "summary.json").write_bytes(sb)
         provenance = {
@@ -148,6 +169,24 @@ class TestScalingAggregator(unittest.TestCase):
 
 
 
+
+
+    def test_batch_summary_tamper_is_rejected_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            summary_path = root / "batch-0" / "summary.json"
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            first_key = next(iter(summary["groups"]))
+            summary["groups"][first_key]["target_coverage"] = 0.123
+            raw = (json.dumps(summary, sort_keys=True) + "\n").encode()
+            summary_path.write_bytes(raw)
+            prov_path = root / "batch-0" / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["summary_sha256"] = hashlib.sha256(raw).hexdigest()
+            prov_path.write_text(json.dumps(prov), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "batch summary target_coverage mismatch"):
+                aggregate(root)
 
     def test_source_ate_estimate_tamper_is_rejected_even_with_matching_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
