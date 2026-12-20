@@ -6,6 +6,7 @@ Only the small document identifier is materialized in memory.
 """
 from __future__ import annotations
 
+import re
 import struct
 import tempfile
 from pathlib import Path
@@ -97,25 +98,25 @@ def _read_json_string(reader, sink=None):
 
 
 def _skip_value(reader):
-    reader.whitespace()
+    reader.horizontal_whitespace()
     ch = reader.peek()
     if ch == '"':
         _read_json_string(reader)
         return
     if ch == "{":
         reader.get()
-        reader.whitespace()
+        reader.horizontal_whitespace()
         if reader.peek() == "}":
             reader.get()
             return
         while True:
-            reader.whitespace()
+            reader.horizontal_whitespace()
             _read_json_string(reader)
-            reader.whitespace()
+            reader.horizontal_whitespace()
             if reader.get() != ":":
                 raise ValueError("expected ':' in JSON object")
             _skip_value(reader)
-            reader.whitespace()
+            reader.horizontal_whitespace()
             delimiter = reader.get()
             if delimiter == "}":
                 return
@@ -123,13 +124,13 @@ def _skip_value(reader):
                 raise ValueError("expected ',' or '}' in JSON object")
     if ch == "[":
         reader.get()
-        reader.whitespace()
+        reader.horizontal_whitespace()
         if reader.peek() == "]":
             reader.get()
             return
         while True:
             _skip_value(reader)
-            reader.whitespace()
+            reader.horizontal_whitespace()
             delimiter = reader.get()
             if delimiter == "]":
                 return
@@ -139,11 +140,10 @@ def _skip_value(reader):
     while reader.peek() not in (None, ",", "}", "]", " ", "\t", "\r", "\n"):
         token.append(reader.get())
     value = "".join(token)
-    if value not in ("true", "false", "null"):
-        try:
-            float(value)
-        except ValueError as exc:
-            raise ValueError("invalid JSON primitive") from exc
+    if value not in ("true", "false", "null") and not re.fullmatch(
+        r"-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value
+    ):
+        raise ValueError("invalid JSON primitive")
 
 
 def iter_document_text_spools(path, *, chunk_size: int = 65536):
@@ -168,19 +168,19 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536):
             text_count = None
             seen = set()
             try:
-                reader.whitespace()
+                reader.horizontal_whitespace()
                 if reader.peek() != "}":
                     while True:
-                        reader.whitespace()
+                        reader.horizontal_whitespace()
                         key = _read_json_string(reader)
-                        reader.whitespace()
+                        reader.horizontal_whitespace()
                         if reader.get() != ":":
                             raise ValueError("expected ':' after JSON object key")
                         if key in ("document_id", "text"):
                             if key in seen:
                                 raise ValueError(f"duplicate {key!r} field")
                             seen.add(key)
-                            reader.whitespace()
+                            reader.horizontal_whitespace()
                             if reader.peek() != '"':
                                 raise ValueError(f"{key} must be a JSON string")
                             if key == "document_id":
@@ -189,7 +189,7 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536):
                                 text_count = _read_json_string(reader, text_spool)
                         else:
                             _skip_value(reader)
-                        reader.whitespace()
+                        reader.horizontal_whitespace()
                         delimiter = reader.get()
                         if delimiter == "}":
                             break
@@ -201,6 +201,15 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536):
                     raise ValueError("document_id must be non-empty text")
                 if text_count is None or text_count == 0:
                     raise ValueError("text must be non-empty text")
+                text_spool.seek(0)
+                has_content = False
+                for _ in range(text_count):
+                    value = struct.unpack("<I", text_spool.read(4))[0]
+                    if not chr(value).isspace():
+                        has_content = True
+                        break
+                if not has_content:
+                    raise ValueError("text must contain non-whitespace content")
                 reader.horizontal_whitespace()
                 if reader.peek() == "\n":
                     reader.get()
