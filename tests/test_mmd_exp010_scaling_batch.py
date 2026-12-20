@@ -59,6 +59,13 @@ class TestScalingBatchStatistics(unittest.TestCase):
             self.assertEqual({name: (root / name).read_text(encoding="utf-8") for name in original}, original)
             self.assertEqual(sorted(p.name for p in root.iterdir()), sorted(original))
 
+    def test_batch_runner_rejects_directory_masquerading_as_artifact_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "rows.jsonl").mkdir()
+            with self.assertRaisesRegex(ValueError, "non_files"):
+                run_batch(0, batch_size=1, output_dir=root, overwrite=True)
+
     def test_batch_runner_rejects_untracked_output_entries_even_with_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
