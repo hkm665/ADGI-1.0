@@ -56,7 +56,6 @@ jobs:
           retention-days: 30
   formal-coverage-study:
     if: github.event_name == 'workflow_dispatch' && inputs.run_formal == true
-    needs: engineering-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
