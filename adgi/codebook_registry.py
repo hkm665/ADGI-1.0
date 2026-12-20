@@ -351,6 +351,193 @@ def migrate_adam_optimizer_state(
     }
 
 
+
+def migrate_native_code_language_model(
+    parent: CodebookRelease,
+    child: CodebookRelease,
+    old_model,
+    *,
+    strategy: str = "mean",
+    position_decay: float = 0.5,
+):
+    """Expand the actual ADGI native Transformer without changing old-code behavior.
+
+    The new dictionary rows are initialized from their parent-code composition
+    and remain inactive in the conditional dictionary output until explicitly
+    activated. All non-row model state is copied exactly. Optimizer state is
+    intentionally not migrated by this function.
+    """
+    import torch
+    from .native_code_transformer import ADGINativeCodeLanguageModel
+
+    if not verify_release_chain(parent, child):
+        raise ValueError("parent/child codebook release chain is invalid")
+    if strategy not in {"mean", "position_weighted"}:
+        raise ValueError("strategy must be 'mean' or 'position_weighted'")
+    if isinstance(position_decay, bool) or not isinstance(position_decay, (int, float)):
+        raise ValueError("position_decay must be a finite number in (0, 1]")
+    if not math.isfinite(float(position_decay)) or not 0.0 < float(position_decay) <= 1.0:
+        raise ValueError("position_decay must be a finite number in (0, 1]")
+    if not isinstance(old_model, ADGINativeCodeLanguageModel):
+        raise TypeError("old_model must be an ADGINativeCodeLanguageModel")
+
+    parent_codes = sorted(entry.code for entry in parent.codec.entries)
+    child_codes = sorted(entry.code for entry in child.codec.entries)
+    old_embedding = old_model.encoder.code_embedding
+    old_objective = old_model.objective
+    if old_embedding.dictionary_codes.detach().cpu().tolist() != parent_codes:
+        raise ValueError("parent codec does not match native model embedding dictionary")
+    if old_objective.dictionary_codes.detach().cpu().tolist() != parent_codes:
+        raise ValueError("parent codec does not match native model objective dictionary")
+    if not hasattr(old_objective, "active_dictionary_mask"):
+        raise ValueError("native model objective does not support explicit dictionary activation")
+
+    layers = old_model.encoder.transformer.layers
+    if not layers:
+        raise ValueError("native model must contain at least one Transformer layer")
+    first_layer = layers[0]
+    model_config = {
+        "d_model": old_model.encoder.d_model,
+        "n_heads": first_layer.self_attn.num_heads,
+        "n_layers": len(layers),
+        "ff_dim": first_layer.linear1.out_features,
+        "dropout": float(first_layer.dropout.p),
+        "max_sequence_length": old_model.encoder.max_sequence_length,
+        "causal": old_model.encoder.causal,
+    }
+    if model_config["causal"] is not True:
+        raise ValueError("native next-code model migration requires a causal encoder")
+    first_parameter = next(old_model.parameters())
+    device, dtype = first_parameter.device, first_parameter.dtype
+    new_model = ADGINativeCodeLanguageModel(
+        dictionary_codes=child_codes, **model_config
+    ).to(device=device, dtype=dtype)
+
+    old_state = old_model.state_dict()
+    new_state = new_model.state_dict()
+    row_keys = {
+        "encoder.code_embedding.dictionary_codes",
+        "encoder.code_embedding.dictionary_embedding.weight",
+        "objective.dictionary_codes",
+        "objective.dictionary.weight",
+        "objective.dictionary.bias",
+        "objective.active_dictionary_mask",
+    }
+    for key, old_value in old_state.items():
+        if key in row_keys:
+            continue
+        if key not in new_state or new_state[key].shape != old_value.shape:
+            raise ValueError(f"native model non-dictionary state cannot be migrated exactly: {key}")
+        new_state[key] = old_value.detach().clone().to(
+            device=new_state[key].device, dtype=new_state[key].dtype
+        )
+
+    old_positions = {code: index for index, code in enumerate(parent_codes)}
+    new_positions = {code: index for index, code in enumerate(child_codes)}
+    new_state["encoder.code_embedding.dictionary_codes"] = torch.tensor(
+        child_codes, dtype=torch.long, device=device
+    )
+    new_state["objective.dictionary_codes"] = torch.tensor(
+        child_codes, dtype=torch.long, device=device
+    )
+
+    old_active_mask = old_objective.active_dictionary_mask.detach().cpu().tolist()
+    if len(old_active_mask) != len(parent_codes):
+        raise ValueError("native model active dictionary mask does not match parent codebook")
+    active_codes = [
+        code for code, is_active in zip(parent_codes, old_active_mask) if bool(is_active)
+    ]
+    new_active_mask = torch.zeros(len(child_codes), dtype=torch.bool, device=device)
+    if active_codes:
+        active_indices = torch.tensor(
+            [new_positions[code] for code in active_codes], dtype=torch.long, device=device
+        )
+        new_active_mask[active_indices] = True
+    new_state["objective.active_dictionary_mask"] = new_active_mask
+
+    old_embedding_rows = old_embedding.dictionary_embedding.weight.detach()
+    new_embedding_rows = new_model.encoder.code_embedding.dictionary_embedding.weight.detach().clone()
+    old_output_weight = old_objective.dictionary.weight.detach()
+    old_output_bias = old_objective.dictionary.bias.detach()
+    new_output_weight = new_model.objective.dictionary.weight.detach().clone()
+    new_output_bias = new_model.objective.dictionary.bias.detach().clone()
+
+    with torch.no_grad():
+        for code, old_index in old_positions.items():
+            new_index = new_positions[code]
+            new_embedding_rows[new_index].copy_(old_embedding_rows[old_index])
+            new_output_weight[new_index].copy_(old_output_weight[old_index])
+            new_output_bias[new_index].copy_(old_output_bias[old_index])
+
+        added_entries = [entry for entry in child.codec.entries if entry.code not in old_positions]
+        for entry in added_entries:
+            constituent_codes = parent.codec.encode(
+                entry.surface, add_bos=False, add_eos=False
+            )
+            if not constituent_codes:
+                raise ValueError(f"new code {entry.code} has no parent-code composition")
+            code_tensor = torch.tensor(constituent_codes, dtype=torch.long, device=device)
+            vectors = old_embedding(code_tensor)
+            if strategy == "mean":
+                weights = torch.full(
+                    (len(constituent_codes),), 1.0 / len(constituent_codes),
+                    dtype=vectors.dtype, device=device,
+                )
+            else:
+                weights = torch.pow(
+                    torch.as_tensor(position_decay, dtype=vectors.dtype, device=device),
+                    torch.arange(len(constituent_codes), dtype=vectors.dtype, device=device),
+                )
+                weights = weights / weights.sum()
+            target_row = new_positions[entry.code]
+            new_embedding_rows[target_row].copy_((vectors * weights.unsqueeze(-1)).sum(dim=0))
+
+            dictionary_parts = [
+                (position, old_positions[code])
+                for position, code in enumerate(constituent_codes)
+                if code in old_positions
+            ]
+            if dictionary_parts:
+                rows = [row for _, row in dictionary_parts]
+                output_weights = weights[
+                    torch.tensor([position for position, _ in dictionary_parts], device=device)
+                ]
+                output_weights = output_weights / output_weights.sum()
+                new_output_weight[target_row].copy_(
+                    (old_output_weight[rows] * output_weights.unsqueeze(-1)).sum(dim=0)
+                )
+                new_output_bias[target_row].copy_(
+                    (old_output_bias[rows] * output_weights).sum(dim=0)
+                )
+            elif parent_codes:
+                new_output_weight[target_row].copy_(old_output_weight.mean(dim=0))
+                new_output_bias[target_row].copy_(old_output_bias.mean(dim=0))
+            else:
+                new_output_weight[target_row].zero_()
+                new_output_bias[target_row].zero_()
+
+    new_state["encoder.code_embedding.dictionary_embedding.weight"] = new_embedding_rows
+    new_state["objective.dictionary.weight"] = new_output_weight
+    new_state["objective.dictionary.bias"] = new_output_bias
+    new_model.load_state_dict(new_state, strict=True)
+    new_model.train(old_model.training)
+
+    return new_model, {
+        "parent_release_id": parent.release_id,
+        "child_release_id": child.release_id,
+        "parent_codebook_digest": parent.digest,
+        "child_codebook_digest": child.digest,
+        "old_dictionary_size": len(parent_codes),
+        "new_dictionary_size": len(child_codes),
+        "preserved_existing_codes": len(parent_codes),
+        "added_dictionary_codes": [entry.code for entry in added_entries],
+        "new_dictionary_codes_inactive": [entry.code for entry in added_entries],
+        "active_dictionary_codes_preserved": active_codes,
+        "initialization": f"{strategy}_parent_code_composition",
+        "position_decay": float(position_decay) if strategy == "position_weighted" else None,
+        "optimizer_state_migrated": False,
+    }
+
 def extract_expression_context_vectors(
     parent: CodebookRelease,
     child: CodebookRelease,
