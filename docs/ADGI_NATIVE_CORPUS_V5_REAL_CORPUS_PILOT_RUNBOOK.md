@@ -157,10 +157,10 @@ The different wall times between push and PR runs are measurements from separate
 
 An isolated experimental planner is available in `adgi/native_corpus_residual_split.py` as `assign_components_residual_aware`. It does not change `prepare_shards`, the v5 hash assignment, or the v4 default.
 
-Current algorithm, `largest-first-normalized-residual-v1`:
+Current algorithm, `smallest-seed-largest-first-normalized-residual-v2`:
 1. Treat each connected component as indivisible.
 2. Sort components by descending document count, then UTF-8 component ID for deterministic tie-breaking.
-3. Seed each of the three partitions with one component, assigning the first three components in descending target-fraction order.
+3. Seed each partition with one of the three smallest components; evaluate all six deterministic seed-to-partition permutations and choose the one minimizing the same normalized squared-residual objective.
 4. For every remaining component, evaluate each possible destination using the projected sum of squared relative document-count deviations:
    `sum_i ((projected_count_i - target_count_i) / target_count_i)^2`.
 5. Select the destination with the smallest projected loss; ties use the larger current target deficit, then stable split name.
