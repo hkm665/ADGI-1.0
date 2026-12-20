@@ -145,10 +145,8 @@ def _validate_rng_checkpoint(checkpoint, device):
                 raise ValueError(f"checkpoint CUDA RNG state {index} is invalid") from exc
 
 
-def _validate_best_checkpoint_file(best_path, model, codec, config, history, best_validation):
-    if not best_path.is_file():
-        raise FileNotFoundError("resume requires the matching best.pt in the same output directory")
-    best = torch.load(best_path, map_location="cpu", weights_only=False)
+def _validate_best_checkpoint_file(best_source, model, codec, config, history, best_validation):
+    best = best_source if isinstance(best_source, Mapping) else torch.load(best_source, map_location="cpu", weights_only=False)
     if not isinstance(best, Mapping):
         raise ValueError("best checkpoint must contain a mapping")
     required = ("schema", "model_config", "codebook_metadata", "codebook_sha256", "model_state", "best_epoch", "best_validation")
@@ -299,12 +297,12 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     output = Path(output_dir); output.mkdir(parents=True, exist_ok=True)
-    start_epoch, best_nll, stale, history = 1, float("inf"), 0, []
+    start_epoch, best_nll, stale, history, best_checkpoint = 1, float("inf"), 0, [], None
     if resume_from:
         checkpoint = torch.load(resume_from, map_location=device, weights_only=False)
         if not isinstance(checkpoint, dict):
             raise ValueError("streaming checkpoint must contain a mapping")
-        required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "codebook_metadata", "codebook_sha256", "model_state", "optimizer_state", "scheduler_state", "torch_rng_state", "python_rng_state", "history")
+        required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "codebook_metadata", "codebook_sha256", "model_state", "optimizer_state", "scheduler_state", "torch_rng_state", "python_rng_state", "history", "best_checkpoint")
         missing = [key for key in required if key not in checkpoint]
         if missing:
             raise ValueError(f"streaming checkpoint is missing required fields: {', '.join(missing)}")
@@ -332,7 +330,9 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config), ("training_config", training_config)):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
         _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale)
-        _validate_best_checkpoint_file(output / "best.pt", model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
+        best_checkpoint = checkpoint["best_checkpoint"]
+        _validate_best_checkpoint_file(best_checkpoint, model, codec, config, checkpoint["history"], checkpoint["best_validation_nll"])
+        _atomic_save(best_checkpoint, output / "best.pt")
         _preflight_training_state(model, optimizer, scheduler, checkpoint)
         model.load_state_dict(checkpoint["model_state"], strict=True); optimizer.load_state_dict(checkpoint["optimizer_state"]); scheduler.load_state_dict(checkpoint["scheduler_state"])
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
@@ -357,10 +357,11 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         train_nll = sum_nll / sum_codes; improved = validation["nll_per_code"] < best_nll
         if improved:
             best_nll = validation["nll_per_code"]; stale = 0
-            _atomic_save({"schema":"adgi-native-code-lm-best-v1","model_config":config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":model.state_dict(),"best_epoch":epoch,"best_validation":{"nll_per_code":best_nll}}, output / "best.pt")
+            best_checkpoint = {"schema":"adgi-native-code-lm-best-v1","model_config":config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":copy.deepcopy(model.state_dict()),"best_epoch":epoch,"best_validation":{"nll_per_code":best_nll}}
+            _atomic_save(best_checkpoint, output / "best.pt")
         else: stale += 1
         history.append({"epoch":epoch,"train_nll_per_code":train_nll,"train_examples":train_examples,"validation_nll_per_code":validation["nll_per_code"],"validation_perplexity":validation["perplexity"],"learning_rate":optimizer.param_groups[0]["lr"]})
-        _atomic_save({"schema":"adgi-native-code-lm-stream-checkpoint-v1","device_type":device.type,"epoch":epoch,"best_validation_nll":best_nll,"stale_epochs":stale,"model_config":config,"training_config":training_config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),"scheduler_state":scheduler.state_dict(),"torch_rng_state":torch.get_rng_state(),"cuda_rng_states":torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,"python_rng_state":random.getstate(),"history":history}, output / "last_stream.pt")
+        _atomic_save({"schema":"adgi-native-code-lm-stream-checkpoint-v1","device_type":device.type,"epoch":epoch,"best_validation_nll":best_nll,"stale_epochs":stale,"model_config":config,"training_config":training_config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),"scheduler_state":scheduler.state_dict(),"torch_rng_state":torch.get_rng_state(),"cuda_rng_states":torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,"python_rng_state":random.getstate(),"history":history,"best_checkpoint":best_checkpoint}, output / "last_stream.pt")
         if stale >= patience: break
     if not (output / "best.pt").is_file(): raise RuntimeError("no best checkpoint was produced; check resume epoch/patience settings")
     best_model, best_info = load_native_code_checkpoint(output / "best.pt", codec, device=device)
