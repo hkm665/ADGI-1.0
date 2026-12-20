@@ -317,3 +317,51 @@ Interpretation boundaries:
   vary across senses to expose this trade-off.
 - The script is added but has not yet been executed in the repository runtime.
   Its output must be inspected before drawing even synthetic conclusions.
+
+
+## Document-disjoint labeled-context evaluation
+
+Added `experiments/adgi_model_output/evaluate_context_prototypes_jsonl.py`
+and `tests/test_context_prototype_evaluation.py`.
+
+The evaluator consumes one JSONL occurrence per row with:
+- `document_id`: stable source-document identity, used as the indivisible split key;
+- `expression` and `code`: one-to-one expression/code mapping;
+- `sense_id`: human-reviewed sense label;
+- `context_vector`: finite vector exported by a frozen parent/context encoder;
+- optional `context_text`: source sentence for audit and annotation review.
+
+A deterministic SHA-256 assignment splits whole documents into train/validation/test
+(default 70/15/15). It fails closed if a partition is empty, requires at least
+three distinct documents, and never moves individual occurrences across split
+boundaries. It reports per-split document, occurrence, and sense counts. The
+validation partition is reserved for later selection; initial scores use only
+train and test. Expressions without both train/test examples, with unseen test
+senses, or with fewer than two training senses are reported as skipped.
+
+For each eligible expression, the evaluator builds K=1/2/4 prototypes from
+training vectors only. Prototype labels are assigned by majority sense among
+nearest training occurrences; ties are broken lexicographically. Test queries
+are scored with dot-product and cosine similarity. Accuracy and macro-F1 are
+reported alongside a training-majority baseline, prototype storage, and
+similarity arithmetic. This makes it possible to detect whether a multi-prototype
+setting actually beats a trivial sense-frequency baseline.
+
+Dataset governance requirements:
+- Keep every occurrence from a source document in exactly one partition.
+- Deduplicate near-identical or syndicated documents before splitting; document
+  IDs must identify the underlying source, not merely a file row.
+- Freeze the encoder before exporting vectors. Do not fit normalization,
+  dimensionality reduction, or prototype parameters using validation/test data.
+- Annotate sense IDs with a written inventory and adjudicate ambiguous cases.
+- Preserve source/license/provenance metadata outside the minimal runtime fields.
+- Do not use the test set for K, metric, threshold, or encoder selection.
+- A single hash split is a first reproducible probe, not a substitute for
+  multi-seed or temporal robustness analysis. Small datasets may produce empty
+  partitions or missing senses; the evaluator fails or reports skipped groups
+  instead of silently leaking data.
+
+The harness and regression tests have been committed, but have not yet been
+executed in the repository runtime. No real corpus has been supplied or scored.
+This is infrastructure for a valid experiment, not evidence that polysemy
+accuracy has improved.
