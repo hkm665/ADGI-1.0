@@ -120,13 +120,67 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                     "full_parent_target_ate_one_sided_expansion": BETA * full_parent["population_mmd_upper"],
                 }
             )
+
+        # Isolate c2 while holding c1 and the parent data/indices fixed.
+        for c2 in (0.125, 0.25, 0.5):
+            started = time.perf_counter()
+            result = finite_population_martingale_population_mmd_from_features(
+                source,
+                target,
+                source_indices,
+                target_indices,
+                ALPHA_MMD,
+                bandwidth=ell,
+                bound=1.0,
+                c1=0.5,
+                c2=c2,
+            )
+            elapsed = time.perf_counter() - started
+            full_parent = result["full_parent_empirical_mmd_alternative"]
+            inner = result["inner"]
+            records.append(
+                {
+                    "scenario": scenario,
+                    "sensitivity": "c2_at_fixed_c1_0.5",
+                    "c1": 0.5,
+                    "c2": c2,
+                    "bandwidth": ell,
+                    "n_source_parent": len(source),
+                    "n_target_parent": len(target),
+                    "n_source_selected": len(source_indices),
+                    "n_target_selected": len(target_indices),
+                    "wall_seconds": elapsed,
+                    "peak_process_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
+                    "gram_storage_bytes": result["gram_storage_bytes"],
+                    "gram_storage_mib": result["gram_storage_mib"],
+                    "source_inner_radius": inner["source"]["martingale_radius"],
+                    "target_inner_radius": inner["target"]["martingale_radius"],
+                    "source_inner_raw_lambda_first": float(inner["source"]["raw_lambdas"][0]),
+                    "target_inner_raw_lambda_first": float(inner["target"]["raw_lambdas"][0]),
+                    "source_outer_hilbert_eb_radius": result["source_outer_hilbert_eb_radius"],
+                    "target_outer_hilbert_eb_radius": result["target_outer_hilbert_eb_radius"],
+                    "source_outer_exact_center_shift": result["source_outer_exact_weighted_center_shift"],
+                    "target_outer_exact_center_shift": result["target_outer_exact_weighted_center_shift"],
+                    "nested_population_mmd_upper": result["population_mmd_upper"],
+                    "full_parent_empirical_mmd": full_parent["full_parent_empirical_mmd"],
+                    "full_parent_population_mmd_upper": full_parent["population_mmd_upper"],
+                    "full_parent_source_eb_radius": full_parent["source_hilbert_eb_radius"],
+                    "full_parent_target_eb_radius": full_parent["target_hilbert_eb_radius"],
+                    "full_parent_source_center_shift": full_parent["source_exact_weighted_center_shift"],
+                    "full_parent_target_center_shift": full_parent["target_exact_weighted_center_shift"],
+                    "population_mmd_truth": truth,
+                    "full_parent_population_mmd_upper_gap": full_parent["population_mmd_upper"] - truth,
+                    "status": "ENGINEERING_SENSITIVITY_NOT_COVERAGE_EVIDENCE",
+                }
+            )
     return {
         "status": "ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE",
         "seed": seed,
         "subsample_per_domain": subsample,
         "alpha_mmd": ALPHA_MMD,
         "c1_grid": list(c1_grid),
-        "method": "FULL_PARENT_HILBERT_EB_VS_NESTED_MARTINGALE_WITH_C1_SENSITIVITY",
+        "c2_grid_at_c1_0_5": [0.125, 0.25, 0.5],
+        "method": "FULL_PARENT_HILBERT_EB_VS_NESTED_MARTINGALE_WITH_C1_AND_C2_SENSITIVITY",
         "records": records,
     }
 
