@@ -215,6 +215,14 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 **common, resume_from=early_stop_path,
             )
             self.assertEqual(len(early_stop_report["history"]), 1)
+            invalid_model = dict(checkpoint)
+            invalid_model["model_state"] = dict(checkpoint["model_state"])
+            model_key = next(iter(invalid_model["model_state"]))
+            invalid_model["model_state"][model_key] = torch.zeros(1)
+            invalid_model_path = Path(temp) / "invalid_model.pt"
+            torch.save(invalid_model, invalid_model_path)
+            with self.assertRaisesRegex(ValueError, "model/optimizer/scheduler state is incompatible"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_model_path)
             invalid_rng = dict(checkpoint)
             invalid_rng["python_rng_state"] = None
             invalid_rng_path = Path(temp) / "invalid_rng.pt"
