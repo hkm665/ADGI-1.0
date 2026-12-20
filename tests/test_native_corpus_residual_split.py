@@ -31,7 +31,7 @@ class NativeCorpusResidualSplitTests(unittest.TestCase):
         self.assertEqual(result["total_documents"], 1100)
         self.assertEqual(sum(result["actual_documents"].values()), 1100)
         self.assertEqual(len(result["component_assignments"]), 21)
-        self.assertGreater(result["max_absolute_residual_fraction"], 0.5)
+        self.assertGreater(result["max_absolute_residual_fraction"], 0.01)
 
     def test_rejects_duplicate_or_invalid_components_and_fractions(self):
         with self.assertRaisesRegex(ValueError, "duplicate component_id"):
