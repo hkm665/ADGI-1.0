@@ -269,6 +269,10 @@ class NativeCodeTrainingTests(unittest.TestCase):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_lr_path)
             best_path = Path(temp) / "best.pt"
             saved_best = torch.load(best_path, map_location="cpu", weights_only=False)
+            best_path.write_bytes(b"interrupted best artifact")
+            train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=Path(temp) / "last.pt")
+            repaired_best = torch.load(best_path, map_location="cpu", weights_only=False)
+            self.assertEqual(repaired_best["schema"], "adgi-native-code-lm-best-v1")
             invalid_best = dict(checkpoint)
             invalid_best["best_checkpoint"] = dict(saved_best)
             invalid_best["best_checkpoint"]["best_epoch"] = int(saved_best["best_epoch"]) + 1
