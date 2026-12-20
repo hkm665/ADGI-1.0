@@ -416,7 +416,7 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if not isinstance(checkpoint, Mapping):
         raise ValueError("native ADGI checkpoint must contain a mapping")
-    required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "scheduler_state", "codebook_metadata", "codebook_sha256", "corpus_sha256", "model_state", "optimizer_state", "torch_rng_state", "python_rng_state", "history", "best_checkpoint")
+    required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "scheduler_state", "codebook_metadata", "codebook_sha256", "corpus_sha256", "model_state", "optimizer_state", "torch_rng_state", "python_rng_state", "history")
     missing = [key for key in required if key not in checkpoint]
     if missing:
         raise ValueError(f"native ADGI checkpoint is missing required fields: {', '.join(missing)}")
@@ -459,9 +459,14 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     if training_config.get("epochs", 0) < completed_epoch:
         raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
     _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale_epochs)
-    best_checkpoint = checkpoint["best_checkpoint"]
-    _validate_best_checkpoint_file(best_checkpoint, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
-    _atomic_torch_save(best_checkpoint, best_path)
+    if "best_checkpoint" in checkpoint:
+        best_checkpoint = checkpoint["best_checkpoint"]
+        _validate_best_checkpoint_file(best_checkpoint, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
+        _atomic_torch_save(best_checkpoint, best_path)
+    else:
+        # Legacy v1 checkpoints rely on their separately saved best.pt artifact.
+        _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
+        best_checkpoint = torch.load(best_path, map_location=device, weights_only=False)
     _preflight_training_state(model, optimizer, scheduler, checkpoint)
     model.load_state_dict(checkpoint["model_state"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer_state"])
