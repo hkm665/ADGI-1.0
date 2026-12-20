@@ -29,11 +29,15 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             old, current = _make_generations(root)
+            partial_payload = old / "payload.bin"
+            partial_payload.write_bytes(b"generation payload")
             real_rmtree = shutil.rmtree
 
             def fail_tombstone_delete(path, *args, **kwargs):
                 if Path(path).name.startswith(".gc-"):
-                    raise OSError("simulated interrupted tombstone deletion")
+                    # Simulate a crash after one child has already been removed.
+                    (Path(path) / "payload.bin").unlink(missing_ok=True)
+                    raise OSError("simulated interrupted partial tombstone deletion")
                 return real_rmtree(path, *args, **kwargs)
 
             with mock.patch("shutil.rmtree", side_effect=fail_tombstone_delete):
@@ -46,6 +50,7 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             self.assertEqual(len(first["pending"]), 1)
             tombstone = root / "generations" / first["pending"][0]
             self.assertTrue(tombstone.is_dir())
+            self.assertFalse((tombstone / "payload.bin").exists())
 
             second = collect_old_generations(root, keep_last=1)
             self.assertEqual(second["pending"], [])
