@@ -131,6 +131,14 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                     other=resumed["optimizer_state"]["state"][parameter_id][key]
                     self.assertTrue(torch.equal(value,other),key) if torch.is_tensor(value) else self.assertEqual(value,other)
             self.assertTrue((continuous_dir/"best.pt").is_file())
+            for report, directory in ((continuous_report, continuous_dir), (resumed_report, resumed_dir)):
+                artifacts = report["artifact_manifest"]
+                for key, filename in (("last_checkpoint", "last_stream.pt"), ("best_checkpoint", "best.pt")):
+                    artifact_path = directory / filename
+                    self.assertEqual(artifacts[key]["file"], filename)
+                    self.assertEqual(artifacts[key]["sha256"], hashlib.sha256(artifact_path.read_bytes()).hexdigest())
+                self.assertEqual(artifacts["last_checkpoint"]["epoch"], len(report["history"]))
+                self.assertEqual(artifacts["best_checkpoint"]["epoch"], report["best_checkpoint"]["best_epoch"])
             self.assertTrue((resumed_dir/"best.pt").is_file())
             continuous_best=torch.load(continuous_dir/"best.pt",map_location="cpu",weights_only=False)
             resumed_best=torch.load(resumed_dir/"best.pt",map_location="cpu",weights_only=False)
