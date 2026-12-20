@@ -74,16 +74,19 @@ def audit_near_duplicates(
         with sqlite3.connect(db_path) as db:
             db.execute("PRAGMA journal_mode=OFF")
             db.execute("PRAGMA synchronous=OFF")
-            db.execute("CREATE TABLE documents (doc INTEGER PRIMARY KEY, document_id TEXT NOT NULL, digest TEXT NOT NULL, split TEXT NOT NULL, shingle_count INTEGER NOT NULL DEFAULT 0)")
+            db.execute("CREATE TABLE documents (doc INTEGER PRIMARY KEY, document_id TEXT NOT NULL UNIQUE, digest TEXT NOT NULL, split TEXT NOT NULL, shingle_count INTEGER NOT NULL DEFAULT 0)")
             db.execute("CREATE TABLE shingles (doc INTEGER NOT NULL, shingle BLOB NOT NULL, PRIMARY KEY(doc, shingle))")
             db.execute("CREATE INDEX shingles_by_value ON shingles(shingle, doc)")
             for document_id, normalized, digest_hex, _, _ in _iter_records(source, chunk_size=65536):
                 document_count += 1
                 split = _split_for_digest(digest_hex, train_fraction, validation_fraction)
-                db.execute(
-                    "INSERT INTO documents(doc, document_id, digest, split) VALUES (?, ?, ?, ?)",
-                    (document_count, document_id, digest_hex, split),
-                )
+                try:
+                    db.execute(
+                        "INSERT INTO documents(doc, document_id, digest, split) VALUES (?, ?, ?, ?)",
+                        (document_count, document_id, digest_hex, split),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError(f"duplicate document_id: {document_id}") from exc
                 shingle_count = 0
                 for shingle in _iter_shingles(normalized, shingle_size):
                     cursor = db.execute(
