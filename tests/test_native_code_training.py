@@ -126,6 +126,8 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertTrue((Path(temp) / "training_report.json").is_file())
             self.assertGreater(report["test"]["active_codes"], 0)
             self.assertEqual(report["codebook_sha256"], self.codec.codebook_sha256)
+            self.assertEqual(report["model_config"]["d_model"], 8)
+            self.assertEqual(report["training_config"]["epochs"], 2)
             self.assertEqual(set(report["split_document_counts"]), {"train", "validation", "test"})
 
     def test_resume_rejects_changed_codebook(self):
