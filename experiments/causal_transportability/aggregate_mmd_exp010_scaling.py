@@ -68,6 +68,19 @@ def _validate_batch_summary(summary: dict, rows: list[dict], batch: int) -> None
 
 
 def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 1000) -> dict:
+    expected_directory_names = {f"ct-exp017-scaling-batch-{i}" for i in range(expected_batches)}
+    if not root.is_dir():
+        raise ValueError(f"batch artifact root is not a directory: {root}")
+    root_entries = list(root.iterdir())
+    actual_directory_names = {p.name for p in root_entries if p.is_dir()}
+    unexpected_root_entries = sorted(p.name for p in root_entries if not p.is_dir())
+    if actual_directory_names != expected_directory_names or unexpected_root_entries:
+        raise ValueError(
+            "batch artifact root contents do not match the expected batch artifact set: "
+            f"missing={sorted(expected_directory_names - actual_directory_names)}, "
+            f"unexpected_dirs={sorted(actual_directory_names - expected_directory_names)}, "
+            f"unexpected_files={unexpected_root_entries}"
+        )
     provenance_files = sorted(root.glob("**/provenance.json"))
     row_files = sorted(root.glob("**/rows.jsonl"))
     summary_files = sorted(root.glob("**/summary.json"))
