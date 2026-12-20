@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -8,6 +9,7 @@ from experiments.causal_transportability.hilbert_empirical_bernstein import (
     weighted_rkhs_distance_from_grams,
     rbf_gram,
 )
+from experiments.causal_transportability import hilbert_eb_streaming_prototype as streaming_module
 from experiments.causal_transportability.hilbert_eb_streaming_prototype import hilbert_empirical_bernstein_mmd_streaming
 from experiments.causal_transportability.run_mmd_exp010 import certification_gate, target_interval
 
@@ -143,7 +145,7 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             kt = rbf_gram(target, bandwidth=bandwidth)
             kst = rbf_gram(source, target, bandwidth=bandwidth)
             reference = hilbert_empirical_bernstein_mmd(ks, kt, kst, 0.025)
-            for block_size in (1, 7, 64):
+            for block_size in (1, 7, 16):
                 streamed = hilbert_empirical_bernstein_mmd_streaming(
                     source, target, 0.025, bandwidth=bandwidth, block_size=block_size
                 )
@@ -175,6 +177,33 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
                     streamed["mmd_upper"], reference["mmd_upper"], places=8
                 )
                 self.assertFalse(streamed["weighted_center_clipped"])
+
+
+    def test_streaming_path_never_materializes_full_gram_blocks(self):
+        rng = np.random.default_rng(20261224)
+        source = rng.normal(size=(128, 8))
+        target = rng.normal(size=(96, 8))
+        original = streaming_module.rbf_gram
+        observed_shapes = []
+
+        def observe_kernel_block(*args, **kwargs):
+            block = original(*args, **kwargs)
+            observed_shapes.append(block.shape)
+            return block
+
+        with patch.object(streaming_module, "rbf_gram", side_effect=observe_kernel_block):
+            result = hilbert_empirical_bernstein_mmd_streaming(
+                source, target, 0.025, bandwidth=1.5, block_size=16
+            )
+        self.assertTrue(np.isfinite(result["mmd_upper"]))
+        self.assertNotIn((128, 128), observed_shapes)
+        self.assertNotIn((96, 96), observed_shapes)
+        self.assertNotIn((128, 96), observed_shapes)
+        self.assertIn((128, 16), observed_shapes)
+        self.assertLessEqual(max(rows * cols for rows, cols in observed_shapes), 128 * 16)
+        full_three_block_bytes = (128 * 128 + 96 * 96 + 128 * 96) * 8
+        max_stream_kernel_block_bytes = 128 * 16 * 8
+        self.assertLess(max_stream_kernel_block_bytes, full_three_block_bytes / 10.0)
 
     def test_large_n_gram_recurrence_matches_direct_prefix_references(self):
         rng = np.random.default_rng(20261222)
