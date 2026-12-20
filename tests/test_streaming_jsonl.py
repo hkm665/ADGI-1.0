@@ -46,6 +46,16 @@ class StreamingJsonlTests(unittest.TestCase):
                 expected.append({"document_id": "long-doc", "chunk_index": chunk_index, "input": sequence[:-1], "target": sequence[1:]})
             self.assertEqual(actual, expected)
 
+    def test_rejects_whitespace_only_and_multiline_jsonl_records(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "bad.jsonl"
+            path.write_text('{"document_id":"x","text":"   "}\\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "non-whitespace"):
+                list(iter_document_text_spools(path, chunk_size=256))
+            path.write_text('{"document_id":"x",\\n"text":"value"}\\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                list(iter_document_text_spools(path, chunk_size=256))
+
     def test_rejects_unpaired_surrogate_and_duplicate_required_fields(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "bad.jsonl"
