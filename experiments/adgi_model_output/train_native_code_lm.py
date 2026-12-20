@@ -265,6 +265,16 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
     live_groups = optimizer.param_groups
     if len(saved_groups) != len(live_groups):
         raise ValueError("checkpoint optimizer parameter-group count mismatch")
+    saved_parameter_ids = []
+    for group in saved_groups:
+        ids = group.get("params") if isinstance(group, Mapping) else None
+        if not isinstance(ids, list):
+            raise ValueError("checkpoint optimizer parameter-group params must be a list")
+        saved_parameter_ids.extend(ids)
+    if len(saved_parameter_ids) != len(set(saved_parameter_ids)):
+        raise ValueError("checkpoint optimizer parameter IDs must be unique")
+    if any(parameter_id not in saved_parameter_ids for parameter_id in saved_states):
+        raise ValueError("checkpoint optimizer contains state for an unknown parameter ID")
     for saved_group, live_group in zip(saved_groups, live_groups):
         saved_ids = saved_group.get("params") if isinstance(saved_group, Mapping) else None
         live_params = live_group.get("params", [])
@@ -277,6 +287,24 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
             for name, value in state.items():
                 if torch.is_tensor(value) and value.ndim > 0 and value.shape != parameter.shape:
                     raise ValueError(f"checkpoint optimizer tensor shape mismatch for {name}")
+    scheduler_state = checkpoint["scheduler_state"]
+    if not isinstance(scheduler_state, Mapping):
+        raise ValueError("checkpoint scheduler state must be a mapping")
+    for field in ("T_max", "last_epoch", "_step_count"):
+        value = scheduler_state.get(field)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"checkpoint scheduler {field} must be an integer")
+    if scheduler_state["T_max"] <= 0 or scheduler_state["last_epoch"] < 0 or scheduler_state["_step_count"] < 0:
+        raise ValueError("checkpoint scheduler counters are out of range")
+    eta_min = scheduler_state.get("eta_min")
+    if isinstance(eta_min, bool) or not isinstance(eta_min, (int, float)) or not math.isfinite(eta_min):
+        raise ValueError("checkpoint scheduler eta_min must be finite")
+    for field in ("base_lrs", "_last_lr"):
+        values = scheduler_state.get(field)
+        if not isinstance(values, list) or len(values) != len(live_groups):
+            raise ValueError(f"checkpoint scheduler {field} does not match optimizer groups")
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in values):
+            raise ValueError(f"checkpoint scheduler {field} must contain finite numbers")
     try:
         probe_model, probe_optimizer, probe_scheduler = copy.deepcopy((model, optimizer, scheduler))
         probe_model.load_state_dict(checkpoint["model_state"], strict=True)
