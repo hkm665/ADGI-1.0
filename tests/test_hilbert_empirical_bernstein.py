@@ -206,6 +206,23 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertTrue(np.allclose(shifted_xy, expected_xy, rtol=1e-12, atol=1e-12))
 
 
+
+    def test_rbf_extreme_bandwidth_intermediates_remain_finite(self):
+        x = np.array([
+            [0.0, 0.0],
+            [0.0, 0.0],
+            [1.0, 0.0],
+        ])
+        tiny = rbf_gram(x, bandwidth=1e-200)
+        self.assertTrue(np.all(np.isfinite(tiny)))
+        self.assertEqual(tiny[0, 1], 1.0)
+        self.assertEqual(tiny[0, 2], 0.0)
+        self.assertTrue(np.array_equal(np.diag(tiny), np.ones(3)))
+
+        broad = rbf_gram(x, bandwidth=1e200)
+        self.assertTrue(np.all(np.isfinite(broad)))
+        self.assertTrue(np.allclose(broad, np.ones((3, 3)), rtol=0.0, atol=1e-15))
+
     def test_high_dimensional_large_offset_and_duplicate_points(self):
         rng = np.random.default_rng(20261229)
         source = rng.integers(-8, 9, size=(40, 64)).astype(float) / 4.0
