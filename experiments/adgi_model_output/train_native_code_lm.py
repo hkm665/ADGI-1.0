@@ -206,7 +206,7 @@ def _atomic_torch_save(payload, path: Path) -> None:
 
 def _checkpoint_payload(
     model, optimizer, scheduler, *, epoch, best_validation, stale_epochs,
-    config, training_config, codec, history, corpus_digest, device
+    config, training_config, codec, history, corpus_digest, device, best_checkpoint
 ):
     return {
         "schema": "adgi-native-code-lm-checkpoint-v1",
@@ -226,6 +226,7 @@ def _checkpoint_payload(
         "cuda_rng_states": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
         "python_rng_state": random.getstate(),
         "history": history,
+        "best_checkpoint": best_checkpoint,
     }
 
 
@@ -378,8 +379,8 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
         probe_scheduler.load_state_dict(checkpoint["scheduler_state"])
     except Exception as exc:
         raise ValueError("checkpoint model/optimizer/scheduler state is incompatible") from exc
-def _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, history, best_validation):
-    best = torch.load(best_path, map_location="cpu", weights_only=False)
+def _validate_best_checkpoint_file(best_source, model, codec, config, corpus_digest, history, best_validation):
+    best = best_source if isinstance(best_source, Mapping) else torch.load(best_source, map_location="cpu", weights_only=False)
     if not isinstance(best, Mapping):
         raise ValueError("best checkpoint must contain a mapping")
     required = ("schema", "model_config", "codebook_metadata", "codebook_sha256", "corpus_sha256", "model_state", "best_epoch", "best_validation")
@@ -415,7 +416,7 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if not isinstance(checkpoint, Mapping):
         raise ValueError("native ADGI checkpoint must contain a mapping")
-    required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "scheduler_state", "codebook_metadata", "codebook_sha256", "corpus_sha256", "model_state", "optimizer_state", "torch_rng_state", "python_rng_state", "history")
+    required = ("schema", "epoch", "best_validation_nll", "stale_epochs", "model_config", "training_config", "scheduler_state", "codebook_metadata", "codebook_sha256", "corpus_sha256", "model_state", "optimizer_state", "torch_rng_state", "python_rng_state", "history", "best_checkpoint")
     missing = [key for key in required if key not in checkpoint]
     if missing:
         raise ValueError(f"native ADGI checkpoint is missing required fields: {', '.join(missing)}")
@@ -458,7 +459,9 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     if training_config.get("epochs", 0) < completed_epoch:
         raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
     _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale_epochs)
-    _validate_best_checkpoint_file(best_path, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
+    best_checkpoint = checkpoint["best_checkpoint"]
+    _validate_best_checkpoint_file(best_checkpoint, model, codec, config, corpus_digest, checkpoint["history"], checkpoint["best_validation_nll"])
+    _atomic_torch_save(best_checkpoint, best_path)
     _preflight_training_state(model, optimizer, scheduler, checkpoint)
     model.load_state_dict(checkpoint["model_state"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer_state"])
@@ -475,6 +478,7 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
         float(checkpoint["best_validation_nll"]),
         saved_stale_epochs,
         list(checkpoint.get("history", [])),
+        best_checkpoint,
     )
 
 
@@ -545,12 +549,12 @@ def train(
     }
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
-    start_epoch, best_validation, stale_epochs, history = 1, float("inf"), 0, []
+    start_epoch, best_validation, stale_epochs, history, best_checkpoint = 1, float("inf"), 0, [], None
     if resume_from is not None:
         best_path = output / "best.pt"
         if not best_path.is_file():
             raise FileNotFoundError("resume requires the matching best.pt in the same output directory")
-        start_epoch, best_validation, stale_epochs, history = _load_resume(
+        start_epoch, best_validation, stale_epochs, history, best_checkpoint = _load_resume(
             Path(resume_from), best_path, model, optimizer, scheduler, codec,
             config, training_config, corpus_digest, device
         )
@@ -583,19 +587,17 @@ def train(
         if improved:
             best_validation = float(validation["nll_per_code"])
             stale_epochs = 0
-            _atomic_torch_save(
-                {
-                    "schema": "adgi-native-code-lm-best-v1",
-                    "model_config": config,
-                    "codebook_metadata": codec.to_metadata(),
-                    "codebook_sha256": codec.codebook_sha256,
-                    "corpus_sha256": corpus_digest,
-                    "model_state": model.state_dict(),
-                    "best_epoch": epoch,
-                    "best_validation": validation,
-                },
-                output / "best.pt",
-            )
+            best_checkpoint = {
+                "schema": "adgi-native-code-lm-best-v1",
+                "model_config": config,
+                "codebook_metadata": codec.to_metadata(),
+                "codebook_sha256": codec.codebook_sha256,
+                "corpus_sha256": corpus_digest,
+                "model_state": copy.deepcopy(model.state_dict()),
+                "best_epoch": epoch,
+                "best_validation": validation,
+            }
+            _atomic_torch_save(best_checkpoint, output / "best.pt")
         else:
             stale_epochs += 1
         history.append({
@@ -617,6 +619,7 @@ def train(
                 history=history,
                 corpus_digest=corpus_digest,
                 device=device,
+                best_checkpoint=best_checkpoint,
             ),
             output / "last.pt",
         )
