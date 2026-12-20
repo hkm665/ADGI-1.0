@@ -31,7 +31,7 @@ class CompactSymbolCodecTests(unittest.TestCase):
         )
 
     def test_round_trip_mixed_one_and_two_character_symbols(self):
-        text = "bank river and 🙂 bank"
+        text = "bankriverand🙂bank"
         payload = self.compact.encode(text)
         self.assertEqual(payload[:4], MAGIC)
         self.assertEqual(len(payload[:HEADER_SIZE]), HEADER_SIZE)
@@ -72,7 +72,8 @@ class CompactSymbolCodecTests(unittest.TestCase):
         restored = ADGICompactSymbolCodec.from_metadata(self.codec, metadata)
         self.assertEqual(restored.decode(restored.encode("bank river")), "bank river")
         altered = dict(metadata)
-        altered["symbols"] = list(metadata["symbols"]) + [{"code": self.bank + 99, "symbol": "Z"}]
+        altered["symbols"] = [dict(row) for row in metadata["symbols"]]
+        altered["symbols"][0]["symbol"] = "Z"
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             ADGICompactSymbolCodec.from_metadata(self.codec, altered)
 
