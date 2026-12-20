@@ -98,6 +98,13 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_lr,resumed_dir/"invalid_lr.pt")
             with self.assertRaisesRegex(ValueError,"optimizer/scheduler learning rate mismatch"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_lr.pt")
+            best_path=resumed_dir/"best.pt"
+            saved_best=torch.load(best_path,map_location="cpu",weights_only=False)
+            invalid_best=dict(saved_best); invalid_best["best_epoch"]=int(saved_best["best_epoch"])+1
+            torch.save(invalid_best,best_path)
+            with self.assertRaisesRegex(ValueError,"best checkpoint epoch does not match training history"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"last_stream.pt")
+            torch.save(saved_best,best_path)
             invalid_history=dict(resumed); invalid_history["history"]=[dict(item) for item in resumed["history"]]
             invalid_history["history"][0]["epoch"]=2
             torch.save(invalid_history,resumed_dir/"invalid_history.pt")
