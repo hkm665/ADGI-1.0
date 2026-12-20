@@ -86,3 +86,7 @@ Report the full factorial cell identity. Do not average across different nuisanc
 ## Scope
 
 Synthetic benchmark only. No confounding, concept shift, missingness, non-Gaussian support, real-world data, production thresholds, production authorization or implementation-freeze claim.
+
+## Numerical handling clarification
+
+The primary runner uses clipped logits only to keep the logistic exponential numerically finite; it does not clip fitted probabilities, density-ratio weights, or the resulting raw ESS. No weight stabilization, trimming, or winsorization is applied. Any non-finite or failed bootstrap fit is counted as a failure and remains in the predeclared denominator.
