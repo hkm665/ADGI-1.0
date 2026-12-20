@@ -16,6 +16,65 @@ import time
 import uuid
 
 
+def _process_start_identity(pid: int) -> str | None:
+    """Return a stable identity for this PID incarnation, or None if unverifiable."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            open_process = kernel32.OpenProcess
+            open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            open_process.restype = wintypes.HANDLE
+            get_times = kernel32.GetProcessTimes
+            get_times.argtypes = [
+                wintypes.HANDLE,
+                ctypes.POINTER(wintypes.FILETIME),
+                ctypes.POINTER(wintypes.FILETIME),
+                ctypes.POINTER(wintypes.FILETIME),
+                ctypes.POINTER(wintypes.FILETIME),
+            ]
+            get_times.restype = wintypes.BOOL
+            close_handle = kernel32.CloseHandle
+            close_handle.argtypes = [wintypes.HANDLE]
+            close_handle.restype = wintypes.BOOL
+
+            handle = open_process(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return None
+            try:
+                created = wintypes.FILETIME()
+                exited = wintypes.FILETIME()
+                kernel = wintypes.FILETIME()
+                user = wintypes.FILETIME()
+                if not get_times(
+                    handle,
+                    ctypes.byref(created),
+                    ctypes.byref(exited),
+                    ctypes.byref(kernel),
+                    ctypes.byref(user),
+                ):
+                    return None
+                ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+                return f"windows:{ticks}"
+            finally:
+                close_handle(handle)
+        except (AttributeError, OSError, TypeError, ValueError):
+            return None
+
+    stat_path = Path(f"/proc/{pid}/stat")
+    try:
+        stat = stat_path.read_text(encoding="ascii")
+        # The command name is parenthesized and may itself contain spaces or ')'.
+        fields_after_comm = stat[stat.rfind(")") + 2 :].split()
+        # starttime is field 22; fields_after_comm starts at field 3.
+        start_ticks = fields_after_comm[19]
+        return f"proc-start:{start_ticks}"
+    except (OSError, IndexError, UnicodeError):
+        return None
+
+
 def generation_host_identity() -> str:
     """Identify the process namespace in which PID liveness can be checked."""
     parts = [socket.gethostname()]
@@ -99,7 +158,12 @@ def pin_current_generation(output_dir: Path):
         if leases.is_symlink():
             raise ValueError("generation lease directory must not be a symbolic link")
         lease_path = leases / f"{uuid.uuid4().hex}.json"
-        payload = {"pid": os.getpid(), "host_identity": generation_host_identity(), "generation_id": generation.name}
+        payload = {
+            "pid": os.getpid(),
+            "host_identity": generation_host_identity(),
+            "process_start_identity": _process_start_identity(os.getpid()),
+            "generation_id": generation.name,
+        }
         with lease_path.open("x", encoding="utf-8") as handle:
             json.dump(payload, handle, sort_keys=True)
             handle.flush()
@@ -122,10 +186,25 @@ def _lease_is_live(path: Path, generation_id: str) -> bool:
             return True
         try:
             os.kill(pid, 0)
-            return True
         except ProcessLookupError:
             path.unlink(missing_ok=True)
             return False
+        except PermissionError:
+            return True
+        except OSError:
+            return True
+        recorded_start = payload.get("process_start_identity")
+        if not isinstance(recorded_start, str) or not recorded_start:
+            # Legacy leases cannot distinguish PID reuse; retain them safely.
+            return True
+        current_start = _process_start_identity(pid)
+        if current_start is None:
+            return True
+        if current_start != recorded_start:
+            # The PID now belongs to a different process incarnation.
+            path.unlink(missing_ok=True)
+            return False
+        return True
         except PermissionError:
             return True
         except OSError:
