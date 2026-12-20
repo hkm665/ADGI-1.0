@@ -1,0 +1,64 @@
+import unittest
+
+from adgi.native_corpus_residual_split import assign_components_residual_aware
+
+
+class NativeCorpusResidualSplitTests(unittest.TestCase):
+    def test_equal_components_recover_exact_target_counts(self):
+        components = [{"component_id": f"c-{i:03d}", "document_count": 5} for i in range(100)]
+        result = assign_components_residual_aware(components)
+        self.assertEqual(result["actual_documents"], {"train": 400, "validation": 50, "test": 50})
+        self.assertEqual(result["residual_documents"], {"train": 0.0, "validation": 0.0, "test": 0.0})
+        self.assertTrue(result["all_splits_populated"])
+
+    def test_largest_first_residual_allocation_is_deterministic(self):
+        components = [{"component_id": f"c-{i:03d}", "document_count": n}
+                      for i, n in enumerate([50, 30, 20] + [1] * 100)]
+        forward = assign_components_residual_aware(components, train_fraction=0.75, validation_fraction=0.1)
+        reverse = assign_components_residual_aware(reversed(components), train_fraction=0.75, validation_fraction=0.1)
+        self.assertEqual(forward, reverse)
+        self.assertEqual(sum(forward["actual_documents"].values()), 200)
+        self.assertTrue(forward["all_splits_populated"])
+        self.assertEqual(len(forward["component_assignments"]), len(components))
+
+    def test_oversized_component_is_reported_not_split(self):
+        components = [{"component_id": "giant", "document_count": 900}] + [
+            {"component_id": f"small-{i}", "document_count": 10} for i in range(20)
+        ]
+        result = assign_components_residual_aware(components, train_fraction=0.8, validation_fraction=0.1)
+        self.assertEqual(result["component_assignments"]["giant"], "train")
+        self.assertEqual(result["actual_documents"]["train"], 900)
+        self.assertEqual(result["total_documents"], 1100)
+        self.assertEqual(sum(result["actual_documents"].values()), 1100)
+        self.assertEqual(len(result["component_assignments"]), 21)
+        self.assertGreater(result["max_absolute_residual_fraction"], 0.5)
+
+    def test_rejects_duplicate_or_invalid_components_and_fractions(self):
+        with self.assertRaisesRegex(ValueError, "duplicate component_id"):
+            assign_components_residual_aware([
+                {"component_id": "same", "document_count": 1},
+                {"component_id": "same", "document_count": 1},
+                {"component_id": "third", "document_count": 1},
+            ])
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            assign_components_residual_aware([
+                {"component_id": "a", "document_count": True},
+                {"component_id": "b", "document_count": 1},
+                {"component_id": "c", "document_count": 1},
+            ])
+        with self.assertRaisesRegex(ValueError, "sum to less than one"):
+            assign_components_residual_aware(
+                [{"component_id": str(i), "document_count": 1} for i in range(3)],
+                train_fraction=0.8, validation_fraction=0.2,
+            )
+
+    def test_refuses_to_split_fewer_than_three_indivisible_components(self):
+        with self.assertRaisesRegex(ValueError, "at least three indivisible components"):
+            assign_components_residual_aware([
+                {"component_id": "a", "document_count": 100},
+                {"component_id": "b", "document_count": 1},
+            ])
+
+
+if __name__ == "__main__":
+    unittest.main()
