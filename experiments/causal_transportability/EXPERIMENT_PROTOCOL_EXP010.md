@@ -212,3 +212,21 @@ The batch implementation passed Actions run 50587840840: 10/10 deterministic tes
 The original fixed-512 EXP-010 runner completed a 1,000-replicate simulation in each of six scenario/bandwidth cells (6,000 raw rows) in Actions run #11 (`50601058072`, commit `e71ac3cda619213a530d7e62de46f70218910010`). Its artifact and independent raw-row checks are documented in [CT-EXP-010 formal results](../../docs/research/causal-transportability-exp010-formal-results-v1.md). This is the original EXP-010 formal run, not the CT-EXP-017 cap-scaling extension described above.
 
 The run exposed an unsafe trigger configuration: the previous `.github/workflows/causal-transportability-exp010.yml` launched the 1,000-replicate formal job on every qualifying push. It now runs focused tests on push and requires an explicit `workflow_dispatch` boolean input `run_formal=true` for the formal-simulation job. Actions run #12 (`50601258715`) verified the push behavior: focused tests SUCCESS, formal-simulation SKIPPED. Do not treat the EXP-010 fixed-512 result as evidence for CT-EXP-017 scaling or for causal mechanism drift; the primary DGP still assumes exact conditional-effect invariance.
+
+
+## 18. CT-EXP-018 predictable observation order and subsample index schedule
+
+The Hilbert empirical-Bernstein candidate uses a predictable recursion. Within each domain, the observation sequence used by the recursion must be fixed independently of observed feature values. The frozen CT-EXP-018 pilot/runner constructs this sequence through deterministic random subsampling without replacement; it does not sort selected observations by covariates, outcomes, residuals, or kernel values.
+
+For each cell and replicate:
+
+1. Generate the replicate data with the already frozen data_seed.
+2. Initialize an explicit NumPy Generator(PCG64(data_seed + 91,337)).
+3. Draw source indices first with choice(n_source, size=min(512,n_source), replace=False).
+4. Draw target indices second from the same generator with choice(n_target, size=min(512,n_target), replace=False).
+5. Preserve each returned index array's order when selecting feature rows. Do not sort the indices after drawing.
+6. Apply the same ordered source/target subsamples to both the McDiarmid reference and Hilbert-EB candidate, preserving the paired comparison.
+
+The selection helper accepts only source/target sample counts, the subsample cap, and the replicate seed. Feature values cannot affect selection membership or within-sample order. The generator and index sequence are now explicit in code rather than relying on the implicit default generator choice. A fixed-seed regression test freezes the PCG64 sequence for a small reference case and checks no-replacement uniqueness and exact repeatability.
+
+Changing the random generator, seed offset, draw order (source versus target), no-replacement rule, or post-draw row ordering changes the predictable sequence and is a protocol change. Such a change requires a new versioned protocol and a new simulation artifact; do not silently alter it within the frozen study. This section documents the current sequence and does not authorize or initiate the formal 30,000-replicate study.
