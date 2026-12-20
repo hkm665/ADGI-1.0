@@ -363,7 +363,11 @@ def verify_training_report(
         "valid": True,
         "source_to_shard_replay_verified": source_to_shard_result is not None,
         "source_to_shard_replay": source_to_shard_result,
-        "verification_scope": "artifact-integrity-and-input-preservation",
+        "verification_scope": (
+            "artifact-integrity-input-preservation-and-source-to-shard-replay"
+            if source_to_shard_result is not None
+            else "artifact-integrity-and-input-preservation"
+        ),
         "test_metrics_replay_verified": False,
         "artifacts": verified,
         "test_evaluated_checkpoint": dict(evaluated),
