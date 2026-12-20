@@ -150,8 +150,7 @@ class NativeCheckpointBundleTests(unittest.TestCase):
     def test_pointer_corruption_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             self.publish(temporary, generation_id="generation-1")
-            (Path(temporary) / "CURRENT").write_text("../generation-1
-")
+            (Path(temporary) / "CURRENT").write_text("../generation-1\n")
             with self.assertRaisesRegex(ValueError, "invalid generation"):
                 verify_checkpoint_bundle(temporary)
 
@@ -254,7 +253,8 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             self.assertEqual(migrated["codebook_sha256"], child.digest)
             self.assertEqual(migrated["best_checkpoint"]["codebook_sha256"], child.digest)
             self.assertEqual(migrated["best_checkpoint"]["best_epoch"], 1)
-            self.assertEqual(migrated["training_config"]["epochs"], checkpoint["training_config"]["epochs"])\n            self.assertEqual(migrated["training_config"]["codebook_release_binding"], migrated["codebook_release_binding"])
+            self.assertEqual(migrated["training_config"]["epochs"], checkpoint["training_config"]["epochs"])
+            self.assertEqual(migrated["training_config"]["codebook_release_binding"], migrated["codebook_release_binding"])
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_digest)
             self.assertEqual(
                 migrated["model_state"]["objective.active_dictionary_mask"].tolist(),
