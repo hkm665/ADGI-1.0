@@ -63,6 +63,7 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
         if not all(value >= 0.0 and value < float("inf") for value in values):
             raise ArithmeticError("finite-parent integration returned a non-finite bound")
         inner = result["inner"]
+        full_parent = result["full_parent_empirical_mmd_alternative"]
         truth = gaussian_rbf_mmd(
             covariance("source"), covariance(config["target_cov"]), ell
         )
@@ -104,6 +105,14 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                 "population_mmd_upper_capped": result["population_mmd_upper_capped"],
                 "population_mmd_upper_gap": result["population_mmd_upper"] - truth,
                 "target_ate_one_sided_expansion_capped": BETA * result["population_mmd_upper_capped"],
+                "full_parent_empirical_mmd": full_parent["full_parent_empirical_mmd"],
+                "full_parent_population_mmd_upper": full_parent["population_mmd_upper"],
+                "full_parent_population_mmd_upper_gap": full_parent["population_mmd_upper"] - truth,
+                "full_parent_source_outer_radius": full_parent["source_outer_radius"],
+                "full_parent_target_outer_radius": full_parent["target_outer_radius"],
+                "full_parent_source_center_shift": full_parent["source_exact_weighted_center_shift"],
+                "full_parent_target_center_shift": full_parent["target_exact_weighted_center_shift"],
+                "full_parent_target_ate_one_sided_expansion": BETA * full_parent["population_mmd_upper"],
             }
         )
     return {
