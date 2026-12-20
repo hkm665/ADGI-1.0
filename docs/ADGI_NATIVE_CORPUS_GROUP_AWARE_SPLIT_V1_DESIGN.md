@@ -1,0 +1,114 @@
+# ADGI Native Corpus Group-Aware Split — V1 Design
+
+Status: design contract; implementation and CI verification are pending.
+Target: the open Draft PR #273 branch `chatgpt/natural-language-fixed-code-main-20261220`.
+This document does not change existing v4 shard behavior.
+
+## 1. Problem being closed
+
+The current v4 preparer assigns each exact normalized-content group independently from its content SHA-256. The generation-preserved provenance sidecar is audited after splitting, but `source_document_id`, `document_family_id`, and `canonical_url` do not currently influence partition assignment. Therefore a family or source identity can be split across train, validation, and test even though the audit detects that leakage.
+
+The next format must assign indivisible connected groups before writing any shard. A post-hoc audit alone is insufficient.
+
+## 2. Group graph semantics
+
+Each source document is one graph vertex. The following relations create undirected edges:
+
+1. **Exact normalized-content relation:** documents whose NFC + whitespace-normalized UTF-8 content is byte-identical are connected. Digest and byte length may index candidates, but exact bytes must still be compared before treating two documents as identical.
+2. **Provenance identity relation:** documents sharing the same non-empty value for the same namespaced field are connected:
+   - `source_document_id`
+   - `document_family_id`
+   - `canonical_url`
+
+Identity fields are namespaced. For example, a URL string equal to a family-ID string does not connect documents unless the values match within the same field.
+
+All edges are combined using **transitive closure / connected components**. If document A shares a family ID with B, and B shares a canonical URL with C, A, B, and C form one indivisible component even if A and C share no direct key. If one document carries multiple identity keys, it joins those identity groups. Do not select one “primary” identity or silently discard conflicting links.
+
+Null and empty optional values create no edge. Whitespace-only values are invalid. Identity values are compared exactly after the same explicit trimming rule used by the provenance audit; URL canonicalization, case folding, fuzzy matching, and semantic inference are out of scope. Missing provenance is not inferred from text. Exact-content grouping still applies to documents without provenance.
+
+## 3. Deterministic assignment
+
+For each connected component:
+
+1. Sort its distinct `document_id` strings by their UTF-8 byte representation.
+2. Build a length-prefixed byte stream (8-byte unsigned big-endian byte length followed by each UTF-8 ID).
+3. Compute SHA-256 over the stream.
+4. Interpret the first 8 digest bytes as an unsigned big-endian integer and take modulo 10,000.
+5. Apply the declared train and validation thresholds; the remainder is test.
+
+The component digest, not a row-level content digest, is the split key. This makes assignment independent of source row order while binding it to the component membership. The manifest must record the component-hash algorithm version, identity-field policy, split fractions, component count, and actual document counts per partition.
+
+Components are indivisible. Do not rebalance by moving individual documents to hit exact percentage targets. Report actual component/document proportions; fail closed if any required partition is empty. A very large connected component may materially skew proportions; report the largest component size and warn rather than breaking the component.
+
+## 4. Bounded-memory implementation
+
+The preparer must remain disk-backed:
+
+- SQLite stores document IDs, content-group representatives, identity-key representatives, union-find parent pointers, and final document-to-split assignments.
+- Normalized document text remains in disk spools; it must not be accumulated in RAM.
+- Use path compression and union-by-size/rank in the disk-backed disjoint-set structure.
+- Stream component members in deterministic order to calculate component hashes; do not materialize a component's full member list.
+- Preserve the existing source-file before/after identity and SHA-256 checks.
+- Keep original source JSONL record bytes unchanged in the output shards.
+- Preserve the provenance sidecar in the immutable generation and bind it in the manifest.
+
+## 5. Manifest and compatibility
+
+Introduce `adgi-native-corpus-shards-v5` for group-aware generations. The split metadata must identify:
+
+- `algorithm: connected-components-v1`
+- exact normalized-content edge policy;
+- namespaced provenance fields and exact-value comparison policy;
+- component digest encoding and modulo-10000 thresholds;
+- component count, largest component document count, and actual partition document counts.
+
+The v5 manifest must assert that every connected component maps to exactly one partition. The source-to-shard verifier must independently reconstruct the graph from the original source JSONL and recompute component assignments; it must not trust the preparer's component IDs or split labels.
+
+Legacy v1-v4 generations remain readable and verifiable under their historical algorithms. They must never be reported as group-aware. The v4 audit remains useful for diagnosing old generations but does not retroactively repair them.
+
+## 6. Independent verification requirements
+
+The verifier must implement its own disk-backed grouping/replay path rather than importing the preparer's grouping or split-assignment helpers. It must compare every source record's original bytes against the correct shard stream and independently verify:
+
+- source corpus digest and byte length;
+- exact-content grouping;
+- provenance identity edges and transitive closure;
+- component digest and split assignment;
+- shard byte digests and document counts;
+- provenance sidecar bytes, row count, and digest;
+- zero components spanning multiple partitions.
+
+The verifier must support named-generation leases so historical reports remain reproducible after `CURRENT` advances.
+
+## 7. Required negative and metamorphic tests
+
+At minimum:
+
+1. Same `document_family_id` across two otherwise unrelated documents keeps them together.
+2. Same `source_document_id` across documents keeps them together.
+3. Same `canonical_url` across documents keeps them together.
+4. Transitive bridge: A-family-B and B-URL-C yields one component.
+5. Exact normalized duplicate with distinct document IDs joins the same component.
+6. A single document carrying two identity keys joins both identity groups.
+7. Same text value in different identity namespaces does not create a cross-field edge by itself.
+8. Null/empty metadata does not accidentally join unrelated documents.
+9. Reordering source rows preserves component assignment and shard membership by document ID.
+10. Changing a provenance identity changes the affected component digest/assignment where expected and changes generation identity.
+11. Tampering with a sidecar and updating its manifest digest is still rejected by source-derived replay.
+12. Tampering with a shard and updating its shard digest is still rejected by source-derived replay.
+13. A component that would cross the old v4 hash partitions is kept whole in v5.
+14. Legacy v4 generations without a provenance sidecar remain verifiable under v4 semantics.
+15. Large synthetic input demonstrates bounded-memory behavior and no full-corpus materialization.
+
+## 8. Acceptance gates
+
+Implementation is complete only when:
+
+- preparer and independent verifier agree on all component memberships and split labels;
+- all required tests pass on Linux and Windows CI;
+- v4 compatibility tests remain green;
+- source-to-shard replay verifies a newly generated v5 fixture;
+- the audit reports zero cross-split identity groups for a valid v5 generation;
+- manifest and documentation clearly distinguish group-aware v5 from legacy v4.
+
+No tokenizer fitting, model training, or validation/test leakage policy is changed by this split-format work. Validation and test partitions remain held out from any BPE/tokenizer fitting.
