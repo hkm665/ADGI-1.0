@@ -227,3 +227,16 @@ A negative test forges both report/evidence source-shard declarations to the sam
 This closes the specific byte-identity gap for streaming test input. It does not independently preserve or re-hash the original shard manifest file itself; manifest identity is still cross-checked as a declared digest between report and evidence. It also does not establish trusted provenance of the upstream corpus publisher.
 
 Implementation commits: `fbfbe580e9733c688f6837ebc583eeff897c572a` and `2cb27f3da0374469c44012569f7301bd5857d1ab`. The new negative test and verifier change are awaiting CI.
+
+### Preserved source-manifest closure (follow-up, 2026-12-20)
+
+The streaming trainer now copies the exact input `manifest.json` bytes into `test_evaluation_source_manifest.json` beside the preserved test shard. The evidence records the preserved manifest filename and SHA-256. The independent verifier checks all of the following:
+
+1. Preserved manifest bytes match the evidence file SHA-256.
+2. That SHA-256 matches both the report's `shard_manifest_sha256` and evidence's `source_shard_manifest_sha256`.
+3. The preserved manifest has a supported shard-manifest schema and a `shard_sha256` mapping.
+4. Its declared test-shard digest matches the preserved test JSONL bytes, evidence's `source_test_shard_sha256`, and report's `shard_sha256.test`.
+
+The regression fixtures now carry a real preserved manifest; a negative test mutates its bytes without updating the recorded digest and confirms rejection. Another negative test checks that matching forged report/evidence shard hashes cannot override the digest embedded in the preserved manifest.
+
+This binds the report to the exact manifest bytes and to the preserved test-shard bytes. It still does not cryptographically attest who created or published the original manifest/corpus, nor does it retain the train and validation shard contents in the evaluation bundle.
