@@ -145,24 +145,26 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             failures_path = root / "failures.json"
             summary_path.write_text(json.dumps({
                 "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
-                "candidate_all_cell_coverage_gate_passes": None,
+                "candidate_all_cell_coverage_gate_passes": True,
                 "results": {}, "raw_row_count": 1,
+                "root_seed": 20261220, "replicates_per_cell": 5,
+                "subsample_per_domain": 512,
             }), encoding="utf-8")
             partial_path.write_text(json.dumps({
                 "cell": EXPECTED_CELLS[0], "replicate": 0, "data_seed": 30261220,
             }) + "\n", encoding="utf-8")
             failures_path.write_text(json.dumps({
                 "status": "FAILED_STOPPED_NO_COVERAGE_DECISION", "failure_count": 1,
-                "partial_row_count": 1, "formal": False,
+                "partial_row_count": 1, "formal": False, "root_seed": 20261220,
+                "replicates_per_cell_requested": 5, "subsample_per_domain": 512,
                 "failure": {
                     "phase": "replicate", "cell": EXPECTED_CELLS[0], "replicate": 1,
                     "data_seed": 30261221, "exception_type": "RuntimeError",
                     "message": "injected failure",
                 },
             }), encoding="utf-8")
-            result = validate_failure(summary_path, partial_path, failures_path)
-            self.assertIsNone(result["coverage_decision"])
-            self.assertEqual(result["partial_row_count"], 1)
+            with self.assertRaisesRegex(ValueError, "must not publish coverage decisions"):
+                validate_failure(summary_path, partial_path, failures_path)
 
     def test_formal_mode_rejects_non_preregistered_parameters(self):
         with self.assertRaises(ValueError):
