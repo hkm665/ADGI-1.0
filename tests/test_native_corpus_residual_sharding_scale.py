@@ -23,7 +23,7 @@ class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
             )
             self.assertEqual(report["status"], "VALIDATED")
             self.assertEqual(report["strategy"], "group_aware_residual")
-            self.assertEqual(report["algorithm"], "smallest-seed-largest-first-multidimensional-residual-v5-pairwise-refinement")
+            self.assertEqual(report["algorithm"], "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement")
             self.assertGreaterEqual(report["refinement_passes"], 1)
             self.assertGreaterEqual(report["pairwise_refinement_passes"], 1)
             self.assertGreater(report["peak_sqlite_file_bytes_sampled"], 0)
