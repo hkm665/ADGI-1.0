@@ -260,7 +260,7 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            for p in root.glob("batch-*/provenance.json"):
+            for p in root.glob("ct-exp017-scaling-batch-*-attempt-*/provenance.json"):
                 prov = json.loads(p.read_text(encoding="utf-8"))
                 prov["runner_sha256"] = "b" * 64
                 p.write_text(json.dumps(prov), encoding="utf-8")
@@ -272,7 +272,7 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            for p in root.glob("batch-*/provenance.json"):
+            for p in root.glob("ct-exp017-scaling-batch-*-attempt-*/provenance.json"):
                 prov = json.loads(p.read_text(encoding="utf-8"))
                 prov["seed"] = 20261221
                 p.write_text(json.dumps(prov), encoding="utf-8")
@@ -364,7 +364,7 @@ class TestScalingAggregator(unittest.TestCase):
             extra = root / "orphan" / "summary.json"
             extra.parent.mkdir()
             extra.write_text("{}", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "complete batch artifacts"):
+            with self.assertRaisesRegex(ValueError, "batch artifact root contents"):
                 aggregate(root)
 
     def test_digest_mismatch_is_rejected(self):
