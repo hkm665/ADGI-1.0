@@ -5,6 +5,7 @@ on:
     paths:
       - 'experiments/causal_transportability/run_mmd_exp010.py'
       - 'experiments/causal_transportability/hilbert_empirical_bernstein.py'
+      - 'experiments/causal_transportability/hilbert_eb_streaming_prototype.py'
       - 'experiments/causal_transportability/run_hilbert_eb_pilot.py'
       - 'experiments/causal_transportability/benchmark_hilbert_eb_scaling.py'
       - 'tests/test_hilbert_empirical_bernstein.py'
@@ -36,7 +37,7 @@ jobs:
       - name: Verify source and tests
         # Includes CT-EXP-018 candidate and zero-MMD/effect-drift negative control; formal simulation remains separately gated.
         run: |
-          python -m py_compile experiments/causal_transportability/run_mmd_exp010.py experiments/causal_transportability/hilbert_empirical_bernstein.py experiments/causal_transportability/run_hilbert_eb_pilot.py experiments/causal_transportability/benchmark_hilbert_eb_scaling.py
+          python -m py_compile experiments/causal_transportability/run_mmd_exp010.py experiments/causal_transportability/hilbert_empirical_bernstein.py experiments/causal_transportability/hilbert_eb_streaming_prototype.py experiments/causal_transportability/run_hilbert_eb_pilot.py experiments/causal_transportability/benchmark_hilbert_eb_scaling.py
           python -m unittest tests.test_mmd_exp010 tests.test_hilbert_empirical_bernstein -v
       - name: Run paired exploratory pilot (not formal coverage validation)
         run: python -m experiments.causal_transportability.run_hilbert_eb_pilot --replicates 30 --seed 20261220 --subsample 512 --output artifacts/causal_transportability/ct_exp018_pilot.json
