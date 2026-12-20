@@ -15,7 +15,6 @@ def iter_shard_examples(shard_path, codec, *, max_input_length: int, shuffle_buf
         raise ValueError("shuffle_buffer_size must be a non-negative integer")
     rng = random.Random(seed)
     buffer = []
-    seen_ids = set()
     with Path(shard_path).open("r", encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, 1):
             if not line.strip():
@@ -31,9 +30,6 @@ def iter_shard_examples(shard_path, codec, *, max_input_length: int, shuffle_buf
                 raise ValueError(f"line {line_number} document_id must be non-empty text")
             if not isinstance(text, str) or not text.strip():
                 raise ValueError(f"line {line_number} text must be non-empty text")
-            if document_id in seen_ids:
-                raise ValueError(f"duplicate document_id in shard: {document_id}")
-            seen_ids.add(document_id)
             for chunk_index, sequence in enumerate(encode_document_chunks(text, codec, max_input_length=max_input_length)):
                 example = {"document_id": document_id, "chunk_index": chunk_index, "input": sequence[:-1], "target": sequence[1:]}
                 if shuffle_buffer_size == 0:
