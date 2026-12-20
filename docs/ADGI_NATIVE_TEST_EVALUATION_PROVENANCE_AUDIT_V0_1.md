@@ -108,3 +108,15 @@ The first implementation slice is now present on the PR branch:
 This implementation is **not yet declared CI-validated**. At the time of this update, earlier CI runs failed on the missing/invalid evidence fixtures, and the newest corrective commits are still awaiting their own complete Actions results. Streaming replay also needs a dedicated end-to-end run in addition to the current regular-trainer replay test.
 
 The decision therefore remains: **replay capability implemented, independent replay validation pending CI**.
+
+
+## CI follow-up (2026-12-20)
+
+The regular and streaming end-to-end replay paths, including rejection of tampered reported NLL, passed both Push and PR Actions for commit `cc52c07d58cc6a06f3a378f8b9c3dfb4e17172ec`. The source-corpus identity binding and verifier-scope labeling were included in that successful run. Windows generation-lock jobs also passed.
+
+After that green point, the branch added:
+- a byte-exact atomic-copy test for streaming evidence;
+- explicit accumulated `nll_sum` output from both evaluators and replay comparison;
+- a negative streaming replay test for a tampered accumulated NLL.
+
+Those later additions are awaiting their own complete CI results. Thus the replay mechanism itself has passed regular and streaming end-to-end CI, while the newest accounting additions are still pending validation.
