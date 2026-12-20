@@ -133,12 +133,12 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = root / "batch-0" / "rows.jsonl"
+            p = root / "ct-exp017-scaling-batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["cap_index"] = (rows[0]["cap_index"] + 1) % 4
             raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -149,12 +149,12 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = root / "batch-0" / "rows.jsonl"
+            p = root / "ct-exp017-scaling-batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["n_source"] += 1
             raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -166,12 +166,12 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = root / "batch-0" / "rows.jsonl"
+            p = root / "ct-exp017-scaling-batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["mmd_upper"] += 0.01
             raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -182,12 +182,12 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = root / "batch-0" / "rows.jsonl"
+            p = root / "ct-exp017-scaling-batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["target_ate_truth"] += 0.01
             raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -202,13 +202,13 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            summary_path = root / "batch-0" / "summary.json"
+            summary_path = root / "ct-exp017-scaling-batch-0" / "summary.json"
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
             first_key = next(iter(summary["groups"]))
             summary["groups"][first_key]["target_coverage"] = 0.123
             raw = (json.dumps(summary, sort_keys=True) + "\n").encode()
             summary_path.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["summary_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -219,14 +219,14 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = root / "batch-0" / "rows.jsonl"
+            p = root / "ct-exp017-scaling-batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["source_ate_estimate"] += 0.01
             rows[0]["source_ate_low"] += 0.01
             rows[0]["source_ate_high"] += 0.01
             raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -237,14 +237,14 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = root / "batch-0" / "rows.jsonl"
+            p = root / "ct-exp017-scaling-batch-0" / "rows.jsonl"
             rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
             rows[0]["source_ate_radius"] += 0.01
             rows[0]["source_ate_low"] = rows[0]["source_ate_estimate"] - rows[0]["source_ate_radius"]
             rows[0]["source_ate_high"] = rows[0]["source_ate_estimate"] + rows[0]["source_ate_radius"]
             raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["rows_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -286,12 +286,12 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            summary_path = root / "batch-0" / "summary.json"
+            summary_path = root / "ct-exp017-scaling-batch-0" / "summary.json"
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
             summary["alpha_mmd"] = 0.25
             raw = (json.dumps(summary, sort_keys=True) + "\n").encode()
             summary_path.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["summary_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -302,12 +302,12 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            summary_path = root / "batch-0" / "summary.json"
+            summary_path = root / "ct-exp017-scaling-batch-0" / "summary.json"
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
             summary["replicate_stop_exclusive"] = 99
             raw = (json.dumps(summary, sort_keys=True) + "\n").encode()
             summary_path.write_bytes(raw)
-            prov_path = root / "batch-0" / "provenance.json"
+            prov_path = root / "ct-exp017-scaling-batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             prov["summary_sha256"] = hashlib.sha256(raw).hexdigest()
             prov_path.write_text(json.dumps(prov), encoding="utf-8")
@@ -319,7 +319,7 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            stray = root / "batch-0" / "nested" / "untracked.json"
+            stray = root / "ct-exp017-scaling-batch-0" / "nested" / "untracked.json"
             stray.parent.mkdir()
             stray.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unexpected batch artifact directory contents"):
@@ -337,7 +337,10 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            (root / "ct-exp017-scaling-batch-3").rename(root / "ct-exp017-scaling-batch-8-renamed")
+            provenance_path = root / "ct-exp017-scaling-batch-3" / "provenance.json"
+            provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+            provenance["batch_index"] = 8
+            provenance_path.write_text(json.dumps(provenance), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "artifact directory name does not match batch"):
                 aggregate(root)
 
@@ -355,7 +358,7 @@ class TestScalingAggregator(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = root / "batch-0" / "rows.jsonl"
+            p = root / "ct-exp017-scaling-batch-0" / "rows.jsonl"
             p.write_text(p.read_text() + "{}\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 aggregate(root)
