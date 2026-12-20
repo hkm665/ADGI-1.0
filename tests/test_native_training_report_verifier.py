@@ -16,8 +16,8 @@ from experiments.adgi_model_output.verify_native_code_training_report import (
 
 class NativeTrainingReportVerifierTests(unittest.TestCase):
     def _write_case(self, root: Path, schema: str = "adgi-native-code-lm-training-report-v1"):
-        last = {"epoch": 2, "model_state": {}}
-        best = {"best_epoch": 1, "model_state": {}}
+        last = {"epoch": 2, "best_validation_nll": 0.4, "model_state": {}}
+        best = {"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}, "model_state": {}}
         last_path = root / "last.pt"
         best_path = root / "best.pt"
         torch.save(last, last_path)
