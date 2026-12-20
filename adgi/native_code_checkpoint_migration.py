@@ -1,0 +1,162 @@
+"""End-to-end opt-in migration of a native ADGI checkpoint file."""
+from __future__ import annotations
+
+import copy
+import hashlib
+from pathlib import Path
+import uuid
+from typing import Mapping
+
+import torch
+
+from .codebook_registry import (
+    _native_optimizer_state_digest,
+    checkpoint_release_binding,
+    migrate_native_code_language_model,
+    migrate_native_code_training_state,
+    verify_checkpoint_release_binding,
+)
+from .native_code_checkpoint_bundle import (
+    MIGRATION_SCHEMA,
+    publish_checkpoint_bundle,
+)
+
+
+def _same_tree(left, right) -> bool:
+    if torch.is_tensor(left) and torch.is_tensor(right):
+        return left.dtype == right.dtype and tuple(left.shape) == tuple(right.shape) and torch.equal(left, right)
+    if isinstance(left, Mapping) and isinstance(right, Mapping):
+        return set(left) == set(right) and all(_same_tree(left[key], right[key]) for key in left)
+    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
+        return len(left) == len(right) and all(_same_tree(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def _optimizer_from_checkpoint(optimizer, model, state_dict):
+    named = dict(model.named_parameters())
+    groups = []
+    for group in optimizer.param_groups:
+        new_group = {key: copy.deepcopy(value) for key, value in group.items() if key != "params"}
+        mapped = []
+        for parameter in group["params"]:
+            name = next((name for name, value in named.items() if value is parameter), None)
+            if name is None:
+                raise ValueError("optimizer parameter is outside the supplied native model")
+            mapped.append(named[name])
+        new_group["params"] = mapped
+        groups.append(new_group)
+    clone = type(optimizer)(groups)
+    clone.load_state_dict(copy.deepcopy(state_dict))
+    return clone
+
+
+def migrate_native_checkpoint_file(
+    source_checkpoint_path: str | Path,
+    parent,
+    child,
+    old_model,
+    old_optimizer,
+    destination_root: str | Path,
+    *,
+    strategy: str = "mean",
+    position_decay: float = 0.5,
+    expected_current: str | None = None,
+    generation_id: str | None = None,
+    dry_run: bool = False,
+) -> dict:
+    """Migrate a checkpoint file and optionally publish it as an immutable bundle.
+
+    The caller must construct old_model and old_optimizer from the source
+    checkpoint's model_config and optimizer configuration. Their live states
+    are checked against the checkpoint before any migration is attempted.
+    """
+    from .codebook_registry import CodebookRelease, verify_release_chain
+
+    if not isinstance(parent, CodebookRelease) or not isinstance(child, CodebookRelease):
+        raise TypeError("parent and child must be CodebookRelease objects")
+    if not verify_release_chain(parent, child):
+        raise ValueError("parent/child codebook release chain is invalid")
+    source_path = Path(source_checkpoint_path)
+    source_bytes = source_path.read_bytes()
+    source_digest = hashlib.sha256(source_bytes).hexdigest()
+    checkpoint = torch.load(source_path, map_location="cpu", weights_only=False)
+    if not isinstance(checkpoint, Mapping) or checkpoint.get("schema") != "adgi-native-code-lm-checkpoint-v1":
+        raise ValueError("source is not a supported native ADGI training checkpoint")
+    if checkpoint.get("codebook_sha256") != parent.digest:
+        raise ValueError("source checkpoint codebook digest does not match parent release")
+    if checkpoint.get("codebook_metadata") != parent.codec.to_metadata():
+        raise ValueError("source checkpoint codebook metadata does not match parent release")
+    if not verify_checkpoint_release_binding(parent.codec, checkpoint.get("codebook_release_binding")):
+        raise ValueError("source checkpoint release binding is invalid")
+    if not _same_tree(checkpoint.get("model_state"), old_model.state_dict()):
+        raise ValueError("supplied source model does not match checkpoint model_state")
+    if not isinstance(checkpoint.get("optimizer_state"), Mapping):
+        raise ValueError("source checkpoint optimizer_state is missing")
+    checkpoint_optimizer = _optimizer_from_checkpoint(
+        old_optimizer, old_model, checkpoint["optimizer_state"],
+    )
+    if _native_optimizer_state_digest(checkpoint_optimizer, old_model) != _native_optimizer_state_digest(old_optimizer, old_model):
+        raise ValueError("supplied source optimizer does not match checkpoint optimizer_state")
+
+    new_model, new_optimizer, migration = migrate_native_code_training_state(
+        parent, child, old_model, old_optimizer,
+        strategy=strategy, position_decay=position_decay,
+    )
+    migration = copy.deepcopy(migration)
+    migration["schema"] = MIGRATION_SCHEMA
+    migration["source_checkpoint_sha256"] = source_digest
+    migration["source_checkpoint_schema"] = checkpoint["schema"]
+    migration["manifest_payload_sha256"] = hashlib.sha256(
+        __import__("json").dumps(
+            {key: value for key, value in migration.items() if key != "manifest_payload_sha256"},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+    destination = copy.deepcopy(dict(checkpoint))
+    destination["model_state"] = copy.deepcopy(new_model.state_dict())
+    destination["optimizer_state"] = copy.deepcopy(new_optimizer.state_dict())
+    destination["codebook_metadata"] = child.codec.to_metadata()
+    destination["codebook_sha256"] = child.digest
+    destination["codebook_release_binding"] = checkpoint_release_binding(child.codec, child.to_manifest())
+
+    best = destination.get("best_checkpoint")
+    if best is not None:
+        if not isinstance(best, Mapping) or not isinstance(best.get("model_state"), Mapping):
+            raise ValueError("embedded best_checkpoint is malformed; refusing partial migration")
+        best_model = copy.deepcopy(old_model)
+        best_model.load_state_dict(best["model_state"], strict=True)
+        migrated_best_model, best_report = migrate_native_code_language_model(
+            parent, child, best_model, strategy=strategy, position_decay=position_decay,
+        )
+        best = copy.deepcopy(dict(best))
+        best["model_state"] = copy.deepcopy(migrated_best_model.state_dict())
+        best["codebook_metadata"] = child.codec.to_metadata()
+        best["codebook_sha256"] = child.digest
+        best["codebook_release_binding"] = destination["codebook_release_binding"]
+        destination["best_checkpoint"] = best
+        migration["best_checkpoint_model_migration"] = best_report
+        migration["manifest_payload_sha256"] = hashlib.sha256(
+            __import__("json").dumps(
+                {key: value for key, value in migration.items() if key != "manifest_payload_sha256"},
+                ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
+
+    generation_id = generation_id or uuid.uuid4().hex
+    if dry_run:
+        return {
+            "status": "dry_run_validated",
+            "generation_id": generation_id,
+            "source_checkpoint_sha256": source_digest,
+            "migration_manifest": migration,
+            "destination_model_state_sha256": migration["destination_model_state_sha256"],
+            "destination_optimizer_state_sha256": migration["destination_optimizer_state_sha256"],
+            "files_written": False,
+        }
+    result = publish_checkpoint_bundle(
+        destination, migration, destination_root,
+        expected_current=expected_current, generation_id=generation_id,
+    )
+    result["source_checkpoint_sha256"] = source_digest
+    return result
