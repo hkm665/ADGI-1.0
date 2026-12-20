@@ -40,3 +40,29 @@ to `evaluate_context_prototypes_jsonl.py`.
 
 The model and codebook checkpoint must be constructed/validated by the caller.
 The exporter refuses a span that is not exactly one registered code unit.
+
+
+## Native ADGI corpus training
+
+Run from the repository root:
+
+```bash
+python -m experiments.adgi_model_output.train_native_code_lm \
+  --corpus corpus.jsonl \
+  --codebook codebook.json \
+  --output-dir runs/native-adgi
+```
+
+The corpus is UTF-8 JSONL with unique `document_id` and original `text`.
+The codebook is the JSON output of `codec.to_metadata()`. The runner creates
+document-disjoint train/validation/test splits, encodes raw text directly into
+ADGI code values, trains the causal native model with AdamW, selects the best
+validation checkpoint, and reports held-out test NLL/perplexity per ADGI code.
+It writes `best.pt`, `last.pt`, and `training_report.json`. Resume with
+`--resume-from runs/native-adgi/last.pt` in the same output directory and with
+the identical codebook/model/training configuration.
+
+Chunk boundaries reset context with BOS/EOS. Corpus provenance, source
+duplicate audits, and large-scale convergence remain separate validation
+requirements; this baseline does not claim semantic understanding or reduced
+storage/bit cost.
