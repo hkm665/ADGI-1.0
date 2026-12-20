@@ -1239,3 +1239,46 @@ These additions distinguish three questions that a single cap-hit fraction confl
 A deterministic unit test checks quantile-field presence, cap-hit fraction, run count, and longest-run arithmetic on a hand-constructed six-step sequence. The workflow's engineering-smoke command executes the runner; its resulting JSON should contain 60 asymmetric records if the full runner finishes. Until an Actions artifact is available and independently inspected, this section reports **implementation and test intent only**: no multi-seed numerical result, runtime claim, or cap-transition generalization is asserted.
 
 The five generated parent seeds are sensitivity replicates, not the preregistered 30,000 coverage replicates. The formal coverage job remains gated behind explicit workflow dispatch with `run_formal=true`; no such dispatch is made here. Candidate remains NOT ADOPTED, McDiarmid remains the fallback, and no merge, release, or deployment is authorized.
+
+
+## 50. Five-seed asymmetric cap-path results and interpretation
+
+The five-seed asymmetric engineering sweep completed in two GitHub Actions runs:
+- Run #50638217692, runner commit `16ff318c6f4016023ac489012dc0c7be74f21670`, artifact `17370992568`.
+- Run #50638228338, test commit `7dc3e20ac5d4daadbe04abf37d86ac4e6c6f4ae5`, artifact `17371575057`.
+
+Both engineering-smoke jobs completed successfully, including compilation, focused tests, full-parent resource smoke, five-replicate-per-cell CT-EXP-018 smoke, and independent validation of the 30-row CT-EXP-018 smoke artifact. Both formal-coverage jobs were SKIPPED. Each finite-parent artifact contains 60 asymmetric records (five independent parent seeds × four source sizes × three c2 values). The 60-row asymmetric sensitivity payload was separately parsed and checked for the complete unique seed/size/c2 grid; the workflow's `VALIDATED_COMPLETE_AND_RECOMPUTED` status applies to the separate 30-row CT-EXP-018 smoke artifact, not to the 60-row sensitivity payload.
+
+At c1=0.50 and c2=0.25, the source cap-hit pattern was highly consistent across all five seeds:
+- Source n=512: 100% cap-hit for all five seeds; one contiguous run of length 512.
+- Source n=700: 88.57%–99.43% cap-hit (mean 93.60%); longest contiguous runs ranged from 618 to 687 draws. Each seed had 2 or 3 cap-hit runs.
+- Source n=1024: exactly 2 cap-hit draws per seed (0.1953%); longest run 2.
+- Source n=1536: exactly 1 cap-hit draw per seed (0.0651%); longest run 1.
+
+Across the c2 grid, mean source cap-hit fractions were:
+| Source n | c2=0.125 | c2=0.25 | c2=0.50 |
+|---:|---:|---:|---:|
+| 512 | 100.000% | 100.000% | 100.000% |
+| 700 | 93.800% | 93.600% | 92.686% |
+| 1024 | 0.195% | 0.195% | 0.098% |
+| 1536 | 0.065% | 0.065% | 0.000% |
+
+Target n=2816 had at most one cap-hit draw in any record (maximum fraction 1/2816); in most records it had none. This confirms that the behavior is domain-size asymmetric in this synthetic setup.
+
+The source raw-lambda distribution helps explain the abrupt transition. At c2=0.25, averaging the five seeds' empirical quantiles:
+| Source n | raw lambda p10 | p50 | p90 | p99 | residual-square median |
+|---:|---:|---:|---:|---:|---:|
+| 512 | 0.5846 | 0.5968 | 0.5994 | 0.6024 | 0.8871 |
+| 700 | 0.5036 | 0.5115 | 0.5129 | 0.5133 | 0.8874 |
+| 1024 | 0.4188 | 0.4237 | 0.4243 | 0.4247 | 0.8860 |
+| 1536 | 0.3434 | 0.3462 | 0.3468 | 0.3470 | 0.8839 |
+
+The residual-square median remains close to 0.88 across these sizes, while the raw-lambda distribution moves from mostly above the 0.50 cap at n=512/700 to below it at n=1024/1536. Thus the transition is consistent with the adaptive proposal scale crossing the cap, rather than a large change in the residual distribution. It is not accurate to attribute the transition to residual variance collapsing.
+
+Changing c2 has only a modest effect on the five-seed mean source radius and final population MMD upper. For example, at n=700, mean source EB radius changes from 0.143166 (c2=0.125) to 0.143116 (c2=0.50); mean population MMD upper changes from 0.300830 to 0.300691. The main effect remains source parent size, not c2.
+
+### Reproducibility caveat and evidence boundary
+
+The two CI artifacts agree on the 60-row grid and the cap-path summaries to the displayed precision, but some empirical-MMD and final-upper values differ slightly between the two runs despite matching recorded parent-seed labels. Do not pool those final-upper values or claim bitwise-identical reproduction until the source of this discrepancy is isolated. The cap-hit fractions, longest-run pattern, and raw-lambda/residual quantile summaries used above agree between the artifacts. The artifacts' standard independent validator recomputes the separate 30-row paired CT-EXP-018 smoke summary; it does not certify the 60-row asymmetric sensitivity table.
+
+This is strong repeated engineering evidence for a sharp cap-path transition in the current synthetic DGP, but five seeds are still a small descriptive sensitivity study, not a population-level theorem or coverage guarantee. The result does not justify changing c1/c2 or adopting the candidate. Candidate remains NOT ADOPTED; McDiarmid remains fallback. The formal 30,000-replicate study remains unrun and unauthorized; no merge, release, or deployment is performed.
