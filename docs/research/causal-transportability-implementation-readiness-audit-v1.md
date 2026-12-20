@@ -731,3 +731,10 @@ Runs #40 and #41 failed because the test fixture used a legacy batch summary mis
 ### Run #44 pass; batch rerun overwrite protection (pending latest CI)
 
 Actions #44 completed SUCCESS: focused suite 25/25, runtime benchmark SUCCESS and five-replicate pilot SUCCESS; formal matrix jobs skipped on push. Batch runner now refuses to overwrite an existing artifact triplet unless overwrite=True is explicit; it also refuses untracked output-directory entries. Tests cover no-opt-in refusal, explicit replacement and stray-file rejection. Runner commit b31281cf and test commit 2aa4fbe2; Actions #45/#46 pending, #46 includes latest tests. Formal 1,000-replicate simulation remains unrun; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Artifact rerun lifecycle and remaining validation
+
+The batch runner now stages explicit replacements before swapping directories, preserving the previous successful artifact set if simulation fails. Workflow artifact names include `github.run_attempt`; download pattern is scoped to the current attempt with `merge-multiple: false`. Aggregation now enforces the exact ten batch directories, expected artifact-name-to-batch mapping, and run-attempt namespace. These controls address the immutable artifact semantics of `actions/upload-artifact@v4` and prevent cross-attempt mixing. Upstream behavior reference: https://github.com/actions/upload-artifact/blob/main/docs/MIGRATION.md.
+
+CI history: #47 passed on the atomic runner implementation; #50/#51 exposed stale fixture directory naming after enforcing artifact names; #55 exposed two remaining stale `batch-*` globs and an outdated orphan-summary assertion. Those were test-only contract mismatches, corrected in the latest test commit `c6b873d60c41c6f90c82ec95d152aea6b34cffe8`. Run #59 (head `82a0ac6449ef00d6b3118eab6e8c78711bbc03c9`) is the authoritative run for those corrections; later run #58 will not include the final glob correction. Formal 1,000-replicate simulation remains unrun. Status stays NOT READY FOR IMPLEMENTATION FREEZE.
