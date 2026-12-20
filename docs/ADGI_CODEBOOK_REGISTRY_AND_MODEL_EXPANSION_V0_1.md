@@ -612,9 +612,9 @@ frequency, and emits a report comparing:
 - the existing four-byte fixed-width ADGI code stream plus lexical codebook;
 - the compact framed stream plus lexical and symbol codebooks.
 
-The report includes one-/two-character assignment counts, dictionary
-occurrence coverage, UTF-8 fallback volume, stream/header costs and total
-corpus storage ratios. It does not claim a compression gain; the ratios are
+The report includes reusable `symbol_codebook_metadata`, one-/two-character
+assignment counts, calibration and evaluation dictionary-occurrence coverage,
+UTF-8 fallback volume, stream/header costs and total corpus storage ratios. It does not claim a compression gain; the ratios are
 the result to inspect. Run it with:
 
 ```bash
