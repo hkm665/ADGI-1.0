@@ -76,6 +76,9 @@ def evaluation_config(report_schema: str, training_config: dict, model_config: d
         raise ValueError("unsupported native-code training report schema")
     batch_size = training_config.get("batch_size")
     max_length = model_config.get("max_sequence_length")
+    seed = training_config.get("seed")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("evaluation seed must be an integer")
     if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
         raise ValueError("evaluation batch_size must be a positive integer")
     if isinstance(max_length, bool) or not isinstance(max_length, int) or max_length < 1:
@@ -84,6 +87,7 @@ def evaluation_config(report_schema: str, training_config: dict, model_config: d
         "schema": "adgi-native-code-evaluation-config-v1",
         "batch_size": batch_size,
         "max_sequence_length": max_length,
+        "seed": seed,
         "record_order": "source",
         "drop_last": False,
         "shuffle_buffer_size": 0,
