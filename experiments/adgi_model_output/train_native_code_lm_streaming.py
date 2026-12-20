@@ -408,7 +408,22 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         "last_checkpoint": {"file": last_checkpoint_path.name, "sha256": hashlib.sha256(last_checkpoint_path.read_bytes()).hexdigest(), "epoch": last_checkpoint["epoch"]},
         "best_checkpoint": {"file": best_checkpoint_path.name, "sha256": hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(), "epoch": best_info.get("best_epoch")},
     }
-    report = {"schema":"adgi-native-code-lm-stream-report-v1","device":str(device),"shard_manifest_sha256":hashlib.sha256((shard_root/"manifest.json").read_bytes()).hexdigest(),"shard_sha256":shard_hashes,"model_config":config,"training_config":training_config,"codebook_sha256":codec.codebook_sha256,"artifact_manifest":artifact_manifest,"test_evaluated_checkpoint":{"file":best_checkpoint_path.name,"sha256":hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(),"epoch":best_info.get("best_epoch")},"best_checkpoint":best_info,"test":test,"history":history,"memory_contract":{"corpus_materialized":False,"encoded_corpus_materialized":False,"batch_size":batch_size,"shuffle_buffer_size":shuffle_buffer_size},"limitations":["Prepared-shard JSONL text and original source records are spooled through fixed-size readers; parser memory is bounded by its buffers plus JSON key and normalization-segment limits. Auxiliary DP memory is bounded by the longest codebook surface, while per-code decisions and normalized identities are spooled to temporary disk.","Training pins one immutable generation with a reader lease; concurrent publishers may advance CURRENT without changing the generation used by this run.","Resume is exact at completed epoch boundaries, not mid-epoch.","The split preparer detects normalized exact duplicates, not near-duplicates or source-provenance leakage.","Next-code NLL/perplexity alone does not establish language understanding or net compression benefit."]}
+    test_data_path = output / "test_evaluation_data.jsonl"
+    _atomic_write_text((shard_root / "test.jsonl").read_text(encoding="utf-8"), test_data_path)
+    codebook_path = output / "test_evaluation_codebook.json"
+    _atomic_write_text(json.dumps(codec.to_metadata(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", codebook_path)
+    test_evaluation_evidence = {
+        "schema": "adgi-native-code-test-evidence-v1",
+        "status": "inputs-preserved-replay-pending",
+        "split": "test",
+        "data": {"file": test_data_path.name, "sha256": _sha256(test_data_path), "records": sum(1 for line in test_data_path.open("r", encoding="utf-8") if line.strip()), "bytes": test_data_path.stat().st_size},
+        "codebook": {"file": codebook_path.name, "sha256": _sha256(codebook_path)},
+        "source_shard_manifest_sha256": hashlib.sha256((shard_root / "manifest.json").read_bytes()).hexdigest(),
+        "source_test_shard_sha256": shard_hashes["test"],
+        "max_sequence_length": max_sequence_length,
+        "batch_size": batch_size,
+    }
+    report = {"schema":"adgi-native-code-lm-stream-report-v1","device":str(device),"shard_manifest_sha256":hashlib.sha256((shard_root/"manifest.json").read_bytes()).hexdigest(),"shard_sha256":shard_hashes,"model_config":config,"training_config":training_config,"codebook_sha256":codec.codebook_sha256,"artifact_manifest":artifact_manifest,"test_evaluation_evidence":test_evaluation_evidence,"test_evaluated_checkpoint":{"file":best_checkpoint_path.name,"sha256":hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(),"epoch":best_info.get("best_epoch")},"best_checkpoint":best_info,"test":test,"history":history,"memory_contract":{"corpus_materialized":False,"encoded_corpus_materialized":False,"batch_size":batch_size,"shuffle_buffer_size":shuffle_buffer_size},"limitations":["Prepared-shard JSONL text and original source records are spooled through fixed-size readers; parser memory is bounded by its buffers plus JSON key and normalization-segment limits. Auxiliary DP memory is bounded by the longest codebook surface, while per-code decisions and normalized identities are spooled to temporary disk.","Training pins one immutable generation with a reader lease; concurrent publishers may advance CURRENT without changing the generation used by this run.","Resume is exact at completed epoch boundaries, not mid-epoch.","The split preparer detects normalized exact duplicates, not near-duplicates or source-provenance leakage.","Next-code NLL/perplexity alone does not establish language understanding or net compression benefit."]}
     _atomic_write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\n", report_path)
     return report
 
