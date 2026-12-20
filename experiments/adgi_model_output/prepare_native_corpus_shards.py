@@ -214,22 +214,22 @@ def prepare_shards(
         except OSError:
             pass
         with exclusive_generation_lock(output):
-                generation_dir = generations / generation_id
-                os.replace(staging_dir, generation_dir)
+            generation_dir = generations / generation_id
+            os.replace(staging_dir, generation_dir)
+            try:
+                generations_fd = os.open(generations, os.O_RDONLY)
                 try:
-                    generations_fd = os.open(generations, os.O_RDONLY)
-                    try:
-                        os.fsync(generations_fd)
-                    finally:
-                        os.close(generations_fd)
-                except OSError:
-                    pass
-                pointer_tmp = output / f".CURRENT.{uuid.uuid4().hex}.tmp"
-                with pointer_tmp.open("w", encoding="utf-8", newline="\n") as handle:
-                    handle.write(generation_id + "\n")
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                # Serialize compatibility mirrors and the active pointer as one publisher
+                    os.fsync(generations_fd)
+                finally:
+                    os.close(generations_fd)
+            except OSError:
+                pass
+            pointer_tmp = output / f".CURRENT.{uuid.uuid4().hex}.tmp"
+            with pointer_tmp.open("w", encoding="utf-8", newline="\n") as handle:
+                handle.write(generation_id + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            # Serialize compatibility mirrors and the active pointer as one publisher
                 # transaction. Legacy flat-file readers can still observe an interrupted
                 # mirror refresh after a crash; canonical readers must resolve CURRENT.
             # Commit the canonical generation first. If this atomic replace fails,
