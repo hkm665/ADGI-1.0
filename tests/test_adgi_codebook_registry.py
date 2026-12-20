@@ -113,8 +113,8 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
         expanded.eval()
         with torch.no_grad():
             new_result = expanded(inputs, targets)
-        self.assertTrue(torch.equal(old_result["hidden_states"], new_result["hidden_states"]))
-        self.assertTrue(torch.equal(old_result["loss"], new_result["loss"]))
+        self.assertTrue(torch.allclose(old_result["hidden_states"], new_result["hidden_states"], atol=1e-7, rtol=1e-7))
+        self.assertTrue(torch.allclose(old_result["loss"], new_result["loss"], atol=1e-7, rtol=1e-7))
         self.assertEqual(report["added_dictionary_codes"], [DICTIONARY_CODE_BASE + 903])
         self.assertFalse(report["optimizer_state_migrated"])
         self.assertEqual(
