@@ -157,25 +157,24 @@ The different wall times between push and PR runs are measurements from separate
 
 An isolated experimental planner is available in `adgi/native_corpus_residual_split.py` as `assign_components_residual_aware`. It does not change `prepare_shards`, the v5 hash assignment, or the v4 default.
 
-Current algorithm, `smallest-seed-largest-first-normalized-residual-v2`:
+Current algorithm, `smallest-seed-largest-first-multidimensional-residual-v3`:
 1. Treat each connected component as indivisible.
 2. Sort components by descending document count, then UTF-8 component ID for deterministic tie-breaking.
 3. Seed each partition with one of the three smallest components; evaluate all six deterministic seed-to-partition permutations and choose the one minimizing the same normalized squared-residual objective.
-4. For every remaining component, evaluate each possible destination using the projected sum of squared relative document-count deviations:
-   `sum_i ((projected_count_i - target_count_i) / target_count_i)^2`.
-5. Select the destination with the smallest projected loss; ties use the larger current target deficit, then stable split name.
-6. Report target, actual, signed residual, absolute residual, and maximum absolute residual as a fraction of total documents.
+4. When complete byte counts are supplied, evaluate destinations using a weighted sum of normalized squared document and byte residuals: `(1-w) * document_loss + w * byte_loss`. With no byte metadata, only document loss is used.
+5. Select the destination with the smallest projected loss; deterministic ties use current document target deficit, then stable split name.
+6. Report document and byte targets, actuals, signed residuals, and maximum normalized residuals separately when available.
 
 Important scope:
-- This first experiment balances document counts only. It does not balance byte size, language, domain, source family, or semantic coverage.
-- It is a deterministic greedy heuristic, not a globally optimal bin-packing solution and not a statistical guarantee.
-- Seeding ensures all three partitions are populated when at least three components exist, but may impose unavoidable imbalance when the largest components dominate.
+- The default weight remains document-only for backward compatibility. Byte balancing is opt-in and requires a positive byte count for every component; partial byte metadata fails closed.
+- It is a deterministic greedy heuristic, not a globally optimal bin-packing solution and not a statistical guarantee. The objective weight does not guarantee per-partition maximum residual limits.
+- Seeding ensures all three partitions are populated when at least three components exist; the best of six seed permutations is selected under the active objective.
 - It never splits a connected component. Residuals are reported rather than hidden or "corrected" by breaking leakage groups.
 - Existing v5 SHA-256 component assignment remains unchanged and is the baseline. The planner is not wired into shard preparation until a controlled comparison demonstrates a repeatable improvement and the independent source-to-shard verifier can independently reproduce the chosen algorithm.
 
 Required next experiment before integration:
-- Compare current hash baseline and residual-aware planner on identical component sets from synthetic balanced, long-tail, and giant-component distributions.
-- Report document-count and byte-count deviations separately; byte-aware optimization requires adding trusted per-component byte totals rather than treating document count as a proxy.
+- The synthetic hash-baseline comparison and five-weight document/byte sweep are now implemented in Section 13; their CI execution and report artifacts are the next evidence gate.
+- Before real-corpus adoption, report document-count and measured byte-count deviations separately using trusted per-component byte totals rather than treating document count as a proxy.
 - Include per-language/domain/source-family stratification only when those labels are present and validated; never infer or fabricate missing strata.
 - Test deterministic replay, component indivisibility, all-partition population, giant-component fail-closed behavior, and worst-case residual bounds.
 - Keep v4 default and current v5 assignment unchanged until these gates pass.
