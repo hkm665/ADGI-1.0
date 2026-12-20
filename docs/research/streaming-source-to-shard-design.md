@@ -123,3 +123,22 @@ operate with bounded in-memory buffers. A disk-backed text spool alone does
 not satisfy this gate. Run the focused shard-preparation and streaming-JSONL
 tests, then the full PR workflow on the resulting head. Until then, report this
 as an open implementation task, not a completed optimization.
+
+
+## 2026-12-20 implementation increment
+
+Added `adgi/streaming_normalization.py` and focused tests. The helper reads
+UTF-32LE scalar spools in fixed-size I/O chunks, closes normalization segments
+at canonical starters, and keeps Hangul L/V/T composition sequences together
+before applying Python's NFC implementation. It then applies the existing
+Unicode-whitespace collapse rule while writing a normalized UTF-8 identity
+spool and incrementally computing SHA-256 and byte length.
+
+Important limitation: the current canonical-segment buffer can grow with an
+adversarially long combining-mark sequence. It is not yet a strict worst-case
+constant-memory normalizer. Do not describe the complete source-to-shard
+pipeline as bounded-memory until this case is handled (for example with
+disk-backed canonical ordering) and the raw-record parser is integrated into
+both preparation passes. The new helper is not yet wired into
+`prepare_native_corpus_shards.py`; exact identity comparison and collision
+verification are still pending.
