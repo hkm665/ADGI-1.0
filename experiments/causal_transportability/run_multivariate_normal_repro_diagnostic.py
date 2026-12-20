@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from threadpoolctl import threadpool_info
 
+from experiments.causal_transportability.canonical_svd_factor import canonical_factor_from_svd
 from experiments.causal_transportability.run_mmd_exp010 import (
     covariance,
     empirical_rbf_mmd,
@@ -70,12 +71,15 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
         cholesky_factor = np.linalg.cholesky(matrix)
         svd_sample = z @ svd_factor.T
         cholesky_sample = z @ cholesky_factor.T
+        canonical_factor, canonical_vectors, canonical_clusters = canonical_factor_from_svd(matrix)
+        canonical_sample = z @ canonical_factor.T
         numpy_sample = np.random.default_rng(draw_seed).multivariate_normal(
             np.zeros(matrix.shape[0]), matrix, size=n
         )
         samples["svd"][kind] = svd_sample
         samples["cholesky"][kind] = cholesky_sample
         samples["numpy_default"][kind] = numpy_sample
+        samples["canonical_svd"][kind] = canonical_sample
         details[kind] = {
             "covariance_sha256": array_sha256(matrix),
             "rng_bit_generator": type(rng.bit_generator).__name__,
@@ -91,6 +95,14 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
             "svd_vh_sha256": array_sha256(vh),
             "svd_factor_sha256": array_sha256(svd_factor),
             "cholesky_factor_sha256": array_sha256(cholesky_factor),
+            "canonical_svd_factor_sha256": array_sha256(canonical_factor),
+            "canonical_svd_sample_sha256": array_sha256(canonical_sample),
+            "canonical_svd_factor": canonical_factor.tolist(),
+            "canonical_svd_basis": canonical_vectors.tolist(),
+            "canonical_svd_clusters": canonical_clusters,
+            "canonical_svd_reconstruction_frobenius": float(
+                np.linalg.norm(canonical_factor @ canonical_factor.T - matrix, ord="fro")
+            ),
             # Small 4x4 matrices are retained to compare basis orientation,
             # not merely hash equality, across controlled BLAS dispatch runs.
             "svd_u": u.tolist(),
