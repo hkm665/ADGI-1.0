@@ -36,6 +36,42 @@ class ContextPrototypeEvaluationTests(unittest.TestCase):
         self.assertFalse(first_docs["train"] & first_docs["test"])
         self.assertFalse(first_docs["validation"] & first_docs["test"])
 
+    def test_explicit_document_splits_are_honored(self):
+        records = self._records(count=12)
+        for index, row in enumerate(records):
+            row["split"] = ("train", "validation", "test")[index % 3]
+        partitions, docs = document_split(records)
+        self.assertEqual(len(partitions["train"]), 4)
+        self.assertEqual(len(partitions["validation"]), 4)
+        self.assertEqual(len(partitions["test"]), 4)
+        self.assertFalse(docs["train"] & docs["validation"])
+        self.assertFalse(docs["train"] & docs["test"])
+
+    def test_explicit_split_rejects_one_document_in_multiple_partitions(self):
+        records = self._records(count=6)
+        records[1]["document_id"] = records[0]["document_id"]
+        records[0]["split"] = "train"
+        records[1]["split"] = "test"
+        for index, row in enumerate(records[2:], 2):
+            row["split"] = ("validation", "train", "test", "validation")[index - 2]
+        with self.assertRaisesRegex(ValueError, "multiple splits"):
+            document_split(records)
+
+    def test_explicit_split_rejects_exact_context_leakage(self):
+        records = self._records(count=6)
+        for index, row in enumerate(records):
+            row["split"] = ("train", "validation", "test")[index % 3]
+            row["context_text"] = f"unique context {index}"
+        records[1]["context_text"] = records[0]["context_text"].upper()
+        with self.assertRaisesRegex(ValueError, "identical normalized context_text"):
+            document_split(records)
+
+    def test_explicit_split_must_be_present_on_every_row(self):
+        records = self._records(count=6)
+        records[0]["split"] = "train"
+        with self.assertRaisesRegex(ValueError, "every row or on none"):
+            document_split(records)
+
     def test_document_split_rejects_too_few_documents(self):
         with self.assertRaisesRegex(ValueError, "at least three"):
             document_split(self._records(count=2))
