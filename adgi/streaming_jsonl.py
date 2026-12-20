@@ -42,6 +42,10 @@ class _CharReader:
         while self.peek() in (" ", "\t", "\r", "\n"):
             self.get()
 
+    def horizontal_whitespace(self):
+        while self.peek() in (" ", "\t", "\r"):
+            self.get()
+
 
 def _hex4(reader):
     digits = "".join(reader.get() or "" for _ in range(4))
@@ -197,7 +201,7 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536):
                     raise ValueError("document_id must be non-empty text")
                 if text_count is None or text_count == 0:
                     raise ValueError("text must be non-empty text")
-                reader.whitespace()
+                reader.horizontal_whitespace()
                 if reader.peek() == "\n":
                     reader.get()
                 elif reader.peek() is not None:
