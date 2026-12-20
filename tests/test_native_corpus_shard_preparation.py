@@ -198,6 +198,13 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertEqual(len(published_candidates), 1)
             self.assertTrue((published_candidates[0] / "manifest.json").is_file())
 
+            # The ambiguous generation is not leaked permanently: lease-aware
+            # GC can reclaim it once it is neither current nor leased.
+            orphan_name = published_candidates[0].name
+            gc_result = collect_old_generations(output, keep_last=1)
+            self.assertIn(orphan_name, gc_result["removed"])
+            self.assertFalse((output / "generations" / orphan_name).exists())
+
     def test_post_replace_exception_never_deletes_current_generation(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
