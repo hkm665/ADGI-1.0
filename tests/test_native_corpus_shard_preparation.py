@@ -268,6 +268,31 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertTrue(generation.is_dir())
             self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
 
+    def test_generation_gc_scans_many_generations_and_retains_unknown_leases(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            generations = output / "generations"
+            generations.mkdir()
+            names = []
+            for index in range(128):
+                name = f"generation-{index:08d}"
+                generation = generations / name
+                lease_dir = generation / ".leases"
+                lease_dir.mkdir(parents=True)
+                for lease_index in range(2):
+                    payload = {
+                        "pid": 100000 + lease_index,
+                        "host_identity": "remote-host|remote-boot|remote-pid-namespace",
+                        "generation_id": name,
+                    }
+                    (lease_dir / f"{lease_index}.json").write_text(json.dumps(payload), encoding="utf-8")
+                names.append(name)
+            (output / "CURRENT").write_text(names[-1] + "\\n", encoding="utf-8")
+            result = collect_old_generations(output, keep_last=1)
+            self.assertEqual(result["current"], names[-1])
+            self.assertEqual(set(result["retained"]), set(names))
+            self.assertEqual(result["removed"], [])
+
     def test_generation_gc_reclaims_provably_dead_local_lease(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
