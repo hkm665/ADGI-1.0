@@ -100,6 +100,28 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
                 ).item()
             ):
                 raise ValueError("last checkpoint best validation loss does not match report history")
+            checkpoint_history = checkpoint.get("history")
+            if not isinstance(checkpoint_history, list) or len(checkpoint_history) != len(history):
+                raise ValueError("last checkpoint history does not match report history")
+            for report_entry, checkpoint_entry in zip(history, checkpoint_history):
+                if not isinstance(checkpoint_entry, Mapping):
+                    raise ValueError("last checkpoint history entries must be objects")
+                report_nll = report_entry["validation_nll_per_code"]
+                checkpoint_nll = checkpoint_entry.get("validation_nll_per_code")
+                if (
+                    checkpoint_entry.get("epoch") != report_entry["epoch"]
+                    or isinstance(checkpoint_entry.get("epoch"), bool)
+                    or isinstance(checkpoint_nll, bool)
+                    or not isinstance(checkpoint_nll, (int, float))
+                    or not torch.isfinite(torch.tensor(float(checkpoint_nll))).item()
+                    or not torch.isclose(
+                        torch.tensor(float(checkpoint_nll), dtype=torch.float64),
+                        torch.tensor(float(report_nll), dtype=torch.float64),
+                        rtol=1e-7,
+                        atol=1e-9,
+                    ).item()
+                ):
+                    raise ValueError("last checkpoint history does not match report history")
         else:
             best_validation = checkpoint.get("best_validation")
             checkpoint_best_nll = (
