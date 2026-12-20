@@ -552,6 +552,12 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                 "schema": "adgi-native-code-lm-training-report-v1",
                 "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}],
                 "best_epoch": 1,
+                "test": {"nll_per_code": 0.5},
+                "test_evaluated_checkpoint": {
+                    "file": "best.pt",
+                    "sha256": hashlib.sha256((root / "best.pt").read_bytes()).hexdigest(),
+                    "epoch": 1,
+                },
                 "artifact_manifest": {
                     "last_checkpoint": {"file": "last.pt", "sha256": "0" * 64, "epoch": 2},
                     "best_checkpoint": {
