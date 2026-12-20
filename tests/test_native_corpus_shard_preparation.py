@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
+from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
 
 
 class NativeCorpusShardPreparationTests(unittest.TestCase):
@@ -27,6 +28,8 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertEqual(len(locations), len(rows))
             self.assertTrue(all(first["document_counts"][key] > 0 for key in ("train", "validation", "test")))
             self.assertTrue((root / "out1" / "manifest.json").is_file())
+            self.assertEqual(json.loads((root / "out1" / "manifest.json").read_text(encoding="utf-8"))["schema"], "adgi-native-corpus-shards-v2")
+            self.assertEqual(_load_manifest(root / "out1")["schema"], "adgi-native-corpus-shards-v2")
 
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
