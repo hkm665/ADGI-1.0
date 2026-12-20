@@ -244,6 +244,10 @@ def _validate_checkpoint_history(history, epoch, best_validation, stale_epochs):
             value = entry.get(field)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"checkpoint history {field} must be finite")
+        if "learning_rate_used" in entry:
+            used_lr = entry["learning_rate_used"]
+            if isinstance(used_lr, bool) or not isinstance(used_lr, (int, float)) or not math.isfinite(used_lr) or used_lr < 0:
+                raise ValueError("checkpoint history learning_rate_used must be finite and non-negative")
         if entry["train_nll_per_code"] < 0 or entry["validation_nll_per_code"] < 0 or entry["validation_perplexity"] < 1 or entry["learning_rate"] < 0:
             raise ValueError("checkpoint history metrics are out of range")
         if entry["validation_nll_per_code"] < best_seen:
@@ -564,6 +568,7 @@ def train(
         )
 
     for epoch in (range(start_epoch, epochs + 1) if stale_epochs < patience else ()):
+        epoch_learning_rate = float(optimizer.param_groups[0]["lr"])
         model.train()
         order = list(range(len(examples["train"])))
         random.shuffle(order)
@@ -610,6 +615,7 @@ def train(
             "validation_nll_per_code": validation["nll_per_code"],
             "validation_perplexity": validation["perplexity"],
             "learning_rate": optimizer.param_groups[0]["lr"],
+            "learning_rate_used": epoch_learning_rate,
         })
         _atomic_torch_save(
             _checkpoint_payload(
