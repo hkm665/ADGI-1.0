@@ -36,6 +36,27 @@ class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
             self.assertEqual(report["shard_bytes"], report["byte_actual"])
             self.assertEqual(set(report["document_counts"]), {"train", "validation", "test"})
 
+
+    def test_disabled_sampler_uses_one_final_scan_and_records_cpu_metrics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_benchmark(
+                Path(temp) / "sampler-disabled",
+                documents=600,
+                resource_sampler_enabled=False,
+            )
+            self.assertEqual(report["status"], "VALIDATED")
+            self.assertEqual(report["sqlite_sampler_measurement_mode"], "single_final_scan")
+            self.assertEqual(report["sqlite_sampler_sample_count"], 1)
+            self.assertGreaterEqual(report["sqlite_sampler_total_scan_seconds"], 0.0)
+            self.assertGreater(report["preparation_cpu_seconds"], 0.0)
+            self.assertGreater(report["verification_cpu_seconds"], 0.0)
+
+    def test_sampler_rejects_nonpositive_interval(self):
+        from experiments.adgi_model_output.benchmark_native_corpus_residual_sharding import _ResourceSampler
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError):
+                _ResourceSampler(Path(temp), interval_seconds=0)
+
     def test_one_indivisible_component_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             report = run_benchmark(
