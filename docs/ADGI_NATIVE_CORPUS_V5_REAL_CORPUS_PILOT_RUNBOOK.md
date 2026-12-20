@@ -197,3 +197,16 @@ The comparison records document-count residuals and byte residuals separately. E
 The residual allocator now seeds the three partitions using the three smallest components, choosing the best of all six deterministic seed-to-partition permutations under the same normalized squared-residual objective, before processing remaining components largest-first. This avoids assigning the second- and third-largest components to validation/test merely to populate those partitions; with exactly three components, it assigns the largest component to the partition with the largest target capacity. The seeding policy is deterministic and does not split components.
 
 Adoption remains blocked until the same component sets demonstrate a repeatable improvement over the hash baseline, including both count and byte metrics, without unacceptable worst-partition regressions. The first experiment is still count-optimized only; byte residuals are measured, not optimized. No production shard-preparation or independent replay behavior is changed.
+
+
+## 13. Multidimensional residual objective: document and byte trade-off
+
+The experimental allocator now accepts a complete per-component `byte_count` and a `byte_balance_weight` in [0, 1]. Its normalized squared-residual objective is:
+
+`(1 - w) * sum(document_relative_residual^2) + w * sum(byte_relative_residual^2)`
+
+where `w=0` is document-only and `w=1` is byte-only. Intermediate weights expose the trade-off rather than silently treating document count as a proxy for bytes. Every component must provide a positive byte count when byte balancing is enabled; partial byte provenance fails closed. The default weight remains zero for backward-compatible document-only experiments.
+
+The CI comparison runner sweeps weights 0, 0.25, 0.5, 0.75, and 1.0 across balanced, long-tail, and 5%-giant synthetic component distributions. It reports maximum normalized document and byte residuals separately. This does not establish that one weight is universally best: the greedy objective is not globally optimal, and weighted aggregate loss can conceal a bad individual partition. Any future candidate must also pass explicit per-partition maximum-residual limits and use measured byte counts from a private, provenance-audited corpus.
+
+The implementation materializes all components and assignments in memory (O(K) memory), so it remains a prototype and is not suitable for large production corpora without a disk-backed planner. v5's SHA-256 assignment remains unchanged, v4 remains the default, and adoption remains NOT_ADOPTED.
