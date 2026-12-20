@@ -233,7 +233,7 @@ def run() -> dict[str, Any]:
     }
     out = ROOT / "artifacts/knowledge_composition/incremental_recomputation.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    out.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if summary["status"] != "passed":
         raise RuntimeError(json.dumps([x for x in checks if not x["passed"]], ensure_ascii=False))
     return summary
