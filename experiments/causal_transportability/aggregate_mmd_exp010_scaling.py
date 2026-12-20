@@ -10,7 +10,10 @@ import numpy as np
 
 from experiments.causal_transportability.run_mmd_exp010_scaling_batch import wilson_interval
 from experiments.causal_transportability.run_mmd_exp010_scaling import scaling_caps
-from experiments.causal_transportability.run_mmd_exp010 import SCENARIOS
+from experiments.causal_transportability.run_mmd_exp010 import (
+    ALPHA_MMD, BETA, SCENARIOS, covariance, gaussian_ate,
+    gaussian_rbf_mmd, mmd_upper_bound, target_interval,
+)
 
 
 def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 1000) -> dict:
@@ -85,8 +88,33 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
                               float(row["target_ate_high"]) - float(row["target_ate_low"]),
                               rtol=0.0, atol=1e-12):
                 raise ValueError(f"target interval width mismatch in batch {batch}")
-            if float(row["empirical_mmd"]) < 0 or float(row["mmd_upper"]) + 1e-12 < float(row["empirical_mmd"]):
+            if float(row["empirical_mmd"]) < 0 or float(row["population_mmd"]) < 0 or float(row["mmd_upper"]) + 1e-12 < float(row["empirical_mmd"]):
                 raise ValueError(f"invalid MMD bound ordering in batch {batch}")
+
+            # Recompute the analytic DGP oracles and the actual interval
+            # construction. A digest-consistent artifact must not be able to
+            # substitute a different truth or silently widen/narrow a bound.
+            source_truth = gaussian_ate(covariance("source"), ell)
+            target_truth = gaussian_ate(covariance(cfg["target_cov"]), ell)
+            population_mmd = gaussian_rbf_mmd(covariance("source"), covariance(cfg["target_cov"]), ell)
+            for field, expected_value in (
+                ("source_ate_truth", source_truth),
+                ("target_ate_truth", target_truth),
+                ("population_mmd", population_mmd),
+            ):
+                if not np.isclose(float(row[field]), expected_value, rtol=0.0, atol=1e-12):
+                    raise ValueError(f"{field} disagrees with analytic DGP oracle in batch {batch}")
+            estimate = float(row["source_ate_estimate"])
+            radius = float(row["source_ate_radius"])
+            source_low, source_high = float(row["source_ate_low"]), float(row["source_ate_high"])
+            if radius <= 0 or not np.isclose(source_low, estimate - radius, rtol=0.0, atol=1e-12) or not np.isclose(source_high, estimate + radius, rtol=0.0, atol=1e-12):
+                raise ValueError(f"source interval construction mismatch in batch {batch}")
+            expected_mmd_upper = mmd_upper_bound(float(row["empirical_mmd"]), int(row["mmd_n_source"]), int(row["mmd_n_target"]), ALPHA_MMD)
+            if not np.isclose(float(row["mmd_upper"]), expected_mmd_upper, rtol=0.0, atol=1e-12):
+                raise ValueError(f"MMD upper bound formula mismatch in batch {batch}")
+            expected_target_low, expected_target_high = target_interval(source_low, source_high, expected_mmd_upper, BETA)
+            if not np.isclose(float(row["target_ate_low"]), expected_target_low, rtol=0.0, atol=1e-12) or not np.isclose(float(row["target_ate_high"]), expected_target_high, rtol=0.0, atol=1e-12):
+                raise ValueError(f"target interval construction mismatch in batch {batch}")
             if bool(row["source_interval_covers"]) != (
                 float(row["source_ate_low"]) <= float(row["source_ate_truth"]) <= float(row["source_ate_high"])
             ):
