@@ -76,3 +76,28 @@ Again, the paths perform different amounts of work; this is a kernel microbenchm
 ## Next acceptance gate
 
 Compare the dense tied baseline and combined factorized hierarchical candidate on the same ADGI sequence corpus, Transformer body, optimizer, token budget, seeds, and validation splits. Evaluate validation NLL, training throughput, peak memory, and exact generation coverage. Compare random static, embedding-clustered static, and periodic reclustering. Do not select the architecture from these microbenchmarks alone.
+
+
+## Current native-code integration status (2026-12-20)
+
+The earlier limitation stating that no integration into
+`ADGINativeTransformer`, pretraining, or checkpoint lifecycle exists is
+historical and has been superseded by the native-code model path documented
+in the fixed-width coding specification and experiment README. Native
+Transformer, training, strict checkpoint, corpus-shard, and context-export
+tests are now part of the targeted GitHub Actions workflow.
+
+This does not establish large-scale training or language quality. No
+representative multilingual held-out corpus run or same-budget comparison
+against a conventional tokenizer baseline has been completed.
+
+Do not conflate:
+1. native ADGI model input sequence length (count of ADGI code units);
+2. external serialization size (bytes, including framing and codebook
+   metadata); and
+3. conventional tokenizer token count.
+
+The current repository research path has no declared conventional tokenizer
+baseline. Any future comparison must name and pin the tokenizer version and
+configuration, use identical raw-text documents, and report the three
+metrics independently.
