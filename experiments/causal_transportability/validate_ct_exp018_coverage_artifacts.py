@@ -22,6 +22,10 @@ NUMERIC_FIELDS = (
     "mcdiarmid_target_width", "candidate_target_width",
     "paired_width_difference", "weighted_empirical_mmd",
     "candidate_source_radius", "candidate_target_radius",
+    "data_seed", "source_ate_truth", "target_ate_truth",
+    "source_ate_estimate", "source_ate_low", "source_ate_high",
+    "source_ate_radius", "old_target_low", "old_target_high",
+    "candidate_target_low", "candidate_target_high",
 )
 
 
@@ -129,6 +133,34 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
             raise ValueError("negative confidence radius")
         if row["candidate_mmd_upper"] < 0 or row["mcdiarmid_mmd_upper"] < 0:
             raise ValueError("negative MMD upper bound")
+        cell_index = EXPECTED_CELLS.index(cell)
+        scenario_index, bandwidth_index = divmod(cell_index, 2)
+        ell = (1, 2)[bandwidth_index]
+        expected_seed = int(summary["root_seed"]) + scenario_index * 1_000_000 + ell * 1000 * 10_000 + row["replicate"]
+        if row["data_seed"] != expected_seed:
+            raise ValueError(f"seed mapping mismatch at {cell} replicate {row['replicate']}")
+        _close(row["candidate_target_width"],
+               row["candidate_target_high"] - row["candidate_target_low"],
+               "candidate target endpoint width")
+        _close(row["mcdiarmid_target_width"],
+               row["old_target_high"] - row["old_target_low"],
+               "McDiarmid target endpoint width")
+        expected_candidate_mmd_cover = row["candidate_mmd_upper"] >= row["population_mmd"]
+        expected_old_mmd_cover = row["mcdiarmid_mmd_upper"] >= row["population_mmd"]
+        expected_candidate_target_cover = (
+            row["candidate_target_low"] <= row["target_ate_truth"] <= row["candidate_target_high"]
+        )
+        expected_old_target_cover = (
+            row["old_target_low"] <= row["target_ate_truth"] <= row["old_target_high"]
+        )
+        for field, expected_flag in (
+            ("candidate_mmd_covers", expected_candidate_mmd_cover),
+            ("mcdiarmid_mmd_covers", expected_old_mmd_cover),
+            ("candidate_target_covers", expected_candidate_target_cover),
+            ("mcdiarmid_target_covers", expected_old_target_cover),
+        ):
+            if row[field] is not expected_flag:
+                raise ValueError(f"{field} disagrees with interval endpoints/truth at {cell} replicate {row['replicate']}")
         _close(row["paired_width_difference"],
                row["candidate_target_width"] - row["mcdiarmid_target_width"],
                "paired width arithmetic")
@@ -171,6 +203,8 @@ def validate(summary_path: Path, rows_path: Path) -> dict:
         "formal": formal,
         "candidate_all_cell_coverage_gate_passes": all_gates if formal else None,
         "summary_recomputed_from_raw_flags": True,
+        "coverage_flags_recomputed_from_interval_endpoints_and_truth": True,
+        "seed_mapping_recomputed": True,
     }
 
 
