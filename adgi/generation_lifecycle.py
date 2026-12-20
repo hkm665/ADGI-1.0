@@ -225,6 +225,9 @@ def pin_current_generation(output_dir: Path):
 def _lease_is_live(path: Path, generation_id: str) -> bool:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            # Valid JSON is not necessarily a valid lease record.
+            return True
         pid = payload.get("pid")
         host_identity = payload.get("host_identity")
         if payload.get("generation_id") != generation_id or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
