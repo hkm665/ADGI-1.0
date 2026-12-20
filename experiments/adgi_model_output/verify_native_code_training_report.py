@@ -19,8 +19,27 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
     if not isinstance(manifest, Mapping):
         raise ValueError("training report artifact_manifest must be an object")
     history = report.get("history")
-    if not isinstance(history, list):
-        raise ValueError("training report history must be a list")
+    if not isinstance(history, list) or not history:
+        raise ValueError("training report history must be a non-empty list")
+    best_history_epoch = None
+    best_history_nll = None
+    for index, entry in enumerate(history, start=1):
+        if not isinstance(entry, Mapping):
+            raise ValueError("training report history entries must be objects")
+        epoch_value = entry.get("epoch")
+        if isinstance(epoch_value, bool) or not isinstance(epoch_value, int) or epoch_value != index:
+            raise ValueError("training report history epochs must be consecutive positive integers")
+        validation_nll = entry.get("validation_nll_per_code")
+        if (
+            isinstance(validation_nll, bool)
+            or not isinstance(validation_nll, (int, float))
+            or not torch.isfinite(torch.tensor(float(validation_nll))).item()
+            or validation_nll < 0
+        ):
+            raise ValueError("training report history validation NLL is invalid")
+        if best_history_nll is None or validation_nll < best_history_nll:
+            best_history_nll = float(validation_nll)
+            best_history_epoch = index
     if report.get("schema") == "adgi-native-code-lm-training-report-v1":
         expected_best_epoch = report.get("best_epoch")
     elif report.get("schema") == "adgi-native-code-lm-stream-report-v1":
@@ -35,6 +54,8 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         or expected_best_epoch > len(history)
     ):
         raise ValueError("training report best epoch is invalid")
+    if expected_best_epoch != best_history_epoch:
+        raise ValueError("report best epoch does not match minimum validation NLL in history")
 
     verified: dict[str, Any] = {}
     for key in ("last_checkpoint", "best_checkpoint"):
