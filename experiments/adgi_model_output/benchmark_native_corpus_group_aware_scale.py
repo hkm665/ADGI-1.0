@@ -12,7 +12,10 @@ import json
 import os
 from pathlib import Path
 import platform
-import resource
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 import sys
 import threading
 import time
@@ -25,6 +28,8 @@ SCHEMA = "adgi-native-corpus-group-aware-scale-benchmark-v1"
 
 
 def _rss_high_water_bytes() -> int | None:
+    if resource is None:
+        return None
     try:
         value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     except (AttributeError, OSError):
