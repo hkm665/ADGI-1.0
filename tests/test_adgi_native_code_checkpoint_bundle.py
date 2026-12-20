@@ -31,14 +31,12 @@ def migration_manifest(checkpoint=None):
         "optimizer_state_migrated": True,
     }
     if checkpoint is not None:
-        digest = hashlib.sha256()
-        for name, tensor in sorted(checkpoint["model_state"].items()):
-            tensor = tensor.detach().cpu().contiguous().clone()
-            digest.update(name.encode("utf-8") + bytes([0]))
-            digest.update(str(tensor.dtype).encode("ascii") + bytes([0]))
-            digest.update(json.dumps(list(tensor.shape), separators=(",", ":")).encode() + bytes([0]))
-            digest.update(bytes(tensor.untyped_storage()))
-        value["destination_model_state_sha256"] = digest.hexdigest()
+        # Keep the fixture bound to the production digest contract. A copied
+        # implementation can silently drift in canonicalization details.
+        from adgi.native_code_checkpoint_bundle import _checkpoint_model_digest
+        value["destination_model_state_sha256"] = _checkpoint_model_digest(
+            checkpoint["model_state"]
+        )
     value["manifest_payload_sha256"] = hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     ).hexdigest()
