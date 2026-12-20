@@ -87,12 +87,24 @@ jobs:
       matrix:
         batch: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
-      - name: Create minimal three-file artifact layout fixture
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --upgrade pip numpy
+      - name: Create a semantically valid miniature ten-batch fixture
         run: |
-          mkdir -p batch-${{ matrix.batch }}
-          printf '{"batch_index":%s}\n' '${{ matrix.batch }}' > batch-${{ matrix.batch }}/provenance.json
-          printf '{}\n' > batch-${{ matrix.batch }}/summary.json
-          printf 'layout-smoke\n' > batch-${{ matrix.batch }}/rows.jsonl
+          python - <<'PY'
+          import shutil
+          from pathlib import Path
+          from tests.test_aggregate_mmd_exp010_scaling import make_fixture, batch_artifact_dir
+          root = Path("semantic-fixtures")
+          root.mkdir()
+          make_fixture(root, total_replicates=10)
+          source = batch_artifact_dir(root, ${{ matrix.batch }})
+          shutil.copytree(source, Path("batch-${{ matrix.batch }}"))
+          print("prepared semantically valid fixture", source)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: ct-exp017-scaling-batch-${{ matrix.batch }}-attempt-${{ github.run_attempt }}
@@ -103,6 +115,11 @@ jobs:
     needs: artifact-layout-upload
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --upgrade pip numpy
       - uses: actions/download-artifact@v4
         with:
           pattern: ct-exp017-scaling-batch-*-attempt-${{ github.run_attempt }}
@@ -123,6 +140,14 @@ jobs:
               assert not any(p.is_dir() for p in directory.iterdir()), directory
           print(f"verified {len(actual)} isolated batch artifact directories")
           PY
+      - name: Run production Aggregator against downloaded Actions artifacts
+        run: |
+          python -m experiments.causal_transportability.aggregate_mmd_exp010_scaling \
+            --input-dir batch-artifacts \
+            --output ct_exp017_transport_smoke_summary.json \
+            --expected-batches 10 \
+            --total-replicates 10
+
   scaling-batches:
     if: github.event_name == 'workflow_dispatch' && inputs.run_formal
     needs: focused-scaling-tests
