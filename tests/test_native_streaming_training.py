@@ -83,6 +83,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"optimizer tensor shape mismatch"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_optimizer.pt")
             best_path=resumed_dir/"best.pt"
+            saved_best=torch.load(best_path,map_location="cpu",weights_only=False)
             best_path.write_bytes(b"preserve existing artifact on rejected resume")
             rejected_artifact=best_path.read_bytes()
             with self.assertRaisesRegex(ValueError,"optimizer tensor shape mismatch"):
