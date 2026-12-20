@@ -56,7 +56,7 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512) 
                 )
                 new_upper = candidate["mmd_upper"]
 
-                _, source_low, source_high, _ = source_ate_interval(observed, treatment)
+                source_estimate, source_low, source_high, source_alpha = source_ate_interval(observed, treatment)
                 old_low, old_high = target_interval(
                     source_low, source_high, old_upper, BETA, drift_bound=0.0
                 )
@@ -65,6 +65,17 @@ def run_pilot(replicates: int = 30, seed: int = 20261220, subsample: int = 512) 
                 )
                 records.append({
                     "replicate": replicate,
+                    "data_seed": data_seed,
+                    "source_ate_truth": source_truth,
+                    "target_ate_truth": target_truth,
+                    "source_ate_estimate": source_estimate,
+                    "source_ate_low": source_low,
+                    "source_ate_high": source_high,
+                    "source_ate_alpha": source_alpha,
+                    "old_target_low": old_low,
+                    "old_target_high": old_high,
+                    "candidate_target_low": new_low,
+                    "candidate_target_high": new_high,
                     "population_mmd": mmd_truth,
                     "old_mmd_upper": old_upper,
                     "candidate_mmd_upper": new_upper,
