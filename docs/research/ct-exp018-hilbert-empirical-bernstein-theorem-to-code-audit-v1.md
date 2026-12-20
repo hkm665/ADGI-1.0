@@ -440,3 +440,16 @@ For \(n=5,000\), independent numerical boundary checks give the following minimu
 | Candidate target ATE | 0.950 | 0.940 | 4,740 | 0.9480 |
 
 At each boundary, the exact one-sided lower limit is at or above its floor; one fewer success falls below it. A regression test now checks these boundaries and requires the runner and independent artifact validator to return identical per-family coverage summaries. This protects the preregistered acceptance rule against accidental alpha pooling or threshold drift. It does not create empirical coverage evidence, and no formal simulation was run.
+
+
+## 30. End-to-end target-interval probability budget audit
+
+The frozen target interval combines two distinct high-probability events by a union bound; it does not assume independence between the source ATE interval and the MMD confidence event.
+
+1. The source ATE interval uses \(\alpha_{source}=0.025\). For the randomized difference in means, the treated-arm sub-Gaussian proxy is \((1+\beta^2/4)/n_1\), and the control-arm proxy is \(1/n_0\). Thus \(v=(1+\beta^2/4)/n_1+1/n_0\), and the two-sided radius is \(\sqrt{2v\log(2/\alpha_{source})}\). The implementation's even 1:1 allocation in each frozen source sample satisfies the stated arm-size assumptions.
+2. The candidate MMD event uses total \(\alpha_{MMD}=0.025\), split equally across source and target RKHS mean embeddings. Each empirical-Bernstein confidence ball therefore uses \(0.0125\); the two-domain union bound gives MMD failure probability at most \(0.025\).
+3. Under the separate causal bridge assumptions (source identification, common conditional-effect function, and certified RKHS norm \(\beta=0.20\), with the DGP's planted zero drift), the target interval expands the source interval by \(\beta\,d_{upper}\) on each side. If either event fails, coverage may fail; otherwise the target truth is enclosed.
+
+Consequently, \(P(\text{target interval covers})\ge 1-\alpha_{source}-\alpha_{MMD}=0.95\) under all stated statistical and causal assumptions. This is a union-bound guarantee and requires no independence between the two events. It does not validate causal invariance in real data; the zero-drift premise is planted by the synthetic DGP. If invariance is absent and no finite drift bound is justified, the target interval remains unbounded.
+
+A new regression test now locks the two top-level alpha constants, the equal two-domain MMD split, the source ATE sub-Gaussian radius, and the final \(\beta d_{upper}\) endpoint expansion in one end-to-end probability-budget check. This is a formula/contract test, not empirical coverage evidence.
