@@ -8,6 +8,9 @@ on:
       - 'tests/test_factorial_exp009.py'
       - '.github/workflows/causal-transportability-exp009.yml'
   workflow_dispatch:
+concurrency:
+  group: causal-transportability-exp009-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: write
