@@ -1,5 +1,7 @@
 import unittest
 import numpy as np
+from unittest.mock import patch
+from experiments.causal_transportability.run_learned_ratio_exp006 import _one, SCENARIOS
 from experiments.causal_transportability.run_learned_ratio_exp006 import _ratio_fit, _features, _ratio_features, _group_fold_assignments
 
 class LearnedRatioTests(unittest.TestCase):
@@ -26,6 +28,16 @@ class LearnedRatioTests(unittest.TestCase):
         fold=_group_fold_assignments(len(groups),np.random.default_rng(99),groups)
         for group in np.unique(groups):
             self.assertEqual(len(np.unique(fold[groups==group])),1)
+
+    def test_bootstrap_preserves_point_estimator_ratio_fitting_mode(self):
+        for crossfit in (False, True):
+            with self.subTest(crossfit=crossfit):
+                with patch("experiments.causal_transportability.run_learned_ratio_exp006._estimate",
+                           return_value=(0.2, 100.0, np.ones(10))) as estimate:
+                    _one(123, SCENARIOS["moderate_shift"], "exact_beta", crossfit, 30)
+                    self.assertEqual(estimate.call_count, 31)
+                    for call in estimate.call_args_list:
+                        self.assertEqual(call.args[5], crossfit)
 
     def test_ratio_uses_sample_prior_correction(self):
         rng=np.random.default_rng(7)
