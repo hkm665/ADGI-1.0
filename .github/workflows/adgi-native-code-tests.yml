@@ -54,6 +54,7 @@ on:
   pull_request:
     paths:
       - "adgi/native_code_*.py"
+      - "adgi/native_corpus_residual_split.py"
       - "adgi/compact_symbol_codec.py"
       - "adgi/natural_language_codec.py"
       - "adgi/streaming_jsonl.py"
