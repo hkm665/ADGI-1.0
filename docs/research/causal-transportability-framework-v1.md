@@ -520,7 +520,7 @@ For a fixed target region Omega, retained mass p is a binomial probability and r
 
 ## Conditional L1 density-ratio certification and impossibility boundary
 
-A finite-sample L1 ratio-error certificate is possible only under explicit restrictions. If on a declared domain \(m\le w=dP_T/dP_S\le M\), use balanced domain classification with Bayes posterior \(\eta=w/(1+w)\), restrict a finite prespecified classifier class of size K to \([a,b]=[m/(1+m),M/(1+M)]\), and fit by empirical logistic risk on independent source/target samples, then Hoeffding plus union bound controls excess risk by the class approximation error plus bounded-loss sampling terms. Strong convexity of Bernoulli log-loss and the inverse-odds Lipschitz constant yield
+A finite-sample L1 ratio-error certificate is possible only under explicit restrictions. If on a declared domain \(m\le w=dP_T/dP_S\le M\), use balanced domain classification with Bayes posterior \(\eta=w/(1+w)\), restrict a finite prespecified classifier class of size K to \([a,b]=[m/(1+m),M/(1+M)]\), and fit by empirical logistic risk on independent source/target samples, then Hoeffding plus union bound controls excess risk by the class approximation error plus bounded-loss sampling terms. Pinsker's inequality for Bernoulli KL and the inverse-odds Lipschitz constant yield
 \[
 E_S|\widehat w-w|\le 2(1+M)^2\sqrt{\mathcal E_\alpha/2},
 \]
