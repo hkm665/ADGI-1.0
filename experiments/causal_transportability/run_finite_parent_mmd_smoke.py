@@ -13,9 +13,13 @@ import resource
 import time
 from pathlib import Path
 
+import numpy as np
+
 from experiments.causal_transportability.finite_population_martingale_audit import (
     finite_population_martingale_population_mmd_from_features,
+    full_parent_hilbert_eb_population_mmd_from_grams,
 )
+from experiments.causal_transportability.hilbert_empirical_bernstein import rbf_gram
 from experiments.causal_transportability.run_hilbert_eb_pilot import (
     _draw_subsample_indices,
 )
@@ -216,6 +220,61 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                     "status": "ENGINEERING_SENSITIVITY_NOT_COVERAGE_EVIDENCE",
                 }
             )
+    # Nested-prefix parent-size sweep isolates where c2 changes the
+    # fraction of predictable lambda proposals that hit the c1 cap.
+    size_grid = (1024, 1536, 2048, 2816)
+    max_size = max(size_grid)
+    base_config = dict(SCENARIOS["moderate"])
+    base_config["n_source"] = max_size
+    base_config["n_target"] = max_size
+    size_seed = seed + 77_000_000
+    max_source, max_target, _, _ = draw_replicate(size_seed, base_config, 1.0)
+    max_kss = rbf_gram(max_source, bandwidth=1.0)
+    max_ktt = rbf_gram(max_target, bandwidth=1.0)
+    max_kst = rbf_gram(max_source, max_target, bandwidth=1.0)
+    sample_size_records = []
+    for n in size_grid:
+        kss = max_kss[:n, :n]
+        ktt = max_ktt[:n, :n]
+        kst = max_kst[:n, :n]
+        for c2 in (0.125, 0.25, 0.5):
+            started = time.perf_counter()
+            result = full_parent_hilbert_eb_population_mmd_from_grams(
+                kss, ktt, kst, ALPHA_MMD, bound=1.0, c1=0.5, c2=c2
+            )
+            elapsed = time.perf_counter() - started
+            source_parts = _eb_radius_components(
+                result["source"], 1.0, ALPHA_MMD / 2.0, 0.5
+            )
+            target_parts = _eb_radius_components(
+                result["target"], 1.0, ALPHA_MMD / 2.0, 0.5
+            )
+            sample_size_records.append(
+                {
+                    "scenario": "moderate_nested_prefix",
+                    "parent_size_per_domain": n,
+                    "c1": 0.5,
+                    "c2": c2,
+                    "raw_lambda_first_source": source_parts["raw_lambda_first"],
+                    "raw_lambda_first_target": target_parts["raw_lambda_first"],
+                    "source_cap_hit_fraction": source_parts["cap_hit_fraction"],
+                    "target_cap_hit_fraction": target_parts["cap_hit_fraction"],
+                    "source_residual_radius_component": source_parts["residual_radius_component"],
+                    "target_residual_radius_component": target_parts["residual_radius_component"],
+                    "source_log_radius_component": source_parts["log_radius_component"],
+                    "target_log_radius_component": target_parts["log_radius_component"],
+                    "source_eb_radius": result["source_hilbert_eb_radius"],
+                    "target_eb_radius": result["target_hilbert_eb_radius"],
+                    "source_exact_center_shift": result["source_exact_weighted_center_shift"],
+                    "target_exact_center_shift": result["target_exact_weighted_center_shift"],
+                    "empirical_mmd": result["full_parent_empirical_mmd"],
+                    "population_mmd_upper": result["population_mmd_upper"],
+                    "wall_seconds": elapsed,
+                    "peak_process_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
+                    "status": "ENGINEERING_SAMPLE_SIZE_SENSITIVITY_NOT_COVERAGE_EVIDENCE",
+                }
+            )
+
     return {
         "status": "ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE",
         "seed": seed,
@@ -223,7 +282,9 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
         "alpha_mmd": ALPHA_MMD,
         "c1_grid": list(c1_grid),
         "c2_grid_at_c1_0_5": [0.125, 0.25, 0.5],
-        "method": "FULL_PARENT_HILBERT_EB_VS_NESTED_MARTINGALE_WITH_C1_AND_C2_SENSITIVITY",
+        "sample_size_grid": list(size_grid),
+        "sample_size_records": sample_size_records,
+        "method": "FULL_PARENT_HILBERT_EB_VS_NESTED_MARTINGALE_WITH_C1_C2_AND_PARENT_SIZE_SENSITIVITY",
         "records": records,
     }
 
@@ -241,7 +302,7 @@ def main() -> None:
     result = run_smoke(args.seed, args.subsample)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps({"status": result["status"], "records": len(result["records"]), "output": str(args.output)}))
+    print(json.dumps({"status": result["status"], "records": len(result["records"]), "sample_size_records": len(result["sample_size_records"]), "output": str(args.output)}))
 
 
 if __name__ == "__main__":
