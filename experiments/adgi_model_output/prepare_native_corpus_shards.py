@@ -221,7 +221,7 @@ def prepare_shards(
             # creating or removing their .leases directory.
             published_marker = generation_dir / ".published"
             with published_marker.open("x", encoding="ascii") as marker:
-                marker.write(str(__import__("time").time_ns()) + "\\n")
+                marker.write(str(__import__("time").time_ns()) + "\n")
                 marker.flush()
                 os.fsync(marker.fileno())
             try:
