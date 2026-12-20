@@ -256,3 +256,70 @@ The compiler must preserve estimand identity through Claim/Revision lineage: \(\
 - Verify \(\psi_\Omega\), normalized clipped \(Q_c\) estimand, and unrestricted \(\psi_T\) have distinct immutable estimand IDs.
 - Verify an unknown/unbounded excluded-region effect yields an unbounded original-target interval rather than a fabricated point estimate.
 - Verify data-adaptive threshold/region selection uses nested sample splitting or an explicitly pre-registered selection rule and accounts for selection uncertainty.
+
+
+## 14. Finite-sample uncertainty for discarded ratio mass
+
+For a fixed, prespecified clipping threshold \(c>0\), define
+
+\[
+\delta_c=1-E_S[\min\{w(X),c\}],\qquad w=dP_T/dP_S.
+\]
+
+This is the target mass removed by clipping, expressed on the source scale. It is also \(E_T[(1-c/w(X))_+]\). The identity is exact, but estimating it with a fitted density ratio introduces a second uncertainty source that must not be hidden.
+
+### 14.1 Independent evaluation bound
+
+Fit a nonnegative ratio estimate \(\widehat w\) on training data independent of an evaluation sample \(X_1^S,\ldots,X_n^S\sim P_S\). Set
+
+\[
+\widehat\delta_c=1-\frac1n\sum_{i=1}^n\min\{\widehat w(X_i^S),c\}.
+\]
+
+Because \(x\mapsto\min(x,c)\) is 1-Lipschitz and bounded in \([0,c]\), if a separate valid procedure supplies, with probability at least \(1-\alpha_{fit}\), an upper bound
+
+\[
+E_S[|\widehat w(X)-w(X)|]\le\varepsilon_w,
+\]
+
+then Hoeffding's inequality and a union bound give, with probability at least \(1-\alpha_{fit}-\alpha_{eval}\),
+
+\[
+\delta_c\in
+\left[
+\max(0,\widehat\delta_c-\varepsilon_w-h),
+\min(1,\widehat\delta_c+\varepsilon_w+h)
+\right],
+\quad
+h=c\sqrt{\frac{\log(2/\alpha_{eval})}{2n}}.
+\]
+
+This is a finite-sample bound conditional on the stated L1 ratio-error certificate. It is **not** distribution-free merely because the evaluation summand is bounded. If no defensible \(\varepsilon_w\) certificate exists, the evaluation-sampling term alone does not bound the true discarded mass; report a model-dependent estimate/sensitivity analysis, not a certified interval.
+
+The training/evaluation split is essential to this simple statement. Cross-fitting can use multiple held-out folds, but its dependence and aggregation must be reflected in the proof (or handled conservatively with fold-wise error allocation); it is not valid to call an arbitrary in-sample plug-in interval a Hoeffding confidence bound.
+
+### 14.2 Target-mass uncertainty for a fixed region
+
+For a fixed region \(\Omega\), an independent target sample gives indicators \(1\{X_j^T\in\Omega\}\), so \(p=P_T(\Omega)\) is a binomial proportion. Use an exact binomial interval (for example, Clopper–Pearson) or another prespecified valid interval. Propagate its uncertainty jointly with the interval for \(\psi_\Omega\) and the excluded-region effect range. Do not substitute \(\widehat p\) as if it were known.
+
+If \(\Omega\) is selected using data, select it on a discovery split and evaluate p and all reported coverage quantities on an independent target holdout. If selection among several candidate regions uses the holdout itself, use a valid simultaneous/selective procedure; ordinary pointwise binomial intervals no longer automatically cover the selected region.
+
+### 14.3 What is and is not certified
+
+A finite-sample \(\delta_c\) interval plus a defensible effect range yields a bound on the **distributional clipping bias** through \((U-L)\delta_c\). It does not by itself certify:
+- the ratio-error bound \(\varepsilon_w\);
+- causal identification or correctness of the effect range;
+- uncertainty in the clipped estimator;
+- nuisance estimation, selection or model misspecification beyond the stated bounds;
+- nominal coverage of a final confidence interval for the original target ATE.
+
+These must remain separate typed evidence fields. An empirical ESS or a small observed maximum weight cannot replace the ratio-error certificate or prove a population tail bound.
+
+## 15. Additional finite-sample acceptance tests
+
+- With known synthetic w and independent evaluation draws, verify empirical coverage of the Hoeffding-plus-L1 interval over repeated runs.
+- Inject controlled ratio-estimation errors with known \(E_S|\widehat w-w|\); verify the interval widens by the declared \(\varepsilon_w\) and fails closed when the certificate is absent.
+- Verify that reusing training observations as evaluation observations is rejected by the protocol validator unless a separate dependence-valid proof is supplied.
+- For fixed \(\Omega\), verify exact target-mass interval coverage; for data-selected \(\Omega\), verify discovery/evaluation separation or simultaneous correction.
+- Propagate uncertainty in \(p\), \(\psi_\Omega\), L/U and \(\delta_c\) into the original-target partial-identification interval; test worst-case endpoint combinations and preserve unbounded endpoints.
+- Ensure finite-sample ESS, max observed weight, fitted ratio calibration, L1 ratio-error certificate and population q-moment claims remain distinct outputs.
