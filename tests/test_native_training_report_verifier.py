@@ -162,7 +162,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report_path, source, shard_root = self._bind_real_v4_source_to_stream_report(Path(temp))
             advanced_source = Path(temp) / "later_corpus.jsonl"
             advanced_source.write_text(
-                "".join(json.dumps({"document_id": f"later-{i}", "text": f"later corpus record {i}"}) + "\\n" for i in range(120)),
+                "".join(json.dumps({"document_id": f"later-{i}", "text": f"later corpus record {i}"}) + "\n" for i in range(120)),
                 encoding="utf-8",
             )
             prepare_shards(advanced_source, shard_root)
