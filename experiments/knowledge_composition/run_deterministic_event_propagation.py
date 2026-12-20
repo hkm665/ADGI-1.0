@@ -58,27 +58,42 @@ class DeterministicLedger:
         self.events[item["id"]] = item
         return "inserted"
 
-    def _validated_retractions(self, as_of: int) -> set[str]:
-        retracted: set[str] = set()
-        for event in self.events.values():
-            if event["kind"] != "retract" or event["event_time"] > as_of:
+    def _inactive_events(self, as_of: int) -> set[str]:
+        visible = {key: event for key, event in self.events.items()
+                   if event["event_time"] <= as_of}
+        for event in visible.values():
+            if event["kind"] != "retract":
                 continue
             target = self.events.get(event["target_id"])
-            # A missing target is allowed to arrive later. It has no effect yet.
+            # An out-of-order target may arrive later; until then the retraction is pending.
             if target is None:
                 continue
-            if (target["kind"] != "assert" or target["source"] != event["source"]
+            if (target["kind"] not in {"assert", "retract"}
+                    or target["source"] != event["source"]
                     or target["proposition"] != event["proposition"]
-                    or event["event_time"] < target["event_time"]):
-                raise ValueError("invalid retraction target, owner, proposition, or time")
-            retracted.add(target["id"])
-        return retracted
+                    or event["event_time"] <= target["event_time"]):
+                raise ValueError("invalid retraction target, owner, proposition, or causal time")
+
+        # Process retractions newest-first. A retraction canceled by a later
+        # active retraction must not cancel its own target.
+        inactive: set[str] = set()
+        retractions = sorted(
+            (event for event in visible.values() if event["kind"] == "retract"),
+            key=lambda item: (item["event_time"], item["id"]),
+            reverse=True,
+        )
+        for event in retractions:
+            if event["id"] in inactive:
+                continue
+            if event["target_id"] in visible:
+                inactive.add(event["target_id"])
+        return inactive
 
     def resolve(self, proposition: str, as_of: int) -> dict[str, Any]:
-        retracted = self._validated_retractions(as_of)
+        inactive = self._inactive_events(as_of)
         relevant = [e for e in self.events.values()
                     if e["proposition"] == proposition and e["event_time"] <= as_of
-                    and e["kind"] == "assert" and e["id"] not in retracted]
+                    and e["kind"] == "assert" and e["id"] not in inactive]
         by_source: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for event in relevant:
             by_source[event["source"]].append(event)
