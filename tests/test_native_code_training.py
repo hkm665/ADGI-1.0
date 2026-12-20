@@ -166,6 +166,18 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(report["training_config"]["epochs"], 2)
             replay = replay_test_evaluation(report_path, device="cpu")
             self.assertTrue(verify_training_report(report_path)["valid"])
+            last_path = Path(temp) / "last.pt"
+            original_last_bytes = last_path.read_bytes()
+            forged_last = torch.load(last_path, map_location="cpu", weights_only=False)
+            forged_last["codebook_release_binding"]["manifest"]["release_id"] = "forged-last-release"
+            torch.save(forged_last, last_path)
+            forged_report = json.loads(report_path.read_text(encoding="utf-8"))
+            forged_report["artifact_manifest"]["last_checkpoint"]["sha256"] = hashlib.sha256(last_path.read_bytes()).hexdigest()
+            report_path.write_text(json.dumps(forged_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "last checkpoint"):
+                verify_training_report(report_path)
+            last_path.write_bytes(original_last_bytes)
+            report_path.write_text(json.dumps(report), encoding="utf-8")
             self.assertTrue(replay["valid"])
             self.assertEqual(replay["mode"], "independent-test-evaluation-replay")
             runtime_tampered = json.loads(report_path.read_text(encoding="utf-8"))
