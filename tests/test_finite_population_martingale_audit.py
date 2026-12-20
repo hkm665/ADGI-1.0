@@ -444,6 +444,13 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
             self.assertEqual(len(item["svd_vh_sha256"]), 64)
             self.assertEqual(len(item["svd_factor_sha256"]), 64)
             self.assertEqual(len(item["cholesky_factor_sha256"]), 64)
+            svd_u = np.asarray(item["svd_u"], dtype=np.float64)
+            svd_factor = np.asarray(item["svd_factor"], dtype=np.float64)
+            cholesky_factor = np.asarray(item["cholesky_factor"], dtype=np.float64)
+            self.assertEqual(svd_u.shape, (4, 4))
+            self.assertEqual(svd_factor.shape, (4, 4))
+            self.assertEqual(cholesky_factor.shape, (4, 4))
+            np.testing.assert_allclose(svd_u.T @ svd_u, np.eye(4), atol=1e-12)
         source = result["covariance_diagnostics"]["source"]
         self.assertNotEqual(source["svd_factor_sha256"], source["cholesky_factor_sha256"])
         self.assertIn("source_vs_moderate_svd_empirical_mmd", result["pairwise_empirical_mmd"])
