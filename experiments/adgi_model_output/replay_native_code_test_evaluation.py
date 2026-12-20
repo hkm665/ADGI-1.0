@@ -69,7 +69,7 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
             max_length=max_length,
             batch_size=batch_size,
             shuffle_buffer=0,
-            seed=report["training_config"]["seed"],
+            seed=eval_config["seed"],
             device=torch.device(device),
         )
     else:
