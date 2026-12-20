@@ -124,6 +124,85 @@ def verify_checkpoint_binding(release: CodebookRelease, binding: Mapping[str, ob
     return all(binding.get(key) == value for key, value in expected.items())
 
 
+def initialize_new_dictionary_rows_from_composition(
+    old_embedding,
+    new_embedding,
+    old_output,
+    new_output,
+    parent: CodebookRelease,
+    child: CodebookRelease,
+) -> dict:
+    """Initialize only newly added rows from their parent-codec composition.
+
+    The parent codec segments each new surface using only the old codebook and
+    Unicode fallback. New input embeddings are the mean of those constituent
+    embeddings. New output rows are initialized from the mean constituent
+    output rows where constituents are dictionary codes; Unicode constituents
+    use the mean of the existing dictionary output rows as a neutral fallback.
+    Old rows and all non-dictionary parameters are never modified.
+    """
+    import torch
+
+    if not verify_release_chain(parent, child):
+        raise ValueError("parent/child codebook release chain is invalid")
+    old_codes = old_embedding.dictionary_codes.detach().cpu().tolist()
+    if old_codes != old_output.dictionary_codes.detach().cpu().tolist():
+        raise ValueError("old embedding and output code order must match")
+    child_codes = [item.code for item in child.codec.entries]
+    if sorted(child_codes) != new_embedding.dictionary_codes.detach().cpu().tolist():
+        raise ValueError("new embedding does not match child codebook")
+    if child_codes != sorted(child_codes):
+        child_codes = sorted(child_codes)
+    if child_codes != new_output.dictionary_codes.detach().cpu().tolist():
+        raise ValueError("new output head does not match child codebook")
+    if new_embedding.d_model != old_embedding.d_model:
+        raise ValueError("embedding dimensions differ")
+    if new_output.kind_head.in_features != old_output.kind_head.in_features:
+        raise ValueError("output hidden dimensions differ")
+
+    old_pos = {code: index for index, code in enumerate(old_codes)}
+    new_pos = {code: index for index, code in enumerate(child_codes)}
+    old_entry_codes = set(old_codes)
+    additions = [entry for entry in child.codec.entries if entry.code not in old_entry_codes]
+    if not additions:
+        return {"initialized_codes": [], "composition_lengths": {}}
+
+    with torch.no_grad():
+        for entry in additions:
+            parts = parent.codec.encode(entry.surface, add_bos=False, add_eos=False)
+            if not parts:
+                raise ValueError(f"new expression has empty parent-code composition: {entry.surface!r}")
+            part_tensor = torch.tensor(
+                parts, dtype=torch.long,
+                device=old_embedding.dictionary_embedding.weight.device,
+            )
+            composed = old_embedding(part_tensor).mean(dim=0)
+            target_row = new_pos[entry.code]
+            new_embedding.dictionary_embedding.weight[target_row].copy_(composed)
+
+            constituent_rows = [old_pos[code] for code in parts if code in old_pos]
+            if constituent_rows:
+                output_weight = old_output.dictionary_head.weight[constituent_rows].mean(dim=0)
+                output_bias = old_output.dictionary_head.bias[constituent_rows].mean(dim=0)
+            elif old_codes:
+                output_weight = old_output.dictionary_head.weight.mean(dim=0)
+                output_bias = old_output.dictionary_head.bias.mean(dim=0)
+            else:
+                output_weight = torch.zeros_like(new_output.dictionary_head.weight[target_row])
+                output_bias = torch.zeros_like(new_output.dictionary_head.bias[target_row])
+            new_output.dictionary_head.weight[target_row].copy_(output_weight)
+            new_output.dictionary_head.bias[target_row].copy_(output_bias)
+
+    return {
+        "initialized_codes": [entry.code for entry in additions],
+        "composition_lengths": {
+            entry.code: len(parent.codec.encode(entry.surface, add_bos=False, add_eos=False))
+            for entry in additions
+        },
+        "initialization": "mean_parent_code_embedding_and_output_rows",
+    }
+
+
 def migrate_dictionary_model_rows(old_embedding, old_output, new_dictionary_codes):
     """Expand dictionary rows while copying every old code's parameters exactly.
 
