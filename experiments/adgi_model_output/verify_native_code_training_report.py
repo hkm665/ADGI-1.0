@@ -1,0 +1,73 @@
+"""Independently verify native-code training report checkpoint artifacts."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Mapping
+
+import torch
+
+
+def verify_training_report(report_path: str | Path) -> dict[str, Any]:
+    report_file = Path(report_path)
+    report = json.loads(report_file.read_text(encoding="utf-8"))
+    if not isinstance(report, Mapping):
+        raise ValueError("training report must contain a JSON object")
+    manifest = report.get("artifact_manifest")
+    if not isinstance(manifest, Mapping):
+        raise ValueError("training report artifact_manifest must be an object")
+    history = report.get("history")
+    if not isinstance(history, list):
+        raise ValueError("training report history must be a list")
+    if report.get("schema") == "adgi-native-code-lm-training-report-v1":
+        expected_best_epoch = report.get("best_epoch")
+    elif report.get("schema") == "adgi-native-code-lm-stream-report-v1":
+        best_info = report.get("best_checkpoint")
+        expected_best_epoch = best_info.get("best_epoch") if isinstance(best_info, Mapping) else None
+    else:
+        raise ValueError("unsupported native-code training report schema")
+
+    verified: dict[str, Any] = {}
+    for key in ("last_checkpoint", "best_checkpoint"):
+        entry = manifest.get(key)
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"training report artifact_manifest is missing {key}")
+        filename = entry.get("file")
+        if not isinstance(filename, str) or not filename or Path(filename).name != filename:
+            raise ValueError(f"training report {key} filename must be a plain filename")
+        artifact_path = report_file.parent / filename
+        if not artifact_path.is_file():
+            raise ValueError(f"training report artifact is missing: {filename}")
+        digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+        if entry.get("sha256") != digest:
+            raise ValueError(f"training report artifact SHA-256 mismatch: {filename}")
+        checkpoint = torch.load(artifact_path, map_location="cpu", weights_only=False)
+        if not isinstance(checkpoint, Mapping):
+            raise ValueError(f"checkpoint artifact must contain a mapping: {filename}")
+        epoch_field = "epoch" if key == "last_checkpoint" else "best_epoch"
+        epoch = checkpoint.get(epoch_field)
+        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
+            raise ValueError(f"checkpoint artifact epoch is invalid: {filename}")
+        if entry.get("epoch") != epoch:
+            raise ValueError(f"training report artifact epoch mismatch: {filename}")
+        if key == "last_checkpoint" and epoch != len(history):
+            raise ValueError("last checkpoint epoch does not match report history length")
+        if key == "best_checkpoint" and epoch != expected_best_epoch:
+            raise ValueError("best checkpoint epoch does not match report best epoch")
+        verified[key] = {"file": filename, "sha256": digest, "epoch": epoch}
+    return {"valid": True, "artifacts": verified}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", help="Path to training_report.json or stream_training_report.json")
+    args = parser.parse_args(argv)
+    result = verify_training_report(args.report)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
