@@ -192,6 +192,20 @@ def evaluate(model, examples, *, batch_size: int, device) -> dict[str, float | i
     }
 
 
+def _atomic_write_text(content: str, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def _atomic_torch_save(payload, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
@@ -568,6 +582,9 @@ def train(
             Path(resume_from), best_path, model, optimizer, scheduler, codec,
             config, training_config, corpus_digest, device
         )
+
+    report_path = output / "training_report.json"
+    report_path.unlink(missing_ok=True)
 
     for epoch in (range(start_epoch, epochs + 1) if stale_epochs < patience else ()):
         epoch_learning_rate = float(optimizer.param_groups[0]["lr"])
