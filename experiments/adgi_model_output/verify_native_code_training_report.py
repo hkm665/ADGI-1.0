@@ -240,6 +240,8 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
     if codec.codebook_sha256 != report.get("codebook_sha256"):
         raise ValueError("test evaluation evidence codebook does not match report")
     if report["schema"] == "adgi-native-code-lm-training-report-v1":
+        if evidence.get("source_corpus_sha256") != report.get("corpus_sha256"):
+            raise ValueError("test evaluation evidence source corpus identity mismatch")
         canonical = json.dumps(records, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if hashlib.sha256(canonical).hexdigest() != evidence.get("test_split_sha256"):
             raise ValueError("test evaluation evidence source corpus digest mismatch")
