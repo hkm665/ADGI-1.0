@@ -198,3 +198,20 @@ This is a content-hash identity check over a deliberately enumerated source mani
 The manifest is an explicit source allowlist, not an automatically generated transitive import graph. If evaluation behavior begins depending on another repository module, that module must be added to the allowlist and covered by tests. The verifier still checks report/artifact integrity and preserved-input provenance; only independent replay sets `test_metrics_replay_verified=true`.
 
 Accordingly, the current status is: **regular and streaming metric replay, runtime identity, and allowlisted evaluator source-content identity are CI-validated; signed provenance and full environment reproducibility remain out of scope.**
+
+## Frozen deterministic evaluation configuration (2026-12-20)
+
+The evidence bundle now records an explicit `adgi-native-code-evaluation-config-v1` contract. Its fields are:
+
+- `batch_size`: positive integer copied from the training configuration;
+- `max_sequence_length`: positive integer copied from the model configuration;
+- `seed`: strict integer copied from the training configuration (used by the streaming evaluator);
+- `record_order`: fixed to `source`;
+- `drop_last`: fixed to `false`;
+- `shuffle_buffer_size`: fixed to `0` for test evaluation.
+
+The regular and streaming trainers construct this configuration before evaluating the held-out test split and use its batch/length settings; the streaming trainer also uses its shuffle-buffer setting. The report verifier independently reconstructs the expected configuration from the report's training/model configuration and rejects any missing, altered, or internally inconsistent declaration. The replay implementation consumes the frozen batch/length/seed/shuffle settings rather than independently re-deriving them from unrelated report fields.
+
+The test suite includes negative cases for altered shuffle configuration and altered seed, plus the end-to-end regular/streaming replay paths. This makes the declared deterministic evaluation protocol explicit and tamper-evident relative to the repository source and report. It is not a signed attestation that a remote process actually executed those instructions; the independent replay remains the evidence that the preserved inputs and selected checkpoint reproduce the reported test metrics.
+
+Implementation commits: `ae9e254c449d57fc32539709b74f5f65743340eb`, `fe9fc9ed3abb4584d85972333880e0d123bd8969`, `ae61019709d38ef728fba2139f36e615213193fc`, `8cc4457619096c77d6fe1feaaec305cd2b925a2f`, `f4a17dd67ab0aac2b3b3cdb960c2820026582443`, and `70950c481f851cd029ff1305bec5d5ecbb125950`. CI validation for the latest code is pending at the time of this documentation update.
