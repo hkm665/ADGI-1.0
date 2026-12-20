@@ -339,6 +339,16 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(summary_path, rows_path)
 
+    def test_workflow_preserves_interruption_sentinel_and_fails_missing_summary(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ct-exp018-preregistered-coverage.yml").read_text(encoding="utf-8")
+        self.assertGreaterEqual(workflow.count("touch artifacts/ct_exp018/runner_interrupted.marker"), 2)
+        self.assertGreaterEqual(workflow.count('rm -f artifacts/ct_exp018/runner_interrupted.marker'), 2)
+        self.assertIn("ERROR: runner summary is missing", workflow)
+        self.assertIn("exit 1", workflow)
+        self.assertIn("if: always()", workflow)
+        self.assertIn("actions/upload-artifact@v4", workflow)
+        self.assertIn("default: false", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()
