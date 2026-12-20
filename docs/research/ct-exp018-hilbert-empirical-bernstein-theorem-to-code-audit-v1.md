@@ -603,3 +603,36 @@ All six cells report 30/30 MMD and target-interval covers for both old and candi
 The artifact also reports mean candidate source/target radii around 0.132–0.166 across cells, above the formal-configuration floor of 0.07930 per domain. The pilot does not export the per-replicate lambda sequence or the decomposition of radius into residual and log terms. Therefore it cannot answer what fraction of weights hit c1 or how much of the observed radius is residual-driven. That is the next diagnostic gap: extend the *exploratory* telemetry to record lambda-cap hit rate, mean/min lambda, residual contribution, and log-term contribution per domain, without changing the frozen formal candidate or interpreting pilot outputs as coverage evidence.
 
 No tuning or preregistration setting is changed by this retrospective artifact analysis. Candidate remains NOT ADOPTED; McDiarmid remains fallback. Formal 30,000-replicate coverage remains unrun and requires explicit authorization.
+
+
+## 38. Telemetry readout: the predictable weights saturate at the cap in the pilot
+
+The telemetry-enabled EXP-010 Run #68 artifact was downloaded and inspected directly: artifact id 17365829479, SHA-256 `7d5c866a5626d3a825985f182f94b00b22740e6cbaaa94684694d9efc6b974ab`. The artifact is explicitly labeled `EXPLORATORY_NOT_FORMAL_COVERAGE_VALIDATION`; it contains six prespecified cells, 30 paired replicates per cell, and 512 subsampled observations per domain. The corresponding CT-EXP-018 Run #109 engineering-smoke artifact was also uploaded successfully.
+
+The new telemetry closes the §37 diagnostic gap. In every one of the 180 replicate-cell records, and for both source and target domains, the observed predictable weights satisfy
+
+\[
+\lambda_{\min}=\lambda_{\mathrm{mean}}=\lambda_{\max}=c_1=0.5,
+\qquad \text{cap-hit fraction}=1.
+\]
+
+Thus, for this pilot design and these inputs, the implemented predictable-weight rule is fully saturated at the cap. This is an empirical property of this pilot, not a theorem that the rule always saturates. It also means the current pilot does not demonstrate adaptive variation in the realized weights: all observations receive equal normalized weights. The code still computes the prescribed predictable rule; the telemetry merely reveals that its cap is active throughout this particular run.
+
+The radius decomposition is informative. The log-term component is exactly 0.07929959 per domain in all cells, matching the §35 floor at \(n=512,\alpha=0.0125,B=D=1,c_1=0.5\). The mean residual component varies with the cell:
+
+| Cell | Mean residual component (source/target average) | Log component | Residual share of two-term radius | Mean paired target-width change |
+|---|---:|---:|---:|---:|
+| moderate, ell=1 | 0.084922 | 0.079300 | 51.7% | -0.008644 |
+| moderate, ell=2 | 0.052156 | 0.079300 | 39.7% | -0.034857 |
+| severe, ell=1 | 0.086256 | 0.079300 | 52.1% | -0.007577 |
+| severe, ell=2 | 0.054903 | 0.079300 | 40.9% | -0.032660 |
+| severe, small source, ell=1 | 0.086351 | 0.079300 | 52.1% | -0.007502 |
+| severe, small source, ell=2 | 0.054981 | 0.079300 | 40.9% | -0.032597 |
+
+The larger descriptive interval-width reduction at \(\ell=2\) coincides with a smaller residual contribution, while the log-term floor remains fixed. This is consistent with the residual term being the main source of cell-to-cell radius variation in this pilot. It is not a causal attribution of the bandwidth effect and does not establish that \(\ell=2\) is preferable outside these prespecified cells.
+
+### Consequence for the next research step
+
+Because all observed \(\lambda_t\) equal \(c_1\), merely reporting cap-hit fractions is no longer sufficient. The next non-formal diagnostic should expose the *uncapped* λ proposal (the `raw_lambda` immediately before `min(raw_lambda, c1)`) and its ratio to \(c_1\), while leaving the actual capped sequence, recurrence, residuals, confidence radius, alpha allocation, kernel, sample size, and preregistration unchanged. This will distinguish mild cap contact from extreme overshoot and show whether the saturation is driven by the initial prior variance term, the residual accumulation, or both. Any alternative predictable schedule would require a separate theorem-to-code proof and a separately preregistered comparison; no tuning change is justified by this pilot alone.
+
+All six cells again report 30/30 covers, with the same small-pilot exact-binomial uncertainty described in §37. These observations remain engineering/efficiency diagnostics only. They are not coverage evidence, do not adopt the candidate, and do not replace McDiarmid as the fallback. Formal 30,000-replicate coverage remains unrun and requires explicit authorization.
