@@ -158,3 +158,14 @@ The first run exposed an ordering regression in the duplicate-only corpus valida
 ### Remaining boundary
 
 v5 is implemented and CI-verified but remains opt-in. The default shard-generation behavior has deliberately not switched from v4. A production default change should follow a real-corpus pilot that measures connected-component size skew, empty-partition risk, split proportions, SQLite time/disk use, and memory high-water. A single giant component can legitimately make a requested partition impossible; v5 fails closed rather than splitting that component.
+
+
+### Streaming evaluation report v5 binding follow-up
+
+A further integration test now exercises the complete path from a v5 generation into a streaming training report and back through the report verifier:
+
+- The training report preserves the v5 source manifest and test-shard digest.
+- The report verifier accepts the v5 schema and original-corpus identity fields.
+- Its optional source-to-shard replay dispatches to the independent v5 graph reconstruction and confirms the preserved test partition.
+
+Commit `86ab75ec30486c5d41cd8cb544699e7d8e531f70` passed both Push run `50616777584` and Pull Request run `50616783814`. The report-verifier suite explicitly passed `test_binds_stream_report_to_v5_group_aware_source_replay`.
