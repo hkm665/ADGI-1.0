@@ -645,3 +645,6 @@ The deterministic scaling utility and five focused tests have been added in an i
 
 
 CT-EXP-017 focused validation is now complete: Actions run 50587260990 SUCCESS; the scaling utility compiled and all five deterministic tests passed. This validates only deterministic utilities, not formal simulation coverage or full-sample runtime. A 1,000-replicate scaling extension remains outstanding; overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+CT-EXP-017 validation gate update: the expanded 7-test suite passed in Actions run 50587388827. A dedicated blockwise runtime benchmark runner/workflow job has been added; it records repeated timing and bound-width metrics at each nested sample cap, including unequal 700/2400. Actions run 50587505198 is queued, so no benchmark results may yet be cited. Peak memory is not measured; a formal 1,000-replicate scaling extension remains outstanding. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
