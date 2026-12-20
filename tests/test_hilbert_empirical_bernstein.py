@@ -66,6 +66,8 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         rng = np.random.default_rng(9)
         x = rng.normal(size=(12, 3))
         y = rng.normal(loc=0.2, size=(10, 3))
+        x /= np.linalg.norm(x, axis=1, keepdims=True)
+        y /= np.linalg.norm(y, axis=1, keepdims=True)
         result = hilbert_empirical_bernstein_mmd(
             gram_from_features(x), gram_from_features(y), gram_from_features(x, y), 0.025
         )
