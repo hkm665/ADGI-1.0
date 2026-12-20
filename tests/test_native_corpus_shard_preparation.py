@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
+from adgi.generation_lifecycle import collect_old_generations, pin_current_generation
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
 
@@ -166,6 +167,49 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                     (output / f"{split}.jsonl").read_bytes(),
                     (generation_dir / f"{split}.jsonl").read_bytes(),
                 )
+
+    def test_generation_gc_preserves_active_reader_lease_then_collects(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            output = root / "out"
+            rows = [{"document_id": f"a-{i}", "text": f"first generation text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            first = prepare_shards(source, output)
+            with pin_current_generation(output) as pinned:
+                self.assertEqual(pinned.name, first["generation_id"])
+                rows = [{"document_id": f"b-{i}", "text": f"second generation text {i}"} for i in range(120)]
+                source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+                second = prepare_shards(source, output)
+                result = collect_old_generations(output, keep_last=1)
+                self.assertIn(first["generation_id"], result["retained"])
+                self.assertTrue(pinned.is_dir())
+                self.assertTrue((pinned / "train.jsonl").is_file())
+                self.assertEqual((output / "CURRENT").read_text(encoding="utf-8").strip(), second["generation_id"])
+            result = collect_old_generations(output, keep_last=1)
+            self.assertIn(first["generation_id"], result["removed"])
+            self.assertFalse((output / "generations" / first["generation_id"]).exists())
+            self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
+
+    def test_generation_gc_keeps_unverifiable_lease_conservatively(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "corpus.jsonl"
+            output = root / "out"
+            rows = [{"document_id": f"a-{i}", "text": f"lease test text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            first = prepare_shards(source, output)
+            generation = output / "generations" / first["generation_id"]
+            lease_dir = generation / ".leases"
+            lease_dir.mkdir()
+            (lease_dir / "unknown.json").write_text(json.dumps({"pid": 99999999, "host": "another-host", "generation_id": first["generation_id"]}), encoding="utf-8")
+            rows = [{"document_id": f"b-{i}", "text": f"new lease test text {i}"} for i in range(120)]
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            second = prepare_shards(source, output)
+            result = collect_old_generations(output, keep_last=1)
+            self.assertIn(first["generation_id"], result["retained"])
+            self.assertTrue(generation.is_dir())
+            self.assertTrue((output / "generations" / second["generation_id"]).is_dir())
 
     def test_raw_json_metadata_is_preserved_in_emitted_shards(self):
         rows = [
