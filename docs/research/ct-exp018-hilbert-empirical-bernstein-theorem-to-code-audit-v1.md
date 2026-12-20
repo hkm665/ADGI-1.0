@@ -142,4 +142,4 @@ GitHub Actions Run #52 (50614090079, tested commit 0d95c873ad8cbc66ecee10665a44e
 | 1,000 | 0 / 96 | 3.433571660327317e-08 | 0 | 0.0 | no |
 | 0.001 | 0 / 96 | 1.0 | 0 | 0.0 | no |
 
-The 20 clips in the nearly rank-one, near-duplicate case are at machine-roundoff scale (about \(8.9\\times10^{-16}\)), far inside the \(10^{-9}\) fail-closed threshold. No weighted-mean norm was clipped, and no weighted-center distance was clipped in any case. The tests also enforce a maximum 25% residual-clip fraction in these stress cases. This is a targeted numerical stress test, not a proof of stability for arbitrary Gram matrices or all sample sizes.
+The 20 clips in the nearly rank-one, near-duplicate case are at machine-roundoff scale (about \(8.9\times10^{-16}\)), far inside the \(10^{-9}\) fail-closed threshold. No weighted-mean norm was clipped, and no weighted-center distance was clipped in any case. The tests also enforce a maximum 25% residual-clip fraction in these stress cases. This is a targeted numerical stress test, not a proof of stability for arbitrary Gram matrices or all sample sizes.
