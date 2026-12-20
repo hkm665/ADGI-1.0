@@ -223,6 +223,34 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(broad)))
         self.assertTrue(np.allclose(broad, np.ones((3, 3)), rtol=0.0, atol=1e-15))
 
+    def test_rbf_handles_finite_coordinates_near_float_overflow(self):
+        # Squared norms overflow although all input coordinates are finite.
+        base = 1e200
+        close = np.nextafter(base, np.inf)
+        x = np.array([[base, 0.0], [close, 0.0], [-base, 0.0]])
+        broad = rbf_gram(x, bandwidth=1e200)
+        self.assertTrue(np.all(np.isfinite(broad)))
+        expected_adjacent = np.exp(
+            -0.5 * ((close - base) / 1e200) ** 2
+        )
+        self.assertAlmostEqual(broad[0, 1], expected_adjacent, places=14)
+        self.assertEqual(broad[0, 2], 0.0)
+
+        # The subtraction itself overflows, but scaling operands first gives
+        # the finite standardized distance |(+1)-(-1)| = 2.
+        opposite = np.array([[1e308], [-1e308]])
+        opposite_gram = rbf_gram(opposite, bandwidth=1e308)
+        self.assertTrue(np.all(np.isfinite(opposite_gram)))
+        self.assertAlmostEqual(opposite_gram[0, 1], np.exp(-2.0), places=14)
+
+        # Huge standardized distances safely underflow to a zero kernel value.
+        tiny_bandwidth = rbf_gram(
+            np.array([[1e200], [0.0]]), bandwidth=1e-200
+        )
+        self.assertTrue(np.all(np.isfinite(tiny_bandwidth)))
+        self.assertEqual(tiny_bandwidth[0, 1], 0.0)
+        self.assertTrue(np.array_equal(np.diag(tiny_bandwidth), np.ones(2)))
+
     def test_high_dimensional_large_offset_and_duplicate_points(self):
         rng = np.random.default_rng(20261229)
         source = rng.integers(-8, 9, size=(40, 64)).astype(float) / 4.0
