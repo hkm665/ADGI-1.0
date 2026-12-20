@@ -169,3 +169,46 @@ A further integration test now exercises the complete path from a v5 generation 
 - Its optional source-to-shard replay dispatches to the independent v5 graph reconstruction and confirms the preserved test partition.
 
 Commit `86ab75ec30486c5d41cd8cb544699e7d8e531f70` passed both Push run `50616777584` and Pull Request run `50616783814`. The report-verifier suite explicitly passed `test_binds_stream_report_to_v5_group_aware_source_replay`.
+
+
+### 11. First synthetic scale pilot and collision-bucket memory hardening (2026-12-20)
+
+Before measuring scale, the preparer and independent v5 verifier were hardened so exact-content digest/length collision buckets are iterated directly from SQLite cursors instead of being materialized with `fetchall()`. Digest and byte length remain candidate indexes only; normalized bytes are compared in bounded chunks before any union. This avoids a Python list proportional to the number of records sharing one digest/length key.
+
+Added `experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py` and contract tests. The benchmark generates deterministic synthetic JSONL, runs v5 preparation plus independent source-to-shard replay, samples SQLite database/journal file sizes, records process RSS high-water and elapsed times, and writes a JSON report. It also supports a controlled giant-component scenario. It explicitly marks inputs as synthetic and does not imply production-corpus performance.
+
+#### CI scale results
+
+Commit `6f627fe7af042be9dcc6dbf6c505e1c398a40a0e`:
+
+- Push run `50617316462`: SUCCESS.
+- Pull Request run `50617320536`: SUCCESS.
+- v5 scale benchmark contract tests: SUCCESS.
+- 10,000-document preparation and independent replay: SUCCESS.
+- 1,000-document single-giant-component fail-closed scenario: SUCCESS.
+- Existing v5, v4 compatibility, training, checkpoint, report-verifier, and experiment checks: SUCCESS.
+- Windows generation lock/GC checks: SUCCESS.
+
+The downloaded Push-run artifact `17362571249` was re-hashed locally; ZIP SHA-256 `b2a265de2f938e01124ea89d5c7414fe1554c89412bff2602cdeeebb8db3bb60` matches the GitHub artifact digest.
+
+For the 10,000-document synthetic paired-family corpus:
+
+| Metric | Measured |
+|---|---:|
+| Source bytes | 1,770,000 |
+| Connected components | 5,000 |
+| Largest component | 2 documents |
+| Preparation | 3.647 s |
+| Independent replay | 7.946 s |
+| Process RSS high-water | 293,134,336 bytes |
+| Sampled peak SQLite files | 7,796,224 bytes |
+| Train / validation / test documents | 7,966 / 1,056 / 978 |
+| Train / validation / test fractions | 79.66% / 10.56% / 9.78% |
+
+The independent replay reconstructed all 5,000 components and confirmed the emitted partitions. RSS is the process high-water observed by `getrusage` for the benchmark process (not a per-stage isolated peak); SQLite bytes are sampled every 5 ms and may miss a shorter transient maximum.
+
+For the 1,000-document corpus whose documents all share one family identity, the preparer returned `FAILED_CLOSED_EMPTY_PARTITION` with `group-aware split did not populate all partitions`. It did not split the component to force three partitions.
+
+#### Interpretation and remaining gate
+
+This establishes a first reproducible 10k synthetic engineering baseline and verifies giant-component fail-closed behavior. It does **not** establish scaling on the user's actual corpus, semantic/near-duplicate leakage detection, or production resource requirements. The next gate is a representative real-corpus pilot (or a user-approved anonymized/provenance-preserving sample) at progressively larger sizes, with component-size quantiles, top-component identities/counts, partition skew, disk use, wall time, and peak RSS. The v5 default remains opt-in and v4 remains the default.
