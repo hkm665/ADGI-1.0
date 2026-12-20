@@ -93,6 +93,31 @@ def _load_manifest(shard_dir):
         if actual != manifest.get("shard_sha256", {}).get(name): raise ValueError(f"{name} shard SHA-256 does not match manifest")
     return manifest
 
+def _validate_rng_checkpoint(checkpoint, device):
+    """Validate RNG payloads before mutating model, optimizer, or scheduler state."""
+    torch_state = checkpoint.get("torch_rng_state")
+    if not torch.is_tensor(torch_state) or torch_state.dtype != torch.uint8:
+        raise ValueError("checkpoint torch_rng_state must be a uint8 tensor")
+    try:
+        torch.Generator(device="cpu").set_state(torch_state.cpu())
+    except (RuntimeError, TypeError) as exc:
+        raise ValueError("checkpoint torch_rng_state is invalid") from exc
+    try:
+        random.Random().setstate(checkpoint.get("python_rng_state"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("checkpoint python_rng_state is invalid") from exc
+    if torch.device(device).type == "cuda":
+        cuda_states = checkpoint.get("cuda_rng_states")
+        if not isinstance(cuda_states, (list, tuple)) or len(cuda_states) != torch.cuda.device_count():
+            raise ValueError("checkpoint CUDA RNG state count does not match the available CUDA devices")
+        for index, state in enumerate(cuda_states):
+            if not torch.is_tensor(state) or state.dtype != torch.uint8:
+                raise ValueError(f"checkpoint CUDA RNG state {index} must be a uint8 tensor")
+            try:
+                torch.Generator(device=f"cuda:{index}").set_state(state.cpu())
+            except (RuntimeError, TypeError) as exc:
+                raise ValueError(f"checkpoint CUDA RNG state {index} is invalid") from exc
+
 def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir, *,
                     d_model=128, n_heads=4, n_layers=4, ff_dim=None, dropout=0.1,
                     max_sequence_length=256, batch_size=16, epochs=20, learning_rate=3e-4,
@@ -131,8 +156,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
             raise ValueError(f"cannot resume {saved_device_type} checkpoint on {device.type}; exact epoch-boundary resume requires the same device type")
         if not isinstance(checkpoint["model_state"], dict) or not isinstance(checkpoint["optimizer_state"], dict) or not isinstance(checkpoint["scheduler_state"], dict):
             raise ValueError("streaming checkpoint model/optimizer/scheduler state must be mappings")
-        if not torch.is_tensor(checkpoint["torch_rng_state"]) or checkpoint["torch_rng_state"].dtype != torch.uint8:
-            raise ValueError("streaming checkpoint torch_rng_state must be a uint8 tensor")
+        _validate_rng_checkpoint(checkpoint, device)
         if not isinstance(checkpoint["history"], list):
             raise ValueError("streaming checkpoint history must be a list")
         if not isinstance(checkpoint["best_validation_nll"], (int, float)) or isinstance(checkpoint["best_validation_nll"], bool) or not math.isfinite(checkpoint["best_validation_nll"]):
@@ -149,7 +173,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
         model.load_state_dict(checkpoint["model_state"], strict=True); optimizer.load_state_dict(checkpoint["optimizer_state"]); scheduler.load_state_dict(checkpoint["scheduler_state"])
         torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
-        if torch.cuda.is_available() and checkpoint.get("cuda_rng_states") is not None: torch.cuda.set_rng_state_all([x.cpu() for x in checkpoint["cuda_rng_states"]])
+        if device.type == "cuda": torch.cuda.set_rng_state_all([x.cpu() for x in checkpoint["cuda_rng_states"]])
         random.setstate(checkpoint["python_rng_state"])
         scheduler.T_max = epochs
         for group, scheduled_lr in zip(optimizer.param_groups, scheduler._get_closed_form_lr()):
