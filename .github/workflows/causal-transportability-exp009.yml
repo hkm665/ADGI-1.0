@@ -1,0 +1,50 @@
+name: Causal Transportability EXP-009
+on:
+  push:
+    branches: [chatgpt/causal-transportability-exp009-20261220]
+    paths:
+      - 'experiments/causal_transportability/run_factorial_exp009.py'
+      - 'experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP009.md'
+      - 'tests/test_factorial_exp009.py'
+      - '.github/workflows/causal-transportability-exp009.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  factorial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install isolated dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=1.26"
+      - name: Verify exact runner blob and record provenance
+        run: |
+          expected="$(git rev-parse HEAD:experiments/causal_transportability/run_factorial_exp009.py)"
+          actual="$(git hash-object experiments/causal_transportability/run_factorial_exp009.py)"
+          test "$expected" = "$actual"
+          mkdir -p artifacts/causal_transportability
+          printf '{"experiment":"CT-EXP-009","commit":"%s","runner_blob":"%s","verified":true}\n' "$GITHUB_SHA" "$actual" > artifacts/causal_transportability/ct_exp_009_cloud_provenance.json
+      - name: Compile and focused tests
+        run: |
+          python -m py_compile experiments/causal_transportability/run_factorial_exp009.py
+          python -m unittest tests.test_factorial_exp009 -v
+      - name: Run frozen factorial simulation
+        run: |
+          python experiments/causal_transportability/run_factorial_exp009.py --replicates 30 --bootstraps 30 --seed 20261230
+      - name: Upload summary, raw rows and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: causal-transportability-exp009-${{ github.sha }}
+          path: |
+            artifacts/causal_transportability/ct_exp_009_summary.json
+            artifacts/causal_transportability/ct_exp_009_rows.json
+            artifacts/causal_transportability/ct_exp_009_cloud_provenance.json
+          retention-days: 30
