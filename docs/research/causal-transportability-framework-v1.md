@@ -662,3 +662,8 @@ Run #60 failed solely because the new cross-attempt regression test omitted `fro
 
 
 Run #61 (`50598331022`) closes the test-only `patch` import defect: focused deterministic tests **33/33 passed**, runtime benchmark SUCCESS, and five-replicate pilot SUCCESS. Formal scaling batches and formal aggregation were SKIPPED as designed on a push event without `run_formal=true`. Therefore current deterministic/pilot gates are green, but implementation freeze and scientific conclusions remain pending the formal 1,000-replicate run and review of its artifacts.
+
+
+### Real artifact transport test added
+
+The workflow now has a push-only ten-artifact smoke test. Ten matrix jobs upload three-file fixtures using the same artifact naming pattern as formal batches; a dependent job downloads with the same wildcard and `merge-multiple: false`, then checks exact directory names and flat three-file contents. Both smoke jobs are restricted to push events to avoid name collisions with actual formal batches on `workflow_dispatch`. Runs #62 and #63 are pending; their result will determine whether the production artifact directory contract is confirmed. This is a transport/layout test only, not a formal experiment.
