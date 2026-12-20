@@ -62,6 +62,14 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid,resumed_dir/"invalid_epoch.pt")
             with self.assertRaisesRegex(ValueError,"epoch must be a positive integer"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_epoch.pt")
+            missing=dict(resumed); missing.pop("history")
+            torch.save(missing,resumed_dir/"missing_field.pt")
+            with self.assertRaisesRegex(ValueError,"missing required fields: history"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"missing_field.pt")
+            wrong_device=dict(resumed); wrong_device["device_type"]="cuda"
+            torch.save(wrong_device,resumed_dir/"wrong_device.pt")
+            with self.assertRaisesRegex(ValueError,"cannot resume cuda checkpoint on cpu"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"wrong_device.pt")
 
     def test_manifest_hash_mismatch_fails_closed(self):
         codec=FixedWidthNaturalLanguageCodec([])
