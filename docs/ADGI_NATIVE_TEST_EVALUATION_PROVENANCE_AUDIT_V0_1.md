@@ -215,3 +215,15 @@ The regular and streaming trainers construct this configuration before evaluatin
 The test suite includes negative cases for altered shuffle configuration and altered seed, plus the end-to-end regular/streaming replay paths. This makes the declared deterministic evaluation protocol explicit and tamper-evident relative to the repository source and report. It is not a signed attestation that a remote process actually executed those instructions; the independent replay remains the evidence that the preserved inputs and selected checkpoint reproduce the reported test metrics.
 
 Implementation commits: `ae9e254c449d57fc32539709b74f5f65743340eb`, `fe9fc9ed3abb4584d85972333880e0d123bd8969`, `ae61019709d38ef728fba2139f36e615213193fc`, `8cc4457619096c77d6fe1feaaec305cd2b925a2f`, `f4a17dd67ab0aac2b3b3cdb960c2820026582443`, and `70950c481f851cd029ff1305bec5d5ecbb125950`. CI validation for the latest code is pending at the time of this documentation update.
+
+## Streaming test-input source-byte closure (2026-12-20)
+
+A source-chain gap was identified in the streaming report verifier: it checked that the evidence's declared source test-shard digest matched the report's shard digest, but did not independently compare that digest with the bytes of the preserved test JSONL used for replay. The streaming trainer copies the original `test.jsonl` bytes unchanged into the report directory, so the verifier now requires:
+
+`evidence.source_test_shard_sha256 == report.shard_sha256.test == SHA256(preserved test_evaluation_data.jsonl)`.
+
+A negative test forges both report/evidence source-shard declarations to the same digest and confirms that the verifier still rejects them because they do not match the preserved input bytes. The regular trainer has a different input representation: it canonicalizes the preserved record list and independently recomputes `test_split_sha256`; that path remains checked against the parsed preserved records.
+
+This closes the specific byte-identity gap for streaming test input. It does not independently preserve or re-hash the original shard manifest file itself; manifest identity is still cross-checked as a declared digest between report and evidence. It also does not establish trusted provenance of the upstream corpus publisher.
+
+Implementation commits: `fbfbe580e9733c688f6837ebc583eeff897c572a` and `2cb27f3da0374469c44012569f7301bd5857d1ab`. The new negative test and verifier change are awaiting CI.
