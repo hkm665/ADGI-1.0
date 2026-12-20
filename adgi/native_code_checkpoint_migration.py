@@ -131,9 +131,13 @@ def migrate_native_checkpoint_file(
 
     source_best = checkpoint.get("best_checkpoint")
     best_source_kind = "embedded"
+    source_best_file_sha256 = None
     if source_best is None and source_best_checkpoint_path is not None:
+        best_path = Path(source_best_checkpoint_path)
+        best_bytes = best_path.read_bytes()
+        source_best_file_sha256 = hashlib.sha256(best_bytes).hexdigest()
         source_best = torch.load(
-            Path(source_best_checkpoint_path), map_location="cpu", weights_only=False,
+            best_path, map_location="cpu", weights_only=False,
         )
         best_source_kind = "external-file"
     elif source_best is None:
@@ -208,6 +212,8 @@ def migrate_native_checkpoint_file(
         best["codebook_release_binding"] = destination["codebook_release_binding"]
         destination["best_checkpoint"] = best
         migration["best_checkpoint_source_kind"] = best_source_kind
+        if source_best_file_sha256 is not None:
+            migration["source_best_checkpoint_sha256"] = source_best_file_sha256
         migration["best_checkpoint_model_migration"] = best_report
         migration["best_checkpoint_model_state_sha256"] = _native_model_state_digest(migrated_best_model)
         migration["manifest_payload_sha256"] = hashlib.sha256(
