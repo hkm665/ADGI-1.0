@@ -648,3 +648,8 @@ CT-EXP-017 focused validation is now complete: Actions run 50587260990 SUCCESS; 
 
 
 CT-EXP-017 validation gate update: the expanded 7-test suite passed in Actions run 50587388827. A dedicated blockwise runtime benchmark runner/workflow job has been added; it records repeated timing and bound-width metrics at each nested sample cap, including unequal 700/2400. Actions run 50587505198 is queued, so no benchmark results may yet be cited. Peak memory is not measured; a formal 1,000-replicate scaling extension remains outstanding. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### CT-EXP-017 runtime benchmark result
+
+Actions run 50587505198 completed SUCCESS for both focused tests and runtime benchmark. The JSON artifact was downloaded and ZIP SHA-256 independently verified against GitHub metadata. Median blockwise exact-MMD times on the hosted runner (3 repeats): 512/512 0.00939s; 1,024/1,024 0.02892s; 2,048/2,048 0.18133s; 2,400/2,400 0.20965s. For severe-small-source: 512/512 0.01018s; 700/1,024 0.02744s; 700/2,048 0.07557s; 700/2,400 0.09881s. Corresponding added transport half-widths are 0.07001→0.03234 (equal full) and 0.07001→0.04611 (700/2400). This is one-hosted-runner feasibility evidence only; not portable, no peak RSS, no coverage. Full-sample MMD is feasible per replicate, but 1,000 replicates may be costly and needs batching/compute-budget assessment. Do not change primary EXP-010 artifact. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
