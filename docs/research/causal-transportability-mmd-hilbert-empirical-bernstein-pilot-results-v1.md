@@ -46,3 +46,15 @@ Before any formal study:
 - retain McDiarmid as fallback and report all six cells separately.
 
 No formal simulation is authorized by this result. The EXP-010 formal run gate and CT-EXP-017 formal workflow remain unchanged.
+
+## 5. Zero-MMD / effect-drift negative control
+
+A deterministic regression test now constructs identical source/target covariate samples (therefore weighted empirical MMD is exactly zero) while assigning a nonzero target conditional-effect shift of 0.15. The test verifies:
+- the MMD calculation reports zero empirical covariate discrepancy;
+- with conditional-effect invariance unaccepted and no finite drift bound, `certification_gate` rejects certification with `TARGET_EFFECT_DRIFT_UNBOUNDED`;
+- `target_interval` returns the full real line when the drift bound is omitted;
+- an explicitly supplied drift bound of 0.15 yields a sensitivity interval that contains the shifted target effect, without claiming the invariance premise has been proven.
+
+This negative-control test passed in Run #21 (SUCCESS). Run #21 also reran the focused EXP-010/CT-EXP-018 test suite and the 30-replicate paired pilot successfully; the formal-simulation job remained SKIPPED.
+
+This is a deterministic contract test of the causal gate, not a Monte Carlo study of drift-detection power. It establishes the intended fail-closed behavior: small or zero covariate MMD cannot by itself certify causal effect invariance.
