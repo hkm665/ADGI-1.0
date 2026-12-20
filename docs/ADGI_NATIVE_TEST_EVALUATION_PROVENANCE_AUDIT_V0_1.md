@@ -351,3 +351,10 @@ The streaming reader rejects non-string provenance values (except JSON null, whi
 The independent source-to-shard verifier has also been extended to rebuild the provenance sidecar from the original source JSONL during its streaming pass. It compares each generated provenance row byte-for-byte, checks the sidecar row count and SHA-256, and rejects a forged sidecar even when an attacker updates the manifest digest to match the forged bytes. This closes the gap between “the sidecar matches the manifest” and “the sidecar actually reflects metadata present in the original corpus.”
 
 Legacy v4 generations created before the provenance-sidecar field was introduced remain verifiable for source-to-shard byte membership. The verifier reports `source_provenance_verified: false` for those generations. It rejects a generation that still contains `source_provenance.jsonl` after its manifest binding has been stripped, preventing a new-format generation from silently downgrading itself to the legacy path.
+
+
+#### CI evidence for generation-preserved provenance intake (2026-12-20)
+
+Push workflow `50614080837` and PR workflow `506140...` completed SUCCESS for the metadata-intake implementation. The Linux job ran the source-provenance leakage suite (5 tests), streaming JSONL reader suite (8 tests, including metadata extraction and non-string rejection), shard-preparation suite (33 tests), and the rest of the native-code regression workflow successfully. The follow-up source-to-shard verifier run `50614184726` (Push) and `50614189231` (PR) also completed SUCCESS on Linux and Windows; the Linux log explicitly passed the new forged-provenance-sidecar test, the 5-case source-provenance audit suite, and the 8-case streaming JSONL suite.
+
+The subsequent compatibility hardening adds explicit legacy-v4 behavior and an in-parser 4,096-character identity bound. Its newer CI runs are being checked separately; those additions are not included in the above CI claims.
