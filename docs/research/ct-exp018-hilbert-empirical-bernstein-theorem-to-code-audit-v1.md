@@ -468,3 +468,26 @@ The implementation now validates, without changing any statistical formula:
 - No drift bound still produces the full real line from target_interval; a finite sensitivity bound does not itself prove invariance.
 
 Adversarial tests cover fractional treatment labels, non-binary labels, shape mismatch, non-finite outcomes, invalid alpha, negative/NaN/infinite MMD and norm bounds, invalid drift bounds, reversed source endpoints, and non-boolean premise flags. The frozen runner's valid binary randomized allocation, source radius formula, MMD calculation, and target interval formula are unchanged. These checks make malformed inputs fail closed; they do not prove the causal premises from observed data and do not constitute coverage evidence.
+
+
+## 32. DGP causal bridge and theorem sampling assumptions
+
+This section separates assumptions guaranteed by the synthetic generator from assumptions supplied by the statistical theorem.
+
+### 32.1 Causal bridge is exactly planted in this DGP
+
+The generator defines \(\tau_\ell(x)=\beta\exp(-\|x\|^2/(2\ell^2))\). The MMD implementation uses the normalized Gaussian RBF kernel \(k_\ell(x,z)=\exp(-\|x-z\|^2/(2\ell^2))\), so \(\tau_\ell(x)=\beta k_\ell(x,0)\). By the reproducing-kernel identity, \(\|k_\ell(\cdot,0)\|_{\mathcal H}^2=k_\ell(0,0)=1\), hence \(\|\tau_\ell\|_{\mathcal H}=\beta\) exactly. The same function is applied to source and target covariates; only their Gaussian covariate distributions differ. Therefore conditional-effect invariance and the RKHS norm bound are true by construction in this synthetic DGP, and the zero drift bound is justified for this experiment. This is not a data-driven test of those assumptions in a real deployment.
+
+A regression test now checks the pointwise identity between the DGP's \(\tau\) and \(\beta k_\ell(x,0)\) at both frozen bandwidths. Since the kernel diagonal is one, the corresponding feature-section norm is exactly one and the effect norm is exactly \(\beta\).
+
+### 32.2 Sampling and filtration conditions
+
+- Source and target covariates are generated as independent Gaussian draws from their declared environment distributions. The fixed-size 1:1 treatment vector is randomly permuted over source units; assignment is independent of covariate values under the generator's independent-random-draw model.
+- Conditional on the fixed allocation, the treated source covariates form a simple random subset. Unconditionally under the iid source-covariate generator, the ordered treated observations have the iid source marginal used by the source-arm sub-Gaussian calculation. The Gaussian outcome-noise draws are independent of covariates and treatment assignment in the generator.
+- MMD subsample indices are drawn without replacement and in randomized order from each iid environment sample. For an iid parent sample and value-independent random index selection, the selected ordered observations are iid marginally (though dependent conditional on the realized finite parent sample). The confidence statement is therefore interpreted over the full DGP randomness, not as a conditional-on-the-parent-sample without-replacement guarantee.
+- The subsample-index RNG uses a separate seed offset from the data-generation RNG. As with all deterministic pseudorandom simulation, this is a reproducible computational approximation to independent random streams, not a proof of cryptographic or mathematical independence of PRNG outputs.
+- At step \(t\), the predictable tuning value uses only the accumulated residual sum from steps strictly before \(t\); the current feature enters only after \(\lambda_t\) is fixed. The residual is the squared RKHS distance from the current feature to the previous weighted mean. The supplied observation order is not sorted by feature or residual values.
+
+### 32.3 Scope and remaining qualification
+
+The above validates the intended theorem assumptions for the synthetic simulation under its iid/independent-random-stream model. It does not validate arbitrary caller-supplied row order, dependent real-world samples, cluster sampling, temporal dependence, or conditional-on-the-realized-parent-sample inference. Such data require a theorem and sampling design that explicitly handle dependence or without-replacement conditioning. No theorem claim is made for those settings. The formal coverage study remains the separate empirical check of finite-sample behavior; engineering smoke and this assumption audit are not coverage evidence.
