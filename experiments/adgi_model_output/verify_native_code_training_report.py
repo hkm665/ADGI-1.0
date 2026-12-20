@@ -28,6 +28,13 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         expected_best_epoch = best_info.get("best_epoch") if isinstance(best_info, Mapping) else None
     else:
         raise ValueError("unsupported native-code training report schema")
+    if (
+        isinstance(expected_best_epoch, bool)
+        or not isinstance(expected_best_epoch, int)
+        or expected_best_epoch < 1
+        or expected_best_epoch > len(history)
+    ):
+        raise ValueError("training report best epoch is invalid")
 
     verified: dict[str, Any] = {}
     for key in ("last_checkpoint", "best_checkpoint"):
@@ -70,6 +77,7 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         evaluated.get("file") != best_artifact["file"]
         or evaluated.get("sha256") != best_artifact["sha256"]
         or isinstance(evaluated.get("epoch"), bool)
+        or not isinstance(evaluated.get("epoch"), int)
         or evaluated.get("epoch") != best_artifact["epoch"]
     ):
         raise ValueError("test metrics are not bound to the verified best checkpoint")
