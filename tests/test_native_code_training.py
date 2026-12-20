@@ -148,13 +148,18 @@ class NativeCodeTrainingTests(unittest.TestCase):
             )
             first = train(self.corpus, self.codec, temp, epochs=1, **common)
             self.assertEqual(len(first["history"]), 1)
+            legacy_checkpoint = torch.load(Path(temp) / "last.pt", map_location="cpu", weights_only=False)
+            for entry in legacy_checkpoint["history"]:
+                entry.pop("learning_rate_used", None)
+            legacy_path = Path(temp) / "legacy.pt"
+            torch.save(legacy_checkpoint, legacy_path)
             resumed = train(
                 self.corpus, self.codec, temp, epochs=2,
-                resume_from=Path(temp) / "last.pt", **common,
+                resume_from=legacy_path, **common,
             )
             self.assertEqual(len(resumed["history"]), 2)
             self.assertEqual(resumed["history"][-1]["epoch"], 2)
-            self.assertAlmostEqual(resumed["history"][0]["learning_rate_used"], 1e-3)
+            self.assertNotIn("learning_rate_used", resumed["history"][0])
             self.assertIn("learning_rate_used", resumed["history"][-1])
 
     def test_epoch_boundary_resume_matches_uninterrupted_training(self):
