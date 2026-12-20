@@ -39,7 +39,9 @@ class NativeCorpusNearDuplicateAuditTests(unittest.TestCase):
             self.assertEqual(result["document_count"], 4)
             self.assertEqual(result["source_corpus_sha256"], hashlib.sha256(corpus.read_bytes()).hexdigest())
             self.assertEqual(result["source_corpus_bytes"], corpus.stat().st_size)
-            self.assertEqual(result["split_fractions"], {"train": 0.8, "validation": 0.1, "test": 0.09999999999999998})
+            self.assertAlmostEqual(result["split_fractions"]["train"], 0.8)
+            self.assertAlmostEqual(result["split_fractions"]["validation"], 0.1)
+            self.assertAlmostEqual(result["split_fractions"]["test"], 0.1)
             pairs = {
                 frozenset((item["document_id_a"], item["document_id_b"]))
                 for item in result["candidates"]
