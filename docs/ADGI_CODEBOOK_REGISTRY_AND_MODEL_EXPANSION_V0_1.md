@@ -458,3 +458,25 @@ learn word-order-aware span composition. The encoder architecture and tests
 are authored but have not been executed in the repository runtime or CI.
 No claim of language understanding, compression gain, or training convergence
 is made.
+
+
+### Native context-vector export bridge
+
+Added `experiments/adgi_model_output/export_native_context_vectors.py`.
+Given a caller-constructed trained ADGI model, codec, and human-annotated
+occurrence records, `export_native_context_vectors`:
+1. validates the original-text expression span and its stable ADGI code;
+2. runs the ADGI-native model's `encode_texts` method;
+3. pools only the hidden states overlapping the annotated source span;
+4. emits the evaluator's JSONL schema with native context vectors and the
+   original document/sense/split annotations.
+
+The exporter rejects an expression that does not map to exactly one registered
+ADGI code unit. It does not silently collapse a multi-code span into one code.
+Checkpoint loading is intentionally left to the caller until checkpoint
+metadata/codebook-lineage validation is implemented; do not load a model
+checkpoint against a different codebook release.
+
+Regression tests cover native vector generation, annotation preservation,
+span/code mismatch rejection, and invalid split metadata. These tests are
+included in the focused GitHub Actions workflow.
