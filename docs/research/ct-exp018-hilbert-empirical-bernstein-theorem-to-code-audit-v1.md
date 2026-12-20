@@ -719,3 +719,100 @@ The script validates \(0<c_1\le0.8\), the probability and sample-size inputs, an
 The actual radius also contains the residual component and depends on the full predictable \(\lambda_t\) path. Raising \(c_1\) changes the applied weights, weighted centers, residual sequence, and therefore later raw proposals. Consequently, the \(c_1=0.5\) pilot's recorded raw proposals cannot be treated as the counterfactual \(c_1=0.75\) trajectory. The table quantifies only the explicit log-term floor, not the net radius or coverage effect of a changed schedule.
 
 No frozen configuration was changed: \(c_1=0.5\) remains the current candidate setting; candidate remains NOT ADOPTED; McDiarmid remains fallback. No new pilot or formal coverage run was launched. The formal 30,000-replicate study remains unrun and unauthorized. A comparative \(c_1=0.75\) experiment would require a separately specified and preregistered candidate, with its own theorem-to-code audit and independent validation. No merge, release, or deployment was performed.
+
+
+## 41. Conditional finite-parent martingale route: a valid correction requires a new residual process
+
+Section 34 showed that the raw without-replacement observations \(X_t\) do not have a constant conditional mean after conditioning on a fixed finite parent population. There is, however, a direct martingale-difference construction that permits a theorem-level route without pretending the raw sequence is iid.
+
+Let the fixed parent feature vectors be \(z_1,\ldots,z_N\in\mathcal H\), with \(\|z_i\|\le B\) and finite-parent mean \(\mu_N=N^{-1}\sum_{i=1}^N z_i\). Draw a uniformly random ordered sample without replacement. Immediately before draw \(t\), let \(m_{t-1}\) be the mean of the remaining parent vectors, and define
+
+\[
+Y_t=X_t-m_{t-1},\qquad d_t=m_{t-1}-\mu_N.
+\]
+
+Conditionally on the fixed parent population and the previous draws,
+
+\[
+\mathbb E[Y_t\mid\mathcal F_{t-1},z_{1:N}]=0,
+\qquad \|Y_t\|\le 2B.
+\]
+
+Thus \(Y_t\), not \(X_t\), is a bounded Hilbert-space martingale-difference sequence. The empirical-Bernstein theorem can be applied to \(Y_t\) with feature bound \(B'=2B\), smoothness \(D\), and predictable weights computed from the *martingale residuals*
+
+\[
+q_t=\left\|Y_t-\bar Y_{t-1}\right\|^2,
+\qquad
+\bar Y_{t-1}=\frac{\sum_{i<t}\lambda_iY_i}{\sum_{i<t}\lambda_i}.
+\]
+
+In particular, the matching fixed-horizon variance proxy must be
+
+\[
+\widehat v_{t-1}
+=\frac{c_2(2B)^2+\sum_{i<t}q_i}{t},
+\qquad
+\lambda_t=\min\left\{
+\sqrt{\frac{2(8B)^2\log(2/\alpha)}
+{n\widehat v_{t-1}}},c_1
+\right\}.
+\]
+
+The resulting martingale confidence radius is
+
+\[
+R_Y
+=
+D\,\frac{
+\frac{1}{8B}\sum_{t=1}^n\psi_E(\lambda_t)q_t
++8B\log(2/\alpha)}
+{\sum_{t=1}^n\lambda_t}.
+\]
+
+The target finite-parent mean is connected by the exact decomposition
+
+\[
+\bar X_\lambda-\mu_N
+=
+\frac{\sum_t\lambda_tY_t}{\sum_t\lambda_t}
++
+\frac{\sum_t\lambda_td_t}{\sum_t\lambda_t}.
+\]
+
+As established in §34, \(\|d_t\|\le 2B(t-1)/N\). Therefore, conditionally on the fixed parent population, a valid confidence radius for the weighted sample mean around \(\mu_N\) is
+
+\[
+R_{\mathrm{finite}}
+=
+R_Y+
+\frac{2B}{N}
+\frac{\sum_{t=1}^n\lambda_t(t-1)}
+{\sum_{t=1}^n\lambda_t}.
+\]
+
+This is a genuine theorem-to-design derivation: the empirical-Bernstein term is applied to a zero-conditional-mean sequence with the correct \(2B\) bound and its own residual process; the second term is a deterministic predictable-drift envelope. It is not the invalid shortcut of replacing \(B\) by \(2B\) while retaining the old residuals.
+
+### Gram implementation and deterministic audit prototype
+
+For a fixed parent Gram matrix \(K\), define coefficient rows \(a_t=e_{i_t}-r_{t-1}\), where \(r_{t-1}\) is uniform over the remaining indices, and \(d_t^{(c)}=r_{t-1}-\mathbf 1/N\). Then
+
+\[
+K_Y=A K A^\top,
+\qquad
+K_d=D_c K D_c^\top.
+\]
+
+The first matrix is the Gram matrix of the martingale differences and is the correct input to the existing Hilbert empirical-Bernstein core with \(B'=2B\). The second gives exact drift diagnostics; its diagonal can be checked against \((2B(t-1)/N)^2\). The weighted drift norm can also be computed from \((w^\top D_c)K(w^\top D_c)^\top\), while the theorem-facing correction uses the deterministic envelope above.
+
+A research-only prototype is now added:
+
+- `experiments/causal_transportability/finite_population_martingale_audit.py`
+- `tests/test_finite_population_martingale_audit.py`
+
+The tests enumerate all 24 permutations of a four-vector unit-norm parent population, check the centered increment bound, check every prefix's drift envelope, and verify that the weighted drift diagnostic is bounded by the deterministic correction. Additional tests reject duplicate/out-of-range indices and a false feature-norm bound.
+
+### Scope boundary
+
+This prototype bounds the weighted sample mean around the **finite parent mean**. It does not by itself bound the finite parent mean around an underlying population expectation; that is a separate outer-sampling uncertainty problem. For an MMD comparison, the construction must be applied independently to source and target parent populations, with the two martingale confidence budgets split by a union bound, and both finite-parent drift corrections added to the center-distance bound.
+
+The prototype is deliberately not wired into CT-EXP-018, does not alter the existing iid-parent candidate, and does not change any preregistration. Its parent Gram matrix must be a genuine Gram matrix and its selected indices must be a uniformly random order independent of the fixed parent values. This is a new conditional finite-population research route, not a coverage claim and not an adopted replacement.
