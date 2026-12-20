@@ -230,3 +230,8 @@ Run #61 (`50598331022`, head `8c4dc6f620bacda0de1188fe21dfbb4277bd06be`) complet
 ### Real GitHub Actions artifact-layout smoke test (verification pending)
 
 Added a push-only workflow smoke path that creates ten minimal batch artifacts independently using the exact production artifact names (`ct-exp017-scaling-batch-{i}-attempt-{github.run_attempt}`), uploads each with `actions/upload-artifact@v4`, downloads them with the production wildcard pattern and `merge-multiple: false`, then asserts the downloaded root contains exactly ten artifact-name directories and each contains exactly the three expected flat files. The smoke jobs are explicitly push-only so a `workflow_dispatch` with `run_formal=true` cannot collide with production batch artifact names in the same run. Runs #62 (`50599279286`, pre-guard smoke revision) and #63 (`50599297509`, guarded current revision) are pending. This tests the real GitHub artifact transport/layout, not scientific rows or the full aggregator.
+
+
+### Run #63 closes real artifact transport gate
+
+Run #63 (`50599297509`, workflow commit `01fb923d5c853c6323134fe02e754b71892b09a5`) completed SUCCESS. Focused deterministic suite: **33/33 passed** (80.531s); runtime benchmark SUCCESS; five-replicate pilot SUCCESS; all ten artifact upload matrix jobs SUCCESS; download-contract job SUCCESS. The download log confirms `Total of 10 artifact(s) downloaded` and the final assertion printed `verified 10 isolated batch artifact directories`. Each directory had exactly the three flat files and the expected current-attempt name. Formal ten-batch simulation and formal aggregation were SKIPPED by design on push. The real GitHub artifact transport/layout contract is now verified; scientific formal run remains outstanding.
