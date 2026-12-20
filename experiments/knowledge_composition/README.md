@@ -1,0 +1,40 @@
+# Knowledge Composition Experiment Area
+
+This directory is an isolated, reproducible experiment area. It does not change ADGI runtime behavior and is not part of a release.
+
+## Single research question
+
+Can ADGI infer an opaque binary connective from the complete four-row Boolean truth table, then transfer that inferred rule to previously unseen grounded clause combinations?
+
+This experiment deliberately tests the existing bounded semantic-composition mechanism in `adgi/semantic_composition.py`. It does **not** claim general language understanding, neural compositionality, natural-language syntax induction, or real-world truth verification.
+
+## Files
+
+- `datasets/opaque_connective_transfer.json`: fixed training/holdout dataset.
+- `run_experiment.py`: invokes the existing ADGI implementation and writes a JSON report to `artifacts/knowledge_composition/`.
+
+## Run
+
+From the repository root:
+
+```bash
+python experiments/knowledge_composition/run_experiment.py
+```
+
+No new third-party dependency is required; the repository currently declares a Python-standard-library-only core.
+
+## Acceptance criteria
+
+1. The opaque connective is uniquely induced from the four distinct Boolean input pairs.
+2. All holdout cases with known clauses and truth values are interpreted with the expected result.
+3. Unknown clause tokens and unknown connective markers are rejected as unknown, not guessed.
+4. The report records the exact dataset SHA-256, source revision (when available), counts, per-case outcomes, and explicit assurance boundary.
+5. A failed criterion exits non-zero.
+
+## Interpretation boundary
+
+A pass demonstrates only bounded truth-functional rule induction and transfer over the supplied held-out clause combinations. The component truth values are externally supplied. This is not evidence that ADGI independently understands arbitrary syntax or determines whether events are true in the world.
+
+## Change policy
+
+Keep experiments here isolated. Do not modify the main ADGI behavior, merge experimental mechanisms into production, or claim a capability is validated until the experiment, negative controls, and independent review support that claim.
