@@ -229,6 +229,30 @@ def _checkpoint_payload(
     }
 
 
+def _validate_checkpoint_history(history, epoch, best_validation, stale_epochs):
+    if not isinstance(history, list) or len(history) != epoch:
+        raise ValueError("checkpoint history length must equal completed epoch")
+    best_epoch = None
+    best_seen = float("inf")
+    for index, entry in enumerate(history, start=1):
+        if not isinstance(entry, Mapping):
+            raise ValueError("checkpoint history entries must be mappings")
+        if isinstance(entry.get("epoch"), bool) or entry.get("epoch") != index:
+            raise ValueError("checkpoint history epochs must be contiguous from one")
+        for field in ("train_nll_per_code", "validation_nll_per_code", "validation_perplexity", "learning_rate"):
+            value = entry.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f"checkpoint history {field} must be finite")
+        if entry["train_nll_per_code"] < 0 or entry["validation_nll_per_code"] < 0 or entry["validation_perplexity"] < 1 or entry["learning_rate"] < 0:
+            raise ValueError("checkpoint history metrics are out of range")
+        if entry["validation_nll_per_code"] < best_seen:
+            best_seen = entry["validation_nll_per_code"]
+            best_epoch = index
+    if best_epoch is None or not math.isclose(best_seen, float(best_validation), rel_tol=1e-7, abs_tol=1e-9):
+        raise ValueError("checkpoint best_validation_nll does not match history")
+    if stale_epochs != epoch - best_epoch:
+        raise ValueError("checkpoint stale_epochs does not match history")
+
 def _validate_rng_checkpoint(checkpoint, device):
     """Validate RNG payloads before mutating model, optimizer, or scheduler state."""
     torch_state = checkpoint.get("torch_rng_state")
@@ -377,6 +401,7 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
         raise ValueError("checkpoint epoch must be a positive integer")
     if training_config.get("epochs", 0) < completed_epoch:
         raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
+    _validate_checkpoint_history(checkpoint["history"], completed_epoch, checkpoint["best_validation_nll"], saved_stale_epochs)
     _preflight_training_state(model, optimizer, scheduler, checkpoint)
     model.load_state_dict(checkpoint["model_state"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer_state"])
