@@ -666,7 +666,8 @@ def train(
     if best.get("corpus_sha256") != corpus_digest:
         raise ValueError("best checkpoint corpus digest mismatch")
     model.load_state_dict(best["model_state"], strict=True)
-    test_metrics = evaluate(model, examples["test"], batch_size=batch_size, device=device)
+    test_eval_config = evaluation_config("adgi-native-code-lm-training-report-v1", training_config, config)
+    test_metrics = evaluate(model, examples["test"], batch_size=test_eval_config["batch_size"], device=device)
     split_document_ids = {
         name: sorted(row["document_id"] for row in rows)
         for name, rows in splits.items()
@@ -713,7 +714,7 @@ def train(
         "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": row["document_id"], "text": row["text"]} for row in splits["test"]], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
         "max_sequence_length": max_sequence_length,
         "batch_size": batch_size,
-        "evaluation_config": evaluation_config("adgi-native-code-lm-training-report-v1", training_config, config),
+        "evaluation_config": test_eval_config,
     }
     report = {
         "schema": "adgi-native-code-lm-training-report-v1",
