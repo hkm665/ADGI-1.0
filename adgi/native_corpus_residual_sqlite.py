@@ -13,6 +13,30 @@ SPLIT_NAMES = ("train", "validation", "test")
 ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement"
 
 
+def _pairwise_swap_loss_delta(
+    doc_counts, byte_counts, targets_docs, targets_bytes, weight,
+    left_split, right_split, left_docs, left_bytes, right_docs, right_bytes,
+):
+    """Return the exact objective delta for swapping two indivisible components.
+
+    This avoids allocating projected count dictionaries for every candidate
+    pair in the bounded anchor search.
+    """
+    left_doc_before = doc_counts[left_split] / targets_docs[left_split] - 1.0
+    right_doc_before = doc_counts[right_split] / targets_docs[right_split] - 1.0
+    left_doc_after = (doc_counts[left_split] - left_docs + right_docs) / targets_docs[left_split] - 1.0
+    right_doc_after = (doc_counts[right_split] - right_docs + left_docs) / targets_docs[right_split] - 1.0
+    left_byte_before = byte_counts[left_split] / targets_bytes[left_split] - 1.0
+    right_byte_before = byte_counts[right_split] / targets_bytes[right_split] - 1.0
+    left_byte_after = (byte_counts[left_split] - left_bytes + right_bytes) / targets_bytes[left_split] - 1.0
+    right_byte_after = (byte_counts[right_split] - right_bytes + left_bytes) / targets_bytes[right_split] - 1.0
+    doc_delta = (left_doc_after ** 2 + right_doc_after ** 2
+                 - left_doc_before ** 2 - right_doc_before ** 2)
+    byte_delta = (left_byte_after ** 2 + right_byte_after ** 2
+                  - left_byte_before ** 2 - right_byte_before ** 2)
+    return (1.0 - weight) * doc_delta + weight * byte_delta
+
+
 def assign_sqlite_components(
     db: sqlite3.Connection,
     *,
@@ -163,7 +187,8 @@ def assign_sqlite_components(
         ):
             current_split = moved_splits.get(component_id, stored_split)
             is_candidate = component_id in candidate_ids
-            best_loss = objective(doc_counts, byte_counts)
+            current_loss = objective(doc_counts, byte_counts)
+            best_loss = current_loss
             best_partner = None
             for partner_id, partner_count, partner_bytes, _ in candidate_rows:
                 if partner_id == component_id:
@@ -173,13 +198,11 @@ def assign_sqlite_components(
                 partner_split = candidate_splits[partner_id]
                 if partner_split == current_split:
                     continue
-                projected_docs = dict(doc_counts)
-                projected_bytes = dict(byte_counts)
-                projected_docs[current_split] += partner_count - count
-                projected_bytes[current_split] += partner_bytes - byte_count
-                projected_docs[partner_split] += count - partner_count
-                projected_bytes[partner_split] += byte_count - partner_bytes
-                candidate_loss = objective(projected_docs, projected_bytes)
+                candidate_loss = current_loss + _pairwise_swap_loss_delta(
+                    doc_counts, byte_counts, targets_docs, targets_bytes, weight,
+                    current_split, partner_split, count, byte_count,
+                    partner_count, partner_bytes,
+                )
                 if candidate_loss < best_loss - 1e-18:
                     best_loss = candidate_loss
                     best_partner = (partner_id, partner_count, partner_bytes, partner_split)
@@ -197,6 +220,7 @@ def assign_sqlite_components(
                 byte_counts[current_split] += partner_bytes - byte_count
                 doc_counts[partner_split] += count - partner_count
                 byte_counts[partner_split] += byte_count - partner_bytes
+                current_loss = best_loss
                 moved_splits[component_id] = partner_split
                 moved_splits[partner_id] = current_split
                 if component_id in candidate_splits:
