@@ -1,0 +1,65 @@
+# ADGI append-only codebook registry and model expansion v0.1
+
+## Problem
+
+A growing natural-language codebook must not invalidate codes already used in
+training data, serialized corpora, or model checkpoints. Rebuilding the whole
+dictionary and renumbering entries would silently change the meaning of old
+sequences.
+
+## Release contract
+
+Each release is immutable and contains:
+- a unique release ID;
+- a codec version and the existing canonical codebook SHA-256 digest;
+- an optional parent release ID and parent digest;
+- the full codebook entry set.
+
+A child release is append-only. Every old surface, code, kind, language,
+concept ID and admission status must remain identical. New entries must use
+both a previously unused surface and a previously unused 32-bit dictionary
+code. Existing assignments are never overwritten or reused. A child points to
+the exact parent digest, not just a human-readable version string.
+
+The registry validates append-only compatibility and checkpoint binding. A
+checkpoint binding records release ID, codec version, codebook digest and
+fixed-width code size. Loading with a different digest must be rejected unless
+an explicit, separately validated migration is performed.
+
+## Model row expansion
+
+The migration helper expands the sparse dictionary embedding and dictionary
+output rows by code identity:
+- old rows are located by stable code value, not assumed row position;
+- old embedding/output weights and biases are copied exactly;
+- special-token and Unicode fallback parameters are copied exactly;
+- new dictionary rows retain fresh initialization;
+- deletion of an old code is rejected.
+
+This preserves the old model's parameter values for all old code identities.
+It does **not** guarantee identical outputs after retraining, and it does not
+migrate optimizer moments. The caller must either reset the optimizer or
+implement and test an optimizer-state migration keyed by stable code identity.
+The Transformer checkpoint must save the new release binding atomically with
+the expanded model state.
+
+## Validation
+
+Test file: `tests/test_adgi_codebook_registry.py`
+
+Acceptance checks:
+1. valid append-only extension retains all old records and verifies parent digest;
+2. code reuse and surface rewrite are rejected;
+3. checkpoint digest mismatch is rejected;
+4. model expansion copies old embedding/output parameters and shared heads exactly;
+5. removal of an old code is rejected.
+
+These tests are added as repository tests. They must be run with the full
+project test suite before the feature is treated as merged or production-ready.
+
+## Explicit non-goals
+
+This release registry does not infer that two language-specific surface forms
+are interchangeable. It does not merge meanings, rewrite training corpora,
+retrain the model, migrate optimizer state, or change the physical 32-bit
+wire format. It is an append-only identity and compatibility layer.
