@@ -20,7 +20,7 @@ class ADGIJointCodeObjective(nn.Module):
 
     P(code|h) = P(kind|h) * P(conditional code|kind,h).
     Unicode fallback further factors into high, conditional middle, and low
-    bytes. UTF-16 surrogate blocks and values above U+10FFFF are masked from the conditional middle-byte support.
+    bytes. Only UTF-16 surrogate blocks are masked; the 17-way high-byte head bounds Unicode to U+10FFFF.
     """
     SPECIAL, DICTIONARY, UNICODE = 0, 1, 2
 
@@ -105,10 +105,6 @@ class ADGIJointCodeObjective(nn.Module):
             invalid_mid = torch.zeros_like(mid_logits, dtype=torch.bool)
             invalid_mid[:, 0xD8:0xE0] = True
             invalid_mid &= high.eq(0).unsqueeze(-1)
-            invalid_mid |= (
-                high.eq(0x10).unsqueeze(-1)
-                & (torch.arange(256, device=high.device).unsqueeze(0) >= 0x10)
-            )
             mid_lp = F.log_softmax(mid_logits.masked_fill(invalid_mid, float("-inf")), -1)
             low_lp = F.log_softmax(self.low(hu), -1)
             joint[unicode] += high_lp.gather(1, high[:, None]).squeeze(1)
