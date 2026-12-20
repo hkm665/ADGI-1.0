@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -262,22 +263,27 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             # Re-hashing the checkpoint file must not make inconsistent best
             # metadata acceptable: the bundle verifier cross-checks it against
             # the last-checkpoint history and training identity.
-            from adgi.native_code_checkpoint_bundle import publish_checkpoint_bundle
-            manifest_path = destination / "generations" / "migrated-generation" / "migration-manifest.json"
-            migration_manifest_value = json.loads(manifest_path.read_text())
             for suffix, mutate, message in (
                 ("best-corpus", lambda payload: payload["best_checkpoint"].__setitem__("corpus_sha256", "0" * 64), "best checkpoint training identity"),
                 ("best-metric", lambda payload: payload["best_checkpoint"]["best_validation"].__setitem__("nll_per_code", 1.25), "best checkpoint epoch or metric"),
                 ("last-metric", lambda payload: payload.__setitem__("best_validation_nll", 1.25), "embedded best checkpoint epoch or metric"),
                 ("stale-counter", lambda payload: payload.__setitem__("stale_epochs", 2), "embedded best checkpoint epoch or metric"),
             ):
-                tampered = copy.deepcopy(migrated)
-                mutate(tampered)
                 tampered_root = Path(temporary) / suffix
-                publish_checkpoint_bundle(
-                    tampered, migration_manifest_value, tampered_root,
-                    generation_id=f"{suffix}-generation",
-                )
+                shutil.copytree(destination, tampered_root)
+                generation = tampered_root / "generations" / "migrated-generation"
+                checkpoint_path = generation / "checkpoint.pt"
+                payload = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+                mutate(payload)
+                torch.save(payload, checkpoint_path)
+                bundle_path = generation / "bundle-manifest.json"
+                bundle = json.loads(bundle_path.read_text())
+                checkpoint_bytes = checkpoint_path.read_bytes()
+                bundle["files"]["checkpoint.pt"] = {
+                    "sha256": hashlib.sha256(checkpoint_bytes).hexdigest(),
+                    "size_bytes": len(checkpoint_bytes),
+                }
+                bundle_path.write_text(json.dumps(bundle, sort_keys=True, separators=(",", ":")) + "\\n")
                 with self.assertRaisesRegex(ValueError, message):
                     verify_checkpoint_bundle(tampered_root)
 
