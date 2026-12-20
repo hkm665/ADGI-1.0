@@ -1,0 +1,113 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    import torch
+except ImportError:
+    raise unittest.SkipTest("report verification tests require PyTorch")
+
+from experiments.adgi_model_output.verify_native_code_training_report import (
+    verify_training_report,
+)
+
+
+class NativeTrainingReportVerifierTests(unittest.TestCase):
+    def _write_case(self, root: Path, schema: str = "adgi-native-code-lm-training-report-v1"):
+        last = {"epoch": 2, "model_state": {}}
+        best = {"best_epoch": 1, "model_state": {}}
+        last_path = root / "last.pt"
+        best_path = root / "best.pt"
+        torch.save(last, last_path)
+        torch.save(best, best_path)
+        best_epoch_field = (
+            {"best_epoch": 1}
+            if schema == "adgi-native-code-lm-training-report-v1"
+            else {"best_checkpoint": {"best_epoch": 1}}
+        )
+        report = {
+            "schema": schema,
+            "history": [{"epoch": 1}, {"epoch": 2}],
+            **best_epoch_field,
+            "artifact_manifest": {
+                "last_checkpoint": {
+                    "file": "last.pt",
+                    "sha256": hashlib.sha256(last_path.read_bytes()).hexdigest(),
+                    "epoch": 2,
+                },
+                "best_checkpoint": {
+                    "file": "best.pt",
+                    "sha256": hashlib.sha256(best_path.read_bytes()).hexdigest(),
+                    "epoch": 1,
+                },
+            },
+        }
+        report_path = root / "training_report.json"
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+        return report_path, report, last_path, best_path
+
+    def test_verifies_regular_training_report_and_checkpoint_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, _, _, _ = self._write_case(Path(temp))
+            result = verify_training_report(report_path)
+            self.assertTrue(result["valid"])
+            self.assertEqual(result["artifacts"]["last_checkpoint"]["epoch"], 2)
+            self.assertEqual(result["artifacts"]["best_checkpoint"]["epoch"], 1)
+
+    def test_verifies_streaming_training_report_schema(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, _, _, _ = self._write_case(
+                Path(temp), "adgi-native-code-lm-stream-report-v1"
+            )
+            result = verify_training_report(report_path)
+            self.assertTrue(result["valid"])
+
+    def test_rejects_checkpoint_digest_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["artifact_manifest"]["last_checkpoint"]["sha256"] = "0" * 64
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                verify_training_report(report_path)
+
+    def test_rejects_manifest_epoch_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["artifact_manifest"]["last_checkpoint"]["epoch"] = 1
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "artifact epoch mismatch"):
+                verify_training_report(report_path)
+
+    def test_rejects_best_checkpoint_that_disagrees_with_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["best_epoch"] = 2
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "best checkpoint epoch"):
+                verify_training_report(report_path)
+
+    def test_rejects_path_traversal_in_manifest_filename(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["artifact_manifest"]["last_checkpoint"]["file"] = "../last.pt"
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "plain filename"):
+                verify_training_report(report_path)
+
+    def test_rejects_boolean_checkpoint_epoch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, _, last_path, _ = self._write_case(Path(temp))
+            torch.save({"epoch": True}, last_path)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report["artifact_manifest"]["last_checkpoint"]["sha256"] = hashlib.sha256(
+                last_path.read_bytes()
+            ).hexdigest()
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "epoch is invalid"):
+                verify_training_report(report_path)
+
+
+if __name__ == "__main__":
+    unittest.main()
