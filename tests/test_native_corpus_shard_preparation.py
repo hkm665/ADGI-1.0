@@ -156,7 +156,7 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "corpus.jsonl"
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             prepare_shards(source, root / "out")
             current = (root / "out" / "CURRENT").read_text(encoding="utf-8").strip()
             generation = root / "out" / "generations" / current
