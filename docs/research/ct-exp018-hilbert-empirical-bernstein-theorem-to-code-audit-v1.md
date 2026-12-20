@@ -1,0 +1,105 @@
+# CT-EXP-018 Hilbert Empirical-Bernstein Theorem-to-Code Audit
+
+**Status:** formula/assumption mapping completed; candidate remains NOT ADOPTED pending the preregistered empirical gates and separate review.
+**Implementation:** `experiments/causal_transportability/hilbert_empirical_bernstein.py`
+**Primary reference:** Diego Martinez-Taboada and Aaditya Ramdas, *Empirical Bernstein in Smooth Banach Spaces*, arXiv:2409.06060v3 (25 Sep 2026), especially Theorem 1, Corollary 1, and Section 4.1 fixed-sample-size confidence sets: https://arxiv.org/abs/2409.06060
+
+## 1. The theorem used
+
+The paper's Theorem 1 assumes a sequence (X_t) in a ((2,D))-smooth Banach space with constant conditional mean
+[
+\mathbb E[X_{t+1}\mid\mathcal F_t]=\mu,
+\qquad \|X_t\|\le B,
+]
+and any predictable (lambda_tin(0,0.8]). For
+[
+\psi_E(\lambda)=-\log(1-\lambda)-\lambda,
+\qquad
+\bar\mu_t=\frac{\sum_{i=1}^t\lambda_iX_i}{\sum_{i=1}^t\lambda_i},
+]
+Corollary 1 gives, with probability at least (1-\alpha), simultaneously in (t),
+[
+\left\|\bar\mu_t-\mu\right\|
+\le
+D\,\frac{
+\frac{1}{4B}\sum_{i=1}^t\psi_E(\lambda_i)
+\|X_i-\bar\mu_{i-1}\|^2
++4B\log(2/\alpha)}
+{\sum_{i=1}^t\lambda_i}.
+]
+
+For the fixed-sample-size setting, Section 4.1 proposes
+[
+\lambda_t=
+\min\left\{
+\sqrt{\frac{2(4B)^2\log(2/\alpha)}
+{\widehat\sigma_{t-1}^2 n}},
+c_1
+\right\},
+\qquad
+\widehat\sigma_t^2=
+\frac{c_2B^2+\sum_{i=1}^t\|X_i-\bar\mu_{i-1}\|^2}{t+1},
+]
+with (c_1\in(0,0.8]), (c_2\in(0,1]). The paper suggests (c_1=1/2) or (3/4), and (c_2=1/4).
+
+## 2. Mapping to the RBF-RKHS MMD problem
+
+| Theoretical object | CT-EXP-018 instantiation | Audit result |
+|---|---|---|
+| Banach/Hilbert space | Real RKHS of the fixed RBF kernel on separable (mathbb R^4) | Continuous kernel on a separable domain gives a separable RKHS. |
+| Smoothness (D) | (D=1) | Correct for a Hilbert space. |
+| Observation (X_i) | Feature vector (phi(X_i)=k(X_i,\cdot)) | Correct mean-embedding observation. |
+| Norm bound (B) | (B=1), since (|phi(x)|^2=k(x,x)=1) | Exact for the normalized RBF kernel used. |
+| Conditional mean | Fixed domain mean embedding (mu_P=\mathbb E_P[\phi(X)]) | Holds for iid domain observations; random subsampling of an iid array with indices independent of feature values preserves the iid marginal sequence. |
+| Predictable (lambda_t) | Fixed-(n) tuning with past residual sum only | Correct filtration order: (lambda_t) is computed before using (X_t). |
+| Residual | (|phi(X_t)-\barmu_{t-1}|^2), computed from Gram blocks | Algebraically correct. |
+| Confidence radius | (D[(\sum\psi_E(\lambda_t)r_t^2)/(4B)+4B\log(2/\alpha)]/\sum\lambda_t) | Matches Corollary 1 exactly. |
+| MMD center | Distance between the source and target weighted RKHS means | Correct by the three-block Gram identity. |
+| Two-domain confidence | (alpha_s=\alpha_{MMD}/2), (alpha_t=\alpha_{MMD}/2) | Union bound gives joint failure probability at most (\alpha_{MMD}). |
+
+The implementation's zero-based loop uses denominator (t+1), which is the paper's one-based denominator (t). It computes (lambda_t) before adding the current residual, so the tuning sequence is predictable. The Gram recursion for the weighted mean and residual is equivalent to the corresponding explicit feature-space operations.
+
+## 3. Code-level formula audit
+
+The implementation lines correspond as follows:
+
+- `psi = -np.log1p(-lambdas) - lambdas` implements (-\log(1-\lambda)-\lambda).
+- `variance_hat_prev = (c2 * bound * bound + residual_sum) / (t + 1.0)` implements the fixed-(n) empirical variance proxy using only prior residuals.
+- `raw_lambda = sqrt(2 * (4B)^2 * log(2/alpha) / (variance_hat_prev * n))`, capped at (c_1), implements Section 4.1.
+- `radius = D * (dot(psi, residual_sq)/(4B) + 4B*log(2/alpha)) / sum(lambda)` implements Corollary 1.
+- `weighted_rkhs_distance_from_grams` computes (|\sum_iw_i\phi(x_i)-\sum_jv_j\phi(y_j)\|) from (K_{ss},K_{tt},K_{st}).
+- `hilbert_empirical_bernstein_mmd` uses the triangle inequality and splits the total MMD error budget equally across the two domain embeddings.
+
+The current candidate call uses the paper's suggested (c_1=0.5,c_2=0.25), (B=1,D=1), and a fixed bandwidth per preregistered cell.
+
+## 4. Required causal bridge (separate from the concentration theorem)
+
+The concentration theorem certifies uncertainty around each domain's mean embedding. It does **not** by itself establish causal identification or transportability.
+
+The target ATE bridge additionally requires:
+1. source ATE identification by the randomized source design;
+2. the same conditional treatment-effect function across source and target, or an explicit finite drift bound;
+3. the effect function to belong to the selected RKHS with certified norm at most (eta=0.20).
+
+For the frozen synthetic DGP,
+[
+\tau(x)=0.20\exp(-\|x\|^2/(2\ell^2))
+=0.20\,k(x,0),
+]
+so the RKHS norm is exactly (0.20), because (|k(\cdot,0)|_{\mathcal H}^2=k(0,0)=1). Under exact conditional-effect invariance, the MMD inequality yields
+[
+|\operatorname{ATE}_t-\operatorname{ATE}_s|
+\le 0.20\,\operatorname{MMD}(P_s,P_t).
+]
+The experiment's zero drift is a planted DGP premise, not something inferred from MMD. If invariance is not accepted and no finite drift bound is supplied, the target interval must remain unbounded; the existing negative-control test checks this.
+
+## 5. Boundaries and remaining API hardening
+
+- The runner creates all Gram blocks through `rbf_gram`; the RBF construction supplies the positive-semidefinite Gram property. The generic Gram-input API checks shape, symmetry, finiteness, and diagonal norm bounds, but does not perform an (O(n^3)) full PSD eigendecomposition. External callers must therefore supply genuine Gram matrices; the current research runner satisfies this construction precondition.
+- The theorem is for a fixed domain distribution (or the stated constant conditional-mean martingale condition). It does not cover adaptive domain drift unless the stochastic assumptions are separately established.
+- The two domain confidence balls and their union bound do not validate the causal assumptions in Section 4.
+- The pilot and five-replicate smoke are engineering checks only. The 30,000-replicate preregistered study has not run, and the candidate is not adopted.
+
+## 6. Existing verification
+
+The existing tests include an explicit finite-dimensional feature-space reference for the full predictable-lambda sequence, residuals, weighted center, and radius; they also test the two-domain alpha split, normalized RBF diagonal, same-sample center distance, and failure of the causal invariance gate when drift is unbounded. The formula mapping above is a source-level audit against arXiv:2409.06060v3, not an empirical coverage result.
