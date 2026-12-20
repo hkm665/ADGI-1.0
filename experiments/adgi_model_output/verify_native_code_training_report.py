@@ -279,6 +279,12 @@ def verify_training_report(
                 raise ValueError("preserved source manifest corpus SHA-256 is invalid")
             if isinstance(source_bytes, bool) or not isinstance(source_bytes, int) or source_bytes < 1:
                 raise ValueError("preserved source manifest corpus byte length is invalid")
+            if (
+                source_manifest.get("generation_id") != evidence.get("source_generation_id")
+                or source_digest != evidence.get("source_corpus_sha256")
+                or source_bytes != evidence.get("source_corpus_bytes")
+            ):
+                raise ValueError("preserved source manifest original corpus identity does not match report evidence")
         manifest_shards = source_manifest.get("shard_sha256")
         if not isinstance(manifest_shards, Mapping):
             raise ValueError("preserved source shard manifest is missing shard hashes")
