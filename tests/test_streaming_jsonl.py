@@ -38,7 +38,7 @@ class StreamingJsonlTests(unittest.TestCase):
             {"meta": {"nested": [1, True, "large\\\\value"]},
              "text": "汉字🙂\\nline", "document_id": "raw-1"},
             ensure_ascii=False, separators=(",", ":"),
-        ) + "\\r\\n"
+        ) + "\r\n"
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "raw.jsonl"
             path.write_bytes(record.encode("utf-8"))
