@@ -5,6 +5,7 @@ on:
     paths:
       - 'experiments/causal_transportability/run_mmd_exp010_scaling.py'
       - 'tests/test_mmd_exp010_scaling.py'
+      - 'experiments/causal_transportability/run_mmd_exp010.py'
       - '.github/workflows/causal-transportability-exp010-scaling.yml'
   workflow_dispatch:
 permissions:
