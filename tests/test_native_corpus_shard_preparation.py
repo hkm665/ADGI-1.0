@@ -105,6 +105,14 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
             self.assertTrue((output / "generations" / previous.strip()).is_dir())
             generations = list((output / "generations").glob("generation-*"))
             self.assertEqual([path.name for path in generations], [previous.strip()])
+            previous_manifest = json.loads((previous_generation / "manifest.json").read_text(encoding="utf-8"))
+            mirror_manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(mirror_manifest["generation_id"], previous_manifest["generation_id"])
+            for split in ("train", "validation", "test"):
+                self.assertEqual(
+                    (output / f"{split}.jsonl").read_bytes(),
+                    (previous_generation / f"{split}.jsonl").read_bytes(),
+                )
 
     def test_concurrent_publishers_leave_current_pointing_to_one_complete_generation(self):
         with tempfile.TemporaryDirectory() as temp:
