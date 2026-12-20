@@ -44,3 +44,15 @@
 python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
 python scripts/native_transformer_growth_experiment.py --output artifacts/native_transformer_growth_experiment.json
 ```
+
+## 阶段二：正式宽度短序列结构验证
+
+阶段一使用的 `d_model=32`、`d_ff=64` 是缩小实验模型，不能代表正式模型宽度。本阶段新增独立脚本 `scripts/native_transformer_growth_formal_width.py`，恢复正式架构宽度与头数：
+
+- 48 层父模型；`d_model=256`、`d_ff=704`、8 个 query heads、4 个 KV heads、SwiGLU、dropout=0。
+- 仅缩短实验序列为 4 tokens、词表为 64，以便在 CPU CI 上控制运行成本；不把这解释为长上下文验证。
+- 固定一个随机种子，在第 24 层边界插入新层。
+- 先检查父模型与49层候选模型 logits 是否 bitwise 相等，再执行阶段 A 与阶段 B 梯度路径检查。
+- 记录参数量、耗时、Python/PyTorch运行时和进程峰值RSS；峰值RSS是进程级观测值，不等同于模型独占显存。
+
+本阶段成功只意味着正式宽度结构下的函数保持和分阶段梯度路径通过。它仍不证明任务能力提升、旧能力保持、长上下文行为、吞吐效率或完整 checkpoint/optimizer/EWC/Replay 状态迁移。下一步必须进行同数据、同初始化、同训练预算的48层继续训练与48→49增长对照，才能评估新增层是否带来净能力收益。
