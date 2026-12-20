@@ -6,7 +6,10 @@ except ImportError:
     raise unittest.SkipTest("fixed-width model interface tests require PyTorch")
 
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, RAW_UNICODE_BASE
-from adgi.natural_language_model_interface import (\n    ContextPrototypeBank, ContextualCodeEmbedding,\n    FixedWidthCodeEmbedding, FixedWidthCodeOutputHead,\n)
+from adgi.natural_language_model_interface import (
+    ContextPrototypeBank, ContextualCodeEmbedding,
+    FixedWidthCodeEmbedding, FixedWidthCodeOutputHead,
+)
 
 
 class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
