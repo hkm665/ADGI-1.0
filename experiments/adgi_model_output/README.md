@@ -271,8 +271,10 @@ python -m experiments.adgi_model_output.train_native_code_lm_streaming \
 
 Resume is deterministic at epoch boundaries for an unchanged shard manifest,
 codec, model/training configuration, and software environment. It does not
-resume in the middle of an epoch. A single exceptionally long document still
-materializes its complete encoded chunk list temporarily; incremental
-within-document encoding is a remaining memory optimization. This pipeline is
+resume in the middle of an epoch. Within each document, exact dynamic-programming segmentation now uses a
+bounded suffix-cost ring sized by the longest codebook surface and spools
+per-character decisions to a temporary file. The JSONL parser still holds one
+complete source record/text string at a time, so truly huge individual records
+would require a streaming JSON parser or a different corpus record format. This pipeline is
 an experimental training path; it does not by itself establish language
 understanding, cross-language transfer, or net compression gains.
