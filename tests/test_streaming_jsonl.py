@@ -36,7 +36,7 @@ class StreamingJsonlTests(unittest.TestCase):
     def test_optional_raw_record_spool_preserves_all_metadata(self):
         record = json.dumps(
             {"meta": {"nested": [1, True, "large\\\\value"]},
-             "text": "汉字🙂\\nline", "document_id": "raw-1"},
+             "text": "汉字🙂\nline", "document_id": "raw-1"},
             ensure_ascii=False, separators=(",", ":"),
         ) + "\r\n"
         with tempfile.TemporaryDirectory() as temp:
@@ -47,7 +47,7 @@ class StreamingJsonlTests(unittest.TestCase):
             try:
                 self.assertEqual(doc_id, "raw-1")
                 self.assertEqual(raw_spool.read(), record.encode("utf-8"))
-                self.assertEqual(count, len("汉字🙂\\nline"))
+                self.assertEqual(count, len("汉字🙂\nline"))
             finally:
                 text_spool.close()
                 raw_spool.close()
@@ -64,7 +64,7 @@ class StreamingJsonlTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "metadata.jsonl"
-            path.write_text(json.dumps(record, ensure_ascii=False) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
             rows = iter_document_text_spools(path, chunk_size=256, include_metadata=True)
             doc_id, spool, count, metadata = next(rows)
             try:
@@ -86,12 +86,12 @@ class StreamingJsonlTests(unittest.TestCase):
                 "document_id": "doc-bad",
                 "text": "valid text",
                 "document_family_id": 123,
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "document_family_id must be a JSON string"):
                 list(iter_document_text_spools(path, chunk_size=256, include_metadata=True))
 
     def test_streaming_shard_iterator_matches_in_memory_reference(self):
-        text = ("人工智能 machine learning 🙂\\n" * 150)
+        text = ("人工智能 machine learning 🙂\n" * 150)
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "train.jsonl"
             path.write_text(json.dumps({"document_id": "long-doc", "text": text}) + "\n", encoding="utf-8")
@@ -109,7 +109,7 @@ class StreamingJsonlTests(unittest.TestCase):
             path.write_text('{"document_id":"x","text":"   "}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "non-whitespace"):
                 list(iter_document_text_spools(path, chunk_size=256))
-            path.write_text('{"document_id":"x",\n"text":"value"}\\n', encoding="utf-8")
+            path.write_text('{"document_id":"x",\n"text":"value"}\n', encoding="utf-8")
             with self.assertRaises(ValueError):
                 list(iter_document_text_spools(path, chunk_size=256))
 
