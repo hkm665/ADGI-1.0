@@ -24,7 +24,7 @@ except ImportError as exc:  # pragma: no cover
     raise RuntimeError("PyTorch is required for native ADGI training") from exc
 
 from adgi.native_code_transformer import ADGINativeCodeLanguageModel
-from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_runtime
+from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_runtime, evaluation_source_identity
 
 from adgi.natural_language_codec import (
     BOS_CODE,
@@ -704,6 +704,7 @@ def train(
         "schema": EVIDENCE_SCHEMA,
         "evaluator_version": EVALUATOR_VERSION,
         "runtime": evaluation_runtime(device),
+        "evaluator_source": evaluation_source_identity(__file__),
         "status": "inputs-preserved-replay-pending",
         "split": "test",
         "data": {"file": test_data_path.name, "sha256": hashlib.sha256(test_data_path.read_bytes()).hexdigest(), "records": len(splits["test"]), "bytes": test_data_path.stat().st_size},
