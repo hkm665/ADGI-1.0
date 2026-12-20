@@ -947,3 +947,43 @@ The outer radius is evaluated separately using each parent size \(N_S\) and \(N_
 This is a valid but potentially conservative hybrid: empirical-Bernstein martingale confidence balls handle the inner without-replacement subsampling, while an expectation bound plus McDiarmid handles outer iid-parent sampling. It is not a pure empirical-Bernstein bound for the underlying population MMD. The outer terms may dominate at modest parent sizes, so no efficiency claim follows from the derivation.
 
 This population-MMD result still does not establish causal transportability by itself. The target-ATE bridge assumptions, including conditional-effect invariance or a separately justified finite drift allowance, must also hold and be accounted for in the total probability budget. It is not wired into CT-EXP-018, does not alter its preregistration or fallback, and has no formal coverage evidence. The new implementation and tests have been written but have not been executed at the exact current branch HEAD.
+
+
+## 44. Compatibility audit against the current synthetic CT-EXP-018 data generator
+
+The iid-parent assumption in Section 43 is not merely hypothetical for the current synthetic benchmark. The current generator in `run_mmd_exp010.py` draws each source parent as a multivariate-normal sample of size \(N_S\) and each target parent as a multivariate-normal sample of size \(N_T\). The Hilbert pilot then selects indices with `numpy.random.Generator.choice(..., replace=False)` independently of the feature values, and constructs the RBF Gram blocks from the selected rows.
+
+The frozen scenario sizes are:
+- moderate: \(N_S=N_T=2400\);
+- severe: \(N_S=N_T=2400\);
+- severe-small-source: \(N_S=700, N_T=2400\).
+
+The selected sample size is 512 per domain. For the normalized RBF kernel, \(k(x,x)=1\), so the canonical feature map has \(\|\phi(x)\|_{\mathcal H}=1\) for every finite input \(x\). Thus the outer feature-norm condition holds with \(B=1\), even though the Gaussian input vectors themselves are not bounded in Euclidean norm.
+
+This means the two-level construction is structurally compatible with the *current synthetic data-generation design*: iid parent observations within each domain, followed by uniform without-replacement subsampling. It does not imply compatibility with future observational datasets, time-series samples, clustered data, or adaptive sample selection.
+
+### Outer-radius cost at the frozen MMD error budget
+
+The current MMD budget is \(\alpha_{MMD}=0.025\). Section 43 assigns \(\delta=\alpha_{MMD}/4=0.00625\) to each outer domain event. With \(B=1\),
+
+\[
+R_{outer}(N,1,0.00625)
+=\frac{1+\sqrt{2\log(160)}}{\sqrt N}.
+\]
+
+The resulting deterministic outer terms are:
+
+| Scenario | Source outer radius | Target outer radius | Sum added to MMD upper |
+|---|---:|---:|---:|
+| moderate / severe (2400, 2400) | 0.085446 | 0.085446 | 0.170891 |
+| severe-small-source (700, 2400) | 0.158214 | 0.085446 | 0.243660 |
+
+At \(\beta=0.20\), these outer MMD terms alone add approximately 0.034178 and 0.048732 to the target-ATE one-sided expansion, respectively (before any inner martingale radius or other causal drift term). The corresponding interval-width contributions are twice those amounts: 0.068356 and 0.097464.
+
+This is a material conservatism warning. In the small-source scenario the outer term is larger because \(N_S=700\). The hybrid construction is mathematically available under the synthetic generator, but its practical interval width may be substantially worse than the inner-only pilot signal suggests. No efficiency claim or candidate adoption follows.
+
+### Implementation gap before an end-to-end comparison
+
+The current pilot runner constructs `rbf_gram(x_s)`, `rbf_gram(x_t)`, and `rbf_gram(x_s,x_t)` only for the selected 512 rows. The finite-parent helper instead requires the **full parent** source and target Gram matrices and the full source-target cross-Gram block, together with the original selected parent indices. The current runner therefore does not yet supply the inputs needed by Sections 41–43.
+
+For \(N_S=N_T=2400\), a dense full cross-Gram block has 5.76 million entries (about 46 MB in float64), before the two within-domain blocks; this is feasible in isolation but increases per-replicate memory and kernel work. The next engineering step is a separate, bounded-memory parent-Gram builder or blockwise coefficient/Gram calculation, followed by exact subset tests and a non-formal engineering smoke. The existing pilot, preregistration, and McDiarmid fallback remain unchanged until that comparison is independently validated.
