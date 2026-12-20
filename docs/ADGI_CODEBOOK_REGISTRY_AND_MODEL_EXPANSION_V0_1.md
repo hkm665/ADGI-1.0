@@ -692,7 +692,7 @@ When supplied, the normalized release binding is recorded in:
 Resume validates the binding before loading model/optimizer state. The strict
 native checkpoint loader validates the embedded manifest digest and codec
 identity, and the independent report verifier cross-checks the report,
-training configuration, and best checkpoint. The evaluation source identity
+training configuration, and both last and best checkpoints. The evaluation source identity
 also includes the registry implementation used by the loader.
 
 Example manifest creation:
