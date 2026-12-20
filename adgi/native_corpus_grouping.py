@@ -19,6 +19,7 @@ class DiskBackedDocumentGroups:
 
     def __init__(self, connection: sqlite3.Connection):
         self.db = connection
+        self._compressed = False
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS corpus_group_nodes ("
             "document_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, "
@@ -38,6 +39,7 @@ class DiskBackedDocumentGroups:
     def add_document(self, document_id: str) -> None:
         if not isinstance(document_id, str) or not document_id:
             raise ValueError("document_id must be non-empty text")
+        self._compressed = False
         self.db.execute(
             "INSERT INTO corpus_group_nodes(document_id, parent_id, component_size) "
             "VALUES (?, ?, 1)",
@@ -71,6 +73,7 @@ class DiskBackedDocumentGroups:
         return root
 
     def union(self, left: str, right: str) -> str:
+        self._compressed = False
         left_root = self.find(left)
         right_root = self.find(right)
         if left_root == right_root:
@@ -127,6 +130,7 @@ class DiskBackedDocumentGroups:
         cursor = self.db.execute("SELECT document_id FROM corpus_group_nodes")
         for (document_id,) in cursor:
             self.find(document_id)
+        self._compressed = True
 
     def component_digest(self, root_id: str) -> tuple[str, int]:
         """Hash sorted component IDs using 8-byte big-endian length prefixes.
@@ -134,6 +138,8 @@ class DiskBackedDocumentGroups:
         Call compress_all() once before enumerating many components. The
         resulting membership query touches only this component's rows.
         """
+        if not self._compressed:
+            self.compress_all()
         root = self.find(root_id)
         members = self.db.execute(
             "SELECT document_id FROM corpus_group_nodes "
