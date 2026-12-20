@@ -244,3 +244,23 @@ semantics are not reliable. A hard process kill may leave a lease file; local
 dead-PID detection makes it reclaimable, while unknown-host leases require
 operator review. The lock and lease protocol must be validated on every
 supported operating system and filesystem before production use.
+
+
+A cross-process regression test starts a separate spawned Python process, pins
+the current generation, and holds the lease while the parent publishes another
+generation and runs collection. The test verifies that the pinned directory
+survives the first collection, remains readable by the child, and becomes
+collectable after the child exits and releases its lease. This exercises the
+filesystem lock and PID liveness path across process boundaries rather than
+only sharing in-process state.
+
+A synthetic scale fixture scans 128 generations with two unknown-host lease
+records each and verifies that all are retained. For a tunable filesystem
+microbenchmark, run
+`python -m experiments.adgi_model_output.benchmark_generation_gc
+--generations 10000 --leases-per-generation 1`. The benchmark reports the
+runtime platform, number of generations and lease records, elapsed scan time,
+and generations per second. It intentionally uses unknown-host leases so the
+collector measures conservative lease inspection without deleting fixture
+generations. Results are filesystem- and platform-specific and must not be
+treated as production capacity claims.
