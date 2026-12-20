@@ -214,3 +214,40 @@ For the 1,000-document corpus whose documents all share one family identity, the
 #### Interpretation and remaining gate
 
 This establishes a first reproducible 10k synthetic engineering baseline and verifies giant-component fail-closed behavior. It does **not** establish scaling on the user's actual corpus, semantic/near-duplicate leakage detection, or production resource requirements. The next gate is a representative real-corpus pilot (or a user-approved anonymized/provenance-preserving sample) at progressively larger sizes, with component-size quantiles, top-component identities/counts, partition skew, disk use, wall time, and peak RSS. The v5 default remains opt-in and v4 remains the default.
+
+
+### 12. 50,000-document synthetic scale result (2026-12-20)
+
+The workflow was extended to 50,000 synthetic documents after the 10k run. The 50k run completed successfully:
+
+- Push run `50617544458`: SUCCESS.
+- Pull Request run `50617547324`: SUCCESS.
+- Native model job and Windows generation-lock job: SUCCESS in both runs.
+- Scale artifact: `17363011270`, `adgi-v5-corpus-scale-benchmark`.
+- Downloaded ZIP SHA-256: `abaeaefcc12998909ee106ca624712efdbc8b04522a4425fb22491a4b81911ca`.
+
+For 50,000 synthetic documents (25,000 connected components, each at most two documents):
+
+| Metric | Measured |
+|---|---:|
+| Source bytes | 8,850,000 |
+| Connected components | 25,000 |
+| Largest component | 2 documents |
+| Preparation | 16.026 s |
+| Independent source-to-shard replay | 144.970 s |
+| Process RSS high-water | 299,008,000 bytes |
+| Sampled peak SQLite files | 38,655,488 bytes |
+| Train / validation / test documents | 39,886 / 5,030 / 5,084 |
+| Train / validation / test fractions | 79.772% / 10.060% / 10.168% |
+
+The independent replay reconstructed all 25,000 components and validated the emitted partitions. The giant-component fail-closed control also passed: a 1,000-document corpus in one connected component returned `FAILED_CLOSED_EMPTY_PARTITION`, without splitting that component.
+
+The 50k preparation time is about 5.0x the 10k preparation time, while replay time is about 18.4x the 10k replay time. This is a material warning: the independent verifier is currently the scaling bottleneck and must be profiled/optimized before increasing the synthetic scale target. RSS high-water increased only slightly between the two runs, but this is a process-wide high-water measurement, not a per-stage isolated peak. SQLite file size was sampled every 5 ms and may miss transient peaks.
+
+Both sizes are deterministic synthetic corpora, not representative real-world corpora. They do not prove semantic near-duplicate detection, actual-corpus provenance coverage, or production resource requirements. **Do not infer that 100k is an appropriate next gate from these results.** First profile the v5 independent replay's grouping, component-root iteration, digest calculation, and SQLite query plan; then rerun the 10k/50k pair after any optimization and preserve independent verification semantics.
+
+### 13. Exact-content digest-collision regression (2026-12-20)
+
+Added `test_group_aware_digest_collisions_do_not_merge_distinct_content` to force 120 equal-length, distinct normalized document bodies to share one synthetic digest value during preparation. The expected contract is that digest and byte length only select candidate rows; bounded byte-for-byte comparison must prevent false grouping. The test then invokes the independent source-to-shard verifier against the original source bytes and checks that all 120 components remain distinct.
+
+The first CI attempt exposed a fixture bug: the generated JSONL used a literal backslash-n instead of a line terminator. The fixture was corrected; the corrected commit's Push and PR CI runs are pending at the time of this documentation update. Do not treat this regression test as CI-verified until those runs complete.
