@@ -52,3 +52,12 @@ After CI passes:
 2. Compare the candidate and McDiarmid on the same raw replicates, with coverage and interval width reported per cell.
 3. If any cell loses coverage or shows no meaningful precision improvement, retain McDiarmid and do not proceed to formal evaluation.
 4. Only after a successful pilot should a separately preregistered paired coverage experiment be considered.
+
+## 5. Completed validation update
+
+- Run #16 initially failed because one MMD test fixture used unnormalized finite-dimensional feature vectors while declaring `B=1`. The implementation correctly rejected the invalid norm premise. The fixture was normalized; this was a test-data defect, not a reason to weaken the bound check.
+- Run #17 attempt 2: SUCCESS; the 14 existing EXP-010 tests and 8 new CT-EXP-018 tests passed; formal-simulation was SKIPPED.
+- Run #19: SUCCESS; focused tests passed, the 30-replicate-per-cell paired pilot completed, and the pilot JSON artifact was uploaded. Formal-simulation was SKIPPED.
+- Pilot interpretation and exact per-cell values are in `causal-transportability-mmd-hilbert-empirical-bernstein-pilot-results-v1.md`.
+
+The pilot is promising but does not establish nominal finite-sample coverage. Production adoption remains blocked pending a larger preregistered coverage study and a causal-drift negative control.
