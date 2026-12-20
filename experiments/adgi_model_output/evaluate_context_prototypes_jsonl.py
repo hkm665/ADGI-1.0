@@ -76,7 +76,10 @@ def load_jsonl(path: Path) -> List[dict]:
                 raise ValueError(f"line {line_number}: context_vector must contain finite numbers")
             if "context_text" in item and not isinstance(item["context_text"], str):
                 raise ValueError(f"line {line_number}: context_text must be text when supplied")
-            if "split" in item and item["split"] not in {"train", "validation", "test"}:
+            if "split" in item and (
+                not isinstance(item["split"], str)
+                or item["split"] not in {"train", "validation", "test"}
+            ):
                 raise ValueError(f"line {line_number}: split must be train, validation, or test")
             records.append(item)
     if not records:
