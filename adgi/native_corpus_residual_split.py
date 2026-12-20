@@ -63,8 +63,6 @@ def assign_components_residual_aware(
     seed_order = sorted(SPLITS, key=lambda name: (-fractions[name], name))
     for index, (component_id, count) in enumerate(ordered):
         empty = [name for name in seed_order if actual[name] == 0]
-        if empty and len(ordered) - index <= len(empty):
-            raise ValueError("not enough remaining components to populate all splits")
         if empty:
             chosen = empty[0]
         else:
