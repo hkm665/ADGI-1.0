@@ -16,6 +16,7 @@ on:
       - "tests/test_native_context_export.py"
       - "tests/test_induced_language_grounding.py"
       - "tests/test_native_code_training.py"
+      - "tests/test_native_shard_iterator.py"
       - "tests/test_native_corpus_shard_preparation.py"
       - "tests/test_native_shard_iterator.py"
       - "tests/test_native_code_checkpoint.py"
