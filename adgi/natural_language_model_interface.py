@@ -213,10 +213,6 @@ if torch is not None:
                 invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
                 invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
                 invalid_middle &= high.eq(0).unsqueeze(-1)
-                invalid_middle |= (
-                    high.eq(0x10).unsqueeze(-1)
-                    & (torch.arange(UNICODE_MID_SIZE, device=high.device).unsqueeze(0) >= 0x10)
-                )
                 middle_logits = middle_logits.masked_fill(invalid_middle, float("-inf"))
                 unicode_loss = (
                     F.cross_entropy(outputs["unicode_high_logits"][raw], high)
@@ -252,10 +248,6 @@ if torch is not None:
                 invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
                 invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
                 invalid_middle &= high.eq(0).unsqueeze(-1)
-                invalid_middle |= (
-                    high.eq(0x10).unsqueeze(-1)
-                    & (torch.arange(UNICODE_MID_SIZE, device=high.device).unsqueeze(0) >= 0x10)
-                )
                 middle_logits = middle_logits.masked_fill(invalid_middle, float("-inf"))
                 middle = middle_logits.argmax(dim=-1)
                 low = outputs["unicode_low_logits"][unicode_mask].argmax(dim=-1)
