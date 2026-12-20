@@ -85,6 +85,10 @@ on:
       - "tests/test_compact_symbol_codec.py"
       - ".github/workflows/adgi-native-code-tests.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
