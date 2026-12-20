@@ -711,3 +711,8 @@ Run `50596491289` completed with 19/20 tests passing. All raw-row tamper and bat
 Actions run `50596620390` completed SUCCESS on commit `c43151755e03c08f9a97917248721f930477e616`: focused deterministic suite **20/20 passed**; runtime benchmark SUCCESS; five-replicate pilot SUCCESS. Pilot output: 120 raw rows, 24 cells, artifact `17354176076`, ZIP SHA-256 `9c81556a932622390e747b80223dd827611f43ec214a4f0729bfa7248e2f8506`. The former fixture requirement of 100% target coverage in every cell was invalid and has been replaced by [0,1] range plus Wilson interval consistency checks. All row-level and batch-summary tamper tests passed. Formal jobs were SKIPPED because this was a push event.
 
 Static review of the workflow confirms formal scaling is opt-in only: required boolean `workflow_dispatch.inputs.run_formal`, default false; ten batches of 100 replicates, max-parallel 5; formal aggregation gated on all batches. The formal experiment has not been run, and this CI/pilot result is not coverage evidence. Implementation readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Preregistered seed enforcement (pending CI)
+
+The batch aggregator previously required all batches to use the same seed but did not compare that shared value with the preregistered value. This could accept a uniformly substituted seed schedule. The batch runner now defines `FROZEN_SEED = 20261220`; aggregation rejects any batch provenance whose seed differs. A regression test changes all ten fixture provenance and summary seeds together and expects rejection. Actions runs `50596966064` and `50596969782` are pending. Until validated, formal reproducibility readiness remains open; no 1,000-replicate run has occurred.
