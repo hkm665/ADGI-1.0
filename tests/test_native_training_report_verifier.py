@@ -151,6 +151,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
         evidence["source_shard_manifest_sha256"] = manifest_digest
         evidence["source_test_shard_sha256"] = test_digest
         evidence["source_corpus_sha256"] = manifest["source_corpus_sha256"]
+        evidence["source_corpus_bytes"] = manifest["source_corpus_bytes"]
         evidence["source_generation_id"] = manifest["generation_id"]
         report["shard_manifest_sha256"] = manifest_digest
         report["shard_sha256"]["test"] = test_digest
@@ -173,6 +174,16 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             self.assertTrue(result["source_to_shard_replay_verified"])
             self.assertEqual(result["source_to_shard_replay"]["document_counts"]["test"],
                              result["test_evaluation_evidence"]["records"])
+
+    def test_rejects_report_source_identity_different_from_preserved_v4_manifest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            report_path, _, _ = self._bind_real_v4_source_to_stream_report(root)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report["test_evaluation_evidence"]["source_corpus_sha256"] = "0" * 64
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "original corpus identity does not match report evidence"):
+                verify_training_report(report_path)
 
     def test_source_to_shard_replay_rejects_wrong_original_corpus(self):
         with tempfile.TemporaryDirectory() as temp:
