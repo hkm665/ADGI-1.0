@@ -125,7 +125,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["shard_sha256"]["test"] = forged_digest
             report["test_evaluation_evidence"]["source_test_shard_sha256"] = forged_digest
             report_path.write_text(json.dumps(report), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "preserved streaming test data does not match"):
+            with self.assertRaisesRegex(ValueError, "preserved test data does not match the preserved source manifest"):
                 verify_training_report(report_path)
 
     def test_rejects_streaming_source_manifest_hash_mismatch(self):
