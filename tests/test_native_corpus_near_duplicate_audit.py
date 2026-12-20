@@ -79,6 +79,15 @@ class NativeCorpusNearDuplicateAuditTests(unittest.TestCase):
                     corpus, threshold=0.5, shingle_size=4, candidate_pair_limit=2
                 )
 
+    def test_rejects_duplicate_document_ids(self):
+        with tempfile.TemporaryDirectory() as temp:
+            corpus = self._write_corpus(Path(temp), [
+                {"document_id": "duplicate-id", "text": "first content with enough characters"},
+                {"document_id": "duplicate-id", "text": "second content with enough characters"},
+            ])
+            with self.assertRaisesRegex(ValueError, "duplicate document_id"):
+                audit_near_duplicates(corpus, shingle_size=4)
+
     def test_rejects_source_mutation_during_audit(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
