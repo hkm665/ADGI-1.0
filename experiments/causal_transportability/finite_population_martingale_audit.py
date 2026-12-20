@@ -333,6 +333,19 @@ def finite_population_martingale_population_mmd_from_features(
     three persistent dense float64 Gram blocks, not temporary kernel-builder
     allocations.
     """
+    try:
+        alpha_mmd = float(alpha_mmd)
+        bound = float(bound)
+        bandwidth = float(bandwidth)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("alpha_mmd, bound, and bandwidth must be numeric scalars") from None
+    if not math.isfinite(alpha_mmd) or not 0.0 < alpha_mmd < 1.0:
+        raise ValueError("alpha_mmd must be finite and lie strictly between zero and one")
+    if not math.isfinite(bound) or bound <= 0.0:
+        raise ValueError("bound must be finite and positive")
+    if not math.isfinite(bandwidth) or bandwidth <= 0.0:
+        raise ValueError("bandwidth must be finite and positive")
+
     source = np.asarray(source_parent_features, dtype=float)
     target = np.asarray(target_parent_features, dtype=float)
     if source.ndim != 2 or target.ndim != 2:
@@ -343,6 +356,17 @@ def finite_population_martingale_population_mmd_from_features(
         raise ValueError("parent feature arrays must be finite")
 
     ns, nt = source.shape[0], target.shape[0]
+    for name, indices, parent_size in (
+        ("source", source_selected_indices, ns),
+        ("target", target_selected_indices, nt),
+    ):
+        index_array = np.asarray(indices)
+        if index_array.ndim != 1 or index_array.size < 1 or not np.issubdtype(index_array.dtype, np.integer):
+            raise ValueError(f"{name} selected indices must be a nonempty integer vector")
+        if np.any(index_array < 0) or np.any(index_array >= parent_size):
+            raise ValueError(f"{name} selected index is outside the parent population")
+        if np.unique(index_array).size != index_array.size:
+            raise ValueError(f"{name} selected indices must be distinct")
     gram_bytes = 8 * (ns * ns + nt * nt + ns * nt)
     if max_gram_storage_bytes is not None:
         try:
