@@ -48,6 +48,10 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
     fields = ("source_document_id", "document_family_id", "canonical_url")
     if split.get("identity_fields") != list(fields):
         raise ValueError("v5 provenance identity field policy is unsupported")
+    if split.get("identity_value_policy") != "trim outer whitespace; exact case-sensitive comparison; no URL canonicalization":
+        raise ValueError("v5 provenance identity normalization policy is unsupported")
+    if split.get("content_group_policy") != "NFC + whitespace-normalized UTF-8 bytes; digest and length index candidates; exact bytes compared before union":
+        raise ValueError("v5 exact-content grouping policy is unsupported")
     if split.get("component_digest_encoding") != "sorted UTF-8 document IDs; each prefixed by 8-byte unsigned big-endian byte length":
         raise ValueError("v5 component digest encoding is unsupported")
     train_fraction = split.get("train_fraction")
