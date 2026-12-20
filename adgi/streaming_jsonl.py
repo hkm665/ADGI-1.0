@@ -176,7 +176,7 @@ def _skip_value(reader):
         raise ValueError("invalid JSON primitive")
 
 
-def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: bool = False):
+def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: bool = False, include_metadata: bool = False):
     """Yield document text spools, optionally with a raw-record spool.
 
     Default output remains (document_id, text_spool, scalar_count). With
@@ -207,6 +207,8 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
             document_id = None
             text_spool = tempfile.TemporaryFile(mode="w+b")
             text_count = None
+            metadata = {}
+            metadata_fields = {"source_document_id", "document_family_id", "canonical_url"}
             seen = set()
             try:
                 reader.horizontal_whitespace()
@@ -217,17 +219,24 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
                         reader.horizontal_whitespace()
                         if reader.get() != ":":
                             raise ValueError("expected ':' after JSON object key")
-                        if key in ("document_id", "text"):
+                        if key in ("document_id", "text") or (include_metadata and key in metadata_fields):
                             if key in seen:
                                 raise ValueError(f"duplicate {key!r} field")
                             seen.add(key)
                             reader.horizontal_whitespace()
+                            if key in metadata_fields and reader.peek() == "n":
+                                _skip_value(reader)
+                                continue
                             if reader.peek() != '"':
                                 raise ValueError(f"{key} must be a JSON string")
                             if key == "document_id":
                                 document_id = _read_json_string(reader)
-                            else:
+                            elif key == "text":
                                 text_count = _read_json_string(reader, text_spool)
+                            else:
+                                value = _read_json_string(reader)
+                                if value.strip():
+                                    metadata[key] = value.strip()
                         else:
                             _skip_value(reader)
                         reader.horizontal_whitespace()
@@ -267,8 +276,12 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
                     raw_spool.seek(0)
                 text_spool.flush()
                 text_spool.seek(0)
-                if include_raw:
+                if include_raw and include_metadata:
+                    yield document_id, text_spool, text_count, raw_spool, metadata
+                elif include_raw:
                     yield document_id, text_spool, text_count, raw_spool
+                elif include_metadata:
+                    yield document_id, text_spool, text_count, metadata
                 else:
                     yield document_id, text_spool, text_count
             except Exception as exc:
