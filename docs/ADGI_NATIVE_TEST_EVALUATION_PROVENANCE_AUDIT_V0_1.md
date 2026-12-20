@@ -164,3 +164,37 @@ The evaluator/runtime identity contract in evidence schema v2 has now passed the
 - The regular replay test also rejects a report whose recorded PyTorch version is changed; the verifier suite rejects missing runtime identity and unsupported evaluator versions.
 
 This validates the current declared identity contract (evaluator version, PyTorch version, and device type) on the CI environment. It does not bind the evidence to a cryptographic source-code attestation, and it does not establish cross-device or cross-PyTorch-version replay equivalence. The report verifier remains integrity/input-preservation only; independent metric verification still requires the replay command.
+
+
+## Evaluator source-content identity (2026-12-20)
+
+The evidence schema v2 now carries an explicit evaluator source-content identity, computed by `evaluation_source_identity` in `experiments/adgi_model_output/native_code_evaluation_contract.py`.
+
+The identity is a SHA-256 manifest over an allowlisted set of source files. It includes:
+- the selected regular or streaming trainer module;
+- the independent replay implementation and the source-identity contract itself;
+- the native corpus example iterator;
+- the natural-language codec and code embedding interface;
+- the native Transformer and checkpoint loader;
+- the streaming JSONL reader used by the streaming evaluation path.
+
+The manifest stores each relative source path and its SHA-256, then hashes canonical sorted JSON of that mapping. The report verifier recomputes and compares the complete manifest. The independent replay repeats the comparison before loading and evaluating the preserved test inputs. A changed file, missing file, altered per-file digest, altered aggregate digest, or changed manifest membership therefore fails closed. Negative tests mutate the recorded source identity for both regular and streaming replay; the report-verifier suite also rejects a modified source identity.
+
+### CI evidence
+
+For commit `8cf1305df102462a0f9509866074169248902f1b`:
+- Push workflow `50606198028`: SUCCESS.
+- Pull-request workflow `50606201464`: SUCCESS.
+- Linux `native-code-model` and Windows `windows-generation-lock` jobs: SUCCESS.
+- Independent report-verifier suite: 26 tests, OK; this includes `test_rejects_evaluator_source_identity_mismatch`.
+- Regular trainer suite: 16 tests, OK.
+- Streaming trainer suite: 5 tests, OK.
+- The regular and streaming end-to-end replay tests both execute in the green workflow.
+
+### Scope and limitations
+
+This is a content-hash identity check over a deliberately enumerated source manifest. It is materially stronger than a manually maintained evaluator version string, but it is **not** a signed build attestation, trusted remote execution proof, complete Python/runtime dependency closure, or defense against an actor who can modify both the source tree and report. It does not bind the Python interpreter, PyTorch binary, native libraries, operating system, or every transitive third-party dependency. Runtime compatibility remains separately pinned to the recorded PyTorch version and device type.
+
+The manifest is an explicit source allowlist, not an automatically generated transitive import graph. If evaluation behavior begins depending on another repository module, that module must be added to the allowlist and covered by tests. The verifier still checks report/artifact integrity and preserved-input provenance; only independent replay sets `test_metrics_replay_verified=true`.
+
+Accordingly, the current status is: **regular and streaming metric replay, runtime identity, and allowlisted evaluator source-content identity are CI-validated; signed provenance and full environment reproducibility remain out of scope.**
