@@ -32,6 +32,36 @@ class CTExp018CoverageContractTests(unittest.TestCase):
         self.assertGreater(lower, 0.998)
         self.assertLess(lower, 1.0)
 
+    def test_preregistered_coverage_families_have_exact_six_cell_thresholds(self):
+        # The preregistration controls the six cells separately for each
+        # coverage family: MMD and target ATE are not pooled into one 12-test
+        # family. Freeze the exact minimum success counts at n=5,000.
+        cases = (
+            ("candidate_mmd_covers", 0.975, 4856),
+            ("candidate_target_covers", 0.950, 4740),
+        )
+        for flag, nominal, minimum_successes in cases:
+            with self.subTest(flag=flag):
+                records = [
+                    {flag: index < minimum_successes}
+                    for index in range(5000)
+                ]
+                runner_result = runner_module.coverage_summary(
+                    records, flag, nominal
+                )
+                validator_result = _coverage(records, flag, nominal)
+                floor = nominal - 0.01
+                self.assertEqual(runner_result, validator_result)
+                self.assertEqual(runner_result["successes"], minimum_successes)
+                self.assertGreaterEqual(
+                    runner_result["exact_one_sided_cp_lower_bonferroni"],
+                    floor,
+                )
+                previous = clopper_pearson_lower(
+                    minimum_successes - 1, 5000, 0.05 / 6
+                )
+                self.assertLess(previous, floor)
+
     def test_pilot_checkpoint_preserves_completed_rows_and_failure_position(self):
         captured = []
         progress = {}
