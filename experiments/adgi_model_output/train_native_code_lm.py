@@ -670,6 +670,8 @@ def train(
         json.dumps(split_document_ids, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     last_checkpoint_path = output / "last.pt"
+    if not last_checkpoint_path.is_file() and resume_from is not None:
+        last_checkpoint_path = Path(resume_from)
     last_checkpoint = torch.load(last_checkpoint_path, map_location="cpu", weights_only=False)
     best_checkpoint_path = output / "best.pt"
     artifact_manifest = {
