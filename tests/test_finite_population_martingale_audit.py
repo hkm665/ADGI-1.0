@@ -416,6 +416,23 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
         self.assertEqual(set(telemetry["residual_sq_quantiles"]), {"10", "50", "90", "99"})
 
 
+    def test_fixed_draw_gaussian_factor_diagnostic_matches_numpy_default_svd(self):
+        from experiments.causal_transportability.run_multivariate_normal_repro_diagnostic import (
+            diagnose,
+        )
+
+        result = diagnose(seed=20261220, n=64, bandwidth=1.0)
+        self.assertEqual(result["status"], "NON_FORMAL_FIXED_DRAW_FACTOR_DIAGNOSTIC")
+        for item in result["covariance_diagnostics"].values():
+            self.assertTrue(item["numpy_default_matches_manual_svd"])
+            self.assertEqual(len(item["standard_normal_sha256"]), 64)
+            self.assertEqual(len(item["svd_factor_sha256"]), 64)
+            self.assertEqual(len(item["cholesky_factor_sha256"]), 64)
+        source = result["covariance_diagnostics"]["source"]
+        self.assertNotEqual(source["svd_factor_sha256"], source["cholesky_factor_sha256"])
+        self.assertIn("source_vs_moderate_svd_empirical_mmd", result["pairwise_empirical_mmd"])
+
+
     def test_array_sha256_is_shape_and_value_sensitive(self):
         from experiments.causal_transportability.run_finite_parent_mmd_smoke import (
             _array_sha256,
