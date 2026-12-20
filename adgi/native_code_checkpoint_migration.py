@@ -231,6 +231,15 @@ def migrate_native_checkpoint_file(
     destination["codebook_metadata"] = child.codec.to_metadata()
     destination["codebook_sha256"] = child.digest
     destination["codebook_release_binding"] = checkpoint_release_binding(child.codec, child.to_manifest())
+    # The trainer compares the immutable training configuration on resume.
+    # Updating only the top-level binding would make an otherwise valid
+    # migrated checkpoint impossible to resume under the child release.
+    source_training_config = checkpoint.get("training_config")
+    if not isinstance(source_training_config, Mapping):
+        raise ValueError("source checkpoint training_config must be a mapping")
+    destination_training_config = copy.deepcopy(dict(source_training_config))
+    destination_training_config["codebook_release_binding"] = destination["codebook_release_binding"]
+    destination["training_config"] = destination_training_config
 
     best = copy.deepcopy(dict(source_best))
     if best is not None:
