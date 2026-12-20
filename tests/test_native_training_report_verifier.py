@@ -50,6 +50,10 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
                 },
             },
         }
+        if schema == "adgi-native-code-lm-training-report-v1":
+            report["best_validation"] = best["best_validation"]
+        else:
+            report["best_checkpoint"]["best_validation"] = best["best_validation"]
         report_path = root / "training_report.json"
         report_path.write_text(json.dumps(report), encoding="utf-8")
         return report_path, report, last_path, best_path
@@ -109,6 +113,14 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report["history"][1]["validation_nll_per_code"] = 0.2
             report_path.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "best epoch does not match minimum validation NLL"):
+                verify_training_report(report_path)
+
+    def test_rejects_report_best_metrics_that_disagree_with_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["best_validation"] = {"nll_per_code": 0.9}
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "report best_validation does not match best checkpoint"):
                 verify_training_report(report_path)
 
     def test_rejects_best_checkpoint_validation_loss_mismatch(self):
