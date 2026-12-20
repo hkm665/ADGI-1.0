@@ -124,6 +124,88 @@ def verify_checkpoint_binding(release: CodebookRelease, binding: Mapping[str, ob
     return all(binding.get(key) == value for key, value in expected.items())
 
 
+def validate_release_manifest(
+    codec: FixedWidthNaturalLanguageCodec,
+    manifest: Mapping[str, object],
+) -> dict:
+    """Validate a serialized release manifest against its exact codec.
+
+    This proves internal consistency and binds a release label to the codec
+    digest. It does not authenticate who published the manifest or prove the
+    ancestry of a parent release unless the parent manifest is independently
+    supplied and verified.
+    """
+    if not isinstance(codec, FixedWidthNaturalLanguageCodec):
+        raise TypeError("codec must be a FixedWidthNaturalLanguageCodec")
+    if not isinstance(manifest, Mapping):
+        raise TypeError("codebook release manifest must be a mapping")
+    required = {
+        "registry_schema", "release_id", "parent_release_id", "parent_digest",
+        "codebook_schema", "codebook_version", "codebook_digest", "entry_count",
+    }
+    if set(manifest) != required:
+        raise ValueError("codebook release manifest fields do not match registry schema")
+    release_id = manifest.get("release_id")
+    if not isinstance(release_id, str) or not release_id.strip():
+        raise ValueError("codebook release manifest release_id must be non-empty")
+    parent_id, parent_digest = manifest.get("parent_release_id"), manifest.get("parent_digest")
+    if (parent_id is None) != (parent_digest is None):
+        raise ValueError("codebook release parent identity and digest must both be present or absent")
+    if parent_id is not None:
+        if not isinstance(parent_id, str) or not parent_id.strip():
+            raise ValueError("codebook release parent_release_id must be non-empty")
+        if not isinstance(parent_digest, str) or len(parent_digest) != 64 or any(c not in "0123456789abcdef" for c in parent_digest):
+            raise ValueError("codebook release parent_digest must be a lowercase SHA-256 digest")
+    if manifest.get("registry_schema") != "adgi-codebook-registry-v1":
+        raise ValueError("unsupported codebook registry schema")
+    if manifest.get("codebook_schema") != SCHEMA:
+        raise ValueError("codebook release schema does not match codec")
+    if manifest.get("codebook_version") != codec.version:
+        raise ValueError("codebook release version does not match codec")
+    if manifest.get("codebook_digest") != codec.codebook_sha256:
+        raise ValueError("codebook release digest does not match codec")
+    count = manifest.get("entry_count")
+    if isinstance(count, bool) or not isinstance(count, int) or count != len(codec.entries):
+        raise ValueError("codebook release entry_count does not match codec")
+    return dict(manifest)
+
+
+def checkpoint_release_binding(
+    codec: FixedWidthNaturalLanguageCodec,
+    manifest: Mapping[str, object] | None,
+) -> dict | None:
+    """Return a canonical, checkpoint-safe binding for an optional release."""
+    if manifest is None:
+        return None
+    validated = validate_release_manifest(codec, manifest)
+    encoded = _canonical(validated)
+    return {
+        "manifest": validated,
+        "manifest_sha256": hashlib.sha256(encoded).hexdigest(),
+        "codebook_release_id": validated["release_id"],
+        "codebook_version": codec.version,
+        "codebook_digest": codec.codebook_sha256,
+        "code_width_bits": codec.code_width_bits,
+    }
+
+
+def verify_checkpoint_release_binding(
+    codec: FixedWidthNaturalLanguageCodec,
+    binding: Mapping[str, object] | None,
+) -> bool:
+    """Verify a checkpoint's embedded release binding against the supplied codec."""
+    if binding is None:
+        return True
+    if not isinstance(binding, Mapping):
+        return False
+    manifest = binding.get("manifest")
+    try:
+        expected = checkpoint_release_binding(codec, manifest)
+    except (TypeError, ValueError):
+        return False
+    return dict(binding) == expected
+
+
 def migrate_adam_optimizer_state(
     old_optimizer,
     new_optimizer,
