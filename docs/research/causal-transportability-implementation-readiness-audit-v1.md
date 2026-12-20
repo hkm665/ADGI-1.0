@@ -704,3 +704,10 @@ The `50596238465` run exposed two test assertion failures because batch summary 
 ### Synthetic fixture coverage assertion (CI pending)
 
 Run `50596491289` completed with 19/20 tests passing. All raw-row tamper and batch-summary semantic-tamper tests passed. The sole failure was a fixture assertion that every synthetic cell must have target coverage exactly 1.0. Since the fixture's fixed illustrative empirical-MMD value does not guarantee universal target coverage, this was an invalid expectation rather than a research acceptance criterion. The test now checks coverage bounds and consistency of the Wilson interval with the observed rate. Follow-up CI pending; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Cloud validation and formal workflow gate audit
+
+Actions run `50596620390` completed SUCCESS on commit `c43151755e03c08f9a97917248721f930477e616`: focused deterministic suite **20/20 passed**; runtime benchmark SUCCESS; five-replicate pilot SUCCESS. Pilot output: 120 raw rows, 24 cells, artifact `17354176076`, ZIP SHA-256 `9c81556a932622390e747b80223dd827611f43ec214a4f0729bfa7248e2f8506`. The former fixture requirement of 100% target coverage in every cell was invalid and has been replaced by [0,1] range plus Wilson interval consistency checks. All row-level and batch-summary tamper tests passed. Formal jobs were SKIPPED because this was a push event.
+
+Static review of the workflow confirms formal scaling is opt-in only: required boolean `workflow_dispatch.inputs.run_formal`, default false; ten batches of 100 replicates, max-parallel 5; formal aggregation gated on all batches. The formal experiment has not been run, and this CI/pilot result is not coverage evidence. Implementation readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
