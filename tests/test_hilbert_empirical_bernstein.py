@@ -234,7 +234,7 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
             -0.5 * ((close - base) / 1e200) ** 2
         )
         self.assertAlmostEqual(broad[0, 1], expected_adjacent, places=14)
-        self.assertEqual(broad[0, 2], 0.0)
+        self.assertAlmostEqual(broad[0, 2], np.exp(-2.0), places=14)
 
         # The subtraction itself overflows, but scaling operands first gives
         # the finite standardized distance |(+1)-(-1)| = 2.
