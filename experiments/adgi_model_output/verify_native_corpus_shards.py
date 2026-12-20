@@ -17,7 +17,6 @@ import tempfile
 from adgi.generation_lifecycle import pin_current_generation, pin_generation
 from adgi.streaming_jsonl import iter_document_text_spools
 from adgi.streaming_normalization import normalized_identity_spool
-from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
 
 
 def _iter_source_records(path: Path, *, chunk_size: int, include_provenance: bool = False):
@@ -54,6 +53,61 @@ def _independent_split_for_digest(digest_hex: str, train_fraction: float, valida
     if bucket < validation_cutoff:
         return "validation"
     return "test"
+
+
+def _load_manifest(generation: Path) -> dict:
+    """Load and validate a pinned generation without importing training code."""
+    generation = Path(generation)
+    manifest_path = generation / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("prepared shard manifest.json is required")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("corpus shard manifest is invalid JSON") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError("corpus shard manifest must be an object")
+    schema = manifest.get("schema")
+    supported = {
+        "adgi-native-corpus-shards-v1",
+        "adgi-native-corpus-shards-v2",
+        "adgi-native-corpus-shards-v3",
+        "adgi-native-corpus-shards-v4",
+        "adgi-native-corpus-shards-v5",
+    }
+    if schema not in supported:
+        raise ValueError("unsupported corpus shard manifest")
+    if schema in {"adgi-native-corpus-shards-v3", "adgi-native-corpus-shards-v4", "adgi-native-corpus-shards-v5"}:
+        generation_id = manifest.get("generation_id")
+        if (
+            not isinstance(generation_id, str)
+            or not generation_id
+            or generation.name != generation_id
+            or generation.parent.name != "generations"
+        ):
+            raise ValueError("v3 shard manifest does not match its immutable generation directory")
+    if schema in {"adgi-native-corpus-shards-v4", "adgi-native-corpus-shards-v5"}:
+        source_digest = manifest.get("source_corpus_sha256")
+        source_bytes = manifest.get("source_corpus_bytes")
+        if not isinstance(source_digest, str) or len(source_digest) != 64 or any(
+            char not in "0123456789abcdef" for char in source_digest
+        ):
+            raise ValueError("v4 shard manifest source corpus SHA-256 is invalid")
+        if isinstance(source_bytes, bool) or not isinstance(source_bytes, int) or source_bytes < 1:
+            raise ValueError("v4 shard manifest source corpus byte length is invalid")
+    shard_hashes = manifest.get("shard_sha256")
+    if not isinstance(shard_hashes, dict):
+        raise ValueError("corpus shard manifest shard_sha256 must be an object")
+    for name in ("train", "validation", "test"):
+        shard_path = generation / f"{name}.jsonl"
+        if not shard_path.is_file():
+            raise FileNotFoundError(f"missing {name}.jsonl shard")
+        expected = shard_hashes.get(name)
+        if not isinstance(expected, str) or len(expected) != 64:
+            raise ValueError(f"{name} shard SHA-256 is missing or invalid in manifest")
+        if _sha256_file(shard_path) != expected:
+            raise ValueError(f"{name} shard SHA-256 does not match manifest")
+    return manifest
 
 
 def _sha256_file(path: Path) -> str:
