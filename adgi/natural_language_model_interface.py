@@ -263,6 +263,8 @@ if torch is not None:
 
         def __init__(self, dictionary_codes: Sequence[int], d_model: int, max_prototypes: int = 4):
             super().__init__()
+            if isinstance(d_model, bool) or not isinstance(d_model, int) or d_model <= 0:
+                raise ValueError("d_model must be a positive integer")
             if isinstance(max_prototypes, bool) or not isinstance(max_prototypes, int) or max_prototypes < 1:
                 raise ValueError("max_prototypes must be a positive integer")
             codes = _validated_dictionary_codes(dictionary_codes)
@@ -322,23 +324,36 @@ if torch is not None:
                 raise TypeError("ADGI codes must use int32 or int64 tensors")
             if codes.shape != context_queries.shape[:-1] or context_queries.shape[-1] != self.d_model:
                 raise ValueError("codes and context_queries must have matching leading dimensions and d_model")
+            if not context_queries.is_floating_point():
+                raise TypeError("context_queries must be floating-point")
             flat = codes.to(torch.long).reshape(-1)
             query = context_queries.reshape(-1, self.d_model)
-            if self.dictionary_codes.numel() == 0:
-                raise ValueError("prototype bank has no dictionary codes")
-            positions = torch.searchsorted(self.dictionary_codes, flat)
-            safe = positions.clamp_max(self.dictionary_codes.numel() - 1)
-            known = (positions < self.dictionary_codes.numel()) & self.dictionary_codes[safe].eq(flat)
-            if not bool(known.all().item()):
-                raise ValueError(f"unknown dictionary code: {int(flat[~known][0].item())}")
-            bank = self.prototypes[safe]
-            mask = self.prototype_mask[safe]
-            scores = torch.einsum("nd,nkd->nk", query, bank) / (self.d_model ** 0.5)
-            scores = scores.masked_fill(~mask, float("-inf"))
-            has_prototypes = mask.any(dim=-1)
-            scores = torch.where(has_prototypes.unsqueeze(-1), scores, torch.zeros_like(scores))
-            weights = torch.softmax(scores, dim=-1) * mask.to(scores.dtype)
-            selected = torch.einsum("nk,nkd->nd", weights, bank)
+            selected = torch.zeros(
+                (flat.numel(), self.d_model), device=query.device, dtype=query.dtype
+            )
+            has_prototypes = torch.zeros(flat.numel(), device=query.device, dtype=torch.bool)
+            if self.dictionary_codes.numel():
+                positions = torch.searchsorted(self.dictionary_codes, flat)
+                safe = positions.clamp_max(self.dictionary_codes.numel() - 1)
+                known_dictionary = (
+                    (positions < self.dictionary_codes.numel())
+                    & self.dictionary_codes[safe].eq(flat)
+                )
+                if known_dictionary.any():
+                    rows = torch.nonzero(known_dictionary, as_tuple=False).squeeze(-1)
+                    bank_rows = safe[rows]
+                    mask = self.prototype_mask[bank_rows]
+                    active_rows = mask.any(dim=-1)
+                    if active_rows.any():
+                        target_rows = rows[active_rows]
+                        bank = self.prototypes[bank_rows[active_rows]].to(dtype=query.dtype)
+                        active_mask = mask[active_rows]
+                        active_query = query[target_rows]
+                        scores = torch.einsum("nd,nkd->nk", active_query, bank) / (self.d_model ** 0.5)
+                        scores = scores.masked_fill(~active_mask, float("-inf"))
+                        weights = torch.softmax(scores, dim=-1)
+                        selected[target_rows] = torch.einsum("nk,nkd->nd", weights, bank)
+                        has_prototypes[target_rows] = True
             return selected.reshape(*codes.shape, self.d_model), has_prototypes.reshape(codes.shape)
 
 
@@ -353,12 +368,23 @@ if torch is not None:
                 raise ValueError("base embedding and prototype bank codebooks differ")
             self.base_embedding = base_embedding
             self.prototype_bank = prototype_bank
+            # Parent-model context vectors and current-model code embeddings
+            # need not share a coordinate basis even when their widths match.
+            self.context_projection = nn.Linear(base_embedding.d_model, base_embedding.d_model, bias=False)
+            nn.init.eye_(self.context_projection.weight)
             self.context_gate = nn.Parameter(torch.tensor(-2.0))
 
         def forward(self, codes, context_queries):
             base = self.base_embedding(codes)
+            if context_queries.shape != base.shape:
+                raise ValueError("context_queries must match the embedded code tensor shape")
             contextual, has_prototypes = self.prototype_bank(codes, context_queries)
-            return base + torch.sigmoid(self.context_gate) * contextual * has_prototypes.unsqueeze(-1).to(base.dtype)
+            projected = self.context_projection(contextual.to(dtype=base.dtype))
+            return base + (
+                torch.sigmoid(self.context_gate)
+                * projected
+                * has_prototypes.unsqueeze(-1).to(base.dtype)
+            )
 
 else:  # pragma: no cover
     class FixedWidthCodeEmbedding:  # type: ignore[no-redef]
