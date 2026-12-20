@@ -272,7 +272,8 @@ def run() -> dict[str, Any]:
     check(checks, "premise revision changes B and transitively changes C",
           before_b["value"] != after_b["value"]
           and before_c["value"] != after_c["value"]
-          and before_c["version"] != after_c["version"],\n          {"before_B": before_b, "after_B": after_b, "before_C": before_c, "after_C": after_c})
+          and before_c["version"] != after_c["version"],
+          {"before_B": before_b, "after_B": after_b, "before_C": before_c, "after_C": after_c})
     check(checks, "derived cache identity includes dependency versions",
           before_b["dependencies"]["A"] != after_b["dependencies"]["A"]
           and before_c["dependencies"]["B"] != after_c["dependencies"]["B"])
