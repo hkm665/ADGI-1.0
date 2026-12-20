@@ -131,8 +131,16 @@ def migrate_adam_optimizer_state(
     new_embedding,
     old_output,
     new_output,
+    *,
+    additional_module_pairs: Sequence[tuple[str, object, object]] = (),
 ) -> dict:
     """Migrate Adam/AdamW moments by parameter name and stable dictionary code.
+
+    ``additional_module_pairs`` contains (prefix, old_module, new_module)
+    triples for unchanged model components such as the Transformer encoder.
+    Every parameter owned by either optimizer must be represented by one of
+    these module pairs; otherwise migration fails closed rather than silently
+    dropping optimizer history.
 
     The caller constructs the new optimizer over expanded modules using the
     desired parameter groups/hyperparameters. Existing parameter-shaped state
@@ -158,17 +166,46 @@ def migrate_adam_optimizer_state(
     if not set(old_codes).issubset(new_codes):
         raise ValueError("optimizer migration cannot remove existing dictionary codes")
 
-    old_named = {}
-    new_named = {}
-    for prefix, old_module, new_module in (
+    module_pairs = [
         ("embedding", old_embedding, new_embedding),
         ("output", old_output, new_output),
-    ):
-        old_named.update({f"{prefix}.{name}": p for name, p in old_module.named_parameters()})
-        new_named.update({f"{prefix}.{name}": p for name, p in new_module.named_parameters()})
+    ]
+    seen_prefixes = {prefix for prefix, _, _ in module_pairs}
+    for item in additional_module_pairs:
+        if not isinstance(item, (tuple, list)) or len(item) != 3:
+            raise TypeError("additional_module_pairs entries must be (prefix, old_module, new_module)")
+        prefix, old_module, new_module = item
+        if not isinstance(prefix, str) or not prefix or prefix in seen_prefixes:
+            raise ValueError("module prefixes must be non-empty and unique")
+        seen_prefixes.add(prefix)
+        module_pairs.append((prefix, old_module, new_module))
+
+    old_named = {}
+    new_named = {}
+    for prefix, old_module, new_module in module_pairs:
+        for name, parameter in old_module.named_parameters():
+            qualified = f"{prefix}.{name}"
+            if qualified in old_named:
+                raise ValueError(f"duplicate old optimizer parameter name: {qualified}")
+            old_named[qualified] = parameter
+        for name, parameter in new_module.named_parameters():
+            qualified = f"{prefix}.{name}"
+            if qualified in new_named:
+                raise ValueError(f"duplicate new optimizer parameter name: {qualified}")
+            new_named[qualified] = parameter
 
     old_optimized = {p for group in old_optimizer.param_groups for p in group["params"]}
     new_optimized = {p for group in new_optimizer.param_groups for p in group["params"]}
+    if old_optimized.difference(old_named.values()):
+        raise ValueError(
+            "old optimizer contains parameters outside the supplied module pairs; "
+            "include every optimized module in additional_module_pairs"
+        )
+    if new_optimized.difference(new_named.values()):
+        raise ValueError(
+            "new optimizer contains parameters outside the supplied module pairs; "
+            "include every optimized module in additional_module_pairs"
+        )
     missing = [name for name, p in old_named.items() if p in old_optimized and name not in new_named]
     if missing:
         raise ValueError(f"new model is missing optimizer parameter: {missing[0]}")
