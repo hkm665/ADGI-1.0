@@ -480,3 +480,21 @@ checkpoint against a different codebook release.
 Regression tests cover native vector generation, annotation preservation,
 span/code mismatch rejection, and invalid split metadata. These tests are
 included in the focused GitHub Actions workflow.
+
+
+### Import-blocker found during CI bootstrap
+
+The first focused CI attempt installed PyTorch successfully but stopped before
+the new model tests could import: package initialization eagerly imported
+`adgi.induced_language_grounding`, which contained a nested-quote f-string
+expression accepted by newer Python grammar but invalid under the workflow's
+Python 3.11 runtime. The CJK feature was moved to a local `is_cjk` value
+before string formatting, preserving the feature inventory and declared
+feature count while restoring Python 3.11 compatibility.
+
+This was a pre-existing package import blocker, not a failure in the new
+Transformer implementation. The failing run is evidence of the blocker only;
+it does not validate or invalidate the new model tests. A manual
+`workflow_dispatch` run is now available from the repository Actions page,
+because the integration's later file updates did not produce a new run for
+the corrected head. Do not mark the test suite passed until that run completes.
