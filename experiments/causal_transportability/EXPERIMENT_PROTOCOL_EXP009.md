@@ -1,0 +1,88 @@
+# CT-EXP-009 Protocol — Factorial Nuisance Correctness and Cross-Fitting
+
+## Research question
+
+Under multivariate Gaussian covariance shift, separately identify:
+1. protection supplied by a correctly specified outcome nuisance when the density-ratio nuisance is misspecified;
+2. protection supplied by a correctly specified density ratio when the outcome nuisance is misspecified;
+3. behavior when both nuisance models are misspecified;
+4. finite-sample behavior of ratio-only, outcome-only and joint cross-fitting;
+5. the contrast between augmented doubly robust estimation and a ratio-dependent weighting-only estimator.
+
+This experiment is explicitly designed to close the interpretation limitations found in CT-EXP-008.
+
+## Frozen data-generating process
+
+- Four-dimensional, zero-mean Gaussian source and target covariates.
+- Source covariance: unit marginal variances and equicorrelation 0.35.
+- Moderate target covariance: marginal variances (1.2, 0.9, 1.1, 0.8), equicorrelation 0.45.
+- Severe target covariance: marginal variances (1.8, 0.65, 1.5, 0.7), equicorrelation 0.30.
+- Scenarios: moderate and severe with nS=nT=2,400; severe with nS=700,nT=2,400.
+- Source treatment randomized at P(A=1)=0.5.
+- Outcome baseline and treatment effect are exactly the CT-EXP-008 quadratic DGP; outcome noise is independent Gaussian SD 1.
+- Target truth is scored using an independent 250,000-draw Monte Carlo oracle. Oracle outcomes and treatment effects are never estimator inputs.
+
+## Factorial model specifications
+
+Density-ratio nuisance:
+- LINEAR: logistic domain classifier with [1,X1,...,X4], deliberately misspecified for covariance-shift Gaussian log density ratios.
+- QUADRATIC: logistic domain classifier with intercept, all four linear terms, four squares and six pairwise interactions; this contains the exact Gaussian log-density-ratio functional form.
+
+Outcome nuisance:
+- LINEAR: arm-specific [1,X1,...,X4] regression, deliberately misspecified because the true treatment effect contains squares and an interaction.
+- QUADRATIC: arm-specific regression with intercept, linear terms, squares and pairwise interactions; contains the true conditional mean.
+
+Estimator:
+- AIPW/DR target ATE with source randomized propensity fixed at 0.5.
+- Hájek inverse-odds weighted difference in arm-specific means (IPW), a ratio-dependent comparator that does not use outcome regression.
+
+Fitting modes:
+- Ratio fitting and outcome fitting are independent factors: IN_SAMPLE or FIVE_FOLD_CROSSFIT.
+- For AIPW, run all four combinations: ratio in-sample/outcome in-sample; ratio cross-fit/outcome in-sample; ratio in-sample/outcome cross-fit; both cross-fit.
+- For IPW, vary ratio fitting only. Do not duplicate IPW rows for irrelevant outcome-model settings.
+- Cross-fitting must be genuinely out-of-fold for the corresponding nuisance. In each fold, ratio training excludes the held-out source and target fold; outcome training excludes the held-out source fold. Predictions for source residuals and target plug-in means are out-of-fold.
+- Bootstrap duplicates of an original sampling unit must remain in the same fold. Source and target unit identities are separate namespaces.
+
+## Repetitions and seed
+
+- 30 outer replicates per cell.
+- 30 stratified bootstrap resamples per outer replicate.
+- Five folds.
+- Seed: 20261230.
+- Full bootstrap refits every nuisance model under the exact same estimator and fitting mode used by its point estimate.
+- No weight clipping or stabilization in the primary estimator.
+
+## Metrics
+
+For every estimator/specification/fitting cell:
+- bias, RMSE;
+- empirical 95% percentile-bootstrap coverage and mean interval width;
+- median raw untruncated ESS and maximum raw weight;
+- fraction of outer replicates with raw ESS<100 (benchmark diagnostic only);
+- bootstrap success rate.
+
+Report the full factorial cell identity. Do not average across different nuisance correctness or fitting modes. Coverage is coarse and descriptive at 30 outer replicates; it is not a calibrated guarantee.
+
+## Pre-registered interpretation rules
+
+1. AIPW consistency can be supported by either a correct ratio nuisance or a correct outcome nuisance, subject to the randomized treatment and regularity assumptions. The both-wrong cell is the critical negative control.
+2. IPW depends on the ratio nuisance; a misspecified ratio should generally induce bias under this DGP.
+3. A correct nuisance specification does not guarantee best finite-sample RMSE; compare bias and variance separately.
+4. Ratio cross-fitting and outcome cross-fitting are distinct treatments. Never label ratio-only cross-fitting as full AIPW cross-fitting.
+5. Full cross-fitting is not presumed superior; evaluate its finite-sample variance and interval behavior.
+6. Raw ESS is computed before any transformation. Bootstrap coverage cannot clear a raw-overlap abstention gate.
+7. ESS<100 is a benchmark-only diagnostic, not a production threshold.
+8. Monte Carlo target truth is approximate; all results remain synthetic and cannot establish external validity.
+
+## Acceptance and invalidation
+
+- Exact runner Git blob must be checked in the cloud job before execution.
+- Compile and all focused tests must pass before simulation.
+- All requested cells must be present; no silent omission or selective reporting.
+- Any estimator/bootstrap mismatch, cross-fold leakage, or failure to preserve fitting mode invalidates the affected inferential results.
+- Retain failed runs/artifacts for audit; only the final corrected exact-source run may support the report.
+- Artifact must include aggregate summary and cloud provenance; because outer-level raw rows are needed for independent recalculation, the workflow should upload the row-level result JSON as well as summary/provenance.
+
+## Scope
+
+Synthetic benchmark only. No confounding, concept shift, missingness, non-Gaussian support, real-world data, production thresholds, production authorization or implementation-freeze claim.
