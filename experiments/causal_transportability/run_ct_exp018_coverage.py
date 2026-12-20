@@ -226,7 +226,11 @@ def main() -> None:
             on_record=checkpoint, progress=progress,
         )
     except Exception as exc:
-        partial_count = sum(1 for line in partial_path.open(encoding="utf-8") if line.strip()) if partial_path.exists() else 0
+        if partial_path.exists():
+            with partial_path.open(encoding="utf-8") as partial_handle:
+                partial_count = sum(1 for line in partial_handle if line.strip())
+        else:
+            partial_count = 0
         failure = {
             "status": "FAILED_STOPPED_NO_COVERAGE_DECISION",
             "failure_count": 1,
