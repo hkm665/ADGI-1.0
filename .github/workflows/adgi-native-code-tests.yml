@@ -140,6 +140,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_adgi_codebook_registry.py" -v
       - name: Run durable native checkpoint bundle and migration tests
         run: python -m unittest discover -s tests -p "test_adgi_native_code_checkpoint_bundle.py" -v
+      - name: Validate native checkpoint migration CLI contract
+        run: python experiments/adgi_model_output/migrate_native_code_checkpoint.py --help
       - name: Run document-disjoint context evaluation tests
         run: python -m unittest discover -s tests -p "test_context_prototype_evaluation.py" -v
       - name: Run native context-vector export tests
