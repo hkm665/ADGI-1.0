@@ -117,9 +117,11 @@ class ADGICompactSymbolCodec:
             if code in (PAD_CODE, BOS_CODE, EOS_CODE):
                 raise ValueError("sequence-control codes cannot receive compact text symbols")
             try:
-                codec.decode([code])
+                surface = codec.decode([code])
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"symbol mapping references unknown ADGI code: {code}") from exc
+            if not surface or any(0xD800 <= ord(char) <= 0xDFFF for char in surface):
+                raise ValueError("compact symbols may only be assigned to valid natural-language information units")
             if not isinstance(symbol, str) or len(symbol) not in (1, 2):
                 raise ValueError("each compact symbol must contain exactly one or two characters")
             if any(not (0x21 <= ord(char) <= 0x7E) for char in symbol):
