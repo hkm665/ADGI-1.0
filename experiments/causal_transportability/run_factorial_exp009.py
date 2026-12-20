@@ -71,7 +71,7 @@ def _ratio_weights(xs, xt, kind, crossfit, rng, sg=None, tg=None):
             test_s = fs == k
             beta = _fit_logit(z[train], labels[train])
             ps[test_s] = 1 / (1 + np.exp(-np.clip(_basis(xs[test_s], kind) @ beta, -30, 30)))
-    ps = np.clip(ps, 1e-6, 1-1e-6)
+    # Preserve the raw fitted odds; do not clip probabilities or weights.
     return (ps / (1-ps)) * (ns / nt)
 
 def _outcome_predictions(xs, a, y, xt, kind, crossfit, rng, sg=None, tg=None):
