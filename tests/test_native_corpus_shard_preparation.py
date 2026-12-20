@@ -102,6 +102,8 @@ class NativeCorpusShardPreparationTests(unittest.TestCase):
                     prepare_shards(source, output)
             self.assertEqual((output / "CURRENT").read_text(encoding="utf-8"), previous)
             self.assertTrue((output / "generations" / previous.strip()).is_dir())
+            generations = list((output / "generations").glob("generation-*"))
+            self.assertEqual([path.name for path in generations], [previous.strip()])
 
     def test_concurrent_publishers_leave_current_pointing_to_one_complete_generation(self):
         with tempfile.TemporaryDirectory() as temp:
