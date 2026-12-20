@@ -245,6 +245,13 @@ class NativeCodeTrainingTests(unittest.TestCase):
             torch.save(invalid_optimizer, invalid_optimizer_path)
             with self.assertRaisesRegex(ValueError, "optimizer tensor shape mismatch"):
                 train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_optimizer_path)
+            best_path = Path(temp) / "best.pt"
+            best_path.write_bytes(b"preserve existing artifact on rejected resume")
+            rejected_artifact = best_path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "optimizer tensor shape mismatch"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=invalid_optimizer_path)
+            self.assertEqual(best_path.read_bytes(), rejected_artifact)
+            torch.save(checkpoint["best_checkpoint"], best_path)
             invalid_scheduler = dict(checkpoint)
             invalid_scheduler["scheduler_state"] = dict(checkpoint["scheduler_state"])
             invalid_scheduler["scheduler_state"]["last_epoch"] = True
