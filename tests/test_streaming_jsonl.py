@@ -38,7 +38,7 @@ class StreamingJsonlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "train.jsonl"
             path.write_text(json.dumps({"document_id": "long-doc", "text": text}) + "\n", encoding="utf-8")
-            actual = list(iter_shard_examples(path, self.codec, max_input_length=11))
+            actual = list(iter_shard_examples(path, self.codec, max_input_length=11, json_chunk_size=256))
             payload = self.codec.encode(text, add_bos=False, add_eos=False)
             expected = []
             for chunk_index, start in enumerate(range(0, len(payload), 10)):
