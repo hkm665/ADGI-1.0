@@ -48,7 +48,7 @@ class NativeCorpusSourceProvenanceAuditTests(unittest.TestCase):
     def test_detects_cross_split_source_family(self):
         with tempfile.TemporaryDirectory() as temp:
             shard_root, manifest, sidecar, pair = self._fixture(Path(temp))
-            result = audit_source_provenance_leakage(shard_root, sidecar)
+            result = audit_source_provenance_leakage(shard_root, generation_id=manifest["generation_id"])
             self.assertTrue(result["valid"])
             self.assertTrue(result["complete"])
             self.assertEqual(result["cross_split_identity_group_count"], 1)
