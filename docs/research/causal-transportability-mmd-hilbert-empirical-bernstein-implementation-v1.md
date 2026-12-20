@@ -64,3 +64,25 @@ The pilot is promising but does not establish nominal finite-sample coverage. Pr
 
 - Run #21: SUCCESS after adding the zero-covariate-MMD/nonzero-effect-drift negative-control test. The complete focused test command, paired pilot, and pilot artifact upload succeeded; formal-simulation was SKIPPED.
 - The negative-control test ensures that a zero empirical MMD center does not bypass the causal gate when conditional-effect invariance is unaccepted and no finite drift bound is supplied.
+
+
+## 6. Larger-cap numerical/runtime smoke (engineering only)
+
+A deterministic benchmark was added at
+`experiments/causal_transportability/benchmark_hilbert_eb_scaling.py`.
+It evaluates per-domain caps 512, 1,024, and 2,048 using independently generated
+iid source/target covariates, a fixed RBF bandwidth, and the same Gram-only
+candidate implementation. It records wall-clock time, total bytes occupied by
+the three Gram blocks, process RSS high-water marks, MMD center/radii, and
+finite/normalized-weight assertions.
+
+The CI workflow runs this benchmark after the existing paired pilot and uploads
+a separate JSON artifact. This checks numerical finiteness and practical
+engineering cost at larger caps; it does **not** estimate coverage, prove the
+bound's nominal finite-sample behavior, or authorize production adoption.
+The 2,048 cap requires three dense 2,048-by-2,048 float64 Gram blocks (about
+96 MiB in total, excluding temporary arrays and interpreter overhead), so this
+is a bounded smoke rather than an unrestricted memory stress test.
+
+The benchmark's CI result must be inspected before recording measured runtime
+or memory values. Until that result exists, no performance claim is made.
