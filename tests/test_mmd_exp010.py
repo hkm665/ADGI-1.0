@@ -12,6 +12,8 @@ from experiments.causal_transportability.run_mmd_exp010 import (
     mmd_upper_bound,
     source_ate_interval,
     target_interval,
+    draw_replicate,
+    tau,
 )
 
 
