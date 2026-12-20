@@ -180,10 +180,10 @@ def main() -> None:
     summary, rows = run_study(args.replicates, args.seed, args.subsample, args.formal)
     args.summary.parent.mkdir(parents=True, exist_ok=True)
     args.rows.parent.mkdir(parents=True, exist_ok=True)
-    args.summary.write_text(json.dumps(summary, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+    args.summary.write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     with args.rows.open("w", encoding="utf-8") as handle:
         for row in rows:
-            handle.write(json.dumps(row, allow_nan=False, sort_keys=True) + "\\n")
+            handle.write(json.dumps(row, allow_nan=False, sort_keys=True) + "\n")
     print(json.dumps({"status": summary["status"], "raw_row_count": len(rows)}, sort_keys=True))
 
 
