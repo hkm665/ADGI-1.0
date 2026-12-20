@@ -262,6 +262,26 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                 hashlib.sha256(legacy_source.read_bytes()).hexdigest(), legacy_digest,
             )
 
+            # External best snapshots with mismatched training identity or
+            # selection metadata must fail before publishing any generation.
+            for suffix, mutate_best in (
+                ("wrong-epoch", lambda item: item.update(best_epoch=2)),
+                ("wrong-corpus", lambda item: item.update(corpus_sha256="b" * 64)),
+                ("wrong-metric", lambda item: item.update(best_validation={"nll_per_code": 2.0})),
+            ):
+                bad_best = copy.deepcopy(external_best)
+                mutate_best(bad_best)
+                bad_best_path = Path(temporary) / f"{suffix}.pt"
+                torch.save(bad_best, bad_best_path)
+                bad_destination = Path(temporary) / suffix
+                with self.assertRaises(ValueError):
+                    migrate_native_checkpoint_file(
+                        legacy_source, parent, child, model, optimizer, bad_destination,
+                        source_best_checkpoint_path=bad_best_path,
+                        generation_id=f"{suffix}-generation",
+                    )
+                self.assertFalse(bad_destination.exists())
+
 
     def test_path_traversal_generation_id_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
