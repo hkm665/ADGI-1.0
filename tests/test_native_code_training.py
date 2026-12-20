@@ -133,6 +133,7 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertFalse(set(split_ids["train"]) & set(split_ids["test"]))
             self.assertFalse(set(split_ids["validation"]) & set(split_ids["test"]))
             self.assertEqual(len(report["split_manifest_sha256"]), 64)
+            self.assertEqual(len(report["corpus_sha256"]), 64)
             self.assertEqual(set(report["split_document_counts"]), {"train", "validation", "test"})
 
     def test_resume_rejects_changed_codebook(self):
