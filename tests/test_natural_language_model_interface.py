@@ -163,6 +163,29 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown dictionary code"):
             bank.set_code_prototypes(DICTIONARY_CODE_BASE + 999, torch.ones(1, 3))
 
+
+    def test_output_head_never_predicts_values_above_unicode_maximum(self):
+        head = FixedWidthCodeOutputHead(self.codes, d_model=8)
+        with torch.no_grad():
+            head.kind_head.weight.zero_(); head.kind_head.bias[:] = torch.tensor([-100., -100., 100.])
+            head.unicode_high_head.weight.zero_(); head.unicode_high_head.bias.fill_(-100.)
+            head.unicode_high_head.bias[16] = 100.
+            head.unicode_mid_head.weight.zero_(); head.unicode_mid_head.bias.fill_(-100.)
+            head.unicode_mid_head.bias[255] = 100.
+            head.unicode_mid_head.bias[15] = 90.
+            head.unicode_low_head.weight.zero_(); head.unicode_low_head.bias.zero_()
+        predicted = head.predict_codes(torch.zeros((1, 1, 8)))
+        self.assertLessEqual(int(predicted.item()), RAW_UNICODE_BASE + 0x10FFFF)
+
+    def test_output_head_masks_invalid_middle_bytes_at_unicode_ceiling(self):
+        head = FixedWidthCodeOutputHead(self.codes, d_model=8)
+        hidden = torch.zeros((1, 1, 8), requires_grad=True)
+        target = torch.tensor([[RAW_UNICODE_BASE + 0x10FFFF]])
+        losses = head.loss(hidden, target)
+        losses["loss"].backward()
+        self.assertTrue(torch.isfinite(losses["loss"]))
+        self.assertEqual(float(head.unicode_mid_head.bias.grad[0xFF]), 0.0)
+
     def test_padding_is_ignored_and_invalid_targets_are_rejected(self):
         head = FixedWidthCodeOutputHead(self.codes, d_model=8)
         hidden = torch.randn(1, 2, 8)
