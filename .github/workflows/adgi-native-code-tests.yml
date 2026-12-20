@@ -21,6 +21,7 @@ on:
       - "adgi/native_code_*.py"
       - "adgi/natural_language_codec.py"
       - "adgi/natural_language_model_interface.py"
+      - "adgi/induced_language_grounding.py"
       - "experiments/adgi_model_output/**"
       - "tests/test_native_code_transformer.py"
       - "tests/test_natural_language_model_interface.py"
