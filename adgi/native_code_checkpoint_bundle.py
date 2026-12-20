@@ -113,7 +113,7 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
         generation_id = _current_generation(root)
     if generation_id is None:
         raise FileNotFoundError("no CURRENT checkpoint generation is published")
-    if not isinstance(generation_id, str) or not generation_id or Path(generation_id).name != generation_id:
+    if not isinstance(generation_id, str) or not generation_id or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for ch in generation_id):
         raise ValueError("invalid generation_id")
     directory = root / "generations" / generation_id
     bundle_path = directory / "bundle-manifest.json"
@@ -224,10 +224,8 @@ def publish_checkpoint_bundle(
         _write_fsynced(migration_path, migration_data)
         durability = {
             "file_fsync": True,
-            "staging_directory_fsync": _fsync_directory(staging),
-            "generation_parent_fsync": None,
-            "pointer_directory_fsync": None,
             "directory_fsync_supported": os.name != "nt",
+            "staging_directory_fsync_required": os.name != "nt",
         }
         bundle = {
             "schema": BUNDLE_SCHEMA,
@@ -267,7 +265,12 @@ def publish_checkpoint_bundle(
             # CURRENT may already have been replaced. Report an uncertain
             # durability outcome; never pretend the prior pointer is intact.
             raise RuntimeError("CURRENT was replaced but directory fsync failed; durability outcome is uncertain")
-        verified = verify_checkpoint_bundle(root, generation_id)
+        try:
+            verified = verify_checkpoint_bundle(root, generation_id)
+        except Exception as exc:
+            raise RuntimeError(
+                "CURRENT was replaced but post-publication verification failed; durability outcome is uncertain"
+            ) from exc
         return {
             "status": "published",
             "generation_id": generation_id,
