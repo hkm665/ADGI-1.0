@@ -15,6 +15,7 @@ import numpy as np
 
 from experiments.causal_transportability.hilbert_empirical_bernstein import (
     hilbert_empirical_bernstein_from_gram,
+    rbf_gram,
 )
 
 
@@ -307,3 +308,74 @@ def finite_population_martingale_population_mmd(
         "cross_domain_independence_required": False,
         "inner": inner,
     }
+
+
+def finite_population_martingale_population_mmd_from_features(
+    source_parent_features: np.ndarray,
+    target_parent_features: np.ndarray,
+    source_selected_indices: np.ndarray,
+    target_selected_indices: np.ndarray,
+    alpha_mmd: float,
+    *,
+    bandwidth: float,
+    bound: float = 1.0,
+    smoothness: float = 1.0,
+    c1: float = 0.5,
+    c2: float = 0.25,
+    max_gram_storage_bytes: int | None = 536870912,
+) -> dict:
+    """Build full-parent RBF Gram blocks and evaluate the nested-sampling bound.
+
+    The raw feature rows must be iid within each domain for the outer bound.
+    The selected indices must be independent uniform ordered samples without
+    replacement. The normalized RBF feature map has norm exactly one, so
+    bound=1 is the natural setting. The optional storage limit applies to the
+    three persistent dense float64 Gram blocks, not temporary kernel-builder
+    allocations.
+    """
+    source = np.asarray(source_parent_features, dtype=float)
+    target = np.asarray(target_parent_features, dtype=float)
+    if source.ndim != 2 or target.ndim != 2:
+        raise ValueError("source and target parent features must be 2-D arrays")
+    if source.shape[0] < 1 or target.shape[0] < 1 or source.shape[1] != target.shape[1]:
+        raise ValueError("parent feature arrays must be nonempty with matching feature dimensions")
+    if not np.all(np.isfinite(source)) or not np.all(np.isfinite(target)):
+        raise ValueError("parent feature arrays must be finite")
+
+    ns, nt = source.shape[0], target.shape[0]
+    gram_bytes = 8 * (ns * ns + nt * nt + ns * nt)
+    if max_gram_storage_bytes is not None:
+        try:
+            storage_limit = int(max_gram_storage_bytes)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("max_gram_storage_bytes must be an integer or None") from None
+        if storage_limit < 1 or storage_limit != max_gram_storage_bytes:
+            raise ValueError("max_gram_storage_bytes must be a positive integer or None")
+        if gram_bytes > storage_limit:
+            raise MemoryError(
+                f"full-parent RBF Gram storage requires {gram_bytes} bytes, "
+                f"exceeding limit {storage_limit}"
+            )
+
+    source_gram = rbf_gram(source, bandwidth=bandwidth)
+    target_gram = rbf_gram(target, bandwidth=bandwidth)
+    cross_gram = rbf_gram(source, target, bandwidth=bandwidth)
+    result = finite_population_martingale_population_mmd(
+        source_gram,
+        target_gram,
+        cross_gram,
+        source_selected_indices,
+        target_selected_indices,
+        alpha_mmd,
+        bound=bound,
+        smoothness=smoothness,
+        c1=c1,
+        c2=c2,
+    )
+    result["kernel"] = "normalized_rbf"
+    result["bandwidth"] = float(bandwidth)
+    result["parent_sizes"] = {"source": ns, "target": nt}
+    result["gram_storage_bytes"] = int(gram_bytes)
+    result["gram_storage_mib"] = float(gram_bytes / (1024.0 ** 2))
+    result["max_gram_storage_bytes"] = max_gram_storage_bytes
+    return result
