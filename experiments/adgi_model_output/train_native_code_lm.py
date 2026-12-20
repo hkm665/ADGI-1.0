@@ -398,7 +398,7 @@ def train(
             config, training_config, corpus_digest, device
         )
 
-    for epoch in range(start_epoch, epochs + 1):
+    for epoch in (range(start_epoch, epochs + 1) if stale_epochs < patience else ()):
         model.train()
         order = list(range(len(examples["train"])))
         random.shuffle(order)
