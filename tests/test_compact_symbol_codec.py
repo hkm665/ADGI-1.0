@@ -154,6 +154,11 @@ class CompactSymbolCodecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sequence-control"):
             ADGICompactSymbolCodec(self.codec, {1: "A"})
 
+    def test_rejects_same_entries_under_different_codebook_version(self):
+        version_two = FixedWidthNaturalLanguageCodec(self.codec.entries, version="2")
+        with self.assertRaisesRegex(ValueError, "different natural-language codebook version"):
+            ADGICompactSymbolCodec.from_metadata(version_two, self.compact.to_metadata())
+
     def test_rejects_symbol_table_bound_to_another_codec(self):
         other = FixedWidthNaturalLanguageCodec([
             InformationUnit("different", DICTIONARY_CODE_BASE + 900, language="en")
