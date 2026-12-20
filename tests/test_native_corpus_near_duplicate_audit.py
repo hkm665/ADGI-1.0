@@ -49,6 +49,14 @@ class NativeCorpusNearDuplicateAuditTests(unittest.TestCase):
             self.assertIn(frozenset(("near-a", "near-b")), pairs)
             self.assertNotIn(frozenset(("near-a", "exact-copy")), pairs)
             self.assertTrue(all(item["jaccard_similarity"] >= 0.75 for item in result["candidates"]))
+            self.assertTrue(all(
+                item["cross_split"] == (item["split_a"] != item["split_b"])
+                for item in result["candidates"]
+            ))
+            self.assertEqual(
+                result["cross_split_candidate_count"],
+                sum(item["cross_split"] for item in result["candidates"]),
+            )
 
     def test_shingles_cross_io_chunk_boundaries(self):
         import io
