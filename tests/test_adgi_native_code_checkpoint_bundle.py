@@ -150,7 +150,8 @@ class NativeCheckpointBundleTests(unittest.TestCase):
     def test_pointer_corruption_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             self.publish(temporary, generation_id="generation-1")
-            (Path(temporary) / "CURRENT").write_text("../generation-1\n")
+            (Path(temporary) / "CURRENT").write_text("../generation-1
+")
             with self.assertRaisesRegex(ValueError, "invalid generation"):
                 verify_checkpoint_bundle(temporary)
 
