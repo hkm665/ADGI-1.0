@@ -245,7 +245,7 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
             expected_mmd_upper = mmd_upper_bound(float(row["empirical_mmd"]), int(row["mmd_n_source"]), int(row["mmd_n_target"]), ALPHA_MMD)
             if not np.isclose(float(row["mmd_upper"]), expected_mmd_upper, rtol=0.0, atol=1e-12):
                 raise ValueError(f"MMD upper bound formula mismatch in batch {batch}")
-            expected_target_low, expected_target_high = target_interval(source_low, source_high, expected_mmd_upper, BETA)
+            expected_target_low, expected_target_high = target_interval(source_low, source_high, expected_mmd_upper, BETA, drift_bound=0.0)
             if not np.isclose(float(row["target_ate_low"]), expected_target_low, rtol=0.0, atol=1e-12) or not np.isclose(float(row["target_ate_high"]), expected_target_high, rtol=0.0, atol=1e-12):
                 raise ValueError(f"target interval construction mismatch in batch {batch}")
             if bool(row["source_interval_covers"]) != (
