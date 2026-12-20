@@ -1,0 +1,147 @@
+# EXP-010 Protocol — Direct MMD/RKHS Transport Under Infinite Ratio Variance
+
+**Protocol status:** Proposed and preregistration-ready; not executed.  
+**Research track:** CT-EXP-015.  
+**Purpose:** Test a density-ratio-free target ATE interval based on an RKHS effect-function bound, including a Gaussian scenario where the true density ratio has infinite second moment.  
+**No change:** EXP-009 runner, protocol, artifacts and results remain frozen.
+
+## 1. Primary hypotheses
+
+H1. Under exact conditional-effect invariance and a correctly declared RKHS norm bound, the MMD transport inequality covers the target ATE.
+
+H2. The finite-sample MMD upper confidence bound combined with a valid source ATE interval achieves at least its declared conservative coverage (subject to Monte Carlo error in the audit).
+
+H3. In the severe Gaussian covariance-shift scenario, the MMD route remains finite and valid even though the true density ratio has infinite second moment.
+
+H4. If the effect function is deliberately moved outside the declared RKHS ball, or target conditional effects drift without a valid \(\Gamma\), the compiler must refuse to issue the corresponding certified target interval.
+
+This experiment tests a particular functional transport assumption; it does not prove that the assumption is generally true in real applications.
+
+## 2. Covariate distributions
+
+Reuse the exact EXP-009 Gaussian covariance matrices, not their earlier mislabeled “equicorrelation” descriptions.
+
+- Source: \(P_S=N(0,\Sigma_S)\), unit diagonal and off-diagonal covariance 0.35.
+- Moderate target: diagonal (1.2, 0.9, 1.1, 0.8), all off-diagonal covariance 0.45.
+- Severe target: diagonal (1.8, 0.65, 1.5, 0.7), all off-diagonal covariance 0.30.
+
+Retain scenarios:
+- moderate: \(n_S=n_T=2400\);
+- severe: \(n_S=n_T=2400\);
+- severe-small-source: \(n_S=700,n_T=2400\).
+
+The severe pair has \(E_S[w^2]=\infty\) under the previously audited exact covariance matrices. EXP-010 must recompute and assert the matrix condition from the actual serialized matrices before interpreting the scenario.
+
+## 3. Effect function and RKHS truth
+
+Use a fixed Gaussian RBF kernel:
+\[
+k_\ell(x,z)=\exp(-\|x-z\|^2/(2\ell^2)),
+\]
+which satisfies \(k(x,x)=1\), so \(\kappa=1\).
+
+Set the shared conditional effect to one kernel section:
+\[
+\tau(x)=\beta k_\ell(x,0),\quad \beta=0.20.
+\]
+By the RKHS section property, \(\|\tau\|_{\mathcal H_k}=|\beta|=0.20\), exactly. The primary kernel bandwidth is \(\ell=1\); \(\ell=2\) is a separately reported sensitivity arm, with its own matching effect function and exact truth. Bandwidth is fixed before sampling and is never selected by observed MMD.
+
+Potential outcomes:
+\[
+Y(0)=\epsilon_0,\qquad Y(1)=\tau(X)+\epsilon_1,
+\]
+where independent \(\epsilon_a\sim N(0,1)\). Treatment is assigned by a randomized fixed 1:1 allocation in source. No interference and consistency hold by construction. Target conditional effects equal source conditional effects in the primary arm.
+
+The exact ATE under any zero-mean Gaussian covariance \(\Sigma\) is:
+\[
+\psi(\Sigma)=\beta\,|I+\Sigma/\ell^2|^{-1/2}.
+\]
+This is the analytic oracle; no Monte Carlo truth approximation is used.
+
+## 4. Exact population MMD oracle
+
+For zero-mean Gaussian source and target, the squared RBF MMD is:
+\[
+D^2=
+|I+2\Sigma_T/\ell^2|^{-1/2}
++|I+2\Sigma_S/\ell^2|^{-1/2}
+-2|I+(\Sigma_S+\Sigma_T)/\ell^2|^{-1/2}.
+\]
+Use this only as an audit oracle for the known synthetic DGP. The operational estimator must use empirical source/target covariate samples and must not access the population covariance matrices.
+
+## 5. Empirical MMD upper bound
+
+Compute biased empirical MMD:
+\[
+\widehat D=\|\widehat\mu_T-\widehat\mu_S\|_{\mathcal H_k}.
+\]
+With \(\kappa=1\), use the preregistered conservative upper bound:
+\[
+D_U=\widehat D+
+\sqrt{2\log(4/\alpha_M)/n_T}+
+\sqrt{2\log(4/\alpha_M)/n_S}.
+\]
+Primary \(\alpha_M=0.025\). Independently verify the Hilbert-space concentration inequality and constants in implementation tests. If the implementation library uses a different theorem/convention, update the protocol before running; do not silently alter constants.
+
+## 6. Source ATE interval
+
+Use the randomized fixed allocation difference in arm means. Since the DGP and noise variance are known for this synthetic experiment:
+\[
+V_S=\frac{1+\beta^2\operatorname{Var}_{P_S}(k_\ell(X,0))}{n_1}
++\frac{1}{n_0}.
+\]
+For Gaussian \(X\), compute \(E[k]\) and \(E[k^2]\) analytically from determinant identities, then \(\operatorname{Var}(k)=E[k^2]-E[k]^2\).
+
+Primary source interval is the conservative Chebyshev interval:
+\[
+[L_S,U_S]=[\widehat\psi_S-r_S,\widehat\psi_S+r_S],
+\quad r_S=\sqrt{V_S/\alpha_S},
+\]
+with \(\alpha_S=0.025\). Conditional on fixed arm counts, this has at least \(1-\alpha_S\) coverage by Chebyshev. Also report a prespecified studentized interval as a secondary efficiency diagnostic, but do not use it as the formal guaranteed interval unless its coverage is separately established.
+
+The target interval is:
+\[
+[L_T,U_T]=[L_S-\beta D_U,\ U_S+\beta D_U].
+\]
+Combined coverage is at least \(1-\alpha_S-\alpha_M=0.95\) by the union bound under the protocol assumptions.
+
+## 7. Estimator comparison
+
+Compare:
+1. MMD/RKHS target interval (primary density-ratio-free route).
+2. EXP-009-style AIPW with correctly specified ratio nuisance, with explicit recognition that severe population residual variance is infinite.
+3. AIPW with outcome model correctly specified and lighter-tailed ratio misspecified, reported as a different nuisance path and not as an equivalent certificate.
+4. Source ATE alone, to quantify the added transport uncertainty.
+
+Do not rank estimators solely by observed RMSE. Report interval coverage, width, failure rate, empirical MMD, exact population MMD, exact target truth, source interval width, target interval width and whether each theorem's assumptions actually hold.
+
+## 8. Adversarial arms
+
+- **Effect outside RKHS ball:** use a deliberately rough effect function and retain the original \(B_\tau\). The compiler must not issue a certified interval.
+- **Unbounded/unknown norm:** remove the accepted norm cap; the MMD number may be reported descriptively but cannot produce a target ATE certificate.
+- **Conditional-effect drift:** add a known target-only \(\delta(x)\). With a valid declared \(\Gamma\), widen interval by \(\Gamma\); without it, report unidentified drift contribution.
+- **Kernel selection leakage:** choose bandwidth on the same evaluation samples and verify fixed-kernel coverage is not claimed. A separate discovery split or multiplicity correction is required.
+- **Support separation:** introduce a target component outside source support and verify MMD is not mislabeled as absolute-continuity/support certification.
+- **Target sampling-frame bias:** sample target covariates under a biased frame and verify the certificate is scoped to the observed frame, not the intended target population.
+
+## 9. Replication and reproducibility
+
+Use at least 1,000 outer replicates per scenario for the first validation pass; bootstrap is not the primary inference mechanism. Fix and publish seed schedule, exact matrix serialization, kernel formula, numerical precision, source treatment allocation, and all failed runs. Preserve per-replicate raw rows and a machine-readable provenance manifest. Report Monte Carlo uncertainty for estimated coverage.
+
+A separate independent implementation must recompute:
+- analytic ATE oracle;
+- analytic population MMD oracle;
+- exact source variance;
+- empirical MMD and confidence-bound formula on selected raw replicates;
+- target interval endpoints and coverage.
+
+## 10. Stop conditions
+
+Do not start a formal run if:
+- RKHS norm calculation or kernel convention is ambiguous;
+- concentration constants are not independently verified;
+- source ATE interval implementation does not match the stated randomization design;
+- any arm silently changes kernel, bandwidth, effect function, covariance, or target estimand;
+- adversarial invalid assumptions are accidentally reported as certified.
+
+No clipping, trimming, or density-ratio estimator is modified by this protocol. EXP-010 is a new DGP and independent experiment, not a reinterpretation of EXP-009.
