@@ -41,7 +41,7 @@ class NativeCorpusShardVerifierTests(unittest.TestCase):
                 for index in range(240)
             ]
             source.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             output = root / "shards"
