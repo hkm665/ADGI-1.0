@@ -69,6 +69,7 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
     return {
         "valid": True,
         "mode": "independent-test-evaluation-replay",
+        "test_metrics_replay_verified": True,
         "device": str(device),
         "checkpoint_epoch": checkpoint_info.get("best_epoch"),
         "metrics": actual,
