@@ -64,6 +64,7 @@ def _build_source_optimizer(model, checkpoint: dict, optimizer_name: str):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-checkpoint", required=True)
+    parser.add_argument("--source-best-checkpoint", help="External legacy best.pt paired with source last.pt")
     parser.add_argument("--parent-release-manifest", required=True)
     parser.add_argument("--child-release-manifest", required=True)
     parser.add_argument("--child-codebook-metadata", required=True)
@@ -117,6 +118,7 @@ def main(argv=None) -> int:
         expected_current=args.expected_current,
         generation_id=args.generation_id,
         dry_run=args.dry_run,
+        source_best_checkpoint_path=args.source_best_checkpoint,
     )
     print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2, default=str))
     return 0
