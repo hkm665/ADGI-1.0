@@ -123,6 +123,60 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         with self.assertRaises(ValueError):
             hilbert_empirical_bernstein_from_gram(np.eye(2), 0.05, c1=0.9)
 
+    def test_full_radius_matches_independent_explicit_feature_reference(self):
+        # Independent finite-dimensional implementation of the theorem's
+        # predictable tuning and Corollary-1 radius (no Gram recursion).
+        x = np.array([[0.7, 0.1, 0.2], [-0.2, 0.8, 0.1],
+                      [0.3, -0.4, 0.5], [0.1, 0.2, -0.6],
+                      [-0.3, 0.2, 0.4]], dtype=float)
+        alpha = 0.037
+        bound = 1.0
+        c1 = 0.5
+        c2 = 0.25
+        result = hilbert_empirical_bernstein_from_gram(
+            gram_from_features(x), alpha, bound=bound, c1=c1, c2=c2
+        )
+
+        n = len(x)
+        log_term = np.log(2.0 / alpha)
+        ref_lambdas = []
+        ref_residuals = []
+        ref_weighted_centers = []
+        residual_sum = 0.0
+        for t in range(n):
+            variance_hat_prev = (c2 * bound ** 2 + residual_sum) / (t + 1.0)
+            raw = np.sqrt(2.0 * (4.0 * bound) ** 2 * log_term /
+                          (variance_hat_prev * n))
+            lam = min(float(raw), c1)
+            if t == 0:
+                center_prev = np.zeros(x.shape[1])
+            else:
+                prior_lams = np.asarray(ref_lambdas)
+                center_prev = (prior_lams[:, None] * x[:t]).sum(axis=0) / prior_lams.sum()
+            residual = float(np.sum((x[t] - center_prev) ** 2))
+            ref_lambdas.append(lam)
+            ref_residuals.append(residual)
+            residual_sum += residual
+            all_lams = np.asarray(ref_lambdas)
+            ref_weighted_centers.append(
+                (all_lams[:, None] * x[:t + 1]).sum(axis=0) / all_lams.sum()
+            )
+
+        ref_lambdas = np.asarray(ref_lambdas)
+        ref_residuals = np.asarray(ref_residuals)
+        ref_weights = ref_lambdas / ref_lambdas.sum()
+        ref_center = ref_weights @ x
+        ref_radius = (
+            np.sum((-np.log1p(-ref_lambdas) - ref_lambdas) * ref_residuals)
+            / (4.0 * bound)
+            + 4.0 * bound * log_term
+        ) / ref_lambdas.sum()
+
+        self.assertTrue(np.allclose(result["lambdas"], ref_lambdas, rtol=1e-12, atol=1e-12))
+        self.assertTrue(np.allclose(result["residual_sq"], ref_residuals, rtol=1e-12, atol=1e-12))
+        self.assertTrue(np.allclose(result["weights"], ref_weights, rtol=1e-12, atol=1e-12))
+        self.assertAlmostEqual(result["weighted_mean_norm_sq"], float(ref_center @ ref_center), places=12)
+        self.assertAlmostEqual(result["radius"], float(ref_radius), places=12)
 
 if __name__ == "__main__":
     unittest.main()
