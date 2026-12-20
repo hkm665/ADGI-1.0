@@ -232,3 +232,12 @@ The robust distance fallback adds work when cancellation-prone pairs are present
 Streaming remained faster at 1,024 and 2,048 in this single run, and slower at 512. The updated times supersede the earlier benchmark values for the robust-distance code version. The estimated memory ratio remains unchanged because it is based on explicit feature and kernel-block array sizes. Process high-water RSS is recorded in the artifact, but because it is a cumulative process maximum and streaming runs before Gram allocation, it should not be misread as a direct per-method peak-memory measurement.
 
 The CT-EXP-018 workflow Run #61 was triggered by the same source revision and is still in progress at the time of this documentation update; its independent artifact validation and final conclusion must be checked before declaring that workflow green.
+
+
+## 16. CT-EXP-018 smoke verification of the robust RBF distance path
+
+CT-EXP-018 workflow Run #61 (50616436385, tested source commit 0d9659ff5abd24475be0b3ba2f8339a23c0adb8b) completed successfully: 29 tests passed, the 5-replicate-per-cell engineering smoke completed, independent in-workflow validation passed, and the formal 30,000-replicate coverage job was SKIPPED.
+
+Downloaded Artifact 17362102989 has ZIP SHA-256 a40690495b057e31414dce4e8494049918ee37dd02e79ea20aec5bae411d7ad5, matching the GitHub artifact digest. Post-download inspection confirmed exactly 30 raw rows across six cells, five replicates per cell, and validator status VALIDATED_COMPLETE_AND_RECOMPUTED. An independent post-download script separately reconstructed all replicate seeds, four coverage flags from interval endpoints and analytic truths, candidate target interval endpoints from source ATE estimate/radius plus \(\beta\) times the candidate MMD upper bound, and both width identities. All checks passed with 30 unique (cell, replicate) keys and zero discrepancies.
+
+This confirms the robust-distance correction did not break the CT-EXP-018 engineering smoke or its artifact arithmetic. It remains a smoke result only; it is not evidence of finite-sample coverage or candidate adoption.
