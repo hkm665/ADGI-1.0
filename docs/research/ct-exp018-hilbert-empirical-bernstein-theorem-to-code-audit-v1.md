@@ -676,3 +676,46 @@ The (ell=2) cells have higher mean raw/cap ratios but materially smaller residua
 The present cap (c_1=0.5) is active for every observation in this pilot, and the uncapped proposal never falls below it. Therefore, a new predictable schedule could only change realized weights by changing the cap or the underlying variance/residual process; simply observing `raw_lambda` does not provide a valid reason to do so. The next theoretical task is to determine whether a less conservative predictable cap can be justified under the exact theorem assumptions, including the required range constraint and all probability-budget conditions. Any such schedule must be analyzed as a distinct candidate and preregistered separately before comparative coverage claims.
 
 No algorithm, tuning parameter, sample size, kernel, seed mapping, confidence-radius formula, or formal protocol was changed. The new pilot remains exploratory only; 30 replicates per cell are not coverage certification. Candidate remains NOT ADOPTED, McDiarmid remains fallback, and the formal 30,000-replicate study remains unrun and unauthorized.
+
+
+## 40. Theorem-admissible cap sensitivity: analytic floor only, no candidate change
+
+The theorem and Section 4.1 schedule distinguish the admissible range from the currently frozen tuning choice. The empirical-Bernstein result permits predictable \(\lambda_t\in(0,0.8]\); the fixed-horizon schedule likewise permits \(c_1\in(0,0.8]\). The paper's suggested values include \(1/2\) and \(3/4\). Thus \(c_1=0.75\) is inside the stated theorem/schedule range. This is an admissibility statement under the theorem's assumptions, not an adoption decision and not evidence that the larger cap improves coverage or interval width.
+
+For the one-domain radius, the universal log-term floor is
+
+\[
+R_{\min}(n,c_1)=\frac{4B D\log(2/\alpha)}{n c_1}.
+\]
+
+With the frozen reference values \(n=512\), \(\alpha=0.0125\), \(B=D=1\), and target-ATE bridge coefficient \(\beta=0.20\), the analytic sensitivity grid is:
+
+| \(c_1\) | One-domain radius floor | Two-domain MMD radius-floor contribution | \(\beta\)-scaled one-sided ATE expansion floor | Corresponding interval-width contribution |
+|---:|---:|---:|---:|---:|
+| 0.50 | 0.07929959 | 0.15859918 | 0.03171984 | 0.06343967 |
+| 0.75 | 0.05286639 | 0.10573279 | 0.02114656 | 0.04229312 |
+| 0.80 | 0.04956224 | 0.09912449 | 0.01982490 | 0.03964980 |
+
+The ratios are exact consequences of the \(1/c_1\) term: moving from 0.50 to 0.75 multiplies this floor by \(2/3\), and moving from 0.50 to 0.80 multiplies it by \(0.625\). These figures are only lower bounds on the candidate's analytic radius contribution. They are not lower bounds on estimation error and do not establish coverage.
+
+### Reproducible implementation and validation
+
+The deterministic calculation is now implemented in:
+
+- `experiments/causal_transportability/analyze_hilbert_radius_floor.py`
+- `tests/test_hilbert_radius_floor_sensitivity.py`
+
+Run from the repository root:
+
+```bash
+python experiments/causal_transportability/analyze_hilbert_radius_floor.py
+python -m unittest tests.test_hilbert_radius_floor_sensitivity
+```
+
+The script validates \(0<c_1\le0.8\), the probability and sample-size inputs, and reports one-domain, two-domain, beta-scaled expansion, and interval-width contributions. Its tests check the frozen baseline, reciprocal cap scaling, bridge arithmetic, and invalid inputs. It performs algebra only; it does not launch simulations or access pilot artifacts.
+
+### Interpretation and frozen-decision boundary
+
+The actual radius also contains the residual component and depends on the full predictable \(\lambda_t\) path. Raising \(c_1\) changes the applied weights, weighted centers, residual sequence, and therefore later raw proposals. Consequently, the \(c_1=0.5\) pilot's recorded raw proposals cannot be treated as the counterfactual \(c_1=0.75\) trajectory. The table quantifies only the explicit log-term floor, not the net radius or coverage effect of a changed schedule.
+
+No frozen configuration was changed: \(c_1=0.5\) remains the current candidate setting; candidate remains NOT ADOPTED; McDiarmid remains fallback. No new pilot or formal coverage run was launched. The formal 30,000-replicate study remains unrun and unauthorized. A comparative \(c_1=0.75\) experiment would require a separately specified and preregistered candidate, with its own theorem-to-code audit and independent validation. No merge, release, or deployment was performed.
