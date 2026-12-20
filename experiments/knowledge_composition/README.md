@@ -17,7 +17,7 @@ This experiment deliberately tests the existing bounded semantic-composition mec
 - `run_grounded_evidence_induction.py`: signed-evidence adapter test.
 - `run_observation_world_grounding.py`: observation-world lookup, open-/closed-world resolution, and held-out transfer.
 - `run_temporal_evidence_revision.py`: append-only source provenance, reliability-weighted conflict handling, temporal updates, retractions, and dependent-result recomputation.
-- `run_source_lineage_dedup.py`: prevent mirrored reports from one upstream lineage from multiplying evidence weight.\n- `run_deterministic_event_propagation.py`: test arrival-order independence, idempotent delivery, targeted retractions, and transitive derived-state invalidation.\n- `results/20261220_deterministic_event_sourced_propagation.md`: recorded result, defect found, CI identity, and assurance boundary.
+- `run_source_lineage_dedup.py`: prevent mirrored reports from one upstream lineage from multiplying evidence weight.\n- `run_deterministic_event_propagation.py`: test arrival-order independence, idempotent delivery, targeted retractions, and transitive derived-state invalidation.\n- `run_adversarial_concurrent_retractions.py`: stress same-time independent-source disagreement, overlapping/late retractions, unsupported nested retractions, and multi-premise invalidation.\n- `results/20261220_deterministic_event_sourced_propagation.md`: recorded result, defect found, CI identity, and assurance boundary.
 
 ## Run
 
@@ -30,7 +30,7 @@ python experiments/knowledge_composition/run_multi_connective_family.py
 python experiments/knowledge_composition/run_grounded_evidence_induction.py
 python experiments/knowledge_composition/run_observation_world_grounding.py
 python experiments/knowledge_composition/run_temporal_evidence_revision.py
-python experiments/knowledge_composition/run_source_lineage_dedup.py\npython experiments/knowledge_composition/run_deterministic_event_propagation.py
+python experiments/knowledge_composition/run_source_lineage_dedup.py\npython experiments/knowledge_composition/run_deterministic_event_propagation.py\npython experiments/knowledge_composition/run_adversarial_concurrent_retractions.py
 ```
 
 No new third-party dependency is required; the repository currently declares a Python-standard-library-only core.
