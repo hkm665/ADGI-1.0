@@ -114,3 +114,9 @@ For an out-of-sample estimate, pass a separate
 `--frequency-corpus calibration.jsonl`. Document IDs and normalized text
 must be disjoint from the measured corpus. Without it, symbol frequencies are
 fitted on the measured corpus, so the result is in-sample.
+
+
+The benchmark report includes the reusable `symbol_codebook_metadata` object;
+pass it with the matching lexical codec to
+`ADGICompactSymbolCodec.from_metadata(codec, metadata)` to reconstruct the
+exact wire symbol mapping.
