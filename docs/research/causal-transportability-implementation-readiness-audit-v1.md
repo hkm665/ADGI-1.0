@@ -616,3 +616,14 @@ Added the first isolated EXP-010 runner, deterministic tests and GitHub Actions 
 - Formal outputs include raw replicate rows, summary coverage/width, analytic Gaussian ATE/MMD audit values and exact runner provenance.
 
 An initial focused test job passed on a runner revision that was subsequently found to bind the ell=2 truth to an ell=1 outcome DGP. That run's simulation output is invalid for EXP-010 and is excluded. The code now generates outcomes using the matching bandwidth-specific effect and includes a regression test for that binding. The corrected HEAD is awaiting its own focused-test and formal-simulation workflow run. The first runner does not yet implement AIPW comparison or the full adversarial DGP matrix. These are explicit remaining items, not completed features. No EXP-009 files were changed. Overall readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+## CT-EXP-010 corrected cloud execution and artifact audit
+
+Corrected workflow run `50586584934` completed successfully: focused tests PASS, formal 1,000-replicate simulation PASS, provenance step PASS, artifact upload PASS. Artifact `17349029193`, ZIP SHA-256 `4d8c062184bf0a1e9306dc7de13ae215ad0d455bb681e0a29dec41459a4c7d36`, binds to runner commit `114c3a6ea908e51dfd00dd86b4eb57a79979825e` and runner Git blob `4220337dbd00433877d6686764e10d485c36377f`.
+
+Independent audit: 6,000 unique raw rows; three scenarios × two bandwidths × 1,000 replicates; no missing/nonfinite values; all source interval radii, MMD upper bounds and target interval endpoints reproduced from row inputs; every target interval covered the analytic target truth in this run. Source coverage ranged 99.6–99.9%.
+
+Important limitation: the conservative MMD upper bounds are much larger than the analytic population MMD. Mean target interval width is 0.405–0.424 with full source sample and 0.627–0.630 in severe-small-source. Hence the method has passed its first synthetic execution but has NOT demonstrated useful precision. A tighter finite-sample bound is the next research problem; no heuristic or unproved concentration replacement is acceptable.
+
+The earlier run `50586447990` is invalid due to the bandwidth/DGP mismatch and remains excluded. EXP-010 currently implements only the invariant-effect primary DGP, not AIPW comparison or the complete adversarial matrix. Overall status remains NOT READY FOR IMPLEMENTATION FREEZE.
