@@ -237,3 +237,42 @@ A formal end-to-end report must contain all available axes separately, use
 identical document IDs and raw-text content, and record tokenizer package,
 model/tokenizer version, normalization policy, and configuration. Never
 infer model token reduction from compact serialized byte savings.
+
+
+## End-to-end bounded-memory native training
+
+After preparing the three shards, train directly from them without loading all
+documents or encoded examples into Python lists:
+
+```bash
+python -m experiments.adgi_model_output.train_native_code_lm_streaming \
+  --shard-dir prepared-corpus \
+  --codebook codebook.json \
+  --output-dir runs/native-adgi-streaming \
+  --epochs 20 \
+  --batch-size 16 \
+  --shuffle-buffer-size 2048
+```
+
+The trainer verifies every shard against the preparation manifest before
+training, streams examples into bounded batches, accumulates validation loss
+weighted by active target-code count, and writes the standard strict-loadable
+`best.pt` plus an optimizer/scheduler/RNG-bearing `last_stream.pt` checkpoint.
+Resume from a completed epoch with:
+
+```bash
+python -m experiments.adgi_model_output.train_native_code_lm_streaming \
+  --shard-dir prepared-corpus \
+  --codebook codebook.json \
+  --output-dir runs/native-adgi-streaming \
+  --epochs 20 \
+  --resume-from runs/native-adgi-streaming/last_stream.pt
+```
+
+Resume is deterministic at epoch boundaries for an unchanged shard manifest,
+codec, model/training configuration, and software environment. It does not
+resume in the middle of an epoch. A single exceptionally long document still
+materializes its complete encoded chunk list temporarily; incremental
+within-document encoding is a remaining memory optimization. This pipeline is
+an experimental training path; it does not by itself establish language
+understanding, cross-language transfer, or net compression gains.
