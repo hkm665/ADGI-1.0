@@ -241,6 +241,12 @@ def verify_checkpoint_bundle(root: str | Path, generation_id: str | None = None)
             raise ValueError("checkpoint child codebook release binding is missing")
         binding_manifest = binding["manifest"]
         binding_digest = _sha256(_canonical(binding_manifest))
+        training_config = checkpoint.get("training_config")
+        if (
+            not isinstance(training_config, Mapping)
+            or training_config.get("codebook_release_binding") != binding
+        ):
+            raise ValueError("checkpoint training configuration release binding mismatch")
         if (
             binding.get("manifest_sha256") != binding_digest
             or binding.get("codebook_release_id") != migration.get("child_release_id")
