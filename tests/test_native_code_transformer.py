@@ -90,6 +90,23 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         self.assertEqual(tuple(pooled.shape), (16,))
         self.assertTrue(torch.isfinite(pooled).all())
 
+    def test_encode_texts_is_deterministic_and_restores_training_mode(self):
+        model = ADGINativeContextEncoder(
+            [self.code, self.code + 1],
+            d_model=16,
+            n_heads=4,
+            n_layers=2,
+            ff_dim=32,
+            dropout=0.8,
+            max_sequence_length=32,
+            causal=True,
+        )
+        model.train()
+        first = model.encode_texts(self.codec, ["bank by the river"])["hidden_states"]
+        second = model.encode_texts(self.codec, ["bank by the river"])["hidden_states"]
+        self.assertTrue(model.training, "encode_texts must restore the caller's training mode")
+        self.assertTrue(torch.equal(first, second), "inference vectors must not vary due to dropout")
+
     def test_encode_texts_rejects_mismatched_codebook(self):
         other = FixedWidthNaturalLanguageCodec([
             InformationUnit("other", DICTIONARY_CODE_BASE + 999, language="en")
