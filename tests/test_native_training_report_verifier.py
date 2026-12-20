@@ -29,7 +29,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
         )
         report = {
             "schema": schema,
-            "history": [{"epoch": 1}, {"epoch": 2}],
+            "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}],
             **best_epoch_field,
             "test": {"nll_per_code": 0.5},
             "test_evaluated_checkpoint": {
