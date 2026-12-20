@@ -100,23 +100,20 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_lr.pt")
             best_path=resumed_dir/"best.pt"
             saved_best=torch.load(best_path,map_location="cpu",weights_only=False)
-            invalid_best=dict(saved_best); invalid_best["best_epoch"]=int(saved_best["best_epoch"])+1
-            torch.save(invalid_best,best_path)
+            invalid_best=dict(resumed); invalid_best["best_checkpoint"]=dict(saved_best); invalid_best["best_checkpoint"]["best_epoch"]=int(saved_best["best_epoch"])+1
+            torch.save(invalid_best,resumed_dir/"invalid_best_epoch.pt")
             with self.assertRaisesRegex(ValueError,"best checkpoint epoch does not match training history"):
-                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"last_stream.pt")
-            torch.save(saved_best,best_path)
-            invalid_best_weights=dict(saved_best); invalid_best_weights["model_state"]=dict(saved_best["model_state"])
-            first_weight=next(iter(invalid_best_weights["model_state"]))
-            invalid_best_weights["model_state"][first_weight]=invalid_best_weights["model_state"][first_weight].reshape(-1)[:1]
-            torch.save(invalid_best_weights,best_path)
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_best_epoch.pt")
+            invalid_best_weights=dict(resumed); invalid_best_weights["best_checkpoint"]=dict(saved_best); invalid_best_weights["best_checkpoint"]["model_state"]=dict(saved_best["model_state"])
+            first_weight=next(iter(invalid_best_weights["best_checkpoint"]["model_state"]))
+            invalid_best_weights["best_checkpoint"]["model_state"][first_weight]=invalid_best_weights["best_checkpoint"]["model_state"][first_weight].reshape(-1)[:1]
+            torch.save(invalid_best_weights,resumed_dir/"invalid_best_weights.pt")
             with self.assertRaisesRegex(ValueError,"best checkpoint model state is incompatible"):
-                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"last_stream.pt")
-            torch.save(saved_best,best_path)
-            invalid_best_metric=dict(saved_best); invalid_best_metric["best_validation"]=dict(saved_best["best_validation"]); invalid_best_metric["best_validation"]["nll_per_code"]=float("nan")
-            torch.save(invalid_best_metric,best_path)
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_best_weights.pt")
+            invalid_best_metric=dict(resumed); invalid_best_metric["best_checkpoint"]=dict(saved_best); invalid_best_metric["best_checkpoint"]["best_validation"]=dict(saved_best["best_validation"]); invalid_best_metric["best_checkpoint"]["best_validation"]["nll_per_code"]=float("nan")
+            torch.save(invalid_best_metric,resumed_dir/"invalid_best_metric.pt")
             with self.assertRaisesRegex(ValueError,"best checkpoint validation loss must be finite"):
-                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"last_stream.pt")
-            torch.save(saved_best,best_path)
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_best_metric.pt")
             invalid_history=dict(resumed); invalid_history["history"]=[dict(item) for item in resumed["history"]]
             invalid_history["history"][0]["epoch"]=2
             torch.save(invalid_history,resumed_dir/"invalid_history.pt")
