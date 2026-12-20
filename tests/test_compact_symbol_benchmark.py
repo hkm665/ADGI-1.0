@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from adgi.compact_symbol_codec import ADGICompactSymbolCodec
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE,
     FixedWidthNaturalLanguageCodec,
@@ -47,6 +48,10 @@ class CompactSymbolBenchmarkTests(unittest.TestCase):
             report["symbol_codebook_metadata"]["codebook_sha256"],
             report["codebook_sha256"],
         )
+        restored = ADGICompactSymbolCodec.from_metadata(
+            self.codec, report["symbol_codebook_metadata"]
+        )
+        self.assertTrue(restored.decode(restored.encode("bankriverand")) == "bankriverand")
 
     def test_heldout_benchmark_uses_disjoint_frequency_calibration(self):
         calibration = [
