@@ -499,3 +499,19 @@ Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This was an isolated 
 - Two earlier failed runs were excluded: one exposed an incorrect test feature index; the next exposed NumPy-array JSON serialization. The final successful run used the corrected runner and tests.
 
 Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This isolated experiment workflow is not full-repository CI or production certification.
+
+
+## CT-EXP-008 final cloud execution and design audit
+
+- Branch: `chatgpt/causal-transportability-exp008-20261220`; execution commit `d1fcf99242bd73768bbe1dcaaefb7fe88cfd899c`.
+- GitHub Actions run [50581938923](https://github.com/hkm665/ADGI-1.0/actions/runs/50581938923): SUCCESS. Checkout, dependency installation, exact runner-blob verification, compile, five focused tests, simulation and artifact upload all succeeded.
+- Runner blob: `9271c7f897ead91d505b262f068a9fcb6da40401`; cloud provenance verified it against the checked-out source.
+- Artifact 17348106904; digest `sha256:2b5ef8d017448408b0f41e0cfddeda25313ed3c3c8473baff2808b005ceb0cb9`. It contains aggregate summary and provenance, not row-level replicate data.
+- Runtime Python 3.12.16 / NumPy 2.5.5; seed 20261229; 50 outer replicates × 30 bootstrap resamples; five folds.
+- Moderate RMSE 0.0383–0.0432; severe RMSE 0.0564–0.0704; severe small-source RMSE 0.1156–0.1272. Bootstrap coverage ranged 84–96%, with coarse resolution due to only 50 outer replicates.
+- Raw ESS<100 occurred in 0–6% of small-source runs and 0% in other cells. ESS<100 remains a benchmark diagnostic, not a production threshold.
+- **Critical interpretation audit:** the arm-specific quadratic outcome regression is correctly specified for this DGP. Since the estimator is augmented/doubly robust, the correct outcome nuisance can preserve consistency even with a misspecified linear density ratio. The experiment therefore does not isolate the effect of ratio-model misspecification. Its result is a finite-sample nuisance variance comparison under a correct outcome model. Quadratic ratio fitting often increased RMSE and reduced raw ESS; this is not evidence that linear density ratios are generally valid.
+- Follow-up CT-EXP-009 must factorially vary ratio and outcome nuisance correctness and include a ratio-dependent weighting-only diagnostic before drawing a conclusion about density-ratio specification.
+- The artifact's lack of per-replicate rows limits independent row-level recalculation. The exact source-to-run binding and aggregate provenance are verified, but a full independent reproduction from this artifact alone is not available.
+
+Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This branch-scoped experiment is not full-repository CI, real-world validation, or production certification.
