@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
-from adgi.generation_lifecycle import collect_old_generations, exclusive_generation_lock, generation_host_identity, pin_current_generation, _lease_is_live
+from adgi.generation_lifecycle import collect_old_generations, exclusive_generation_lock, generation_host_identity, pin_current_generation, _lease_is_live, _write_lease_atomic
 from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
 from experiments.adgi_model_output.benchmark_generation_gc import main as benchmark_generation_gc_main
 from experiments.adgi_model_output.train_native_code_lm_streaming import _load_manifest
@@ -42,6 +42,26 @@ def _crash_while_holding_generation_lock(output_dir, acquired):
 
 
 class NativeCorpusShardPreparationTests(unittest.TestCase):
+    def test_reader_lease_is_published_as_complete_json(self):
+        with tempfile.TemporaryDirectory() as temp:
+            leases = Path(temp)
+            payload = {"pid": os.getpid(), "generation_id": "generation-test"}
+            lease = _write_lease_atomic(leases, payload)
+            self.assertEqual(json.loads(lease.read_text(encoding="utf-8")), payload)
+            self.assertEqual(list(leases.glob("*.tmp")), [])
+
+    def test_interrupted_lease_write_leaves_no_visible_json_lease(self):
+        with tempfile.TemporaryDirectory() as temp:
+            leases = Path(temp)
+            with mock.patch(
+                "adgi.generation_lifecycle.json.dump",
+                side_effect=OSError("simulated interrupted write"),
+            ):
+                with self.assertRaises(OSError):
+                    _write_lease_atomic(leases, {"generation_id": "generation-test"})
+            self.assertEqual(list(leases.glob("*.json")), [])
+            self.assertEqual(list(leases.glob("*.tmp")), [])
+
     def test_streaming_shards_are_deterministic_and_keep_duplicates_together(self):
         rows = [{"document_id": f"d{i}", "text": f"unique document content {i}"} for i in range(120)]
         rows += [{"document_id": "duplicate", "text": "  " + rows[0]["text"] + "  "}]
