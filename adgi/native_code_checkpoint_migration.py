@@ -167,10 +167,22 @@ def migrate_native_checkpoint_file(
     if not isinstance(history, list) or not history:
         raise ValueError("source checkpoint history is missing; cannot authenticate best checkpoint")
     import math
+    if (
+        isinstance(checkpoint.get("epoch"), bool)
+        or not isinstance(checkpoint.get("epoch"), int)
+        or checkpoint["epoch"] != len(history)
+    ):
+        raise ValueError("source checkpoint epoch does not match training history length")
     validation_values = []
-    for item in history:
+    for index, item in enumerate(history, start=1):
         if not isinstance(item, Mapping):
             raise ValueError("source checkpoint history cannot authenticate best checkpoint")
+        if (
+            isinstance(item.get("epoch"), bool)
+            or not isinstance(item.get("epoch"), int)
+            or item.get("epoch") != index
+        ):
+            raise ValueError("source checkpoint history epochs are not contiguous")
         value = item.get("validation_nll_per_code")
         if (
             isinstance(value, bool) or not isinstance(value, (int, float))
