@@ -349,7 +349,8 @@ class NativeCodeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed["codebook_sha256"], child.digest)
             self.assertEqual(resumed["training_config"]["activated_dictionary_codes"], [DICTIONARY_CODE_BASE + 403])
             active_mask = resumed["model_state"]["objective.active_dictionary_mask"].tolist()
-            self.assertTrue(active_mask[child.codec._code_to_dictionary_index[DICTIONARY_CODE_BASE + 403]])
+            dictionary_codes = resumed["model_state"]["objective.dictionary_codes"].tolist()
+            self.assertTrue(active_mask[dictionary_codes.index(DICTIONARY_CODE_BASE + 403)])
             self.assertEqual(
                 resumed["codebook_release_binding"],
                 resumed["training_config"]["codebook_release_binding"],
