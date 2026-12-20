@@ -1,6 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from experiments.causal_transportability.run_mmd_exp010_scaling_batch import wilson_interval
+
+from experiments.causal_transportability.run_mmd_exp010_scaling_batch import run_batch, wilson_interval
 
 
 class TestScalingBatchStatistics(unittest.TestCase):
@@ -16,6 +20,33 @@ class TestScalingBatchStatistics(unittest.TestCase):
         self.assertEqual(high1, 1.0)
         self.assertLess(high0, 1.0)
         self.assertGreater(low1, 0.0)
+
+
+    def test_existing_batch_artifacts_require_explicit_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "rows.jsonl").write_text("stale", encoding="utf-8")
+            with self.assertRaisesRegex(FileExistsError, "overwrite=True"):
+                run_batch(0, batch_size=1, output_dir=root)
+            self.assertEqual((root / "rows.jsonl").read_text(encoding="utf-8"), "stale")
+
+    def test_explicit_overwrite_replaces_complete_batch_triplet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("rows.jsonl", "summary.json", "provenance.json"):
+                (root / name).write_text("stale", encoding="utf-8")
+            result = run_batch(0, batch_size=1, output_dir=root, overwrite=True)
+            self.assertEqual(result["provenance"]["raw_row_count"], 24)
+            self.assertEqual(len((root / "rows.jsonl").read_text(encoding="utf-8").splitlines()), 24)
+            self.assertEqual(json.loads((root / "summary.json").read_text())["batch_size"], 1)
+            self.assertNotEqual((root / "provenance.json").read_text(encoding="utf-8"), "stale")
+
+    def test_batch_runner_rejects_untracked_output_entries_even_with_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "notes.txt").write_text("keep", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unexpected entries"):
+                run_batch(0, batch_size=1, output_dir=root, overwrite=True)
 
     def test_invalid_binomial_counts_rejected(self):
         with self.assertRaises(ValueError):
