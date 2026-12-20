@@ -170,7 +170,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown or invalid ADGI target code"):
             model(input_codes, invalid_target)
 
-    def test_native_objective_masks_invalid_middle_bytes_at_unicode_ceiling(self):
+    def test_native_objective_keeps_maximum_unicode_scalar_trainable(self):
         model = ADGINativeCodeLanguageModel(
             [self.code], d_model=8, n_heads=2, n_layers=1,
             dropout=0.0, max_sequence_length=8,
@@ -180,7 +180,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         loss = model.objective(hidden, target)["loss"]
         loss.backward()
         self.assertTrue(torch.isfinite(loss))
-        self.assertEqual(float(model.objective.middle.bias.grad[0xFF]), 0.0)
+        self.assertGreater(abs(float(model.objective.middle.bias.grad[0xFF])), 0.0)
 
     def test_rejects_sequences_longer_than_position_table(self):
         with self.assertRaisesRegex(ValueError, "exceeds max_sequence_length"):
