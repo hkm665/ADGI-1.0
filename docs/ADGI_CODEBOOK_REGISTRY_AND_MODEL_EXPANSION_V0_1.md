@@ -221,3 +221,28 @@ Tests added cover distinct context selection for the same code, permutation-
 invariant prototype construction, exact fallback for codes without prototypes,
 and rejection of malformed vectors or unknown code IDs. Tests are authored;
 no CI run is claimed.
+
+
+## Context prototype representation-space correction
+
+The first prototype-fusion draft added parent-model context vectors directly to
+base code embeddings. That was not a justified operation: equal vector width
+does not imply equal coordinate systems. The fusion path now includes a
+trainable bias-free projection from the context-vector space into the current
+code-representation space, initialized to identity as a neutral starting point.
+The projection is learned during downstream training; identity initialization
+is not evidence that the spaces are already aligned.
+
+The contextual fusion wrapper also preserves exact base-representation fallback
+for special codes, Unicode fallback codes, and dictionary codes without
+prototypes. The prototype bank itself returns zero/no-prototype for non-dictionary
+code families; unknown codes are still rejected by the base code embedding.
+Context queries must be floating point and have the same shape as the embedded
+code tensor. The bank casts stored prototypes to the query dtype for mixed
+precision compatibility.
+
+This remains a refinement operation: callers must supply already contextualized
+queries and place the fusion after a context-producing layer. It is not a valid
+first-layer embedding replacement. Added regression tests cover mixed code
+families, non-positive dimensions, projection/query/gate gradients, and exact
+fallback. These tests are authored but have not yet been executed.
