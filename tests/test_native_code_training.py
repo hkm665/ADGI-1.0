@@ -208,13 +208,24 @@ class NativeCodeTrainingTests(unittest.TestCase):
             checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
             early_stop = dict(checkpoint)
             early_stop["stale_epochs"] = common["patience"]
+            early_stop["epoch"] = common["patience"] + 1
+            early_stop["history"] = [dict(checkpoint["history"][0])]
+            for epoch in range(2, early_stop["epoch"] + 1):
+                entry = dict(early_stop["history"][0])
+                entry["epoch"] = epoch
+                entry["validation_nll_per_code"] += 1.0
+                entry["validation_perplexity"] += 1.0
+                early_stop["history"].append(entry)
+            early_stop["scheduler_state"] = dict(checkpoint["scheduler_state"])
+            early_stop["scheduler_state"]["last_epoch"] = early_stop["epoch"]
+            early_stop["scheduler_state"]["_step_count"] = early_stop["epoch"] + 1
             early_stop_path = Path(temp) / "early_stop.pt"
             torch.save(early_stop, early_stop_path)
             early_stop_report = train(
                 self.corpus, self.codec, temp,
-                **common, resume_from=early_stop_path,
+                **{**common, "epochs": early_stop["epoch"]}, resume_from=early_stop_path,
             )
-            self.assertEqual(len(early_stop_report["history"]), 1)
+            self.assertEqual(len(early_stop_report["history"]), early_stop["epoch"])
             invalid_model = dict(checkpoint)
             invalid_model["model_state"] = dict(checkpoint["model_state"])
             model_key = next(iter(invalid_model["model_state"]))
