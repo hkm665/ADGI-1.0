@@ -73,6 +73,18 @@ class FactorialNuisanceTests(unittest.TestCase):
                     self.assertEqual(rw.call_args.args[3], rcf)
                     self.assertEqual(op.call_args.args[5], ocf)
 
+    def test_one_reuses_supplied_outer_replicate_data(self):
+        xs = np.zeros((20,4)); xt = np.zeros((15,4)); a = np.tile([0,1],10); y = np.zeros(20)
+        data = (xs,a,y,xt,.25)
+        with patch("experiments.causal_transportability.run_factorial_exp009._draw",
+                   side_effect=AssertionError("shared replicate data must be reused")):
+            with patch("experiments.causal_transportability.run_factorial_exp009._estimate",
+                       return_value=(.3,12.,1.5)):
+                result = _one(17, SCENARIOS["moderate"], "IPW", "linear", "NOT_USED",
+                              False, False, 30, 71, data=data)
+        self.assertAlmostEqual(result["truth"], .25)
+        self.assertAlmostEqual(result["estimate"], .3)
+
     def test_bootstrap_preserves_estimator_and_both_fit_modes(self):
         for rcf in (False, True):
             for ocf in (False, True):
