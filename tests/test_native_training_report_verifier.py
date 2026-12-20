@@ -139,6 +139,31 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence SHA-256 mismatch"):
                 verify_training_report(report_path)
 
+    def test_rejects_invalid_original_corpus_identity_in_v4_source_manifest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(
+                Path(temp), "adgi-native-code-lm-stream-report-v1"
+            )
+            evidence = report["test_evaluation_evidence"]
+            data_digest = hashlib.sha256((Path(temp) / evidence["data"]["file"]).read_bytes()).hexdigest()
+            manifest = {
+                "schema": "adgi-native-corpus-shards-v4",
+                "source_corpus_sha256": "invalid",
+                "source_corpus_bytes": 100,
+                "shard_sha256": {"test": data_digest},
+            }
+            manifest_path = Path(temp) / evidence["source_manifest"]["file"]
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            manifest_digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+            evidence["source_manifest"]["sha256"] = manifest_digest
+            evidence["source_shard_manifest_sha256"] = manifest_digest
+            report["shard_manifest_sha256"] = manifest_digest
+            report["shard_sha256"]["test"] = data_digest
+            evidence["source_test_shard_sha256"] = data_digest
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "preserved source manifest corpus SHA-256 is invalid"):
+                verify_training_report(report_path)
+
     def test_rejects_unsupported_evaluator_version(self):
         with tempfile.TemporaryDirectory() as temp:
             report_path, report, _, _ = self._write_case(Path(temp))
