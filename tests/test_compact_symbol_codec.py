@@ -73,14 +73,14 @@ class CompactSymbolCodecTests(unittest.TestCase):
         self.assertEqual(set(complete), {self.bank, self.river, self.and_code})
 
     def test_frequency_extension_preserves_existing_symbols(self):
-        existing = {self.bank: "Q"}
+        existing = {self.bank: "Q", self.river: "AB"}
         mapping = build_frequency_symbol_mapping(
             self.codec,
             {self.bank: 1, self.river: 100, self.and_code: 50},
             existing_mapping=existing,
         )
         self.assertEqual(mapping[self.bank], "Q")
-        self.assertEqual(len(mapping[self.river]), 1)
+        self.assertEqual(mapping[self.river], "AB")
         self.assertEqual(len(mapping[self.and_code]), 1)
 
     def test_frequency_assignment_rejects_unknown_codes_and_invalid_counts(self):
