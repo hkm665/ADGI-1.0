@@ -12,6 +12,7 @@ from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE,
     FixedWidthNaturalLanguageCodec,
     InformationUnit,
+    RAW_UNICODE_BASE,
 )
 
 
@@ -144,6 +145,10 @@ class CompactSymbolCodecTests(unittest.TestCase):
         altered["symbols"][0]["symbol"] = "Z"
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             ADGICompactSymbolCodec.from_metadata(self.codec, altered)
+
+    def test_rejects_surrogate_fallback_code_assignment(self):
+        with self.assertRaisesRegex(ValueError, "valid natural-language"):
+            ADGICompactSymbolCodec(self.codec, {RAW_UNICODE_BASE + 0xD800: "A"})
 
     def test_rejects_sequence_control_symbols(self):
         with self.assertRaisesRegex(ValueError, "sequence-control"):
