@@ -35,6 +35,7 @@ SOURCE_FILES = (
     "experiments/causal_transportability/hilbert_empirical_bernstein.py",
     "experiments/causal_transportability/run_mmd_exp010.py",
     "experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py",
+    "experiments/causal_transportability/validate_ct_exp018_failure_artifacts.py",
     "docs/research/causal-transportability-ct-exp018-preregistered-coverage-study-v1.md",
 )
 
