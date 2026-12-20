@@ -519,8 +519,10 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
             for report_name, schema, details in cases:
                 last_name = "last.pt" if "stream" not in schema else "last_stream.pt"
                 best_name = "best.pt"
-                torch.save({"epoch": 2, "best_validation_nll": 0.4, "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}]}, root / last_name)
-                torch.save({"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}}, root / best_name)
+                model_config = {"max_sequence_length": 16}
+                training_config = {"batch_size": 2}
+                torch.save({"epoch": 2, "best_validation_nll": 0.4, "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}], "model_config": model_config}, root / last_name)
+                torch.save({"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}, "model_config": model_config}, root / best_name)
                 artifacts = {}
                 for key, filename, epoch in (
                     ("last_checkpoint", last_name, 2),
@@ -533,6 +535,8 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                     }
                 report = {
                     "schema": schema,
+                    "model_config": model_config,
+                    "training_config": training_config,
                     "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}],
                     "artifact_manifest": artifacts,
                     "test": {"nll_per_code": 0.5},
