@@ -621,6 +621,7 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                     },
                     "max_sequence_length": 16,
                     "batch_size": 2,
+                    "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
                     **source_identity,
                 }
                 report_path = root / report_name
