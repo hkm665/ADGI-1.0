@@ -1,0 +1,13 @@
+{
+  "experiment": "CT-EXP-006",
+  "commit": "c6c4c1a071a2bf557c6cf5d84093ffd3ae5de6c0",
+  "runner_blob": "7c30ad7f0daa1da4f5eddc09cce77941b2634eb2",
+  "verified": true,
+  "workflow_run": 50577186680,
+  "artifact_id": 17346181921,
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "seed": 20261227,
+  "replicates_per_variant_scenario": 60,
+  "bootstrap_resamples": 40
+}
