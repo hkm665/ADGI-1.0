@@ -189,16 +189,22 @@ generation switch cannot mix files from two generations.
 
 The former top-level `train.jsonl`, `validation.jsonl`, `test.jsonl`, and
 `manifest.json` paths remain compatibility mirrors. They are explicitly
-non-authoritative and may be stale or mixed if a process crashes while updating
-them; canonical readers must use `CURRENT`. Old generation directories are
-retained so readers already holding a generation path are not invalidated.
-Garbage collection is intentionally deferred until reader leases or an
-equivalent safe-retention policy exists.
+non-authoritative; canonical readers must use `CURRENT`. Publishers acquire a
+cross-process lock while refreshing all four mirrors and replacing `CURRENT`,
+so concurrent writers cannot interleave their mirror updates. Mirrors are
+refreshed before the pointer switch: a crash during refresh can leave legacy
+flat-file readers with a mixed set, but the prior canonical `CURRENT` remains
+active. Once the pointer is switched, all mirrors have been refreshed from that
+same generation. Legacy readers requiring a consistent set must migrate to
+resolving `CURRENT`; the flat paths cannot provide a multi-file atomic read.
 
-Failure before the `CURRENT` replacement leaves the prior generation active.
-A crash after pointer replacement but during legacy mirror refresh still leaves
-the canonical generation complete and readable. Files and relevant directories
-are fsynced where the platform supports directory fsync.
+Old generation directories are retained so readers already holding a
+generation path are not invalidated. Garbage collection is intentionally
+deferred until reader leases or an equivalent safe-retention policy exists.
+A generation that has been created but fails before becoming `CURRENT` is
+removed during normal exception cleanup; a crash can still leave an orphan
+generation, which is safe but may consume disk space. Files and relevant
+directories are fsynced where the platform supports directory fsync.
 
 Acceptance still requires the PR CI suite and tests proving malformed input
 does not replace the active generation, unsafe pointers are rejected, and the
