@@ -4,7 +4,8 @@ import torch
 from adgi.codebook_registry import (
     create_root_release, extend_release, verify_checkpoint_binding,
     verify_release_chain, migrate_dictionary_model_rows,
-    initialize_new_dictionary_rows_from_composition, migrate_adam_optimizer_state,
+    initialize_new_dictionary_rows_from_composition, initialize_new_dictionary_rows_from_contexts,
+    migrate_adam_optimizer_state,
 )
 from adgi.natural_language_codec import (
     DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit,
@@ -214,6 +215,58 @@ class AppendOnlyCodebookRegistryTests(unittest.TestCase):
                 None, None, None, None, None, None, strategy="position_weighted",
                 position_decay=0,
             )
+
+    def test_context_initialization_uses_occurrence_vectors_and_preserves_old_rows(self):
+        codes = [DICTIONARY_CODE_BASE + 1, DICTIONARY_CODE_BASE + 2]
+        parent = create_root_release("ctx-parent", FixedWidthNaturalLanguageCodec([
+            InformationUnit("人工", codes[0], "word", "zh"),
+            InformationUnit("智能", codes[1], "word", "zh"),
+        ], version="v1"))
+        new_code = DICTIONARY_CODE_BASE + 80
+        child = extend_release(parent, release_id="ctx-child", version="v2", additions=[
+            InformationUnit("人工智能体", new_code, "phrase", "zh"),
+        ])
+        old_e = FixedWidthCodeEmbedding(codes, 4)
+        old_o = FixedWidthCodeOutputHead(codes, 4)
+        new_e, new_o, _ = migrate_dictionary_model_rows(
+            old_e, old_o, [entry.code for entry in child.codec.entries],
+        )
+        old_rows = old_e.dictionary_embedding.weight.detach().clone()
+        output_rows = new_o.dictionary_head.weight.detach().clone()
+        contexts = torch.tensor([[1., 2., 3., 4.], [3., 4., 5., 6.], [5., 6., 7., 8.]])
+        report = initialize_new_dictionary_rows_from_contexts(
+            old_e, new_e, parent, child, {new_code: contexts}, aggregation="mean",
+        )
+        row = new_e.dictionary_codes.tolist().index(new_code)
+        self.assertTrue(torch.allclose(new_e.dictionary_embedding.weight[row], contexts.mean(dim=0)))
+        self.assertEqual(report["initialized_codes"], [new_code])
+        self.assertEqual(report["occurrence_counts"][new_code], 3)
+        self.assertTrue(torch.equal(new_e.dictionary_embedding.weight[:2], old_rows))
+        self.assertTrue(torch.equal(new_o.dictionary_head.weight, output_rows))
+        self.assertFalse(report["output_rows_modified"])
+
+    def test_context_initialization_skips_missing_or_rare_contexts(self):
+        codes = [DICTIONARY_CODE_BASE + 1]
+        parent = create_root_release("ctx-rare-parent", FixedWidthNaturalLanguageCodec([
+            InformationUnit("词", codes[0], "word", "zh"),
+        ], version="v1"))
+        new_code = DICTIONARY_CODE_BASE + 81
+        child = extend_release(parent, release_id="ctx-rare-child", version="v2", additions=[
+            InformationUnit("新词", new_code, "word", "zh"),
+        ])
+        old_e = FixedWidthCodeEmbedding(codes, 3)
+        new_e, _, _ = migrate_dictionary_model_rows(
+            old_e, FixedWidthCodeOutputHead(codes, 3),
+            [entry.code for entry in child.codec.entries],
+        )
+        report = initialize_new_dictionary_rows_from_contexts(
+            old_e, new_e, parent, child, {}, min_occurrences=2,
+        )
+        self.assertEqual(report["skipped_codes"][new_code], "missing_context_vectors")
+        report = initialize_new_dictionary_rows_from_contexts(
+            old_e, new_e, parent, child, {new_code: torch.ones(1, 3)}, min_occurrences=2,
+        )
+        self.assertEqual(report["skipped_codes"][new_code], "insufficient_occurrences:1")
 
     def test_composition_initialization_rejects_unrelated_release(self):
         old_codes = [DICTIONARY_CODE_BASE + 1]
