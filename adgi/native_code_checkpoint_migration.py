@@ -24,7 +24,7 @@ from .native_code_checkpoint_bundle import (
 
 def _same_tree(left, right) -> bool:
     if torch.is_tensor(left) and torch.is_tensor(right):
-        return left.dtype == right.dtype and tuple(left.shape) == tuple(right.shape) and torch.equal(left, right)
+        return left.dtype == right.dtype and tuple(left.shape) == tuple(right.shape) and torch.equal(left.detach().cpu(), right.detach().cpu())
     if isinstance(left, Mapping) and isinstance(right, Mapping):
         return set(left) == set(right) and all(_same_tree(left[key], right[key]) for key in left)
     if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
