@@ -1,0 +1,61 @@
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
+from adgi.streaming_jsonl import iter_document_text_spools
+from experiments.adgi_model_output.iter_native_corpus_examples import iter_shard_examples
+
+
+class StreamingJsonlTests(unittest.TestCase):
+    def setUp(self):
+        self.codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("人工智能", DICTIONARY_CODE_BASE + 1, "word", "zh"),
+            InformationUnit("machine learning", DICTIONARY_CODE_BASE + 2, "phrase", "en"),
+        ])
+
+    def test_streams_escaped_unicode_text_to_utf32_spool(self):
+        text = '人工智能🙂\nquote: " slash: \\\\ tab:\t'
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "records.jsonl"
+            path.write_text(json.dumps({"extra": {"x": [1, True, None]}, "text": text, "document_id": "doc-1"}) + "\n", encoding="utf-8")
+            rows = list(iter_document_text_spools(path, chunk_size=256))
+            self.assertEqual(len(rows), 1)
+            doc_id, spool, count = rows[0]
+            try:
+                raw = spool.read()
+                decoded = "".join(chr(item[0]) for item in struct.iter_unpack("<I", raw))
+                self.assertEqual(doc_id, "doc-1")
+                self.assertEqual(decoded, text)
+                self.assertEqual(count, len(text))
+            finally:
+                spool.close()
+
+    def test_streaming_shard_iterator_matches_in_memory_reference(self):
+        text = ("人工智能 machine learning 🙂\\n" * 150)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "train.jsonl"
+            path.write_text(json.dumps({"document_id": "long-doc", "text": text}) + "\n", encoding="utf-8")
+            actual = list(iter_shard_examples(path, self.codec, max_input_length=11))
+            payload = self.codec.encode(text, add_bos=False, add_eos=False)
+            expected = []
+            for chunk_index, start in enumerate(range(0, len(payload), 10)):
+                sequence = [1, *payload[start:start + 10], 2]
+                expected.append({"document_id": "long-doc", "chunk_index": chunk_index, "input": sequence[:-1], "target": sequence[1:]})
+            self.assertEqual(actual, expected)
+
+    def test_rejects_unpaired_surrogate_and_duplicate_required_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "bad.jsonl"
+            path.write_text('{"document_id":"x","text":"\\\\ud800"}\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "surrogate"):
+                list(iter_document_text_spools(path, chunk_size=256))
+            path.write_text('{"document_id":"x","text":"a","text":"b"}\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                list(iter_document_text_spools(path, chunk_size=256))
+
+
+if __name__ == "__main__":
+    unittest.main()
