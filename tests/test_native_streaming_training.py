@@ -7,6 +7,7 @@ from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalL
 from adgi.codebook_registry import create_root_release
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
 from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
+from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
 class NativeStreamingTrainerTests(unittest.TestCase):
     def test_atomic_byte_write_preserves_exact_source_bytes(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -77,11 +78,20 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             continuous_dir=root/"continuous"; resumed_dir=root/"resumed"
             continuous_report=train_streaming(shard_dir,codec,continuous_dir,**common)
             replay = replay_test_evaluation(continuous_dir / "stream_training_report.json", device="cpu")
+            self.assertTrue(verify_training_report(continuous_dir / "stream_training_report.json")["valid"])
             self.assertEqual(continuous_report["codebook_release_binding"]["codebook_release_id"], "stream-training-release-v1")
             saved_stream_last = torch.load(continuous_dir / "last_stream.pt", map_location="cpu", weights_only=False)
             saved_stream_best = torch.load(continuous_dir / "best.pt", map_location="cpu", weights_only=False)
             self.assertEqual(saved_stream_last["codebook_release_binding"], continuous_report["codebook_release_binding"])
             self.assertEqual(saved_stream_best["codebook_release_binding"], continuous_report["codebook_release_binding"])
+            tampered_release_report = dict(continuous_report)
+            tampered_release_report["codebook_release_binding"] = dict(continuous_report["codebook_release_binding"])
+            tampered_release_report["codebook_release_binding"]["manifest"] = dict(continuous_report["codebook_release_binding"]["manifest"])
+            tampered_release_report["codebook_release_binding"]["manifest"]["release_id"] = "forged-stream-release"
+            (continuous_dir / "stream_training_report.json").write_text(json.dumps(tampered_release_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "release binding"):
+                verify_training_report(continuous_dir / "stream_training_report.json")
+            (continuous_dir / "stream_training_report.json").write_text(json.dumps(continuous_report), encoding="utf-8")
             self.assertTrue(replay["valid"])
             self.assertTrue(replay["test_metrics_replay_verified"])
             tampered_report_path = continuous_dir / "stream_training_report.json"
