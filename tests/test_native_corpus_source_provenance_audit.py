@@ -65,6 +65,15 @@ class NativeCorpusSourceProvenanceAuditTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly one row per shard document"):
                 audit_source_provenance_leakage(shard_root, sidecar, generation_id=manifest["generation_id"])
 
+    def test_rejects_duplicate_provenance_document_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            shard_root, manifest, sidecar, _ = self._fixture(Path(temp))
+            rows = sidecar.read_text(encoding="utf-8").splitlines()
+            rows[-1] = rows[0]
+            sidecar.write_text("\\n".join(rows) + "\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate provenance document_id"):
+                audit_source_provenance_leakage(shard_root, sidecar, generation_id=manifest["generation_id"])
+
     def test_rejects_shard_hash_tampering(self):
         with tempfile.TemporaryDirectory() as temp:
             shard_root, manifest, sidecar, _ = self._fixture(Path(temp))
