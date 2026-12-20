@@ -195,6 +195,30 @@ class NativeCodeTrainingTests(unittest.TestCase):
                     else:
                         self.assertEqual(value, resumed["optimizer_state"]["state"][parameter_id][key])
 
+    def test_resume_rejects_incomplete_and_cross_device_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            common = dict(
+                d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                dropout=0.0, max_sequence_length=16, batch_size=2,
+                epochs=1, patience=3, learning_rate=1e-3, seed=19,
+                device="cpu",
+            )
+            train(self.corpus, self.codec, temp, **common)
+            checkpoint_path = Path(temp) / "last.pt"
+            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+            incomplete = dict(checkpoint)
+            incomplete.pop("history")
+            incomplete_path = Path(temp) / "incomplete.pt"
+            torch.save(incomplete, incomplete_path)
+            with self.assertRaisesRegex(ValueError, "missing required fields: history"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=incomplete_path)
+            wrong_device = dict(checkpoint)
+            wrong_device["device_type"] = "cuda"
+            wrong_device_path = Path(temp) / "wrong_device.pt"
+            torch.save(wrong_device, wrong_device_path)
+            with self.assertRaisesRegex(ValueError, "cannot resume cuda checkpoint on cpu"):
+                train(self.corpus, self.codec, temp, **{**common, "epochs": 2}, resume_from=wrong_device_path)
+
     def test_resume_rejects_changed_training_corpus(self):
         with tempfile.TemporaryDirectory() as temp:
             common = dict(
