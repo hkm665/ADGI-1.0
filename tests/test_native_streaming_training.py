@@ -4,6 +4,7 @@ from unittest.mock import patch
 import experiments.adgi_model_output.train_native_code_lm_streaming as streaming_module
 from pathlib import Path
 from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalLanguageCodec, InformationUnit
+from adgi.codebook_registry import create_root_release
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
 from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
 class NativeStreamingTrainerTests(unittest.TestCase):
@@ -72,10 +73,15 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                 shard.write_text(payload,encoding="utf-8"); hashes[split]=hashlib.sha256(shard.read_bytes()).hexdigest(); counts[split]=len(rows)
             manifest={"schema":"adgi-native-corpus-shards-v1","shard_sha256":hashes,"document_counts":counts}
             (shard_dir/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
-            common=dict(d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.2,max_sequence_length=16,batch_size=2,epochs=2,patience=1,shuffle_buffer_size=2,device="cpu",seed=41)
+            common=dict(d_model=16,n_heads=2,n_layers=1,ff_dim=32,dropout=0.2,max_sequence_length=16,batch_size=2,epochs=2,patience=1,shuffle_buffer_size=2,device="cpu",seed=41,codebook_release_manifest=create_root_release("stream-training-release-v1",codec).to_manifest())
             continuous_dir=root/"continuous"; resumed_dir=root/"resumed"
             continuous_report=train_streaming(shard_dir,codec,continuous_dir,**common)
             replay = replay_test_evaluation(continuous_dir / "stream_training_report.json", device="cpu")
+            self.assertEqual(continuous_report["codebook_release_binding"]["codebook_release_id"], "stream-training-release-v1")
+            saved_stream_last = torch.load(continuous_dir / "last_stream.pt", map_location="cpu", weights_only=False)
+            saved_stream_best = torch.load(continuous_dir / "best.pt", map_location="cpu", weights_only=False)
+            self.assertEqual(saved_stream_last["codebook_release_binding"], continuous_report["codebook_release_binding"])
+            self.assertEqual(saved_stream_best["codebook_release_binding"], continuous_report["codebook_release_binding"])
             self.assertTrue(replay["valid"])
             self.assertTrue(replay["test_metrics_replay_verified"])
             tampered_report_path = continuous_dir / "stream_training_report.json"
@@ -125,6 +131,9 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertNotEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["sha256"], hashlib.sha256(stale_last_checkpoint.read_bytes()).hexdigest())
             self.assertEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["sha256"], hashlib.sha256((early_stop_dir/"early_stop.pt").read_bytes()).hexdigest())
             resumed_report=train_streaming(shard_dir,codec,resumed_dir,resume_from=resumed_dir/"last_stream.pt",**common)
+            wrong_release = create_root_release("different-stream-release-v1", codec).to_manifest()
+            with self.assertRaisesRegex(ValueError, "resume codebook release identity mismatch"):
+                train_streaming(shard_dir, codec, resumed_dir, **{**common, "codebook_release_manifest": wrong_release}, resume_from=resumed_dir/"last_stream.pt")
             self.assertFalse(continuous_report["memory_contract"]["corpus_materialized"])
             self.assertEqual(continuous_report["history"],resumed_report["history"])
             self.assertTrue(all("learning_rate_used" in item for item in resumed_report["history"]))
