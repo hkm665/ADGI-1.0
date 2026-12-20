@@ -6,7 +6,7 @@ from unittest import mock
 
 import shutil
 
-from adgi.generation_lifecycle import collect_old_generations
+from adgi.generation_lifecycle import collect_old_generations, pin_generation
 
 
 def _make_generations(root: Path):
@@ -133,6 +133,19 @@ class GenerationGarbageCollectionTests(unittest.TestCase):
             self.assertEqual((unowned_dir / "keep.txt").read_text(encoding="utf-8"), "directory data")
             self.assertTrue(current.is_dir())
             self.assertEqual(result["removed"], [old.name])
+
+    def test_gc_preserves_explicitly_pinned_historical_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old, current = _make_generations(root)
+            with pin_generation(root, old.name):
+                during_lease = collect_old_generations(root, keep_last=1)
+                self.assertTrue(old.is_dir())
+                self.assertIn(old.name, during_lease["retained"])
+            after_release = collect_old_generations(root, keep_last=1)
+            self.assertFalse(old.exists())
+            self.assertTrue(current.is_dir())
+            self.assertEqual(after_release["removed"], [old.name])
 
     def test_current_generation_is_never_moved_to_tombstone(self):
         with tempfile.TemporaryDirectory() as temp:
