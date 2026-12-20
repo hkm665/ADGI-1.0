@@ -25,11 +25,10 @@ import hashlib
 import json
 import math
 import re
-import sys
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
+from typing import Dict, Iterable, List, Sequence
 
 import torch
 import torch.nn.functional as F
@@ -105,7 +104,6 @@ def document_split(records: Sequence[dict], seed: int = 17,
     document_ids = sorted({row["document_id"] for row in records})
     if len(document_ids) < 3:
         raise ValueError("at least three distinct documents are required for document-disjoint splits")
-    test_fraction = 1.0 - train_fraction - validation_fraction
     assignments = {}
     for document_id in document_ids:
         digest = hashlib.sha256(f"{seed}\0{document_id}".encode("utf-8")).digest()
@@ -163,7 +161,7 @@ def _macro_f1(gold: Sequence[str], predicted: Sequence[str]) -> float:
 def _evaluate_expression(train_rows: Sequence[dict], test_rows: Sequence[dict],
                          k: int, metric: str, d_model: int):
     code = train_rows[0]["code"]
-    if any(row["code"] != code for row in train_rows + list(test_rows)):
+    if any(row["code"] != code for row in list(train_rows) + list(test_rows)):
         raise ValueError("one expression group contains multiple ADGI codes")
     train_vectors = torch.tensor([row["context_vector"] for row in train_rows], dtype=torch.float32)
     test_vectors = torch.tensor([row["context_vector"] for row in test_rows], dtype=torch.float32)
@@ -192,6 +190,9 @@ def _evaluate_expression(train_rows: Sequence[dict], test_rows: Sequence[dict],
     predicted_indices = _similarity(test_vectors, prototypes, metric).argmax(-1).tolist()
     gold = [row["sense_id"] for row in test_rows]
     predicted = [prototype_labels[index] for index in predicted_indices]
+    majority_counts = Counter(row["sense_id"] for row in train_rows)
+    majority_label = sorted(majority_counts, key=lambda label: (-majority_counts[label], label))[0]
+    majority_predictions = [majority_label] * len(gold)
     return {
         "code": code,
         "expression": train_rows[0]["expression"],
@@ -202,6 +203,8 @@ def _evaluate_expression(train_rows: Sequence[dict], test_rows: Sequence[dict],
         "occurrences_test": len(test_rows),
         "accuracy": sum(a == b for a, b in zip(gold, predicted)) / len(gold),
         "macro_f1": _macro_f1(gold, predicted),
+        "majority_baseline_accuracy": sum(a == b for a, b in zip(gold, majority_predictions)) / len(gold),
+        "majority_baseline_macro_f1": _macro_f1(gold, majority_predictions),
         "gold_sense_counts": dict(sorted(Counter(gold).items())),
         "predicted_sense_counts": dict(sorted(Counter(predicted).items())),
         "prototype_vector_storage_bytes_fp32": int(prototypes.numel() * 4),
@@ -211,6 +214,9 @@ def _evaluate_expression(train_rows: Sequence[dict], test_rows: Sequence[dict],
 
 def evaluate(records: Sequence[dict], seed: int = 17,
              prototype_counts: Iterable[int] = (1, 2, 4)):
+    prototype_counts = list(prototype_counts)
+    if not prototype_counts or any(isinstance(k, bool) or not isinstance(k, int) or k < 1 for k in prototype_counts):
+        raise ValueError("prototype_counts must contain positive integers")
     partitions, split_documents = document_split(records, seed=seed)
     train_by_code: Dict[int, List[dict]] = defaultdict(list)
     test_by_code: Dict[int, List[dict]] = defaultdict(list)
@@ -251,6 +257,13 @@ def evaluate(records: Sequence[dict], seed: int = 17,
         "split_document_counts": {name: len(docs) for name, docs in split_documents.items()},
         "split_occurrence_counts": {name: len(rows_) for name, rows_ in partitions.items()},
         "document_leakage": False,
+        "split_sense_counts": {
+            name: {
+                str(code): dict(sorted(Counter(row["sense_id"] for row in rows_ if row["code"] == code).items()))
+                for code in sorted({row["code"] for row in rows_})
+            }
+            for name, rows_ in partitions.items()
+        },
         "expression_groups_evaluated": len({row["code"] for row in rows}),
         "results": rows,
         "skipped_expression_groups": skipped,
