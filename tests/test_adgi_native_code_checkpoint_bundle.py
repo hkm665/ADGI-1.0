@@ -282,6 +282,24 @@ class NativeCheckpointBundleTests(unittest.TestCase):
                 hashlib.sha256(legacy_source.read_bytes()).hexdigest(), legacy_digest,
             )
 
+            # A checkpoint envelope must have a contiguous, complete epoch history.
+            for suffix, mutate_last in (
+                ("wrong-history-epoch", lambda item: item["history"][0].update(epoch=2)),
+                ("wrong-last-epoch", lambda item: item.update(epoch=2)),
+            ):
+                bad_last = copy.deepcopy(legacy_checkpoint)
+                mutate_last(bad_last)
+                bad_last_path = Path(temporary) / f"{suffix}.pt"
+                torch.save(bad_last, bad_last_path)
+                bad_destination = Path(temporary) / suffix
+                with self.assertRaises(ValueError):
+                    migrate_native_checkpoint_file(
+                        bad_last_path, parent, child, model, optimizer, bad_destination,
+                        source_best_checkpoint_path=legacy_best,
+                        generation_id=f"{suffix}-generation",
+                    )
+                self.assertFalse(bad_destination.exists())
+
             # External best snapshots with mismatched training identity or
             # selection metadata must fail before publishing any generation.
             for suffix, mutate_best in (
