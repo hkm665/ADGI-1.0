@@ -124,6 +124,112 @@ def verify_checkpoint_binding(release: CodebookRelease, binding: Mapping[str, ob
     return all(binding.get(key) == value for key, value in expected.items())
 
 
+def migrate_adam_optimizer_state(
+    old_optimizer,
+    new_optimizer,
+    old_embedding,
+    new_embedding,
+    old_output,
+    new_output,
+) -> dict:
+    """Migrate Adam/AdamW moments by parameter name and stable dictionary code.
+
+    The caller constructs the new optimizer over expanded modules using the
+    desired parameter groups/hyperparameters. Existing parameter-shaped state
+    tensors are copied exactly for unchanged parameters. For dictionary row
+    parameters, old rows are copied by stable code identity and new rows receive
+    zero moments. Scalar state such as Adam's step counter is copied.
+    Unknown state tensor shapes fail closed rather than being guessed.
+    """
+    import copy
+    import torch
+
+    if not isinstance(old_optimizer, (torch.optim.Adam, torch.optim.AdamW)):
+        raise TypeError("only torch.optim.Adam and torch.optim.AdamW state migration is supported")
+    if not isinstance(new_optimizer, type(old_optimizer)):
+        raise TypeError("old and new optimizers must use the same optimizer class")
+
+    old_codes = old_embedding.dictionary_codes.detach().cpu().tolist()
+    new_codes = new_embedding.dictionary_codes.detach().cpu().tolist()
+    if old_codes != old_output.dictionary_codes.detach().cpu().tolist():
+        raise ValueError("old embedding and output code order must match")
+    if new_codes != new_output.dictionary_codes.detach().cpu().tolist():
+        raise ValueError("new embedding and output code order must match")
+    if not set(old_codes).issubset(new_codes):
+        raise ValueError("optimizer migration cannot remove existing dictionary codes")
+
+    old_named = {}
+    new_named = {}
+    for prefix, old_module, new_module in (
+        ("embedding", old_embedding, new_embedding),
+        ("output", old_output, new_output),
+    ):
+        old_named.update({f"{prefix}.{name}": p for name, p in old_module.named_parameters()})
+        new_named.update({f"{prefix}.{name}": p for name, p in new_module.named_parameters()})
+
+    old_optimized = {p for group in old_optimizer.param_groups for p in group["params"]}
+    new_optimized = {p for group in new_optimizer.param_groups for p in group["params"]}
+    missing = [name for name, p in old_named.items() if p in old_optimized and name not in new_named]
+    if missing:
+        raise ValueError(f"new model is missing optimizer parameter: {missing[0]}")
+
+    row_parameter_names = {
+        "embedding.dictionary_embedding.weight",
+        "output.dictionary_head.weight",
+        "output.dictionary_head.bias",
+    }
+    migrated_parameters = 0
+    migrated_state_tensors = 0
+    for name, old_param in old_named.items():
+        if old_param not in old_optimized:
+            continue
+        new_param = new_named[name]
+        if new_param not in new_optimized:
+            raise ValueError(f"new optimizer is missing parameter: {name}")
+        old_state = old_optimizer.state.get(old_param)
+        if not old_state:
+            continue
+        state_copy = {}
+        for state_name, value in old_state.items():
+            if not torch.is_tensor(value):
+                state_copy[state_name] = copy.deepcopy(value)
+                continue
+            if value.ndim == 0:
+                state_copy[state_name] = value.detach().clone().to(new_param.device)
+            elif tuple(value.shape) == tuple(old_param.shape):
+                if tuple(old_param.shape) == tuple(new_param.shape):
+                    state_copy[state_name] = value.detach().clone().to(
+                        device=new_param.device, dtype=value.dtype
+                    )
+                elif name in row_parameter_names and old_param.ndim >= 1:
+                    if value.shape[0] != len(old_codes) or new_param.shape[0] != len(new_codes):
+                        raise ValueError(f"unexpected optimizer row-state shape for {name}")
+                    expanded = torch.zeros(
+                        tuple(new_param.shape), device=new_param.device, dtype=value.dtype
+                    )
+                    new_pos = {code: index for index, code in enumerate(new_codes)}
+                    for old_index, code in enumerate(old_codes):
+                        expanded[new_pos[code]].copy_(value[old_index].to(new_param.device))
+                    state_copy[state_name] = expanded
+                else:
+                    raise ValueError(f"cannot safely expand optimizer state for {name}")
+            else:
+                raise ValueError(
+                    f"unsupported optimizer state tensor shape for {name}.{state_name}: "
+                    f"{tuple(value.shape)}"
+                )
+            migrated_state_tensors += 1
+        new_optimizer.state[new_param] = state_copy
+        migrated_parameters += 1
+
+    return {
+        "migrated_parameters": migrated_parameters,
+        "migrated_state_tensors": migrated_state_tensors,
+        "new_code_rows_zero_initialized": len(new_codes) - len(old_codes),
+        "optimizer": type(old_optimizer).__name__,
+    }
+
+
 def initialize_new_dictionary_rows_from_composition(
     old_embedding,
     new_embedding,
