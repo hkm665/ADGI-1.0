@@ -1,6 +1,6 @@
 # ADGI Native Corpus Group-Aware Split — V1 Design
 
-Status: design contract; implementation and CI verification are pending.
+Status: implemented as opt-in v5; deterministic preparation, independent source-to-shard replay, provenance binding, group-aware leakage prevention, and synthetic scale gates are implemented and CI-verified. A real-corpus pilot remains pending. v4 remains the default.
 Target: the open Draft PR #273 branch `chatgpt/natural-language-fixed-code-main-20261220`.
 This document does not change existing v4 shard behavior.
 
