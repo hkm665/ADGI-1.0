@@ -1,4 +1,9 @@
+import contextlib
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 try:
     import torch
@@ -13,6 +18,7 @@ from adgi.natural_language_codec import (
 from adgi.native_code_transformer import ADGINativeContextEncoder
 from experiments.adgi_model_output.export_native_context_vectors import (
     export_native_context_vectors,
+    main as export_main,
 )
 
 
@@ -93,6 +99,71 @@ class NativeContextExportTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "does not match the supplied ADGI code"):
             export_native_context_vectors([record], self.model, self.codec)
+
+    def test_checkpoint_backed_export_cli_writes_evaluator_jsonl(self):
+        from adgi.native_code_transformer import ADGINativeCodeLanguageModel
+
+        config = {
+            "d_model": 8,
+            "n_heads": 2,
+            "n_layers": 1,
+            "ff_dim": 16,
+            "dropout": 0.0,
+            "max_sequence_length": 32,
+            "causal": True,
+        }
+        model = ADGINativeCodeLanguageModel(
+            [self.bank_code, self.phrase_code], **config
+        )
+        checkpoint = {
+            "schema": "adgi-native-code-lm-best-v1",
+            "codebook_sha256": self.codec.codebook_sha256,
+            "codebook_metadata": self.codec.to_metadata(),
+            "model_config": config,
+            "model_state": model.state_dict(),
+            "best_epoch": 1,
+            "best_validation": {"nll_per_code": 1.0},
+        }
+        annotation = {
+            "document_id": "doc-cli",
+            "text": "bank is calm",
+            "expression": "bank",
+            "start_char": 0,
+            "end_char": 4,
+            "code": self.bank_code,
+            "sense_id": "finance",
+            "language": "en",
+            "split": "test",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            codebook_path = root / "codebook.json"
+            checkpoint_path = root / "best.pt"
+            annotation_path = root / "annotations.jsonl"
+            output_path = root / "vectors.jsonl"
+            codebook_path.write_text(
+                json.dumps(self.codec.to_metadata(), ensure_ascii=False),
+                encoding="utf-8",
+            )
+            torch.save(checkpoint, checkpoint_path)
+            annotation_path.write_text(
+                json.dumps(annotation, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = export_main([
+                    "--annotations", str(annotation_path),
+                    "--codebook", str(codebook_path),
+                    "--checkpoint", str(checkpoint_path),
+                    "--output", str(output_path),
+                    "--batch-size", "1",
+                    "--device", "cpu",
+                ])
+            self.assertEqual(result, 0)
+            exported = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(exported["document_id"], "doc-cli")
+            self.assertEqual(exported["sense_id"], "finance")
+            self.assertEqual(len(exported["context_vector"]), 8)
 
     def test_export_rejects_invalid_split_types(self):
         record = {
