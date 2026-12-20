@@ -88,6 +88,7 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "codebook": {"file": evidence_codebook.name, "sha256": hashlib.sha256(evidence_codebook.read_bytes()).hexdigest()},
             "max_sequence_length": 16,
             "batch_size": 2,
+            "evaluation_config": {"schema": "adgi-native-code-evaluation-config-v1", "batch_size": 2, "max_sequence_length": 16, "record_order": "source", "drop_last": False, "shuffle_buffer_size": 0},
             **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_shard_manifest_sha256": "manifest-digest", "source_test_shard_sha256": "test-shard-digest"}),
         }
         report_path = root / "training_report.json"
@@ -149,7 +150,15 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             report_path, report, _, _ = self._write_case(Path(temp))
             report["test_evaluation_evidence"]["max_sequence_length"] = 32
             report_path.write_text(json.dumps(report), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "max_sequence_length does not match model_config"):
+            with self.assertRaisesRegex(ValueError, "test evaluation configuration does not match"):
+                verify_training_report(report_path)
+
+    def test_rejects_tampered_evaluation_order_or_shuffle_config(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"]["evaluation_config"]["shuffle_buffer_size"] = 4
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "deterministic evaluation contract"):
                 verify_training_report(report_path)
 
     def test_rejects_report_model_config_mismatch_with_checkpoint(self):
