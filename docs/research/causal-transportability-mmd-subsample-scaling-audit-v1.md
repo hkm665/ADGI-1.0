@@ -225,3 +225,8 @@ Run #60 failed on one test-only defect: the new cross-attempt isolation test use
 ### Run #61 verification closure
 
 Run #61 (`50598331022`, head `8c4dc6f620bacda0de1188fe21dfbb4277bd06be`) completed SUCCESS. Focused deterministic suite: **33/33 passed**. Runtime benchmark: SUCCESS. Five-replicate pilot: SUCCESS. Formal ten-batch job and formal aggregation remained SKIPPED because this was a push-triggered workflow and `run_formal=true` was not explicitly dispatched. The prior Run #60 failure was the missing `unittest.mock.patch` import; this is now closed by cloud CI. This validates the current code path and pilot, not the formal 1,000-replicate experiment.
+
+
+### Real GitHub Actions artifact-layout smoke test (verification pending)
+
+Added a push-only workflow smoke path that creates ten minimal batch artifacts independently using the exact production artifact names (`ct-exp017-scaling-batch-{i}-attempt-{github.run_attempt}`), uploads each with `actions/upload-artifact@v4`, downloads them with the production wildcard pattern and `merge-multiple: false`, then asserts the downloaded root contains exactly ten artifact-name directories and each contains exactly the three expected flat files. The smoke jobs are explicitly push-only so a `workflow_dispatch` with `run_formal=true` cannot collide with production batch artifact names in the same run. Runs #62 (`50599279286`, pre-guard smoke revision) and #63 (`50599297509`, guarded current revision) are pending. This tests the real GitHub artifact transport/layout, not scientific rows or the full aggregator.
