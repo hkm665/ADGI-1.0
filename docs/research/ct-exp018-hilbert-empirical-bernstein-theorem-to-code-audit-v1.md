@@ -99,6 +99,12 @@ Under exact conditional-effect invariance, the MMD inequality yields
 \]
 The experiment's zero drift is a planted DGP premise, not something inferred from MMD. If invariance is not accepted and no finite drift bound is supplied, the target interval must remain unbounded; the existing negative-control test checks this.
 
+The source ATE interval is a separate sub-Gaussian argument. Since \(\tau(X)\in[0,\beta]\), Hoeffding's lemma gives centered treatment-effect noise proxy \(\beta^2/4\). Adding independent \(N(0,1)\) outcome noise gives treated-outcome proxy \(1+\beta^2/4\); the control outcome has proxy \(1\). With independent randomized treatment/control groups, the difference-in-means proxy is
+\[
+v=\frac{1+\beta^2/4}{n_1}+\frac{1}{n_0},
+\]
+so the two-sided radius is \(\sqrt{2v\log(2/\alpha_{source})}\). This matches source_ate_interval in the frozen DGP, where the 1:1 randomized allocation has even arm sizes.
+
 ## 5. Boundaries and remaining API hardening
 
 - The runner creates all Gram blocks through rbf_gram; the RBF construction supplies the positive-semidefinite Gram property. The generic Gram-input API checks shape, symmetry, finiteness, and diagonal norm bounds, but does not perform an \(O(n^3)\) full PSD eigendecomposition. External callers must therefore supply genuine Gram matrices; the current research runner satisfies this construction precondition.
