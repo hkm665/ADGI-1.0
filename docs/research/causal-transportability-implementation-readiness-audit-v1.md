@@ -745,3 +745,8 @@ CI history: #47 passed on the atomic runner implementation; #50/#51 exposed stal
 Source review confirms batch summaries are independently recalculated from raw rows and checked field-by-field. The final global result is also recomputed from the concatenated raw rows after exact replicate-sequence, duplicate-key, scenario-cell, and count checks; analytic truths, source replay, MMD bounds, target intervals, and coverage flags are revalidated. Therefore summary files are not treated as the source of truth.
 
 Run #60 had one test-only `NameError` because `patch` was not imported by the new workflow-attempt isolation test; the other 32 focused tests passed. Added the import in `8c4dc6f620bacda0de1188fe21dfbb4277bd06be`. Run #61 is pending. No formal 1,000-replicate experiment has run; implementation readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+### Run #61 gate result
+
+Run #61 (`50598331022`, commit `8c4dc6f620bacda0de1188fe21dfbb4277bd06be`) is SUCCESS: 33/33 focused deterministic tests passed, runtime benchmark passed, and the five-replicate pilot passed. Formal ten-batch simulation and aggregation were skipped because the run was push-triggered without `run_formal=true`. This does not constitute the formal 1,000-replicate result; readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
