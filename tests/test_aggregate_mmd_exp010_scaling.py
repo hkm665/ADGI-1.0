@@ -48,8 +48,9 @@ def make_fixture(root: Path):
                             "target_ate_low": target_low,
                             "target_ate_high": target_high,
                             "target_ate_width": target_high - target_low,
-                            "target_interval_covers": True, "source_interval_covers": True,
-                            "mmd_bound_covers": True,
+                            "target_interval_covers": target_low <= gaussian_ate(covariance(cfg["target_cov"]), ell) <= target_high,
+                            "source_interval_covers": fixture_low <= gaussian_ate(covariance("source"), ell) <= fixture_high,
+                            "mmd_bound_covers": mmd_upper + 1e-12 >= gaussian_rbf_mmd(covariance("source"), covariance(cfg["target_cov"]), ell),
                         })
         rb = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
         groups = {}
