@@ -161,3 +161,8 @@ Do not collapse these into one transportability score. A missing RKHS norm bound
 ## 11. Research decision
 
 This is a promising density-ratio-free *functional* transport certificate. It should be evaluated as a separate estimator/inference path, not silently substituted into AIPW. The next experiment should use known Gaussian distributions and analytically controlled effect functions, compare MMD/RKHS and Wasserstein/Lipschitz bounds against ratio-based AIPW, and include effect misspecification, kernel selection, high-dimensional covariates and target-effect drift. No production threshold or implementation-freeze claim is made.
+
+
+## Implementation hardening: omitted drift is not zero drift
+
+The executable interval helper now treats an omitted `drift_bound` as unrestricted target effect drift and returns the full real line. It no longer silently substitutes `Gamma=0`. A finite interval requires an explicit nonnegative drift bound; the exact-invariance benchmark passes `drift_bound=0.0` explicitly and documents that as a DGP truth, not a fact inferred from MMD. The certification gate separately rejects a target certificate when conditional-effect invariance is not accepted and no finite drift bound is supplied. This is a fail-closed API correction: a small MMD value cannot fill in a missing causal invariance premise. Deterministic tests cover omitted drift, explicit zero drift, positive bounded drift, and the existing refusal gate. Code/test commits: `d498a8bd48f7591d5e0326218846c042a79b1911`, `3925a8ec6844ceefa7c8f39d9556069c14f43227`, `e71ac3cda619213a530d7e62de46f70218910010`. Latest focused CI run #73 is pending at the time of this note.
