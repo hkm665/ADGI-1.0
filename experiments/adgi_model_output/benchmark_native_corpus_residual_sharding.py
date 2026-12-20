@@ -49,26 +49,42 @@ def _sqlite_bytes(root: Path) -> int:
 
 
 class _ResourceSampler:
-    def __init__(self, root: Path, interval_seconds: float = 0.01):
+    def __init__(self, root: Path, interval_seconds: float = 0.01, *, enabled: bool = True):
+        if interval_seconds <= 0:
+            raise ValueError("sampler interval must be positive")
         self.root = root
         self.interval_seconds = interval_seconds
+        self.enabled = enabled
         self.peak_sqlite_bytes = 0
+        self.sample_count = 0
+        self.scan_seconds = 0.0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._sample, daemon=True)
 
+    def _record_sample(self):
+        started = time.perf_counter()
+        size = _sqlite_bytes(self.root)
+        self.scan_seconds += time.perf_counter() - started
+        self.sample_count += 1
+        self.peak_sqlite_bytes = max(self.peak_sqlite_bytes, size)
+
     def _sample(self):
         while not self._stop.is_set():
-            self.peak_sqlite_bytes = max(self.peak_sqlite_bytes, _sqlite_bytes(self.root))
+            self._record_sample()
             self._stop.wait(self.interval_seconds)
-        self.peak_sqlite_bytes = max(self.peak_sqlite_bytes, _sqlite_bytes(self.root))
 
     def __enter__(self):
-        self._thread.start()
+        if self.enabled:
+            self._thread.start()
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        self._stop.set()
-        self._thread.join()
+        if self.enabled:
+            self._stop.set()
+            self._thread.join()
+        # Disabled mode measures once after the benchmark, without background polling.
+        if not self.enabled:
+            self._record_sample()
 
 
 def generate_synthetic_corpus(
@@ -115,6 +131,8 @@ def run_benchmark(
     train_fraction: float = 0.8,
     validation_fraction: float = 0.1,
     byte_balance_weight: float = 0.5,
+    resource_sampler_enabled: bool = True,
+    sampler_interval_seconds: float = 0.01,
 ) -> dict:
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
@@ -136,6 +154,8 @@ def run_benchmark(
         "giant_component_fraction_requested": giant_component_fraction,
         "giant_component_documents_requested": giant_count,
         "byte_balance_weight": byte_balance_weight,
+        "resource_sampler_enabled": resource_sampler_enabled,
+        "sampler_interval_seconds": sampler_interval_seconds,
         "platform": platform.platform(),
         "python": platform.python_version(),
         "status": "RUNNING",
@@ -145,7 +165,10 @@ def run_benchmark(
     manifest = None
     replay = None
     error = None
-    with _ResourceSampler(output) as sampler:
+    preparation_cpu_started = time.process_time()
+    preparation_cpu_seconds = None
+    verification_cpu_seconds = None
+    with _ResourceSampler(output, sampler_interval_seconds, enabled=resource_sampler_enabled) as sampler:
         try:
             manifest = prepare_shards(
                 source,
@@ -156,15 +179,19 @@ def run_benchmark(
                 byte_balance_weight=byte_balance_weight,
             )
             preparation_seconds = time.perf_counter() - preparation_started
+            preparation_cpu_seconds = time.process_time() - preparation_cpu_started
             verification_started = time.perf_counter()
+            verification_cpu_started = time.process_time()
             replay = verify_source_to_shards(source, shard_root)
             verification_seconds = time.perf_counter() - verification_started
+            verification_cpu_seconds = time.process_time() - verification_cpu_started
             if (not replay.get("valid") or not replay.get("group_aware_verified")
                     or not replay.get("residual_allocation_verified")):
                 raise RuntimeError("independent residual source-to-shard replay did not verify")
             report["status"] = "VALIDATED"
         except ValueError as exc:
             preparation_seconds = time.perf_counter() - preparation_started
+            preparation_cpu_seconds = time.process_time() - preparation_cpu_started
             error = str(exc)
             if ("did not populate all partitions" in error
                     or "requires at least three components" in error):
@@ -174,9 +201,14 @@ def run_benchmark(
 
     report.update({
         "preparation_seconds": preparation_seconds,
+        "preparation_cpu_seconds": preparation_cpu_seconds,
         "verification_seconds": verification_seconds,
+        "verification_cpu_seconds": verification_cpu_seconds,
         "peak_rss_bytes_process_high_water": _rss_high_water_bytes(),
         "peak_sqlite_file_bytes_sampled": sampler.peak_sqlite_bytes,
+        "sqlite_sampler_sample_count": sampler.sample_count,
+        "sqlite_sampler_total_scan_seconds": sampler.scan_seconds,
+        "sqlite_sampler_measurement_mode": "background_polling" if resource_sampler_enabled else "single_final_scan",
         "error": error,
     })
     if manifest is not None:
@@ -230,6 +262,8 @@ def main(argv=None):
     parser.add_argument("--train-fraction", type=float, default=0.8)
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--byte-balance-weight", type=float, default=0.5)
+    parser.add_argument("--sampler-interval-seconds", type=float, default=0.01)
+    parser.add_argument("--disable-resource-sampler", action="store_true")
     parser.add_argument("--expect-fail-closed", action="store_true")
     args = parser.parse_args(argv)
     result = run_benchmark(
@@ -239,6 +273,8 @@ def main(argv=None):
         train_fraction=args.train_fraction,
         validation_fraction=args.validation_fraction,
         byte_balance_weight=args.byte_balance_weight,
+        resource_sampler_enabled=not args.disable_resource_sampler,
+        sampler_interval_seconds=args.sampler_interval_seconds,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     expected = "FAILED_CLOSED_EMPTY_PARTITION" if args.expect_fail_closed else "VALIDATED"
