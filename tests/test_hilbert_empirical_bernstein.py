@@ -529,6 +529,52 @@ class TestHilbertEmpiricalBernstein(unittest.TestCase):
         self.assertLessEqual(low_b, target_ate)
         self.assertGreaterEqual(high_b, target_ate)
 
+    def test_source_ate_interval_rejects_malformed_inputs_without_coercion(self):
+        y = np.array([0.2, 0.8, -0.1, 0.4])
+        valid = np.array([0, 1, 0, 1])
+        for bad_treatment in (
+            np.array([0.2, 1.8, 0.0, 1.0]),
+            np.array([0, 1, 2, 0]),
+            np.array([0, 1, 0]),
+            np.array([[0, 1, 0, 1]]),
+        ):
+            with self.subTest(treatment=bad_treatment):
+                with self.assertRaises(ValueError):
+                    source_ate_interval(y, bad_treatment)
+        with self.assertRaises(ValueError):
+            source_ate_interval(np.array([0.1, np.nan, 0.2, 0.3]), valid)
+        with self.assertRaises(ValueError):
+            source_ate_interval(y, valid, alpha=float("nan"))
+        with self.assertRaises(ValueError):
+            source_ate_interval(y, valid, alpha=1.0)
+
+    def test_target_interval_and_certification_gate_reject_nonfinite_bounds(self):
+        for bad_upper in (-0.1, float("nan"), float("inf")):
+            with self.subTest(d_upper=bad_upper):
+                with self.assertRaises(ValueError):
+                    target_interval(-0.2, 0.2, bad_upper, drift_bound=0.0)
+        for bad_norm in (-0.1, float("nan"), float("inf")):
+            with self.subTest(norm=bad_norm):
+                with self.assertRaises(ValueError):
+                    target_interval(-0.2, 0.2, 0.1, bad_norm, drift_bound=0.0)
+        for bad_drift in (-0.1, float("nan"), float("inf")):
+            with self.subTest(drift=bad_drift):
+                with self.assertRaises(ValueError):
+                    target_interval(-0.2, 0.2, 0.1, drift_bound=bad_drift)
+                gate = certification_gate(
+                    source_identified=True, rkhs_norm_certified=True,
+                    conditional_effect_invariant=False, drift_bound=bad_drift,
+                )
+                self.assertFalse(gate["certified"])
+                self.assertIn("INVALID_DRIFT_BOUND", gate["reasons"])
+        with self.assertRaises(ValueError):
+            target_interval(0.2, -0.2, 0.1, drift_bound=0.0)
+        with self.assertRaises(ValueError):
+            certification_gate(
+                source_identified="yes", rkhs_norm_certified=True,
+                conditional_effect_invariant=True, drift_bound=None,
+            )
+
     def test_invalid_inputs_fail_closed(self):
         with self.assertRaises(ValueError):
             hilbert_empirical_bernstein_from_gram(np.ones((2, 2)), 1.0)
