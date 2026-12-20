@@ -361,6 +361,24 @@ class NativeCheckpointBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "model-state digest"):
                 verify_checkpoint_bundle(temporary)
 
+    def test_bundle_verifier_rejects_rehashed_best_checkpoint_training_identity_tampering(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.publish(temporary, generation_id="generation-best-identity")
+            def mutate(payload):
+                payload["best_checkpoint"]["corpus_sha256"] = "0" * 64
+            self._rewrite_checkpoint_and_bundle_file_hash(temporary, mutate)
+            with self.assertRaisesRegex(ValueError, "best checkpoint training identity"):
+                verify_checkpoint_bundle(temporary)
+
+    def test_bundle_verifier_rejects_rehashed_best_checkpoint_metric_tampering(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.publish(temporary, generation_id="generation-best-metric")
+            def mutate(payload):
+                payload["best_checkpoint"]["best_validation"]["nll_per_code"] += 0.25
+            self._rewrite_checkpoint_and_bundle_file_hash(temporary, mutate)
+            with self.assertRaisesRegex(ValueError, "best checkpoint epoch or metric"):
+                verify_checkpoint_bundle(temporary)
+
     def test_bundle_verifier_rejects_optimizer_state_for_unknown_parameter(self):
         with tempfile.TemporaryDirectory() as temporary:
             self.publish(temporary, generation_id="generation-unknown-optimizer-state")
