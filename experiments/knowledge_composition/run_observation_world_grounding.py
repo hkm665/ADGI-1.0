@@ -149,7 +149,7 @@ def run() -> dict[str, Any]:
 
     model = induce_binary_connective({**base, "training": learner_rows})
     holdout = []
-    for row in base["holdout"]:
+    for holdout_index, row in enumerate(base["holdout"]):
         if row.get("expected_status") == "unknown":
             actual = interpret_composition(row["utterance"], model, row.get("left_truth"), row.get("right_truth"))
             holdout.append({"passed": actual["status"] == "unknown", "actual": actual["status"],
@@ -158,8 +158,8 @@ def run() -> dict[str, Any]:
         # New event identities are not in the training composition records.
         # Their component truth is resolved from independent atomic observations.
         tokens = row["utterance"].split()
-        left = event_proposition(clause_event(tuple(tokens[:3])), "holdout-window")
-        right = event_proposition(clause_event(tuple(tokens[4:])), "holdout-window")
+        left = event_proposition(clause_event(tuple(tokens[:3])), f"holdout-{holdout_index}-left")
+        right = event_proposition(clause_event(tuple(tokens[4:])), f"holdout-{holdout_index}-right")
         # These atomic observations are held out from induction. The oracle is
         # kept separate and used only to score the predicted connective output.
         left_truth = bool(row["left_truth"])
@@ -220,6 +220,7 @@ def run() -> dict[str, Any]:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if report["status"] != "passed":
+        print(json.dumps({"groups": groups, "holdout_cases": holdout, "learner_training_rows": len(learner_rows), "induced_model_status": model["status"]}, ensure_ascii=False, indent=2))
         raise RuntimeError(f"Observation-world grounding failed: {passed}/{total}")
     return report
 
