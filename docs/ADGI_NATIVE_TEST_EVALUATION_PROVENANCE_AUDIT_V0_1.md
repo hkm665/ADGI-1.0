@@ -1,0 +1,93 @@
+# Native ADGI test-evaluation provenance audit v0.1
+
+## Status
+
+Research/audit specification. This document does not claim that test metrics are independently reproducible yet, and it does not change the training or evaluation implementation.
+
+## Current execution path
+
+### Non-streaming trainer
+
+`experiments/adgi_model_output/train_native_code_lm.py`:
+
+1. Loads the raw corpus and computes `corpus_sha256` over ordered document IDs and exact source text.
+2. Deterministically groups exact NFC/whitespace-normalized duplicate documents and assigns content groups to train, validation, and test.
+3. Builds encoded examples from the test split.
+4. Loads the selected `best.pt` model state and calls `evaluate(model, examples["test"], ...)`.
+5. Writes test NLL, perplexity, active-code count, and example count into `training_report.json`.
+6. Records `test_evaluated_checkpoint` with the best checkpoint filename, SHA-256, and epoch.
+
+The report also records split document IDs and a digest of the split-ID manifest. It does not preserve the exact test text or encoded test examples as a separately verifiable artifact.
+
+### Streaming trainer
+
+`experiments/adgi_model_output/train_native_code_lm_streaming.py`:
+
+1. Pins a prepared shard generation and validates its manifest/shard hashes.
+2. Evaluates the selected best model against `test.jsonl` using the streaming evaluator.
+3. Writes test metrics and the shard manifest/shard hashes into `stream_training_report.json`.
+4. Records the best checkpoint identity in `test_evaluated_checkpoint`.
+
+The report binds the test run to the best checkpoint, and reports shard hashes, but does not currently preserve an independently consumable test-data artifact alongside the report.
+
+## What the current verifier proves
+
+`verify_native_code_training_report.py` currently checks:
+
+- report schema and non-empty, consecutive history;
+- best epoch agrees with the minimum validation NLL in report history;
+- last/best checkpoint files exist and match their manifest SHA-256;
+- checkpoint epochs and validation metrics agree with the report/history;
+- `test_evaluated_checkpoint` exactly identifies the verified best checkpoint.
+
+This is meaningful artifact-integrity and model-identity verification. It does **not** prove that the numeric values in `report["test"]` were actually produced by evaluating the identified checkpoint on the declared test split. The verifier currently trusts the report's test metric payload after checking only that it is a mapping.
+
+## Required next contract
+
+Do not treat a report field as independent evidence merely because the same report contains a digest for it. The next implementation should create a test-evaluation evidence bundle with separately addressable inputs and outputs:
+
+1. **Immutable test-data artifact**
+   - Non-streaming: serialize the exact test documents (document_id and original text) to a canonical UTF-8 JSONL artifact.
+   - Streaming: preserve or copy the exact pinned generation's `test.jsonl` bytes to the report output directory.
+   - Record the artifact filename, byte length, SHA-256, record count, and source corpus/shard identity.
+   - Use atomic write/copy semantics; do not overwrite a valid prior artifact before the new artifact is complete.
+
+2. **Evaluation identity**
+   - Best checkpoint filename, SHA-256, and epoch (already present in `test_evaluated_checkpoint`).
+   - Codebook digest and model configuration.
+   - Evaluator implementation/schema version.
+   - Device type and evaluation batch size.
+   - Explicit split name `test`; no training-time augmentation or shuffle.
+
+3. **Evaluation accounting**
+   - Number of examples and active target code units.
+   - Sum of per-batch NLL multiplied by active target count, before division.
+   - Final NLL per code and perplexity.
+   - Reject non-finite values and zero active target count.
+
+4. **Independent replay**
+   - Add a verifier/replay mode that loads the exact checkpoint, codebook metadata, and test-data artifact, rebuilds test examples using the recorded deterministic rules, and recomputes metrics.
+   - Compare integer accounting fields exactly.
+   - Compare floating-point metrics with a documented tolerance appropriate to the declared device/runtime. Do not claim cross-device bitwise equality.
+   - The replay must not trust the report's claimed test metrics as inputs to its own calculation.
+
+5. **Integrity and trust boundary**
+   - Hashes detect accidental or adversarial modification only when the expected digest is itself trusted. A report and its adjacent artifacts can be rewritten together; therefore this bundle is reproducible evidence, not a cryptographic attestation of the training host.
+   - For stronger provenance, publish the report and evidence artifact digests through the CI run summary/artifact metadata or a signed attestation outside the mutable output directory.
+   - Preserve raw test data privacy/licensing constraints; if the test data cannot be exported, record a stable external dataset reference and clearly label replay as unavailable.
+
+## Acceptance criteria
+
+- Both trainers emit the same versioned evidence schema with the appropriate data-source identity.
+- A clean replay reproduces example count, active-code count, NLL, and perplexity within the declared tolerance.
+- Mutating test-data bytes, checkpoint bytes, codebook metadata, model configuration, or evaluator schema causes replay to fail before accepting metrics.
+- Mutating only the report's test metrics causes replay to fail.
+- A report with missing evidence is rejected by strict verification, while any legacy compatibility mode is explicitly labelled as integrity-only and never described as independent metric verification.
+- Tests cover both regular and streaming training, malformed evidence, digest mismatch, count mismatch, metric mismatch, and path traversal.
+- CI runs the focused verifier and trainer suites before the evidence contract is considered validated.
+
+## Decision
+
+Current status: **checkpoint-bound, not independently replay-verified**.
+
+The next code change should implement the evidence artifact and replay path in both trainers and the verifier. Do not mark the test metrics independently verified until CI demonstrates successful replay and the negative tampering tests.
