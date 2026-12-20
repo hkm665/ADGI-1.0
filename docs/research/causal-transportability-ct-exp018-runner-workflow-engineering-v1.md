@@ -100,7 +100,7 @@ Artifact `17360531082` was downloaded after the run. The downloaded ZIP SHA-256 
 This completes post-download review for the engineering smoke artifact only. It does not test the formal 30,000-row run, does not independently rederive the Gaussian analytic truths from the DGP parameters, and does not resolve failure-row persistence. Earlier runs #17 and #19 failed because the validator test fixtures had not yet been extended with the newly required endpoint/seed fields; those failures were inspected and the fixtures corrected. Run #23 is the first passing CI run after those corrections.
 
 
-## 9. Failure-safe replicate checkpointing (implementation under CI verification)
+## 9. Failure-safe replicate checkpointing (implemented; Run #38 passed)
 
 The pilot now exposes a per-replicate callback and a mutable progress marker. The dedicated runner appends each completed replicate record to `partial_rows.jsonl` before proceeding. The progress marker identifies the active cell, replicate index, deterministic data seed, and whether an exception occurred during replicate execution or later runner summarization.
 
@@ -115,3 +115,46 @@ If any exception escapes the pilot or runner:
 The checkpoint contains only fully completed replicate records; the failing replicate is identified separately and is never represented as a successful row. Partial records are diagnostic evidence only and cannot be passed as a complete coverage artifact. The smoke workflow remains the only automatically triggered execution; the formal job still requires an explicit `workflow_dispatch` with `run_formal=true`.
 
 A deterministic injected-failure contract test checks preservation of a completed replicate, exact failure position/seed, nonzero runner exit, and absence of a coverage decision. GitHub Actions Run #38 (`50612989690`, code/test commit `e3f13b0cb2c229a416dae9b6c7637b4bfed52b9a`) passed: all nine contract tests, five-replicate-per-cell smoke, normal complete-artifact validation, and artifact upload succeeded; the formal job was SKIPPED. Artifact `17360736676` has SHA-256 `4369570261124d40f25cb2cbf1ad9b7b49f69dd868fc1d626bbd6c2210dc1ea4`. The CI test exercised an injected exception through the runner's failure-artifact path; the regular smoke itself completed normally. This verifies the failure persistence contract in unit/contract tests and the normal workflow path, but it is not a real 30,000-replicate failure injection or formal study.
+
+
+## 10. Independent Gaussian analytic-truth derivation (implementation and CI in progress)
+
+A separate module, `experiments/causal_transportability/analytic_truth_audit.py`, now derives the frozen source ATE, target ATE, and population RBF-MMD without calling the original `gaussian_ate` or `gaussian_rbf_mmd` helpers to produce the independent values.
+
+For a zero-mean Gaussian vector (X\sim N(0,\Sigma)), diagonalizing \(\Sigma\) gives the quadratic Gaussian integral
+
+\[
+Q(\Sigma,s)=\mathbb E\left[\exp\left(-\frac{\|X\|^2}{2s}\right)\right]
+=\prod_{j=1}^{4}\left(1+\frac{\lambda_j(\Sigma)}{s}\right)^{-1/2}.
+\]
+
+Since the planted conditional effect is \(\tau(x)=0.20\exp(-\|x\|^2/(2\ell^2))\), the population ATE is
+
+\[
+\operatorname{ATE}(\Sigma,\ell)=0.20\,Q(\Sigma,\ell^2).
+\]
+
+For the frozen RBF kernel \(k(x,y)=\exp(-\|x-y\|^2/(2\ell^2))\), independent Gaussian differences have covariances \(2\Sigma_s\), \(2\Sigma_t\), and \(\Sigma_s+\Sigma_t\). Thus
+
+\[
+\operatorname{MMD}^2(P_s,P_t)=
+Q(2\Sigma_s,\ell^2)+Q(2\Sigma_t,\ell^2)
+-2Q(\Sigma_s+\Sigma_t,\ell^2).
+\]
+
+The independent module hard-codes the frozen covariance parameters separately, checks that these matrices exactly match the current DGP matrices, then compares all six independently derived truth cells against the original helper outputs with absolute tolerance \(2\times10^{-12}\). The artifact validator also recomputes all three truth fields on every raw row using this independent module; a row whose truth differs is rejected.
+
+Independent numerical values (rounded here for display):
+
+| Scenario | \(\ell\) | Source ATE | Target ATE | Population MMD |
+|---|---:|---:|---:|---:|
+| moderate | 1 | 0.05403238772024 | 0.05706022332215 | 0.04521452269678 |
+| moderate | 2 | 0.12974566659384 | 0.13097742806993 | 0.03681963783004 |
+| severe | 1 | 0.05403238772024 | 0.04767665116317 | 0.08627194464922 |
+| severe | 2 | 0.12974566659384 | 0.12236235708926 | 0.08520721232899 |
+| severe_small_source | 1 | 0.05403238772024 | 0.04767665116317 | 0.08627194464922 |
+| severe_small_source | 2 | 0.12974566659384 | 0.12236235708926 | 0.08520721232899 |
+
+A useful structural check is now explicit: `severe_small_source` changes the source sample size, not the source/target population distributions, so its three analytic truths must equal the corresponding `severe` cell exactly (up to floating-point tolerance). The source ATE truth is also scenario-invariant because the source distribution is frozen across all cells.
+
+The first expanded CI attempt exposed a stale synthetic validator fixture that still hard-coded all three analytic truths to zero. The failure was inspected in Run #? and the fixtures were corrected to call the independent truth function. The latest corrected CI run is pending; no passing claim is made here until that run completes.
