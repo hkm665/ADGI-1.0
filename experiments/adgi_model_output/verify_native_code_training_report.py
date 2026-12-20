@@ -250,6 +250,29 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         return path, item
     data_path, data_info = verify_evidence_file("data")
     codebook_path, _ = verify_evidence_file("codebook")
+    if report["schema"] == "adgi-native-code-lm-stream-report-v1":
+        source_manifest_path, source_manifest_info = verify_evidence_file("source_manifest")
+        if (
+            source_manifest_info.get("sha256") != evidence.get("source_shard_manifest_sha256")
+            or source_manifest_info.get("sha256") != report.get("shard_manifest_sha256")
+        ):
+            raise ValueError("preserved source manifest does not match the reported shard manifest SHA-256")
+        source_manifest = json.loads(source_manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(source_manifest, Mapping) or source_manifest.get("schema") not in (
+            "adgi-native-corpus-shards-v1",
+            "adgi-native-corpus-shards-v2",
+            "adgi-native-corpus-shards-v3",
+        ):
+            raise ValueError("preserved source shard manifest is invalid")
+        manifest_shards = source_manifest.get("shard_sha256")
+        if not isinstance(manifest_shards, Mapping):
+            raise ValueError("preserved source shard manifest is missing shard hashes")
+        if (
+            manifest_shards.get("test") != data_info.get("sha256")
+            or manifest_shards.get("test") != evidence.get("source_test_shard_sha256")
+            or manifest_shards.get("test") != report.get("shard_sha256", {}).get("test")
+        ):
+            raise ValueError("preserved test data does not match the preserved source manifest")
     declared_evaluation_config = evidence.get("evaluation_config")
     expected_evaluation_config = evaluation_config(
         report["schema"], dict(report_training_config), dict(report_model_config)
@@ -300,8 +323,6 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
             or source_test_shard_sha256 != report.get("shard_sha256", {}).get("test")
         ):
             raise ValueError("streaming test evaluation evidence source shard identity mismatch")
-        if source_test_shard_sha256 != data_info.get("sha256"):
-            raise ValueError("preserved streaming test data does not match the source test shard SHA-256")
     return {
         "valid": True,
         "verification_scope": "artifact-integrity-and-input-preservation",
