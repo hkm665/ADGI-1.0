@@ -11,7 +11,11 @@ This experiment deliberately tests the existing bounded semantic-composition mec
 ## Files
 
 - `datasets/opaque_connective_transfer.json`: fixed training/holdout dataset.
-- `run_experiment.py`: invokes the existing ADGI implementation and writes a JSON report to `artifacts/knowledge_composition/`.
+- `run_experiment.py`: held-out connective induction baseline.
+- `run_evidence_sufficiency.py`: exhaustive partial-evidence and contradiction checks.
+- `run_multi_connective_family.py`: isolated multi-marker wrapper stress test over all 16 binary Boolean functions.
+- `run_grounded_evidence_induction.py`: signed-evidence adapter test.
+- `run_observation_world_grounding.py`: observation-world lookup, open-/closed-world resolution, and held-out transfer.
 
 ## Run
 
@@ -19,6 +23,10 @@ From the repository root:
 
 ```bash
 python experiments/knowledge_composition/run_experiment.py
+python experiments/knowledge_composition/run_evidence_sufficiency.py
+python experiments/knowledge_composition/run_multi_connective_family.py
+python experiments/knowledge_composition/run_grounded_evidence_induction.py
+python experiments/knowledge_composition/run_observation_world_grounding.py
 ```
 
 No new third-party dependency is required; the repository currently declares a Python-standard-library-only core.
