@@ -79,6 +79,12 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertTrue(replay["valid"])
             self.assertTrue(replay["test_metrics_replay_verified"])
             tampered_report_path = continuous_dir / "stream_training_report.json"
+            source_tampered = json.loads(tampered_report_path.read_text(encoding="utf-8"))
+            source_tampered["test_evaluation_evidence"]["evaluator_source"]["sha256"] = "0" * 64
+            tampered_report_path.write_text(json.dumps(source_tampered), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "evaluator source identity"):
+                replay_test_evaluation(tampered_report_path, device="cpu")
+            tampered_report_path.write_text(json.dumps(continuous_report), encoding="utf-8")
             tampered_report = json.loads(tampered_report_path.read_text(encoding="utf-8"))
             tampered_report["test"]["nll_per_code"] += 1.0
             tampered_report_path.write_text(json.dumps(tampered_report), encoding="utf-8")
