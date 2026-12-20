@@ -71,12 +71,19 @@ def benchmark(
         for code in codec.encode(row["text"], add_bos=False, add_eos=False):
             if code in dictionary_codes:
                 frequencies[code] = frequencies.get(code, 0) + 1
+    evaluation_frequencies = {}
+    for row in evaluation_rows:
+        for code in codec.encode(row["text"], add_bos=False, add_eos=False):
+            if code in dictionary_codes:
+                evaluation_frequencies[code] = evaluation_frequencies.get(code, 0) + 1
     mapping = build_frequency_symbol_mapping(codec, frequencies)
     compact = ADGICompactSymbolCodec(codec, mapping)
     report = compact.measure_corpus([row["text"] for row in evaluation_rows])
-    total_dictionary_occurrences = sum(frequencies.values())
-    mapped_dictionary_occurrences = sum(
-        count for code, count in frequencies.items() if code in mapping
+    calibration_occurrences = sum(frequencies.values())
+    calibration_mapped = sum(count for code, count in frequencies.items() if code in mapping)
+    evaluation_occurrences = sum(evaluation_frequencies.values())
+    evaluation_mapped = sum(
+        count for code, count in evaluation_frequencies.items() if code in mapping
     )
     report.update({
         "codebook_version": codec.version,
@@ -86,11 +93,15 @@ def benchmark(
         "symbol_mapping_count": len(mapping),
         "dictionary_entry_count": len(codec.entries),
         "unmapped_dictionary_entry_count": len(codec.entries) - len(mapping),
-        "dictionary_occurrence_count": total_dictionary_occurrences,
-        "mapped_dictionary_occurrence_count": mapped_dictionary_occurrences,
+        "frequency_source_dictionary_occurrence_count": calibration_occurrences,
+        "frequency_source_mapped_dictionary_occurrence_count": calibration_mapped,
+        "frequency_source_mapped_occurrence_coverage": (
+            calibration_mapped / calibration_occurrences if calibration_occurrences else 0.0
+        ),
+        "dictionary_occurrence_count": evaluation_occurrences,
+        "mapped_dictionary_occurrence_count": evaluation_mapped,
         "mapped_dictionary_occurrence_coverage": (
-            mapped_dictionary_occurrences / total_dictionary_occurrences
-            if total_dictionary_occurrences else 0.0
+            evaluation_mapped / evaluation_occurrences if evaluation_occurrences else 0.0
         ),
         "one_character_symbol_count": sum(len(symbol) == 1 for symbol in mapping.values()),
         "two_character_symbol_count": sum(len(symbol) == 2 for symbol in mapping.values()),
