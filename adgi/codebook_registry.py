@@ -232,6 +232,78 @@ def migrate_adam_optimizer_state(
     }
 
 
+def initialize_new_dictionary_rows_from_contexts(
+    old_embedding,
+    new_embedding,
+    parent: CodebookRelease,
+    child: CodebookRelease,
+    context_vectors: Mapping[int, object],
+    *,
+    aggregation: str = "mean",
+    min_occurrences: int = 2,
+) -> dict:
+    """Initialize new input rows from parent-model contextual span states.
+
+    context_vectors maps each new stable code to occurrence vectors with shape
+    [occurrences, d_model]. A separate corpus/alignment pipeline must supply
+    verified span vectors; this helper does not infer token boundaries.
+    Only newly added input embedding rows are modified.
+    """
+    import torch
+
+    if not verify_release_chain(parent, child):
+        raise ValueError("parent/child codebook release chain is invalid")
+    if aggregation not in {"mean", "median"}:
+        raise ValueError("aggregation must be 'mean' or 'median'")
+    if isinstance(min_occurrences, bool) or not isinstance(min_occurrences, int) or min_occurrences < 1:
+        raise ValueError("min_occurrences must be a positive integer")
+    old_codes = old_embedding.dictionary_codes.detach().cpu().tolist()
+    new_codes = new_embedding.dictionary_codes.detach().cpu().tolist()
+    if not set(old_codes).issubset(new_codes):
+        raise ValueError("context initialization cannot remove existing dictionary codes")
+    if new_codes != sorted(entry.code for entry in child.codec.entries):
+        raise ValueError("new embedding does not match child codebook")
+
+    old_set = set(old_codes)
+    additions = [entry for entry in child.codec.entries if entry.code not in old_set]
+    new_positions = {code: index for index, code in enumerate(new_codes)}
+    initialized, skipped, norms, counts = [], {}, {}, {}
+    with torch.no_grad():
+        for entry in additions:
+            raw = context_vectors.get(entry.code)
+            if raw is None:
+                skipped[entry.code] = "missing_context_vectors"
+                continue
+            vectors = torch.as_tensor(
+                raw, device=new_embedding.dictionary_embedding.weight.device,
+                dtype=new_embedding.dictionary_embedding.weight.dtype,
+            )
+            if vectors.ndim != 2 or vectors.shape[1] != new_embedding.d_model:
+                raise ValueError(
+                    f"context vectors for code {entry.code} must have shape [N, {new_embedding.d_model}]"
+                )
+            if vectors.shape[0] < min_occurrences:
+                skipped[entry.code] = f"insufficient_occurrences:{vectors.shape[0]}"
+                continue
+            if not bool(torch.isfinite(vectors).all().item()):
+                raise ValueError(f"context vectors for code {entry.code} contain non-finite values")
+            center = vectors.mean(dim=0) if aggregation == "mean" else vectors.median(dim=0).values
+            new_embedding.dictionary_embedding.weight[new_positions[entry.code]].copy_(center)
+            initialized.append(entry.code)
+            counts[entry.code] = int(vectors.shape[0])
+            norms[entry.code] = float(torch.linalg.vector_norm(center).item())
+
+    return {
+        "initialized_codes": initialized,
+        "skipped_codes": skipped,
+        "occurrence_counts": counts,
+        "aggregation": aggregation,
+        "initialization": "parent_model_context_state",
+        "embedding_norms": norms,
+        "output_rows_modified": False,
+    }
+
+
 def initialize_new_dictionary_rows_from_composition(
     old_embedding,
     new_embedding,
