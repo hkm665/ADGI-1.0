@@ -532,3 +532,20 @@ For predictable nonnegative weights, the parent-mean target admits the pathwise 
 with \(m_0\) interpreted as the parent mean before any draw. This identifies a possible finite-population drift correction, but it does **not** validate the current confidence radius: applying a martingale empirical-Bernstein theorem to \(X_t-m_{t-1}\) would require a matching predictable variance/residual process for these centered increments. The current implementation's residuals are \(\|X_t-\bar\mu_{t-1}\|^2\), not residuals of the centered martingale differences, so simply adding the displayed drift term or replacing \(B\) by \(2B\) is not a justified patch.
 
 A deterministic regression test now enumerates all permutations of a four-point unit-norm population, verifies the conditional-mean drift bound \(2Bk/N\), and confirms that at least one conditional mean differs from the fixed parent mean. This test validates the finite-population identity and the boundary of the current theorem claim; it is not a coverage test. A conditional-on-parent-sample confidence ball requires a dedicated finite-population or martingale theorem and a correspondingly derived variance process. Until then, CT-EXP-018 claims only the unconditional iid-parent-sampling interpretation.
+
+
+## 35. An unavoidable finite-sample floor in the candidate radius
+
+The Corollary-1 radius has a useful deterministic efficiency diagnostic. Since \(\psi_E(\lambda)=-\log(1-\lambda)-\lambda\ge0\), every residual square is nonnegative, and each predictable weight satisfies \(\lambda_t\le c_1\),
+
+\[
+R_n
+=D\,\frac{\frac{1}{4B}\sum_{t=1}^n\psi_E(\lambda_t)r_t^2+4B\log(2/\alpha)}{\sum_{t=1}^n\lambda_t}
+\ge D\,\frac{4B\log(2/\alpha)}{n c_1}.
+\]
+
+This is a lower floor on the algorithm's reported confidence radius, not a lower bound on the true estimation error and not a coverage result. It quantifies the best possible radius under the frozen tuning cap even if the residual contribution vanished and every weight reached its cap.
+
+For CT-EXP-018's formal settings, each domain receives \(\alpha=0.0125\) (the total MMD budget 0.025 split equally), \(n=512\), \(B=D=1\), and \(c_1=0.5\). Therefore each domain's confidence radius is at least 0.07929959, and the sum of the two domain radii contributes at least 0.15859918 to the MMD upper bound, before adding the distance between the two weighted centers. With effect norm bound \(\beta=0.20\), this unavoidable floor contributes at least 0.03171984 to the one-sided target-ATE transport expansion (and twice that amount to interval width), before source-ATE uncertainty and center distance.
+
+This calculation exposes a concrete precision/efficiency tradeoff: increasing subsample size reduces the floor at order \(1/n\), while a more aggressive \(c_1\) can lower it only within the theorem's \(c_1\le0.8\) domain and would alter the frozen tuning choice. The preregistered candidate settings are not changed here. A regression test now verifies the general radius-floor inequality for a valid finite RBF Gram input. The formal study must still measure actual coverage and width; the deterministic floor alone neither adopts nor rejects the candidate.
