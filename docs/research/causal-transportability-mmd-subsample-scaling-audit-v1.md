@@ -103,3 +103,6 @@ Actions run 50587505198 completed SUCCESS: focused tests and runtime-benchmark j
 The full equal-size run is about 22.3x the 512/512 median time on this runner, for an added transport half-width reduction from 0.07001 to 0.03234. In the 700/2,400 case it is about 9.7x the 512/512 timing, reducing the added half-width to 0.04611. The observed 2,048 timing is noisy relative to adjacent sizes, illustrating why three repeats and a single hosted runner do not establish stable performance curves.
 
 This is a runtime feasibility signal, not a coverage experiment or a portable speed guarantee. Peak RSS was not directly measured. It suggests that full available MMD is computationally feasible in a single replicate on this runner, but a 1,000-replicate run would multiply this component substantially; batching/parallelism and full-run budget must be assessed before launch. The frozen EXP-010 primary result remains unchanged.
+
+
+The exact benchmark JSON is archived in-repository at `experiments/causal_transportability/results/ct-exp017-runtime-benchmark-50587505198.json` (Actions artifact ID 17349678767; ZIP SHA-256 `0f0864fc40629d6a36abc9716dc89732e6935c1b1e11228905c99fde629a76c4`). This makes the measured values reproducible from the repository without relying only on the expiring Actions artifact.
