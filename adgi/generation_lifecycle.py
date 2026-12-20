@@ -154,6 +154,38 @@ def _resolve_current_locked(root: Path) -> Path:
     return generation
 
 
+def _fsync_directory(path: Path) -> None:
+    """Best-effort directory durability; unsupported on some platforms/filesystems."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _write_lease_atomic(leases_dir: Path, payload: dict) -> Path:
+    """Publish a complete lease atomically; interrupted temp files are not leases."""
+    lease_path = leases_dir / f"{uuid.uuid4().hex}.json"
+    temporary_path = leases_dir / f".{lease_path.stem}.tmp"
+    try:
+        with temporary_path.open("x", encoding="utf-8") as handle:
+            json.dump(payload, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, lease_path)
+        _fsync_directory(leases_dir)
+        return lease_path
+    except BaseException:
+        temporary_path.unlink(missing_ok=True)
+        raise
+
+
 @contextmanager
 def pin_current_generation(output_dir: Path):
     """Atomically resolve CURRENT and register a lease before GC can run."""
@@ -165,17 +197,13 @@ def pin_current_generation(output_dir: Path):
         leases.mkdir(mode=0o700, exist_ok=True)
         if leases.is_symlink():
             raise ValueError("generation lease directory must not be a symbolic link")
-        lease_path = leases / f"{uuid.uuid4().hex}.json"
         payload = {
             "pid": os.getpid(),
             "host_identity": generation_host_identity(),
             "process_start_identity": _process_start_identity(os.getpid()),
             "generation_id": generation.name,
         }
-        with lease_path.open("x", encoding="utf-8") as handle:
-            json.dump(payload, handle, sort_keys=True)
-            handle.flush()
-            os.fsync(handle.fileno())
+        lease_path = _write_lease_atomic(leases, payload)
     try:
         yield generation
     finally:
