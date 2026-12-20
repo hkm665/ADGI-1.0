@@ -78,3 +78,14 @@ It compares every recomputed statistic with the runner's summary and rejects mis
 The runner now records GITHUB_SHA when available and SHA-256 hashes for all six frozen inputs: the runner, pilot, Hilbert empirical-Bernstein implementation, EXP-010 DGP/bound source, validator, and preregistration. Before a formal run, the workflow checks each listed source blob against the checked-out commit tree. The validator and test files are also version-pinned by the workflow commit itself.
 
 This closes the summary-recomputation and source-manifest gaps at the engineering level. It does not yet close failure-row preservation or post-download independent artifact review. Formal execution remains disabled and unauthorized.
+
+
+## 7. Row-level coverage audit: interval endpoints, analytic truths, and seed mapping
+
+The pilot records now retain the source ATE interval endpoints/radius, both target interval endpoint pairs, source and target analytic ATE truths, population MMD truth, and the deterministic data seed. The dedicated runner carries these fields into every raw JSONL row.
+
+The independent validator now reconstructs each of the four coverage booleans from interval endpoints and the recorded analytic truth, rather than trusting the booleans supplied by the runner. It also recomputes the target-interval expansion endpoints from the source interval, MMD upper bound, and frozen beta=0.20; verifies both interval widths from endpoints; and checks the exact per-cell/per-replicate seed mapping against the frozen root seed and cell order. A mismatch in any flag, endpoint, width, or seed rejects the artifact before summary recomputation.
+
+This closes the earlier gap where coverage counts could be internally consistent yet based on a corrupted coverage boolean. Analytic truths are still emitted by the existing DGP/truth implementation; source hashes and frozen-source checks bind that implementation to the run revision. A separate independent numerical re-derivation of Gaussian population truths remains a further audit option.
+
+Failure-row persistence is still not implemented: an exception in the pilot currently aborts runner execution before the final raw JSONL/summary are written. The formal protocol forbids treating such a run as valid; before formal authorization, the runner must be changed to preserve a machine-readable failure record and stop without publishing a coverage decision. Artifact download/re-hash and post-download validation also remain outstanding. Formal execution remains disabled.
