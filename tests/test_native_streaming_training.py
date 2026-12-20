@@ -23,6 +23,12 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(list(Path(temp).glob("last_stream.pt.*.tmp")), [])
 
+            with patch.object(streaming_module.os, "fsync", side_effect=OSError("simulated fsync failure")):
+                with self.assertRaisesRegex(OSError, "simulated fsync failure"):
+                    streaming_module._atomic_save({"epoch": 2}, path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(temp).glob("last_stream.pt.*.tmp")), [])
+
             streaming_module._atomic_save({"epoch": 2}, path)
             self.assertEqual(torch.load(path, map_location="cpu", weights_only=False), {"epoch": 2})
             self.assertEqual(list(Path(temp).glob("last_stream.pt.*.tmp")), [])
