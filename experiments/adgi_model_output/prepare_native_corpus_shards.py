@@ -282,11 +282,18 @@ def prepare_shards(
             shutil.rmtree(staging_dir, ignore_errors=True)
         # A failure can be delivered after os.replace(CURRENT) has taken
         # effect but before the next Python statement sets published.
-        # Re-check the authoritative pointer under the lifecycle lock before
-        # deleting an apparently unpublished generation. If the pointer is
-        # unreadable or the lock cannot be acquired, retain the generation:
-        # an orphan is recoverable by GC; deleting CURRENT's target is not.
-        if generation_dir is not None and not published and generation_dir.exists():
+        # A still-existing pointer temp proves os.replace(CURRENT) did not
+        # consume it. Only that pre-publication case is safe to clean directly.
+        # Once the temp has disappeared, replacement may have succeeded even if
+        # another publisher has since advanced CURRENT; retain the generation
+        # and let lease-aware GC reclaim it later.
+        if (
+            generation_dir is not None
+            and not published
+            and generation_dir.exists()
+            and pointer_tmp is not None
+            and pointer_tmp.exists()
+        ):
             try:
                 with exclusive_generation_lock(output):
                     current_pointer = output / "CURRENT"
