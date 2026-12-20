@@ -372,7 +372,7 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
                     },
                     "empirical_mmd_reduction_vs_512": mmd_stats,
                     "mmd_upper_reduction_vs_512": upper_stats,
-                    "interpretation": "paired descriptive contrast; normal Monte Carlo interval; not multiplicity-adjusted and not a causal-identification test",
+                    "interpretation": "paired descriptive contrast; normal Monte Carlo interval; not multiplicity-adjusted and not a causal-identification test; do not select a cap post hoc and reuse its marginal interval as simultaneous coverage",
                 })
             paired_scaling_contrasts[f"{scenario}|ell={ell:g}"] = {
                 "baseline_cap_index": base_index,
@@ -394,6 +394,7 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
             "Synthetic benchmark under exact conditional-effect invariance and fixed kernels.",
             "Wilson intervals quantify Monte Carlo uncertainty, not model misspecification.",
             "MMD does not certify causal identification, support overlap or effect invariance.",
+            "Per-cap target intervals have marginal coverage; post-hoc cap selection requires simultaneous or selection-adjusted inference.",
             "Results do not constitute external or production validation.",
         ],
     }
