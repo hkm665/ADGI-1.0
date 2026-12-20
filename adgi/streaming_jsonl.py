@@ -209,6 +209,7 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
             text_count = None
             metadata = {}
             metadata_fields = {"source_document_id", "document_family_id", "canonical_url"}
+            max_metadata_chars = 4096
             seen = set()
             try:
                 reader.horizontal_whitespace()
@@ -235,6 +236,8 @@ def iter_document_text_spools(path, *, chunk_size: int = 65536, include_raw: boo
                                     text_count = _read_json_string(reader, text_spool)
                                 else:
                                     value = _read_json_string(reader)
+                                    if len(value) > max_metadata_chars:
+                                        raise ValueError(f"{key} exceeds the {max_metadata_chars}-character metadata limit")
                                     if value.strip():
                                         metadata[key] = value.strip()
                         else:
