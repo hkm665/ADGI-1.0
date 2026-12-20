@@ -1021,3 +1021,51 @@ Resource measurements on the GitHub runner:
 - 700/2400 parents: 63,440,000 bytes (60.50 MiB) persistent Gram storage, 0.702 seconds; reported process peak RSS is cumulative across both cases.
 
 This shows the dense adapter is practical at the current synthetic parent sizes on the tested CI runner; a blockwise builder is not presently required for this scale. The full-parent calculation remains a research-only engineering smoke, not a coverage experiment. The existing pilot, preregistration, and McDiarmid fallback remain unchanged.
+
+
+## 45. Full-parent alternative: remove the nested without-replacement layer when full Gram blocks are available
+
+The resource smoke in §44 established that full-parent RBF Gram blocks for the current synthetic parent sizes are practical on the tested CI runner. Once those blocks are already materialized, there is a second route that avoids the 512-row inner subsampling layer entirely: compute the ordinary unweighted empirical MMD from all parent rows, and bound only the two iid parent-mean errors.
+
+For each domain, apply the Hilbert empirical-Bernstein theorem directly to the iid parent sequence \(Z_1,\ldots,Z_N\), obtaining its predictable weighted center \(\widetilde\mu_N\) and radius \(R_{EB,N}(\alpha/2)\) such that
+
+\[
+\Pr\left(\|\widetilde\mu_N-\mu\|\le R_{EB,N}\right)
+\ge 1-\alpha/2.
+\]
+
+The ordinary parent mean \(\widehat\mu_N=N^{-1}\sum_i Z_i\) is also fully observed. Its distance from the EB-weighted center is therefore an exact Gram-computable pathwise term:
+
+\[
+\Delta_N
+=\|\widehat\mu_N-\widetilde\mu_N\|
+=\sqrt{(w-\mathbf 1/N)^\top K(w-\mathbf 1/N)}.
+\]
+
+By the triangle inequality,
+
+\[
+\|\widehat\mu_N-\mu\|
+\le \Delta_N+R_{EB,N}.
+\]
+
+Applying this to source and target, with \(\alpha_S=\alpha_T=\alpha_{MMD}/2\), gives
+
+\[
+\boxed{
+\operatorname{MMD}(P_S,P_T)
+\le
+\operatorname{MMD}(\widehat P_S^{\mathrm{unif}},
+                    \widehat P_T^{\mathrm{unif}})
++\Delta_S+R_{EB,S}
++\Delta_T+R_{EB,T}
+}
+\]
+
+with probability at least \(1-\alpha_{MMD}\). The center is the ordinary unweighted empirical MMD over all parent observations. There are only two confidence events, so the outer domain budgets are \(\alpha_{MMD}/2\), rather than the four-way \(\alpha_{MMD}/4\) allocation required by the nested subsampling route.
+
+This alternative still requires iid parent observations within each domain, bounded RKHS feature norms, a fixed kernel, and a valid common-kernel source/target/cross-Gram construction. No cross-domain independence is needed for the union bound. It does not use or require random subsample indices. It is not a correction to the nested estimator; it is a separate full-parent estimator made possible by the observed full-parent Gram blocks.
+
+A research helper, full_parent_hilbert_eb_population_mmd_from_grams, now implements this route. The feature adapter also returns this full-parent alternative alongside the nested finite-population result so the two can be compared on the same parent data and kernel matrices. Its exact-center-shift term is computed from the parent Gram and EB weights; it is not an estimated or bounded drift parameter.
+
+The helper and tests have been added to the research branch. Their exact-head CI result and the full-parent versus nested smoke comparison are recorded after the next engineering run. Neither route is wired into CT-EXP-018's preregistered candidate, and neither changes the McDiarmid production fallback.
