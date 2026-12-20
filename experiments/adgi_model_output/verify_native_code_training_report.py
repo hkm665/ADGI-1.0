@@ -169,6 +169,11 @@ def verify_training_report(
     checkpoint_model_config = best_checkpoint_payload.get("model_config") if isinstance(best_checkpoint_payload, Mapping) else None
     if not isinstance(checkpoint_model_config, Mapping) or dict(checkpoint_model_config) != dict(report_model_config):
         raise ValueError("report model_config does not match best checkpoint model_config")
+    report_release_binding = report.get("codebook_release_binding")
+    if report_training_config.get("codebook_release_binding") != report_release_binding:
+        raise ValueError("report codebook release binding does not match training_config")
+    if best_checkpoint_payload.get("codebook_release_binding") != report_release_binding:
+        raise ValueError("report codebook release binding does not match best checkpoint")
 
     if report["schema"] == "adgi-native-code-lm-training-report-v1":
         report_best_validation = report.get("best_validation")
@@ -332,6 +337,10 @@ def verify_training_report(
     codec = FixedWidthNaturalLanguageCodec.from_metadata(dict(codebook_metadata))
     if codec.codebook_sha256 != report.get("codebook_sha256"):
         raise ValueError("test evaluation evidence codebook does not match report")
+    if report_release_binding is not None:
+        from adgi.codebook_registry import verify_checkpoint_release_binding
+        if not verify_checkpoint_release_binding(codec, report_release_binding):
+            raise ValueError("training report codebook release identity is invalid")
     if report["schema"] == "adgi-native-code-lm-training-report-v1":
         if evidence.get("source_corpus_sha256") != report.get("corpus_sha256"):
             raise ValueError("test evaluation evidence source corpus identity mismatch")
