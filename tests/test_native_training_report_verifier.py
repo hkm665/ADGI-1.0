@@ -19,8 +19,10 @@ from experiments.adgi_model_output.verify_native_code_training_report import (
 class NativeTrainingReportVerifierTests(unittest.TestCase):
     def _write_case(self, root: Path, schema: str = "adgi-native-code-lm-training-report-v1"):
         history = [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}]
-        last = {"epoch": 2, "best_validation_nll": 0.4, "history": history, "model_state": {}}
-        best = {"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}, "model_state": {}}
+        model_config = {"max_sequence_length": 16}
+        training_config = {"batch_size": 2}
+        last = {"epoch": 2, "best_validation_nll": 0.4, "history": history, "model_state": {}, "model_config": model_config}
+        best = {"best_epoch": 1, "best_validation": {"nll_per_code": 0.4}, "model_state": {}, "model_config": model_config}
         last_path = root / "last.pt"
         best_path = root / "best.pt"
         torch.save(last, last_path)
@@ -32,6 +34,8 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
         )
         report = {
             "schema": schema,
+            "model_config": model_config,
+            "training_config": training_config,
             "history": [{"epoch": 1, "validation_nll_per_code": 0.4}, {"epoch": 2, "validation_nll_per_code": 0.5}],
             **best_epoch_field,
             "test": {"nll_per_code": 0.5},
@@ -75,6 +79,8 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             "split": "test",
             "data": {"file": evidence_data.name, "sha256": hashlib.sha256(evidence_data.read_bytes()).hexdigest(), "records": 1, "bytes": evidence_data.stat().st_size},
             "codebook": {"file": evidence_codebook.name, "sha256": hashlib.sha256(evidence_codebook.read_bytes()).hexdigest()},
+            "max_sequence_length": 16,
+            "batch_size": 2,
             **({"source_corpus_sha256": "source-corpus-digest", "test_split_sha256": hashlib.sha256(json.dumps([{"document_id": "test-1", "text": "alpha"}], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()} if schema == "adgi-native-code-lm-training-report-v1" else {"source_shard_manifest_sha256": "manifest-digest", "source_test_shard_sha256": "test-shard-digest"}),
         }
         report_path = root / "training_report.json"
@@ -96,6 +102,30 @@ class NativeTrainingReportVerifierTests(unittest.TestCase):
             )
             result = verify_training_report(report_path)
             self.assertTrue(result["valid"])
+
+    def test_rejects_evidence_batch_size_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"]["batch_size"] = 3
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "batch_size does not match training_config"):
+                verify_training_report(report_path)
+
+    def test_rejects_evidence_max_sequence_length_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["test_evaluation_evidence"]["max_sequence_length"] = 32
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "max_sequence_length does not match model_config"):
+                verify_training_report(report_path)
+
+    def test_rejects_report_model_config_mismatch_with_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path, report, _, _ = self._write_case(Path(temp))
+            report["model_config"]["max_sequence_length"] = 32
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "model_config does not match best checkpoint"):
+                verify_training_report(report_path)
 
     def test_rejects_test_evidence_data_digest_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:
