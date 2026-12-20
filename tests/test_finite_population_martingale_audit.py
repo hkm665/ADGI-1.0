@@ -51,9 +51,16 @@ class FinitePopulationMartingaleAuditTests(unittest.TestCase):
                 result["drift_envelope"] + 1e-12,
             )
             self.assertGreater(result["martingale_radius"], 0.0)
-            self.assertGreaterEqual(
+            self.assertAlmostEqual(
                 result["total_radius_to_parent_mean"],
-                result["martingale_radius"],
+                result["martingale_radius"] + result["exact_weighted_drift_diagnostic"],
+            )
+            self.assertLessEqual(
+                result["total_radius_to_parent_mean"],
+                result["total_radius_using_deterministic_envelope"] + 1e-12,
+            )
+            self.assertEqual(
+                result["drift_correction_method"], "EXACT_REALIZED_GRAM_NORM"
             )
 
     def test_duplicate_or_invalid_indices_are_rejected(self):
