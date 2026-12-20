@@ -119,3 +119,33 @@ that is about an 8.7x reduction in the Unicode component embedding rows and
 output projections. This is a parameter-count comparison only; it does not
 measure quality or throughput, and the factorized components make an
 approximation to the full Unicode categorical distribution.
+
+
+## Status correction — native model path (2026-12-20)
+
+The earlier statement above that the codec is not wired into Transformer
+training describes the initial standalone interface stage and is superseded
+by the later native-code path in this PR. The repository now contains
+`ADGINativeContextEncoder`, `ADGINativeCodeLanguageModel`, native raw-text
+encoding, a next-code objective, corpus-training/checkpoint utilities, and
+context-vector export. The targeted GitHub Actions workflow verifies these
+components' unit and integration contracts.
+
+This is still not evidence of large-scale pretraining or language-quality
+parity. No representative multilingual corpus result, full training run,
+held-out perplexity comparison against a conventional tokenizer baseline,
+or same-budget quality comparison has been established.
+
+Important distinction:
+- **Model sequence length** is the number of native ADGI code units consumed
+  by the native model.
+- **Serialized storage** is the byte count of the chosen wire representation,
+  including headers and codebook metadata.
+- **Conventional tokenizer length** is a third measurement and must be
+  produced by an explicitly named, version-pinned tokenizer on the same raw
+  text. The current repository does not declare or use a conventional
+  tokenizer baseline in this research path; therefore no claim of fewer model
+  tokens than a conventional tokenizer is currently supported.
+
+Future benchmark reports must keep these three measurements separate and
+include the tokenizer name/version/configuration when that baseline is added.
