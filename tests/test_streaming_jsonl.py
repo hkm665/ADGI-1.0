@@ -34,7 +34,11 @@ class StreamingJsonlTests(unittest.TestCase):
                 rows.close()
 
     def test_optional_raw_record_spool_preserves_all_metadata(self):
-        record = '{"meta":{"nested":[1,true,"large\\\\value"]},"text":"汉字🙂\\nline","document_id":"raw-1"}\\r\\n'
+        record = json.dumps(
+            {"meta": {"nested": [1, True, "large\\\\value"]},
+             "text": "汉字🙂\\nline", "document_id": "raw-1"},
+            ensure_ascii=False, separators=(",", ":"),
+        ) + "\\r\\n"
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "raw.jsonl"
             path.write_bytes(record.encode("utf-8"))
