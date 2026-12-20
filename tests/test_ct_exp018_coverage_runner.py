@@ -12,6 +12,7 @@ from experiments.causal_transportability.run_ct_exp018_coverage import (
     run_study,
 )
 from experiments.causal_transportability.run_hilbert_eb_pilot import run_pilot
+from experiments.causal_transportability.validate_ct_exp018_failure_artifacts import validate as validate_failure
 from experiments.causal_transportability.validate_ct_exp018_coverage_artifacts import (
     EXPECTED_CELLS,
     _coverage,
@@ -42,6 +43,33 @@ class CTExp018CoverageContractTests(unittest.TestCase):
         self.assertEqual(captured, [])
         self.assertEqual(progress["replicate"], 0)
         self.assertEqual(progress["data_seed"], 20261220 + 10_000_000)
+
+    def test_failure_artifact_validator_rejects_coverage_decision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary_path = root / "summary.json"
+            partial_path = root / "partial_rows.jsonl"
+            failures_path = root / "failures.json"
+            summary_path.write_text(json.dumps({
+                "status": "FAILED_INCOMPLETE_NO_COVERAGE_DECISION",
+                "candidate_all_cell_coverage_gate_passes": None,
+                "results": {}, "raw_row_count": 1,
+            }), encoding="utf-8")
+            partial_path.write_text(json.dumps({
+                "cell": EXPECTED_CELLS[0], "replicate": 0, "data_seed": 30261220,
+            }) + "\\n", encoding="utf-8")
+            failures_path.write_text(json.dumps({
+                "status": "FAILED_STOPPED_NO_COVERAGE_DECISION", "failure_count": 1,
+                "partial_row_count": 1, "formal": False,
+                "failure": {
+                    "phase": "replicate", "cell": EXPECTED_CELLS[0], "replicate": 1,
+                    "data_seed": 30261221, "exception_type": "RuntimeError",
+                    "message": "injected failure",
+                },
+            }), encoding="utf-8")
+            result = validate_failure(summary_path, partial_path, failures_path)
+            self.assertIsNone(result["coverage_decision"])
+            self.assertEqual(result["partial_row_count"], 1)
 
     def test_formal_mode_rejects_non_preregistered_parameters(self):
         with self.assertRaises(ValueError):
