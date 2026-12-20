@@ -408,3 +408,53 @@ explicit document assignments, a two-sense expression, prototype construction,
 dot/cosine scoring, and comparison against the majority baseline. This test is
 a software-path check only; it is not a real-language benchmark and has not yet
 been executed in the repository runtime.
+
+
+## Native ADGI Transformer context encoder and next-code model
+
+Added `adgi/native_code_transformer.py` with two production-package classes:
+
+- `ADGINativeContextEncoder`: consumes 32-bit ADGI code values directly through
+  `FixedWidthCodeEmbedding`, adds learned position embeddings, and runs a
+  pre-norm PyTorch Transformer encoder. It exposes one hidden state per ADGI
+  code position. Causal masking is the default; bidirectional contextualization
+  is available for encoder-style representation experiments.
+- `ADGINativeCodeLanguageModel`: composes the causal encoder with the joint
+  next-code objective. Callers pass shifted ADGI input/target code tensors of
+  equal shape. PAD targets are ignored, and non-PAD targets cannot be aligned
+  to masked input positions.
+
+The joint objective implementation has been promoted to
+`adgi/native_code_objective.py`; the previous experiment module now re-exports
+that implementation so production and experiment paths do not drift apart.
+The objective models
+`P(code|h)=P(kind|h)P(conditional\_code|kind,h)` and averages joint negative
+log-probability per active ADGI code position.
+
+The encoder also provides an inference-only `encode_texts` helper. It calls
+`FixedWidthNaturalLanguageCodec.encode_with_offsets` on original strings,
+runs the native ADGI encoder, and returns code IDs, valid masks, hidden states,
+and original character offsets. `pool_character_span` mean-pools the hidden
+states overlapping a requested source-character span. This creates a direct
+path to export context vectors from ADGI itself without an external language
+model and without converting through conventional Token IDs.
+
+Minimal next-code training shape:
+
+```python
+input_codes = batch_codes[:, :-1]
+target_codes = batch_codes[:, 1:]
+result = model(input_codes, target_codes)
+loss = result["loss"]
+loss.backward()
+```
+
+Boundary: this is now a native ADGI Transformer encoder plus a next-code
+objective, but it is not yet a complete pretraining system. There is no
+corpus-scale data loader, optimizer/scheduler loop, checkpoint orchestration,
+distributed training, validation-based model selection, or trained checkpoint
+in this change. The span pooling is a simple mean baseline; it does not yet
+learn word-order-aware span composition. The encoder architecture and tests
+are authored but have not been executed in the repository runtime or CI.
+No claim of language understanding, compression gain, or training convergence
+is made.
