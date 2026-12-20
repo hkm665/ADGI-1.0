@@ -175,3 +175,26 @@ For dimension 8 and bandwidth 1.5, the benchmark reported:
 | 2,048 | 96 MiB | 0.888813 | 227,056 |
 
 The Gram storage follows the expected \(3n^2\cdot8\)-byte scale for source, target, and cross blocks. Runtime is approximately quadratic over these measured caps, with the 2,048 case completing below one second on this particular GitHub-hosted runner. This is a hardware-specific engineering measurement, not a production latency guarantee or a coverage result.
+
+
+## 11. Streaming/blockwise prototype and equivalence
+
+A research-only prototype was added in experiments/causal_transportability/hilbert_eb_streaming_prototype.py. It computes each domain's predictable-lambda sequence from one kernel row at a time, then computes the cross-domain weighted inner product in source-by-target blocks. It retains the feature arrays and one cross block, not the three full \(n\times n\) Gram matrices. The preregistered runner and candidate selection remain unchanged; this prototype is not yet adopted.
+
+The test suite compares the streaming implementation against the full-Gram implementation for two bandwidth regimes and block sizes 1, 7, and 16. It checks lambda sequences, residuals, weights, radii, weighted mean norms, center distance, and MMD upper bound. A separate allocation-shape test verifies that the streaming path never constructs full source, target, or cross Gram blocks.
+
+## 12. Streaming versus full-Gram benchmark
+
+EXP-010 focused workflow Run #38 (50614669799, tested commit 89c7f2062aa37d1d6c6add0a5520f3ce8561b169) passed 28 tests, the exploratory pilot, the scaling benchmark, and both Artifact uploads. The formal EXP-010 simulation was SKIPPED. Downloaded benchmark Artifact 17361137628 has ZIP SHA-256 f841ab5d71e922c5d8dbc87f8ad697b5fb0ec615c0cd4f131006029271cc79e4, matching the GitHub artifact digest.
+
+For the same data, dimension 8, bandwidth 1.5, and block size 128:
+
+| Per-domain cap | Full Gram bytes | Streaming estimated feature + max block bytes | Estimated memory ratio | Full-Gram seconds | Streaming seconds | Center abs difference | Upper abs difference |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 | 6 MiB | 0.5625 MiB | 9.375% | 0.032071 | 0.046028 | \(1.80\times10^{-16}\) | \(2.22\times10^{-16}\) |
+| 1,024 | 24 MiB | 1.125 MiB | 4.6875% | 0.128666 | 0.127363 | \(1.67\times10^{-16}\) | \(2.22\times10^{-16}\) |
+| 2,048 | 96 MiB | 2.25 MiB | 2.34375% | 0.602541 | 0.275838 | \(1.47\times10^{-15}\) | \(1.50\times10^{-15}\) |
+
+At n=2,048, the prototype's estimated feature-plus-largest-kernel-block storage is about 42.7 times smaller than the three full Gram blocks, while the measured center and upper-bound differences remain at floating-point noise scale. In this one run, streaming was slightly slower at 512, approximately equal at 1,024, and faster at 2,048. Timings are hardware- and workload-specific; the memory figures are explicit array-size estimates, not measured peak RSS for the streaming path.
+
+This is evidence that the online recurrence and MMD triangle-bound can be computed without materializing full within-domain Gram matrices. It is not yet evidence for adoption: the prototype still needs broader random-seed/conditioning tests, independent code review, and a decision about whether its different floating-point accumulation order is acceptable for the frozen study. The formal CT-EXP-018 runner remains on the existing Gram path until a separately reviewed change is authorized.
