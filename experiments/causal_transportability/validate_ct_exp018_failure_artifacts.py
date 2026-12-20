@@ -160,7 +160,7 @@ def main() -> None:
     args = parser.parse_args()
     result = validate(args.summary, args.partial_rows, args.failures)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, sort_keys=True))
 
 
