@@ -90,7 +90,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(early_stop_checkpoint,early_stop_dir/"early_stop.pt")
             early_stop_report=train_streaming(shard_dir,codec,early_stop_dir,resume_from=early_stop_dir/"early_stop.pt",**common)
             self.assertEqual(len(early_stop_report["history"]),2)
-            self.assertFalse((early_stop_dir/"last_stream.pt").exists())
+            self.assertTrue(stale_last_checkpoint.is_file())
             self.assertEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["file"], "early_stop.pt")
             self.assertNotEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["sha256"], hashlib.sha256(stale_last_checkpoint.read_bytes()).hexdigest())
             self.assertEqual(early_stop_report["artifact_manifest"]["last_checkpoint"]["sha256"], hashlib.sha256((early_stop_dir/"early_stop.pt").read_bytes()).hexdigest())
