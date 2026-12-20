@@ -181,7 +181,10 @@ def _write_lease_atomic(leases_dir: Path, payload: dict) -> Path:
     """Publish a complete lease atomically; interrupted temp files are not leases."""
     # pin_current_generation calls this while holding the process lock, so no
     # other cooperating writer can still own one of these temporary files.
-    for abandoned in leases_dir.glob(".*.tmp"):
+    for abandoned in leases_dir.iterdir():
+        # Remove only temp files created by this writer, not arbitrary dotfiles.
+        if re.fullmatch(r"\.[0-9a-f]{32}\.tmp", abandoned.name) is None:
+            continue
         try:
             abandoned.unlink(missing_ok=True)
         except OSError:
