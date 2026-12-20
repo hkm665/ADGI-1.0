@@ -68,7 +68,7 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
             codec,
             max_length=max_length,
             batch_size=batch_size,
-            shuffle_buffer=0,
+            shuffle_buffer=eval_config["shuffle_buffer_size"],
             seed=eval_config["seed"],
             device=torch.device(device),
         )
