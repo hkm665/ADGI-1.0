@@ -162,7 +162,7 @@ Current algorithm, `smallest-seed-largest-first-multidimensional-residual-v3`:
 2. Sort components by descending document count, then UTF-8 component ID for deterministic tie-breaking.
 3. Seed each partition with one of the three smallest components; evaluate all six deterministic seed-to-partition permutations and choose the one minimizing the same normalized squared-residual objective.
 4. When complete byte counts are supplied, evaluate destinations using a weighted sum of normalized squared document and byte residuals: `(1-w) * document_loss + w * byte_loss`. With no byte metadata, only document loss is used.
-5. Select the destination with the smallest projected loss; deterministic ties use current document target deficit, then stable split name.
+5. Select the destination with the smallest projected loss. Deterministic ties use the weighted normalized remaining target deficit (the same document/byte weights as the objective), then stable split name; when byte balancing is disabled, the tie-break is document-only.
 6. Report document and byte targets, actuals, signed residuals, and maximum normalized residuals separately when available.
 
 Important scope:
@@ -209,3 +209,10 @@ where `w=0` is document-only and `w=1` is byte-only. Intermediate weights expose
 The CI comparison runner sweeps weights 0, 0.25, 0.5, 0.75, and 1.0 across balanced, long-tail, and 5%-giant synthetic component distributions. It reports maximum normalized document and byte residuals separately. This does not establish that one weight is universally best: the greedy objective is not globally optimal, and weighted aggregate loss can conceal a bad individual partition. Any future candidate must also pass explicit per-partition maximum-residual limits and use measured byte counts from a private, provenance-audited corpus.
 
 The implementation materializes all components and assignments in memory (O(K) memory), so it remains a prototype and is not suitable for large production corpora without a disk-backed planner. v5's SHA-256 assignment remains unchanged, v4 remains the default, and adoption remains NOT_ADOPTED.
+
+
+## 14. Objective-consistent tie-breaking and retained CI report
+
+The greedy allocator's tie-break now follows the active objective. After equal projected loss, it prefers the partition with the largest weighted normalized remaining deficit: document deficit when w=0, byte deficit when w=1, and the same weighted combination for intermediate values. This avoids letting document counts override a byte-only objective in exact-loss ties. Determinism is preserved by the final stable split-name ordering.
+
+The allocator tests cover both objective endpoints, deterministic byte-only assignment, conservation of document and byte totals, and rejection of boolean, non-finite, out-of-range, and non-numeric weights. The CI workflow now uploads the synthetic comparison JSON as a separate adgi-residual-split-comparison artifact even when a later step fails. This artifact contains synthetic estimates only; it is not a private-corpus result or an adoption decision. v4 remains default, v5 hash assignment remains unchanged, and the residual planner remains NOT_ADOPTED.

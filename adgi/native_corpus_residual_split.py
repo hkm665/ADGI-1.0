@@ -131,8 +131,20 @@ def assign_components_residual_aware(
             projected_bytes = dict(actual_bytes) if has_bytes else None
             if has_bytes:
                 projected_bytes[candidate] += byte_count
-            deficit = target_docs[candidate] - actual_docs[candidate]
-            candidates.append((projected_loss(projected_docs, projected_bytes), -deficit, candidate))
+            document_deficit = (target_docs[candidate] - actual_docs[candidate]) / target_docs[candidate]
+            if has_bytes:
+                byte_deficit = (target_bytes[candidate] - actual_bytes[candidate]) / target_bytes[candidate]
+                tie_break_deficit = (
+                    (1.0 - byte_balance_weight) * document_deficit
+                    + byte_balance_weight * byte_deficit
+                )
+            else:
+                tie_break_deficit = document_deficit
+            candidates.append((
+                projected_loss(projected_docs, projected_bytes),
+                -tie_break_deficit,
+                candidate,
+            ))
         chosen = min(candidates)[2]
         assignments[component_id] = chosen
         actual_docs[chosen] += count

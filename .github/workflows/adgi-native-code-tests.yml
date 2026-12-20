@@ -171,6 +171,13 @@ jobs:
         run: python -m unittest discover -s tests -p "test_native_corpus_residual_comparison.py" -v
       - name: Run synthetic hash versus residual split comparison benchmark
         run: python experiments/adgi_model_output/benchmark_native_corpus_residual_split.py --output "$RUNNER_TEMP/adgi-residual-split-comparison.json"
+      - name: Upload residual split comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-residual-split-comparison
+          path: ${{ runner.temp }}/adgi-residual-split-comparison.json
+          if-no-files-found: warn
       - name: Run v5 corpus scale benchmark contract tests
         run: python -m unittest discover -s tests -p "test_native_corpus_scale_benchmark.py" -v
       - name: Run disk-backed near-duplicate corpus audit tests

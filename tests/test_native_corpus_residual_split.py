@@ -95,6 +95,44 @@ class NativeCorpusResidualSplitTests(unittest.TestCase):
                 byte_balance_weight=0.5,
             )
 
+    def test_weight_endpoints_and_invalid_weights(self):
+        components = [
+            {"component_id": "a", "document_count": 40, "byte_count": 4000},
+            {"component_id": "b", "document_count": 30, "byte_count": 9000},
+            {"component_id": "c", "document_count": 20, "byte_count": 2000},
+            {"component_id": "d", "document_count": 10, "byte_count": 1000},
+            {"component_id": "e", "document_count": 5, "byte_count": 7000},
+            {"component_id": "f", "document_count": 5, "byte_count": 500},
+        ]
+        for weight in (0.0, 1.0):
+            result = assign_components_residual_aware(
+                components, byte_balance_weight=weight
+            )
+            self.assertEqual(sum(result["actual_documents"].values()), 110)
+            self.assertEqual(sum(result["actual_bytes"].values()), 23500)
+            self.assertEqual(result["byte_balance_weight"], weight)
+            self.assertTrue(result["all_splits_populated"])
+        for invalid in (True, False, float("nan"), float("inf"), -0.01, 1.01, "0.5"):
+            with self.subTest(weight=invalid):
+                with self.assertRaisesRegex(ValueError, "byte_balance_weight"):
+                    assign_components_residual_aware(
+                        components, byte_balance_weight=invalid
+                    )
+
+    def test_weighted_tie_break_is_deterministic_at_byte_only_endpoint(self):
+        components = [
+            {"component_id": f"c-{i}", "document_count": 1 + i, "byte_count": 1000 - 37 * i}
+            for i in range(12)
+        ]
+        forward = assign_components_residual_aware(
+            components, byte_balance_weight=1.0
+        )
+        reverse = assign_components_residual_aware(
+            reversed(components), byte_balance_weight=1.0
+        )
+        self.assertEqual(forward, reverse)
+        self.assertEqual(sum(forward["actual_bytes"].values()), 12 * 1000 - 37 * sum(range(12)))
+
     def test_refuses_to_split_fewer_than_three_indivisible_components(self):
         with self.assertRaisesRegex(ValueError, "at least three indivisible components"):
             assign_components_residual_aware([
