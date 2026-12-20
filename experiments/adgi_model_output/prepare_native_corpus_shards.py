@@ -201,7 +201,7 @@ def prepare_shards(
         for name, temp_path in temp_paths.items():
             os.replace(temp_path, staging_dir / f"{name}.jsonl")
         manifest = {
-            "schema": "adgi-native-corpus-shards-v3",
+            "schema": "adgi-native-corpus-shards-v4",
             "source_name": source.name,
             "source_corpus_sha256": source_corpus_sha256,
             "source_corpus_bytes": source_stat_before.st_size,
