@@ -116,7 +116,20 @@ def mmd_upper_bound(d_hat: float, n_source: int, n_target: int, alpha: float = A
 
 def source_ate_interval(y: np.ndarray, treatment: np.ndarray, alpha: float = ALPHA_SOURCE):
     y = np.asarray(y, dtype=float)
-    a = np.asarray(treatment, dtype=int)
+    raw_treatment = np.asarray(treatment)
+    try:
+        alpha = float(alpha)
+    except (TypeError, ValueError):
+        raise ValueError("alpha must be a finite scalar in (0, 1)") from None
+    if y.ndim != 1 or raw_treatment.ndim != 1 or raw_treatment.shape != y.shape:
+        raise ValueError("outcomes and treatment must be aligned one-dimensional arrays")
+    if not np.all(np.isfinite(y)):
+        raise ValueError("outcomes must contain only finite values")
+    if not np.isfinite(alpha) or not 0.0 < alpha < 1.0:
+        raise ValueError("alpha must be a finite scalar in (0, 1)")
+    if not np.all(np.isin(raw_treatment, (0, 1))):
+        raise ValueError("treatment labels must be exactly binary 0/1 values")
+    a = raw_treatment.astype(int, copy=False)
     y1, y0 = y[a == 1], y[a == 0]
     if len(y1) == 0 or len(y0) == 0:
         raise ValueError("both randomized treatment arms must be represented")
@@ -130,20 +143,41 @@ def source_ate_interval(y: np.ndarray, treatment: np.ndarray, alpha: float = ALP
 
 def target_interval(source_low: float, source_high: float, d_upper: float,
                     effect_norm_bound: float = BETA, drift_bound: float | None = None):
-    if effect_norm_bound < 0 or (drift_bound is not None and drift_bound < 0):
-        raise ValueError("norm and drift bounds must be nonnegative")
+    try:
+        source_low, source_high = float(source_low), float(source_high)
+        d_upper, effect_norm_bound = float(d_upper), float(effect_norm_bound)
+        drift_bound = None if drift_bound is None else float(drift_bound)
+    except (TypeError, ValueError):
+        raise ValueError("interval endpoints and bounds must be numeric scalars") from None
+    if not np.isfinite(source_low) or not np.isfinite(source_high) or source_low > source_high:
+        raise ValueError("source interval endpoints must be finite and ordered")
+    if not np.isfinite(d_upper) or d_upper < 0:
+        raise ValueError("MMD upper bound must be finite and nonnegative")
+    if not np.isfinite(effect_norm_bound) or effect_norm_bound < 0:
+        raise ValueError("effect norm bound must be finite and nonnegative")
+    if drift_bound is not None and (not np.isfinite(drift_bound) or drift_bound < 0):
+        raise ValueError("drift bound must be finite and nonnegative")
     # No supplied drift bound means the target effect shift is unrestricted.
     # Returning the whole real line is conservative and prevents an omitted
     # invariance premise from silently becoming a zero-drift certificate.
     if drift_bound is None:
         return float("-inf"), float("inf")
     expansion = effect_norm_bound * d_upper + drift_bound
+    if not np.isfinite(expansion):
+        raise ValueError("target interval expansion must be finite")
     return float(source_low - expansion), float(source_high + expansion)
 
 
 def certification_gate(*, source_identified: bool, rkhs_norm_certified: bool,
                         conditional_effect_invariant: bool, drift_bound: float | None):
-    """Refuse a target certificate when a causal or function-class premise is absent."""
+    """Fail closed unless source identification, RKHS norm, and effect transport hold."""
+    if not all(isinstance(value, (bool, np.bool_)) for value in
+               (source_identified, rkhs_norm_certified, conditional_effect_invariant)):
+        raise ValueError("certification premise flags must be booleans")
+    try:
+        drift_bound = None if drift_bound is None else float(drift_bound)
+    except (TypeError, ValueError):
+        raise ValueError("drift bound must be None or a finite nonnegative scalar") from None
     reasons = []
     if not source_identified:
         reasons.append("SOURCE_ATE_NOT_IDENTIFIED")
@@ -151,7 +185,7 @@ def certification_gate(*, source_identified: bool, rkhs_norm_certified: bool,
         reasons.append("RKHS_EFFECT_NORM_UNCERTIFIED")
     if not conditional_effect_invariant and drift_bound is None:
         reasons.append("TARGET_EFFECT_DRIFT_UNBOUNDED")
-    if drift_bound is not None and drift_bound < 0:
+    if drift_bound is not None and (not np.isfinite(drift_bound) or drift_bound < 0):
         reasons.append("INVALID_DRIFT_BOUND")
     return {"certified": not reasons, "reasons": reasons}
 
