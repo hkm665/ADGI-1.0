@@ -1068,4 +1068,20 @@ This alternative still requires iid parent observations within each domain, boun
 
 A research helper, full_parent_hilbert_eb_population_mmd_from_grams, now implements this route. The feature adapter also returns this full-parent alternative alongside the nested finite-population result so the two can be compared on the same parent data and kernel matrices. Its exact-center-shift term is computed from the parent Gram and EB weights; it is not an estimated or bounded drift parameter.
 
-The helper and tests have been added to the research branch. Their exact-head CI result and the full-parent versus nested smoke comparison are recorded after the next engineering run. Neither route is wired into CT-EXP-018's preregistered candidate, and neither changes the McDiarmid production fallback.
+The helper and tests passed GitHub Actions Run #50635711596 at commit 11bc4b2a42dd1c505ee873980bd41d13a6522be8:
+- 65 tests passed;
+- full-parent adapter smoke completed for both parent-size scenarios;
+- 5 replicates/cell CT-EXP-018 engineering smoke produced 30 rows and passed independent artifact validation;
+- formal-coverage-study remained SKIPPED;
+- artifact ID 17369079611.
+
+The same single-seed engineering artifact compared the full-parent and nested routes:
+
+| Scenario | Full-parent empirical MMD | Full-parent population MMD upper | Analytic truth | beta-scaled one-sided expansion | Nested population MMD upper |
+|---|---:|---:|---:|---:|---:|
+| moderate (2400,2400) | 0.047205 | 0.183568 | 0.045215 | 0.036714 | 0.680314 |
+| severe-small-source (700,2400) | 0.100596 | 0.312284 | 0.086272 | 0.062457 | 0.815697 |
+
+The full-parent outer radii were 0.068394 and 0.067969 in the moderate scenario, and 0.142783 and 0.068905 in the severe-small-source scenario. The exact weighted-center shifts were all below 0.00056. Relative to the nested route, the full-parent upper was substantially tighter in these two cases, primarily because it removes the inner without-replacement martingale radius and uses only two confidence events rather than four.
+
+This is a strong engineering-efficiency signal, not coverage evidence: it is one seed and two scenario cases, and the full-parent MMD upper remains above the analytic truth. The result supports a preregistered comparison study, not immediate adoption. Neither route is wired into CT-EXP-018's preregistered candidate, and neither changes the McDiarmid production fallback.
