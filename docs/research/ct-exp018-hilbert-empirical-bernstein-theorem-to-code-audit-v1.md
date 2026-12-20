@@ -1084,4 +1084,23 @@ The same single-seed engineering artifact compared the full-parent and nested ro
 
 The full-parent outer radii were 0.068394 and 0.067969 in the moderate scenario, and 0.142783 and 0.068905 in the severe-small-source scenario. The exact weighted-center shifts were all below 0.00056. Relative to the nested route, the full-parent upper was substantially tighter in these two cases, primarily because it removes the inner without-replacement martingale radius and uses only two confidence events rather than four.
 
-This is a strong engineering-efficiency signal, not coverage evidence: it is one seed and two scenario cases, and the full-parent MMD upper remains above the analytic truth. The result supports a preregistered comparison study, not immediate adoption. Neither route is wired into CT-EXP-018's preregistered candidate, and neither changes the McDiarmid production fallback.
+This is a strong engineering-efficiency signal, not coverage evidence: it is one seed and two scenario cases, and the full-parent MMD upper remains above the analytic truth. The result supports a preregistered comparison study, not immediate adoption.
+
+### Theorem-admissible c1 sensitivity
+
+The engineering smoke was extended to compare \(c_1\in\{0.50,0.75,0.80\}\), all within the theorem's admissible range, on the same parent data and selected indices. GitHub Actions Run #50635923552 passed 65 tests and completed six full-parent/nested records; artifact ID 17369782968.
+
+| Scenario | c1 | Full-parent population upper | Nested population upper |
+|---|---:|---:|---:|
+| moderate | 0.50 | 0.183568 | 0.680314 |
+| moderate | 0.75 | 0.183623 | 0.662309 |
+| moderate | 0.80 | 0.183623 | 0.683368 |
+| severe-small-source | 0.50 | 0.312284 | 0.815697 |
+| severe-small-source | 0.75 | 0.314848 | 0.806362 |
+| severe-small-source | 0.80 | 0.315032 | 0.827776 |
+
+For the full-parent route, \(c_1=0.50\) was marginally best in both cases; raising the cap increased the exact weighted-center shift and did not improve the outer bound. For the nested route, \(c_1=0.75\) modestly reduced the upper bound in these two cases, while \(c_1=0.80\) worsened it. These are single-seed engineering sensitivity results, not a basis for changing the frozen candidate or adopting a new cap.
+
+The six-record run's cumulative process peak RSS was about 401.57 MiB. Each individual full-parent Gram footprint remains 131.84 MiB (2400/2400) or 60.50 MiB (700/2400); the cumulative RSS includes repeated adapter allocations across the c1 grid.
+
+Neither route is wired into CT-EXP-018's preregistered candidate, and neither changes the McDiarmid production fallback.
