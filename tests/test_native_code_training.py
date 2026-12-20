@@ -556,7 +556,7 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                 evidence_rows = [{"document_id": "test-1", "text": "alpha"}]
                 evidence_data_path = root / "test_evaluation_data.jsonl"
                 evidence_data_path.write_text(
-                    "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in evidence_rows),
+                    "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in evidence_rows),
                     encoding="utf-8",
                 )
                 evidence_codebook_path = root / "test_evaluation_codebook.json"
