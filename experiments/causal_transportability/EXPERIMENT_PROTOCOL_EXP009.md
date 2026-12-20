@@ -94,3 +94,7 @@ The primary runner uses clipped logits only to keep the logistic exponential num
 ## Stable odds computation and overflow semantics
 
 The domain-classifier linear predictor is `eta(x)`. The density ratio is computed directly as `exp(eta(x)) * n_source/n_target`, rather than converting eta to a probability and back to odds. Logistic probabilities used internally for Newton optimization are evaluated with a branch-stable sigmoid; no finite logit cap, probability clipping, weight clipping, trimming or winsorization is applied. If exponentiation overflows or produces a non-finite/non-positive raw weight, that estimator/bootstrap fit is recorded as a failure rather than silently capped. This makes the no-clipping statement operationally testable.
+
+## Paired outer-replicate reuse
+
+Within each scenario and outer-replicate index, generate source/target samples and the independent target-truth oracle exactly once. Reuse that immutable tuple across every factorial estimator/model/cross-fitting cell. Each cell retains its own deterministic fitting/bootstrap seed. This paired design avoids unnecessary repeated oracle simulation and ensures cell comparisons use exactly the same sampled data and target-truth realization. The reuse is computational only; it does not share fitted nuisance parameters or bootstrap resamples across cells.
