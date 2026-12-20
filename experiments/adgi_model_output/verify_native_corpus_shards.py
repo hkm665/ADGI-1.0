@@ -306,8 +306,10 @@ def verify_source_to_shards(
     pin_context = pin_generation(root, generation_id) if generation_id is not None else pin_current_generation(root)
     with pin_context as generation:
         manifest = _load_manifest(generation)
+        if manifest.get("schema") == "adgi-native-corpus-shards-v5":
+            return _verify_v5_source_to_shards(source, generation, manifest)
         if manifest.get("schema") != "adgi-native-corpus-shards-v4":
-            raise ValueError("source-to-shard verification requires a v4 corpus manifest")
+            raise ValueError("source-to-shard verification requires a v4 or v5 corpus manifest")
 
         source_stat_before = source.stat()
         source_digest = _sha256_file(source)
