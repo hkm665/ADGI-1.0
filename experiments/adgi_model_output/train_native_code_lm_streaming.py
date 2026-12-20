@@ -118,6 +118,14 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     if resume_from:
         checkpoint = torch.load(resume_from, map_location=device, weights_only=False)
         if checkpoint.get("schema") != "adgi-native-code-lm-stream-checkpoint-v1": raise ValueError("unsupported streaming checkpoint")
+        completed_epoch = checkpoint.get("epoch")
+        if isinstance(completed_epoch, bool) or not isinstance(completed_epoch, int) or completed_epoch < 1:
+            raise ValueError("streaming checkpoint epoch must be a positive integer")
+        if epochs < completed_epoch:
+            raise ValueError("requested total epochs cannot be less than the checkpoint epoch")
+        saved_stale = checkpoint.get("stale_epochs")
+        if isinstance(saved_stale, bool) or not isinstance(saved_stale, int) or saved_stale < 0:
+            raise ValueError("streaming checkpoint stale_epochs must be a non-negative integer")
         for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config), ("training_config", training_config)):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
         model.load_state_dict(checkpoint["model_state"], strict=True); optimizer.load_state_dict(checkpoint["optimizer_state"]); scheduler.load_state_dict(checkpoint["scheduler_state"])
