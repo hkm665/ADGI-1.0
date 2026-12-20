@@ -62,6 +62,10 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid,resumed_dir/"invalid_epoch.pt")
             with self.assertRaisesRegex(ValueError,"epoch must be a positive integer"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_epoch.pt")
+            invalid_rng=dict(resumed); invalid_rng["python_rng_state"]=None
+            torch.save(invalid_rng,resumed_dir/"invalid_rng.pt")
+            with self.assertRaisesRegex(ValueError,"python_rng_state is invalid"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_rng.pt")
             missing=dict(resumed); missing.pop("history")
             torch.save(missing,resumed_dir/"missing_field.pt")
             with self.assertRaisesRegex(ValueError,"missing required fields: history"):
