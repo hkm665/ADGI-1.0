@@ -303,6 +303,10 @@ if torch is not None:
             # Canonical row order makes tie-breaking independent of corpus order.
             order = sorted(range(values.shape[0]), key=lambda i: tuple(float(x) for x in values[i].tolist()))
             values = values[order]
+            # Exact duplicate contexts add no representational capacity. Remove
+            # them before farthest-first selection so K is an upper bound, not
+            # a reason to store repeated copies of the same vector.
+            values = torch.unique(values, dim=0, sorted=True)
             center = values.mean(dim=0)
             first = int(torch.linalg.vector_norm(values - center, dim=1).argmax().item())
             selected = [first]
@@ -339,6 +343,12 @@ if torch is not None:
                     (positions < self.dictionary_codes.numel())
                     & self.dictionary_codes[safe].eq(flat)
                 )
+                dictionary_range = flat.ge(DICTIONARY_CODE_BASE)
+                unknown_dictionary = dictionary_range & ~known_dictionary
+                if unknown_dictionary.any():
+                    raise ValueError(
+                        f"unknown dictionary code: {int(flat[unknown_dictionary][0].item())}"
+                    )
                 if known_dictionary.any():
                     rows = torch.nonzero(known_dictionary, as_tuple=False).squeeze(-1)
                     bank_rows = safe[rows]
