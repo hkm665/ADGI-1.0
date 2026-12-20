@@ -58,7 +58,22 @@ def verify_training_report(report_path: str | Path) -> dict[str, Any]:
         if key == "best_checkpoint" and epoch != expected_best_epoch:
             raise ValueError("best checkpoint epoch does not match report best epoch")
         verified[key] = {"file": filename, "sha256": digest, "epoch": epoch}
-    return {"valid": True, "artifacts": verified}
+
+    test_metrics = report.get("test")
+    if not isinstance(test_metrics, Mapping):
+        raise ValueError("training report test metrics must be an object")
+    evaluated = report.get("test_evaluated_checkpoint")
+    best_artifact = verified["best_checkpoint"]
+    if not isinstance(evaluated, Mapping):
+        raise ValueError("training report is missing test_evaluated_checkpoint")
+    if (
+        evaluated.get("file") != best_artifact["file"]
+        or evaluated.get("sha256") != best_artifact["sha256"]
+        or isinstance(evaluated.get("epoch"), bool)
+        or evaluated.get("epoch") != best_artifact["epoch"]
+    ):
+        raise ValueError("test metrics are not bound to the verified best checkpoint")
+    return {"valid": True, "artifacts": verified, "test_evaluated_checkpoint": dict(evaluated)}
 
 
 def main(argv: list[str] | None = None) -> int:
