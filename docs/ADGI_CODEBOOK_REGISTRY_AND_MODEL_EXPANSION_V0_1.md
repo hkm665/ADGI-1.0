@@ -631,3 +631,14 @@ overlapping document IDs and exact NFC/whitespace-normalized content across
 calibration and evaluation corpora. The report separates calibration coverage
 from held-out dictionary-symbol coverage. Without this option, frequencies
 are fitted on the measured corpus and the result is explicitly in-sample.
+
+
+### Strict checkpoint loader
+
+Added `adgi/native_code_checkpoint.py`. The loader accepts the native
+`best.pt` and `last.pt` schemas, verifies exact lexical codebook metadata
+(including version), validates the codebook digest, loads the model state
+strictly, and then checks that both the embedding and prediction-head
+dictionary-code identity buffers match the supplied codec. Vocabulary size
+alone is not accepted as proof of compatibility. This loader is the safe
+entry point for native context-vector export and inference.
