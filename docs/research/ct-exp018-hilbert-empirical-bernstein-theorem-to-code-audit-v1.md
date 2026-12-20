@@ -816,3 +816,70 @@ The tests enumerate all 24 permutations of a four-vector unit-norm parent popula
 This prototype bounds the weighted sample mean around the **finite parent mean**. It does not by itself bound the finite parent mean around an underlying population expectation; that is a separate outer-sampling uncertainty problem. For an MMD comparison, the construction must be applied independently to source and target parent populations, with the two martingale confidence budgets split by a union bound, and both finite-parent drift corrections added to the center-distance bound.
 
 The prototype is deliberately not wired into CT-EXP-018, does not alter the existing iid-parent candidate, and does not change any preregistration. Its parent Gram matrix must be a genuine Gram matrix and its selected indices must be a uniformly random order independent of the fixed parent values. This is a new conditional finite-population research route, not a coverage claim and not an adopted replacement.
+
+
+## 42. Two-domain finite-parent MMD composition: conditional bound, not population transport bound
+
+Section 41 supplies a conditional confidence radius for each weighted without-replacement subsample around its own fixed finite-parent mean. The source and target constructions can be combined without assuming independence between the two confidence events.
+
+Let the fixed source and target parent populations have RKHS means \(\mu_{S,N_S}\) and \(\mu_{T,N_T}\). Let their weighted sampled centers be \(\widehat\mu_S\) and \(\widehat\mu_T\), with the Section 41 radii \(R_S\) and \(R_T\). Conditional on both fixed parent populations, allocate
+
+\[
+\alpha_S=\alpha_T=\alpha_{\mathrm{MMD}}/2.
+\]
+
+The two one-domain martingale confidence statements and the union bound give
+
+\[
+\Pr\left(
+\|\widehat\mu_S-\mu_{S,N_S}\|\le R_S
+\;\text{and}\;
+\|\widehat\mu_T-\mu_{T,N_T}\|\le R_T
+\mid \mathcal P_S,\mathcal P_T
+\right)
+\ge 1-\alpha_{\mathrm{MMD}}.
+\]
+
+On that simultaneous event, the triangle inequality yields the finite-parent MMD bound
+
+\[
+\boxed{
+\operatorname{MMD}(\mathcal P_S,\mathcal P_T)
+=\|\mu_{S,N_S}-\mu_{T,N_T}\|
+\le
+\|\widehat\mu_S-\widehat\mu_T\|+R_S+R_T.
+}
+\]
+
+The center distance is computed from the selected source Gram block, selected target Gram block, and their cross-Gram block:
+
+\[
+\|\widehat\mu_S-\widehat\mu_T\|^2
+=w_S^\top K_{SS}w_S+w_T^\top K_{TT}w_T
+-2w_S^\top K_{ST}w_T.
+\]
+
+The new finite_population_martingale_mmd research helper implements precisely this composition. It computes the source and target martingale confidence balls with half of the MMD error budget each, extracts the selected Gram sub-blocks, computes the weighted center distance, and adds both finite-parent radii. Its output explicitly records conditional_scope=FIXED_FINITE_PARENT_POPULATIONS and outer_parent_sampling_uncertainty_included=false.
+
+### Kernel and sampling contracts
+
+The three parent Gram blocks must be restrictions of one common Hilbert feature map: the source block, target block, and source-target cross block must form a genuine joint Gram matrix. The helper checks dimensions and finiteness of the cross block and delegates within-domain symmetry, diagonal, and norm-bound checks to the one-domain routine. It does not perform an expensive positive-semidefinite certification of the full joint block; authenticity of the common-kernel blocks remains a caller precondition.
+
+Within each domain, selected indices must be distinct and appear in a uniformly random order independent of the fixed parent feature values. The code can check distinctness and range, but cannot infer whether the caller's ordering mechanism was randomized correctly. A deterministic or feature-dependent ordering does not inherit the stated conditional coverage guarantee.
+
+### What this result does not establish
+
+This is a confidence bound for the MMD between the two finite parent populations, conditional on those parent populations. It does not bound either finite-parent mean around an underlying source or target population expectation. If the parent populations are themselves sampled from larger populations, outer sampling uncertainty must be bounded separately and its probability budget added explicitly before claiming a population-level MMD bound.
+
+Accordingly, this result is not yet a population transportability guarantee and cannot yet be inserted into the target-ATE bridge as if it bounded the population MMD. The causal bridge's assumptions (including conditional-effect invariance or a separately justified finite drift bound) remain independent requirements. No CT-EXP-018 preregistration, candidate setting, or production fallback is changed.
+
+### Implementation and test status
+
+The research prototype now includes:
+- explicit rejection of negative parent-Gram diagonal entries;
+- parent-matrix shape validation before cross-block indexing;
+- finite_population_martingale_mmd with an equal two-domain alpha split;
+- tests of the exact finite-parent MMD inequality over all 24 source orders crossed with all 24 target orders for a constructed pair of four-vector populations;
+- rejection tests for negative Gram diagonals, malformed cross-block dimensions, and non-finite alpha.
+
+The code and tests have been written to the research branch. They have not yet been executed by a repository test runner or GitHub Actions at this exact HEAD. The combinatorial test cases are test definitions, not reported runtime results. Until exact-head tests pass, this extension remains an unverified research prototype. Formal 30,000-replicate coverage remains unrun and unauthorized; candidate remains NOT ADOPTED and McDiarmid remains fallback.
