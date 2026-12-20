@@ -7,6 +7,14 @@ from adgi.natural_language_codec import DICTIONARY_CODE_BASE, FixedWidthNaturalL
 from experiments.adgi_model_output.train_native_code_lm_streaming import train_streaming
 from experiments.adgi_model_output.replay_native_code_test_evaluation import replay_test_evaluation
 class NativeStreamingTrainerTests(unittest.TestCase):
+    def test_atomic_byte_write_preserves_exact_source_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "test_evidence.jsonl"
+            payload = b'{"document_id":"one","text":"alpha"}\\r\\n{"document_id":"two","text":"beta"}\\n'
+            streaming_module._atomic_write_bytes(payload, path)
+            self.assertEqual(path.read_bytes(), payload)
+            self.assertEqual(list(Path(temp).glob("test_evidence.jsonl.*.tmp")), [])
+
     def test_atomic_stream_report_write_preserves_previous_file_on_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "stream_training_report.json"
