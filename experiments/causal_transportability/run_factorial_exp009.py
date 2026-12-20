@@ -73,16 +73,22 @@ def _ratio_weights(xs, xt, kind, crossfit, rng, sg=None, tg=None):
     if not crossfit:
         beta = _fit_logit(z, labels)
         eta_source = z[:ns] @ beta
+        prior_correction = np.full(ns, ns / nt, dtype=float)
     else:
         fs = _folds(ns, rng, sg); ft = _folds(nt, rng, tg)
         eta_source = np.empty(ns)
+        prior_correction = np.empty(ns, dtype=float)
         for k in range(FOLDS):
-            train = np.r_[fs != k, ft != k]
+            train_s, train_t = fs != k, ft != k
+            train = np.r_[train_s, train_t]
             test_s = fs == k
             beta = _fit_logit(z[train], labels[train])
             eta_source[test_s] = _basis(xs[test_s], kind) @ beta
+            # The domain-classifier posterior odds use the empirical class
+            # prior in this fold's training subset, not the full-sample prior.
+            prior_correction[test_s] = train_s.sum() / train_t.sum()
     with np.errstate(over="raise", invalid="raise"):
-        weights = np.exp(eta_source) * (ns / nt)
+        weights = np.exp(eta_source) * prior_correction
     if not np.all(np.isfinite(weights)) or np.any(weights <= 0):
         raise FloatingPointError("non-finite or non-positive raw density-ratio weight")
     return weights
