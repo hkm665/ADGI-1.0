@@ -81,7 +81,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
                 "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
             )
             result = validate(summary_path, rows_path)
-        self.assertEqual(result["status"], "VALIDATED_COMPLETE")
+        self.assertEqual(result["status"], "VALIDATED_COMPLETE_AND_RECOMPUTED")
         self.assertEqual(result["raw_row_count"], 12)
         self.assertTrue(result["summary_recomputed_from_raw_flags"])
 
@@ -121,7 +121,7 @@ class CTExp018CoverageContractTests(unittest.TestCase):
             root = Path(directory)
             summary_path, rows_path = root / "summary.json", root / "rows.jsonl"
             summary_path.write_text(json.dumps(summary), encoding="utf-8")
-            rows_path.write_text("".join(json.dumps(x) + "\\n" for x in rows), encoding="utf-8")
+            rows_path.write_text("".join(json.dumps(x) + "\n" for x in rows), encoding="utf-8")
             with self.assertRaises(ValueError):
                 validate(summary_path, rows_path)
 
