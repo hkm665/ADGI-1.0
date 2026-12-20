@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 try:
@@ -13,6 +14,7 @@ from adgi.natural_language_codec import (
     FixedWidthNaturalLanguageCodec,
     InformationUnit,
 )
+import experiments.adgi_model_output.train_native_code_lm as trainer_module
 from experiments.adgi_model_output.train_native_code_lm import (
     build_examples,
     encode_document_chunks,
@@ -163,7 +165,14 @@ class NativeCodeTrainingTests(unittest.TestCase):
             continuous_dir = Path(temp) / "continuous"
             resumed_dir = Path(temp) / "resumed"
             train(self.corpus, self.codec, continuous_dir, epochs=2, **common)
-            train(self.corpus, self.codec, resumed_dir, epochs=1, **common)
+            original_save = trainer_module._atomic_torch_save
+            def save_then_interrupt(payload, path):
+                original_save(payload, path)
+                if Path(path).name == "last.pt" and payload["epoch"] == 1:
+                    raise RuntimeError("simulated interruption after epoch checkpoint")
+            with patch.object(trainer_module, "_atomic_torch_save", side_effect=save_then_interrupt):
+                with self.assertRaisesRegex(RuntimeError, "simulated interruption"):
+                    train(self.corpus, self.codec, resumed_dir, epochs=2, **common)
             train(
                 self.corpus, self.codec, resumed_dir, epochs=2,
                 resume_from=resumed_dir / "last.pt", **common,
