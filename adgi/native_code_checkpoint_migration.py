@@ -96,6 +96,11 @@ def migrate_native_checkpoint_file(
     checkpoint_optimizer = _optimizer_from_checkpoint(
         old_optimizer, old_model, checkpoint["optimizer_state"],
     )
+    if not _same_tree(
+        checkpoint_optimizer.state_dict()["param_groups"],
+        old_optimizer.state_dict()["param_groups"],
+    ):
+        raise ValueError("supplied source optimizer parameter groups/options do not match checkpoint")
     if _native_optimizer_state_digest(checkpoint_optimizer, old_model) != _native_optimizer_state_digest(old_optimizer, old_model):
         raise ValueError("supplied source optimizer does not match checkpoint optimizer_state")
 
