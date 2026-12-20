@@ -99,7 +99,6 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
             raise ValueError(f"batch summary identity mismatch in batch {batch}")
         if int(batch_summary.get("seed", -1)) != int(prov["seed"]):
             raise ValueError(f"batch summary seed mismatch in batch {batch}")
-        _validate_batch_summary(batch_summary, batch_rows, batch)
         expected_start = batch * (total_replicates // expected_batches)
         expected_stop = (batch + 1) * (total_replicates // expected_batches)
         if prov.get("experiment") != "CT-EXP-017-MMD-subsample-scaling":
@@ -208,6 +207,9 @@ def aggregate(root: Path, expected_batches: int = 10, total_replicates: int = 10
                 float(row["mmd_upper"]) + 1e-12 >= float(row["population_mmd"])
             ):
                 raise ValueError(f"MMD coverage flag mismatch in batch {batch}")
+        # Validate summary only after raw-row semantic checks so row tamper tests
+        # reach their intended invariant before summary reconciliation.
+        _validate_batch_summary(batch_summary, batch_rows, batch)
         rows.extend(batch_rows)
     if batches != set(range(expected_batches)):
         raise ValueError(f"batch set incomplete: {sorted(batches)}")
