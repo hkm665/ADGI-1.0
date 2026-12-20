@@ -7,6 +7,7 @@ preregistered candidate or production fallback.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import resource
@@ -32,6 +33,15 @@ from experiments.causal_transportability.run_mmd_exp010 import (
     gaussian_rbf_mmd,
 )
 
+
+
+def _array_sha256(values: np.ndarray) -> str:
+    """Stable fingerprint of a canonical contiguous float64 array."""
+    array = np.ascontiguousarray(np.asarray(values, dtype="<f8"))
+    digest = hashlib.sha256()
+    digest.update(str(array.shape).encode("ascii"))
+    digest.update(array.tobytes(order="C"))
+    return digest.hexdigest()
 
 def _eb_radius_components(result: dict, bound: float, alpha: float, cap: float) -> dict:
     lambdas = [float(value) for value in result["lambdas"]]
@@ -315,10 +325,15 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
             imbalance_seed, imbalance_config, 1.0
         )
         imbalance_ktt = rbf_gram(imbalance_target, bandwidth=1.0)
+        target_feature_sha256 = _array_sha256(imbalance_target)
+        target_gram_sha256 = _array_sha256(imbalance_ktt)
         for n_source in source_size_grid:
             source_prefix = imbalance_source[:n_source]
             kss = rbf_gram(source_prefix, bandwidth=1.0)
             kst = rbf_gram(source_prefix, imbalance_target, bandwidth=1.0)
+            source_feature_sha256 = _array_sha256(source_prefix)
+            source_gram_sha256 = _array_sha256(kss)
+            cross_gram_sha256 = _array_sha256(kst)
             for c2 in (0.125, 0.25, 0.5):
                 started = time.perf_counter()
                 result = full_parent_hilbert_eb_population_mmd_from_grams(
@@ -338,6 +353,11 @@ def run_smoke(seed: int = 20261220, subsample: int = 512) -> dict:
                         "parent_seed": imbalance_seed,
                         "n_source": n_source,
                         "n_target": target_size,
+                        "source_feature_sha256": source_feature_sha256,
+                        "target_feature_sha256": target_feature_sha256,
+                        "source_gram_sha256": source_gram_sha256,
+                        "target_gram_sha256": target_gram_sha256,
+                        "cross_gram_sha256": cross_gram_sha256,
                         "c1": 0.5,
                         "c2": c2,
                         "raw_lambda_first_source": source_parts["raw_lambda_first"],
