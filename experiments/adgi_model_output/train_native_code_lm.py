@@ -479,10 +479,12 @@ def _load_resume(path: Path, best_path: Path, model, optimizer, scheduler, codec
     saved_training_config = checkpoint.get("training_config")
     if not isinstance(saved_training_config, Mapping):
         raise ValueError("checkpoint training_config must be a mapping")
-    saved_immutable = {key: value for key, value in saved_training_config.items() if key != "epochs"}
+    saved_immutable = {key: value for key, value in saved_training_config.items() if key not in {"epochs", "activated_dictionary_codes"}}
+    # Activation is an explicit per-resume operation, not a model-identity mismatch.
+    saved_immutable.setdefault("activated_dictionary_codes", [])
     # Pre-registry checkpoints did not carry this optional configuration key.
     saved_immutable.setdefault("codebook_release_binding", None)
-    requested_immutable = {key: value for key, value in training_config.items() if key != "epochs"}
+    requested_immutable = {key: value for key, value in training_config.items() if key not in {"epochs", "activated_dictionary_codes"}}
     if saved_immutable != requested_immutable:
         raise ValueError("checkpoint training configuration does not match (only total epochs may be extended)")
     completed_epoch = checkpoint.get("epoch")
@@ -540,6 +542,7 @@ def train(
     device: str | None = None,
     resume_from: str | Path | None = None,
     codebook_release_manifest: Mapping[str, object] | None = None,
+    activate_dictionary_codes: Sequence[int] = (),
 ) -> dict:
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -557,6 +560,14 @@ def train(
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    activation_codes = tuple(activate_dictionary_codes)
+    if any(isinstance(code, bool) or not isinstance(code, int) for code in activation_codes):
+        raise TypeError("activate_dictionary_codes must contain integers")
+    if len(activation_codes) != len(set(activation_codes)):
+        raise ValueError("activate_dictionary_codes must not contain duplicates")
+    unknown_activation_codes = sorted(set(activation_codes) - {entry.code for entry in codec.entries})
+    if unknown_activation_codes:
+        raise ValueError(f"cannot activate unknown dictionary code: {unknown_activation_codes[0]}")
     codebook_binding = checkpoint_release_binding(codec, codebook_release_manifest)
     corpus_digest = corpus_sha256(corpus)
     splits = split_documents(corpus)
@@ -587,6 +598,7 @@ def train(
         "patience": patience,
         "seed": seed,
         "codebook_release_binding": codebook_binding,
+        "activated_dictionary_codes": list(activation_codes),
     }
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
@@ -596,6 +608,16 @@ def train(
         start_epoch, best_validation, stale_epochs, history, best_checkpoint = _load_resume(
             Path(resume_from), best_path, model, optimizer, scheduler, codec,
             config, training_config, corpus_digest, device, codebook_binding
+        )
+    if activation_codes:
+        current_codes = [
+            code for code, active in zip(
+                model.objective.dictionary_codes.tolist(),
+                model.objective.active_dictionary_mask.tolist(),
+            ) if active
+        ]
+        model.objective.set_active_dictionary_codes(
+            sorted(set(current_codes).union(activation_codes))
         )
 
     report_path = output / "training_report.json"
@@ -787,6 +809,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=20261220)
     parser.add_argument("--device", default=None)
     parser.add_argument("--resume-from", default=None)
+    parser.add_argument("--activate-dictionary-code", type=int, action="append", default=[], help="Explicitly activate a registered dictionary code (repeatable)")
     args = parser.parse_args(argv)
     codec_data = json.loads(Path(args.codebook).read_text(encoding="utf-8"))
     codec = FixedWidthNaturalLanguageCodec.from_metadata(codec_data)
@@ -805,6 +828,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         device=args.device,
         resume_from=args.resume_from,
         codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),
+        activate_dictionary_codes=args.activate_dictionary_code,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
