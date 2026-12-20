@@ -584,11 +584,16 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                 if schema == "adgi-native-code-lm-training-report-v1":
                     report["corpus_sha256"] = "source-corpus-digest"
                 if schema == "adgi-native-code-lm-stream-report-v1":
-                    report["shard_manifest_sha256"] = "manifest-digest"
                     test_shard_digest = hashlib.sha256(evidence_data_path.read_bytes()).hexdigest()
+                    source_manifest = {"schema": "adgi-native-corpus-shards-v1", "shard_sha256": {"train": "train-digest", "validation": "validation-digest", "test": test_shard_digest}}
+                    source_manifest_path = root / "test_evaluation_source_manifest.json"
+                    source_manifest_path.write_text(json.dumps(source_manifest), encoding="utf-8")
+                    source_manifest_digest = hashlib.sha256(source_manifest_path.read_bytes()).hexdigest()
+                    report["shard_manifest_sha256"] = source_manifest_digest
                     report["shard_sha256"] = {"test": test_shard_digest}
                     source_identity = {
-                        "source_shard_manifest_sha256": "manifest-digest",
+                        "source_manifest": {"file": source_manifest_path.name, "sha256": source_manifest_digest},
+                        "source_shard_manifest_sha256": source_manifest_digest,
                         "source_test_shard_sha256": test_shard_digest,
                     }
                 else:
