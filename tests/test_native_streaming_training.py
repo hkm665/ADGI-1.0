@@ -80,6 +80,15 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             torch.save(invalid_scheduler,resumed_dir/"invalid_scheduler.pt")
             with self.assertRaisesRegex(ValueError,"scheduler last_epoch must be an integer"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_scheduler.pt")
+            invalid_history=dict(resumed); invalid_history["history"]=[dict(item) for item in resumed["history"]]
+            invalid_history["history"][0]["epoch"]=2
+            torch.save(invalid_history,resumed_dir/"invalid_history.pt")
+            with self.assertRaisesRegex(ValueError,"history epochs must be contiguous"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_history.pt")
+            invalid_stale=dict(resumed); invalid_stale["stale_epochs"]=resumed["stale_epochs"]+1
+            torch.save(invalid_stale,resumed_dir/"invalid_stale.pt")
+            with self.assertRaisesRegex(ValueError,"stale_epochs does not match history"):
+                train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"invalid_stale.pt")
             missing_adam_moment=dict(resumed); missing_adam_moment["optimizer_state"]=dict(resumed["optimizer_state"])
             missing_adam_moment["optimizer_state"]["state"]={key:dict(value) for key,value in resumed["optimizer_state"]["state"].items()}
             moment_id=next(iter(missing_adam_moment["optimizer_state"]["state"]))
