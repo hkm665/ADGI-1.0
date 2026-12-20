@@ -1,0 +1,151 @@
+{
+  "experiment": "ADGI-CT-EXP-006",
+  "seed": 20261227,
+  "replicates_per_variant_scenario": 60,
+  "bootstrap_resamples": 40,
+  "folds": 5,
+  "runtime": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "platform": "Linux x86_64"
+  },
+  "provenance": {
+    "workflow_run": 50577186680,
+    "execution_commit": "c6c4c1a071a2bf557c6cf5d84093ffd3ae5de6c0",
+    "runner_blob": "7c30ad7f0daa1da4f5eddc09cce77941b2634eb2",
+    "exact_blob_verified": true,
+    "artifact_id": 17346181921
+  },
+  "design": {
+    "estimator": "Augmented inverse-odds weighted target ATE; source treatment randomized P(A=1)=0.5; degree-4 polynomial outcome regressions.",
+    "ratio_model": "Logistic domain classifier; exact_beta features [1, log(X), log(1-X)] correctly specified for Beta-to-Beta log density ratio; misspecified_linear features [1, X].",
+    "bootstrap": "Stratified source/target bootstrap; complete refit of domain classifier and outcome models; each bootstrap refit preserves the point estimator's in-sample or cross-fit ratio-fitting mode.",
+    "raw_ess": "Computed from learned untruncated source weights. ESS<100 is benchmark-specific diagnostic only; not a universal threshold."
+  },
+  "scenarios": {
+    "moderate_shift": {
+      "truth": 0.2682893644,
+      "n_source": 1800,
+      "n_target": 1800,
+      "variants": {
+        "exact_beta_crossfit": {
+          "bias": -0.0045,
+          "rmse": 0.0556,
+          "bootstrap_coverage": 0.9,
+          "mean_ci_width": 0.2111,
+          "median_raw_ess": 1124.8,
+          "ess_lt_100_rate": 0
+        },
+        "exact_beta_in_sample": {
+          "bias": -0.0045,
+          "rmse": 0.0556,
+          "bootstrap_coverage": 0.9,
+          "mean_ci_width": 0.2169,
+          "median_raw_ess": 1126.8,
+          "ess_lt_100_rate": 0
+        },
+        "misspecified_linear_crossfit": {
+          "bias": 0.0113,
+          "rmse": 0.0572,
+          "bootstrap_coverage": 0.933,
+          "mean_ci_width": 0.2115,
+          "median_raw_ess": 1007.3,
+          "ess_lt_100_rate": 0
+        },
+        "misspecified_linear_in_sample": {
+          "bias": 0.0092,
+          "rmse": 0.0583,
+          "bootstrap_coverage": 0.933,
+          "mean_ci_width": 0.2165,
+          "median_raw_ess": 1009.6,
+          "ess_lt_100_rate": 0
+        }
+      }
+    },
+    "severe_shift": {
+      "truth": 0.2775077367,
+      "n_source": 1800,
+      "n_target": 1800,
+      "variants": {
+        "exact_beta_crossfit": {
+          "bias": -0.0964,
+          "rmse": 0.6392,
+          "bootstrap_coverage": 0.917,
+          "mean_ci_width": 2.763,
+          "median_raw_ess": 35,
+          "ess_lt_100_rate": 0.983
+        },
+        "exact_beta_in_sample": {
+          "bias": -0.0952,
+          "rmse": 0.6349,
+          "bootstrap_coverage": 0.9,
+          "mean_ci_width": 2.5619,
+          "median_raw_ess": 37.9,
+          "ess_lt_100_rate": 0.983
+        },
+        "misspecified_linear_crossfit": {
+          "bias": 0.0504,
+          "rmse": 0.6189,
+          "bootstrap_coverage": 0.883,
+          "mean_ci_width": 2.3227,
+          "median_raw_ess": 50.4,
+          "ess_lt_100_rate": 0.983
+        },
+        "misspecified_linear_in_sample": {
+          "bias": 0.0592,
+          "rmse": 0.6019,
+          "bootstrap_coverage": 0.883,
+          "mean_ci_width": 2.2597,
+          "median_raw_ess": 50.7,
+          "ess_lt_100_rate": 0.983
+        }
+      }
+    },
+    "severe_shift_small_source": {
+      "truth": 0.2775077367,
+      "n_source": 600,
+      "n_target": 2200,
+      "variants": {
+        "exact_beta_crossfit": {
+          "bias": -0.0682,
+          "rmse": 1.7689,
+          "bootstrap_coverage": 0.933,
+          "mean_ci_width": 6.8554,
+          "median_raw_ess": 21.6,
+          "ess_lt_100_rate": 1
+        },
+        "exact_beta_in_sample": {
+          "bias": 0.074,
+          "rmse": 1.5186,
+          "bootstrap_coverage": 0.967,
+          "mean_ci_width": 6.0617,
+          "median_raw_ess": 23.5,
+          "ess_lt_100_rate": 1
+        },
+        "misspecified_linear_crossfit": {
+          "bias": -0.3452,
+          "rmse": 1.5591,
+          "bootstrap_coverage": 0.9,
+          "mean_ci_width": 6.5136,
+          "median_raw_ess": 24.3,
+          "ess_lt_100_rate": 1
+        },
+        "misspecified_linear_in_sample": {
+          "bias": -0.3216,
+          "rmse": 1.5668,
+          "bootstrap_coverage": 0.917,
+          "mean_ci_width": 6.1,
+          "median_raw_ess": 25.7,
+          "ess_lt_100_rate": 1
+        }
+      }
+    }
+  },
+  "limitations": [
+    "Synthetic one-dimensional Beta covariate shift and randomized source treatment only.",
+    "No treatment confounding, high-dimensional covariates, concept shift, or real-world data.",
+    "Only 60 outer replicates and 40 bootstrap resamples; empirical coverage is descriptive and coarse.",
+    "ESS<100 is a benchmark-specific threshold, not a production constant.",
+    "No weight clipping; future mitigation cannot replace raw-weight overlap diagnostics."
+  ]
+}
