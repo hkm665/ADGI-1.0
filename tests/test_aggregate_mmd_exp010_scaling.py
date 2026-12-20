@@ -32,11 +32,14 @@ def batch_artifact_dir(root: Path, batch: int) -> Path:
     return root / f"ct-exp017-scaling-batch-{batch}-attempt-{attempt}"
 
 
-def make_fixture(root: Path):
+def make_fixture(root: Path, total_replicates: int = 1000):
+    if total_replicates < 10 or total_replicates % 10:
+        raise ValueError("fixture total_replicates must be >=10 and divisible by ten")
+    batch_size = total_replicates // 10
     for batch in range(10):
         folder = batch_artifact_dir(root, batch)
         folder.mkdir(parents=True)
-        start, stop = batch * 100, (batch + 1) * 100
+        start, stop = batch * batch_size, (batch + 1) * batch_size
         rows = []
         for scenario, cfg in SCENARIOS.items():
             for ell in (1.0, 2.0):
@@ -91,10 +94,10 @@ def make_fixture(root: Path):
         sb = (json.dumps({
             "experiment": "CT-EXP-017-MMD-subsample-scaling",
             "batch_index": batch,
-            "batch_size": 100,
+            "batch_size": batch_size,
             "replicate_start_inclusive": start,
             "replicate_stop_exclusive": stop,
-            "total_replicates": 1000,
+            "total_replicates": total_replicates,
             "seed": 20261220,
             "alpha_source": ALPHA_SOURCE,
             "alpha_mmd": ALPHA_MMD,
@@ -116,6 +119,17 @@ def make_fixture(root: Path):
 
 
 class TestScalingAggregator(unittest.TestCase):
+    def test_downloaded_semantic_fixture_with_small_replicate_count_aggregates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root, total_replicates=10)
+            result = aggregate(root, expected_batches=10, total_replicates=10)
+            self.assertEqual(result["status"], "VALIDATED_COMPLETE")
+            self.assertEqual(result["raw_row_count"], 240)
+            self.assertEqual(result["unique_key_count"], 240)
+            self.assertEqual(result["group_count"], 24)
+            self.assertTrue(all(v["replicates"] == 10 for v in result["results"].values()))
+
     def test_complete_ten_batch_fixture_aggregates(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
