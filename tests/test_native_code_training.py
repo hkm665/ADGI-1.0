@@ -355,6 +355,14 @@ class NativeCodeTrainingTests(unittest.TestCase):
             best_checkpoint = torch.load(child_dir / "best.pt", map_location="cpu", weights_only=False)
             self.assertTrue(best_checkpoint["model_state"]["objective.active_dictionary_mask"][new_code_index])
             self.assertTrue(resumed["best_checkpoint"]["model_state"]["objective.active_dictionary_mask"][new_code_index])
+            with self.assertRaisesRegex(ValueError, "activation requires at least one remaining training epoch"):
+                train(
+                    self.corpus, child.codec, Path(temp) / "no-epoch-activation",
+                    epochs=2, resume_from=child_dir / "last.pt",
+                    codebook_release_manifest=child.to_manifest(),
+                    activate_dictionary_codes=[DICTIONARY_CODE_BASE + 403],
+                    **common,
+                )
             self.assertEqual(
                 resumed["codebook_release_binding"],
                 resumed["training_config"]["codebook_release_binding"],
