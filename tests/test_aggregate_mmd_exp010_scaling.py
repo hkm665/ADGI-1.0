@@ -156,7 +156,7 @@ class TestScalingAggregator(unittest.TestCase):
             rows[0]["source_ate_radius"] += 0.01
             rows[0]["source_ate_low"] = rows[0]["source_ate_estimate"] - rows[0]["source_ate_radius"]
             rows[0]["source_ate_high"] = rows[0]["source_ate_estimate"] + rows[0]["source_ate_radius"]
-            raw = "".join(json.dumps(r, sort_keys=True) + "\\n" for r in rows).encode()
+            raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
             p.write_bytes(raw)
             prov_path = root / "batch-0" / "provenance.json"
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
