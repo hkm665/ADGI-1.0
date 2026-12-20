@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
+import experiments.adgi_model_output.audit_native_corpus_near_duplicates as near_duplicate_module
 from experiments.adgi_model_output.audit_native_corpus_near_duplicates import (
     _iter_shingles,
     audit_near_duplicates,
@@ -76,6 +78,23 @@ class NativeCorpusNearDuplicateAuditTests(unittest.TestCase):
                 audit_near_duplicates(
                     corpus, threshold=0.5, shingle_size=4, candidate_pair_limit=2
                 )
+
+    def test_rejects_source_mutation_during_audit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            corpus = self._write_corpus(root, [
+                {"document_id": f"doc-{i}", "text": f"unique source text record number {i}"}
+                for i in range(8)
+            ])
+            real_iter = near_duplicate_module._iter_records
+
+            def mutate_after_read(path, *, chunk_size):
+                yield from real_iter(path, chunk_size=chunk_size)
+                Path(path).write_bytes(Path(path).read_bytes() + b'{"document_id":"late","text":"late record"}\\n')
+
+            with mock.patch.object(near_duplicate_module, "_iter_records", side_effect=mutate_after_read):
+                with self.assertRaisesRegex(RuntimeError, "source corpus changed during near-duplicate audit"):
+                    audit_near_duplicates(corpus, shingle_size=4)
 
     def test_rejects_boolean_and_invalid_parameters(self):
         with tempfile.TemporaryDirectory() as temp:
