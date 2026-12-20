@@ -27,4 +27,16 @@ class NativeShardIteratorTests(unittest.TestCase):
             self.assertNotEqual([x["document_id"] for x in first], [x["document_id"] for x in plain])
     def test_batches_keep_tail(self):
         self.assertEqual(list(iter_batches(iter(range(7)), 3)), [[0,1,2],[3,4,5],[6]])
+    def test_document_chunks_match_reference_encoder(self):
+        from experiments.adgi_model_output.iter_native_corpus_examples import iter_encoded_document_chunks
+        text = "bank river bank river bank"
+        expected = []
+        payload = self.codec.encode(text, add_bos=False, add_eos=False)
+        for start in range(0, len(payload), 4):
+            expected.append((len(expected), [1, *payload[start:start+4], 2]))
+        actual = list(iter_encoded_document_chunks(text, self.codec, max_input_length=5))
+        self.assertEqual(actual, expected)
+    def test_empty_document_produces_one_valid_chunk(self):
+        from experiments.adgi_model_output.iter_native_corpus_examples import iter_encoded_document_chunks
+        self.assertEqual(list(iter_encoded_document_chunks("", self.codec, max_input_length=5)), [(0, [1, 2])])
 if __name__ == "__main__": unittest.main()
