@@ -373,3 +373,25 @@ corresponding majority-baseline metrics. This prevents a frequent expression
 with many occurrences from dominating every summary. Individual expression
 results remain available so aggregate gains cannot hide regressions on specific
 expressions. Malformed non-object JSONL rows are rejected explicitly.
+
+
+### Curated split manifests and exact duplicate leakage checks
+
+The JSONL evaluator now accepts an optional `split` field on every row
+(`train`, `validation`, or `test`). If any row supplies it, all rows must
+supply it, and every `document_id` must map to exactly one split. This lets
+corpus curators preserve pre-established source/time partitions instead of
+relying on a hash assignment. If no row supplies `split`, deterministic
+SHA-256 document assignment remains the fallback.
+
+When `context_text` is available, the evaluator normalizes Unicode with NFKC,
+case-folds, and collapses whitespace, then rejects exact normalized sentence
+duplicates appearing across partitions. This catches direct duplicate leakage,
+but it does not detect paraphrases, syndicated rewrites, or semantically near-
+duplicate documents; corpus-level deduplication remains necessary. The result
+records which split method was used.
+
+Regression tests now cover explicit split preservation, document assignment
+conflicts, partial split manifests, and exact normalized sentence leakage.
+These tests are authored but remain unexecuted until a repository runtime/CI
+run is available.
