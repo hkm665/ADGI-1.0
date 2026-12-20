@@ -13,7 +13,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-from adgi.generation_lifecycle import pin_generation
+from adgi.generation_lifecycle import pin_current_generation, pin_generation
 
 
 IDENTITY_FIELDS = ("source_document_id", "document_family_id", "canonical_url")
@@ -38,7 +38,8 @@ def audit_source_provenance_leakage(shard_dir, provenance_jsonl, *, generation_i
     db_path = Path(db_name)
     provenance_sha = _sha256(provenance)
     try:
-        with pin_generation(root, generation_id) as generation:
+        generation_lease = pin_generation(root, generation_id) if generation_id is not None else pin_current_generation(root)
+        with generation_lease as generation:
             manifest_path = generation / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if manifest.get("schema") != "adgi-native-corpus-shards-v4":
