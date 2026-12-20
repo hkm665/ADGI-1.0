@@ -4,7 +4,7 @@
 
 **Implementation:** experiments/causal_transportability/hilbert_empirical_bernstein.py
 
-**Primary reference:** Diego Martinez-Taboada and Aaditya Ramdas, *Empirical Bernstein in Smooth Banach Spaces*, arXiv:2409.06060v3 (25 Sep 2026), especially Theorem 1, Corollary 1, and Section 4.1 fixed-sample-size confidence sets: https://arxiv.org/abs/2409.06060
+**Primary reference:** Diego Martinez-Taboada and Aaditya Ramdas, *Empirical Bernstein in Smooth Banach Spaces*, The Annals of Applied Probability 36(3), 2199–2236 (June 2026), DOI: 10.1214/25-AAP2277. The detailed equation-level audit below uses the publicly accessible arXiv:2409.06060v3 text (25 Sep 2026), especially Theorem 1, Corollary 1, and Section 4.1 fixed-sample-size confidence sets: https://arxiv.org/abs/2409.06060.
 
 ## 1. The theorem used
 
@@ -204,3 +204,12 @@ The first multi-seed/conditioning sweep exposed a real mismatch at very small RB
 The full within-domain RBF Gram constructor now explicitly sets its diagonal to exactly 1 when called with one sample array. This is the exact normalized RBF kernel value and aligns the Gram path with the streaming recurrence. The test now requires exact unit diagonal. After this correction, the multi-seed/conditioning sweep passed, including bandwidths \(0.5\), \(10^6\), and \(10^{-4}\), across three deterministic seeds and block sizes 1, 7, and 16. CT-EXP-018 Run #59 (50614961673) passed 27 tests and its Smoke/validator/upload; EXP-010 Run #41 passed 29 tests, the 30-replicate exploratory pilot, and the updated benchmark. Both formal jobs remained SKIPPED.
 
 The streaming implementation remains a research prototype. It is not wired into the preregistered CT-EXP-018 runner, and the formal study's statistical design and sample-size parameters remain unchanged.
+
+
+## 14. Large-common-offset RBF cancellation correction
+
+A further numerical audit found that forcing the within-domain diagonal to one does not by itself make the norm-expansion distance formula stable. For coordinates with a large common offset, \(\|x\|^2+\|y\|^2-2x^\top y\) can catastrophically cancel even when the true pairwise distance is moderate. A deterministic counterexample with points separated by 0.25, shifted by \((10^8,-10^8)\), and RBF bandwidth 0.2 caused the previous implementation to return an all-ones Gram matrix instead of the nontrivial translation-invariant kernel matrix.
+
+The RBF constructor now retains the fast norm/matrix-multiplication path for well-conditioned pairs, but identifies pairs whose computed squared distance is at or below \(\sqrt{\epsilon_{\rm machine}}\) times the norm-expansion scale and recomputes only those distances from direct coordinate differences. The direct recomputation is row-batched, avoiding an \(n\times m\times d\) temporary. The exact within-domain unit diagonal remains enforced.
+
+New regression tests verify within-domain and cross-domain translation invariance under the large common offset, and compare the streaming MMD result with the full-Gram reference on shifted samples. These tests are designed to prevent a false impression of streaming/full-Gram equivalence when both paths share the same unstable kernel constructor. CI verification is pending at the time this note is written.
