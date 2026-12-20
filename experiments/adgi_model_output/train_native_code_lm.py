@@ -688,6 +688,25 @@ def train(
             "epoch": best["best_epoch"],
         },
     }
+    test_data_path = output / "test_evaluation_data.jsonl"
+    test_data_text = "".join(
+        json.dumps({"document_id": row["document_id"], "text": row["text"]}, ensure_ascii=False, separators=(",", ":")) + "\n"
+        for row in splits["test"]
+    )
+    _atomic_write_text(test_data_text, test_data_path)
+    codebook_path = output / "test_evaluation_codebook.json"
+    codebook_text = json.dumps(codec.to_metadata(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+    _atomic_write_text(codebook_text, codebook_path)
+    test_evaluation_evidence = {
+        "schema": "adgi-native-code-test-evidence-v1",
+        "status": "inputs-preserved-replay-pending",
+        "split": "test",
+        "data": {"file": test_data_path.name, "sha256": hashlib.sha256(test_data_path.read_bytes()).hexdigest(), "records": len(splits["test"]), "bytes": test_data_path.stat().st_size},
+        "codebook": {"file": codebook_path.name, "sha256": hashlib.sha256(codebook_path.read_bytes()).hexdigest()},
+        "source_corpus_sha256": corpus_digest,
+        "max_sequence_length": max_sequence_length,
+        "batch_size": batch_size,
+    }
     report = {
         "schema": "adgi-native-code-lm-training-report-v1",
         "device": str(device),
@@ -704,6 +723,7 @@ def train(
         "split_example_counts": {name: len(rows) for name, rows in examples.items()},
         "corpus_sha256": corpus_digest,
         "artifact_manifest": artifact_manifest,
+        "test_evaluation_evidence": test_evaluation_evidence,
         "test_evaluated_checkpoint": {
             "file": best_checkpoint_path.name,
             "sha256": hashlib.sha256(best_checkpoint_path.read_bytes()).hexdigest(),
