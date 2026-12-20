@@ -210,6 +210,43 @@ def _write_lease_atomic(leases_dir: Path, payload: dict) -> Path:
 
 
 @contextmanager
+def pin_generation(output_dir: Path, generation_id: str):
+    """Pin a named immutable generation, even after CURRENT advances."""
+    root = Path(output_dir)
+    if (
+        not isinstance(generation_id, str)
+        or not generation_id
+        or Path(generation_id).name != generation_id
+        or not generation_id.startswith("generation-")
+    ):
+        raise ValueError("invalid generation id")
+    lease_path = None
+    with exclusive_generation_lock(root):
+        generations = root / "generations"
+        if generations.is_symlink() or not generations.is_dir():
+            raise ValueError("generation directory is missing or unsafe")
+        generation = generations / generation_id
+        if generation.is_symlink() or not generation.is_dir():
+            raise FileNotFoundError(f"named generation is missing or unsafe: {generation_id}")
+        leases = generation / ".leases"
+        leases.mkdir(mode=0o700, exist_ok=True)
+        if leases.is_symlink():
+            raise ValueError("generation lease directory must not be a symbolic link")
+        payload = {
+            "pid": os.getpid(),
+            "host_identity": generation_host_identity(),
+            "process_start_identity": _process_start_identity(os.getpid()),
+            "generation_id": generation.name,
+        }
+        lease_path = _write_lease_atomic(leases, payload)
+    try:
+        yield generation
+    finally:
+        if lease_path is not None:
+            lease_path.unlink(missing_ok=True)
+
+
+@contextmanager
 def pin_current_generation(output_dir: Path):
     """Atomically resolve CURRENT and register a lease before GC can run."""
     root = Path(output_dir)
