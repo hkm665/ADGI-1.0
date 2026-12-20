@@ -31,6 +31,16 @@ from adgi.natural_language_codec import (
 )
 
 
+def corpus_sha256(corpus: Sequence[Mapping[str, str]]) -> str:
+    """Fingerprint the ordered document IDs and exact source text used for training."""
+    canonical = json.dumps(
+        [{"document_id": row["document_id"], "text": row["text"]} for row in corpus],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def load_corpus(path: str | Path) -> list[dict[str, str]]:
     """Load UTF-8 JSONL with unique stable document IDs and original text."""
     rows = []
@@ -195,7 +205,7 @@ def _atomic_torch_save(payload, path: Path) -> None:
 
 def _checkpoint_payload(
     model, optimizer, scheduler, *, epoch, best_validation, stale_epochs,
-    config, training_config, codec, history
+    config, training_config, codec, history, corpus_digest
 ):
     return {
         "schema": "adgi-native-code-lm-checkpoint-v1",
@@ -207,6 +217,7 @@ def _checkpoint_payload(
         "scheduler_state": scheduler.state_dict(),
         "codebook_metadata": codec.to_metadata(),
         "codebook_sha256": codec.codebook_sha256,
+        "corpus_sha256": corpus_digest,
         "model_state": model.state_dict(),
         "optimizer_state": optimizer.state_dict(),
         "torch_rng_state": torch.get_rng_state(),
@@ -216,7 +227,7 @@ def _checkpoint_payload(
     }
 
 
-def _load_resume(path: Path, model, optimizer, scheduler, codec, config, training_config, device):
+def _load_resume(path: Path, model, optimizer, scheduler, codec, config, training_config, corpus_digest, device):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if checkpoint.get("schema") != "adgi-native-code-lm-checkpoint-v1":
         raise ValueError("unsupported native ADGI checkpoint schema")
@@ -224,6 +235,8 @@ def _load_resume(path: Path, model, optimizer, scheduler, codec, config, trainin
         raise ValueError("checkpoint codebook digest does not match the supplied codec")
     if checkpoint.get("codebook_metadata") != codec.to_metadata():
         raise ValueError("checkpoint codebook metadata does not match the supplied codec")
+    if checkpoint.get("corpus_sha256") != corpus_digest:
+        raise ValueError("checkpoint corpus digest does not match the supplied training corpus")
     if checkpoint.get("model_config") != config:
         raise ValueError("checkpoint model configuration does not match")
     saved_training_config = checkpoint.get("training_config")
@@ -292,6 +305,7 @@ def train(
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    corpus_digest = corpus_sha256(corpus)
     splits = split_documents(corpus)
     examples = {
         name: build_examples(rows, codec, max_input_length=max_sequence_length)
@@ -329,7 +343,7 @@ def train(
             raise FileNotFoundError("resume requires the matching best.pt in the same output directory")
         start_epoch, best_validation, stale_epochs, history = _load_resume(
             Path(resume_from), model, optimizer, scheduler, codec,
-            config, training_config, device
+            config, training_config, corpus_digest, device
         )
 
     for epoch in range(start_epoch, epochs + 1):
@@ -391,6 +405,7 @@ def train(
                 training_config=training_config,
                 codec=codec,
                 history=history,
+                corpus_digest=corpus_digest,
             ),
             output / "last.pt",
         )
@@ -400,6 +415,8 @@ def train(
     best = torch.load(output / "best.pt", map_location=device, weights_only=False)
     if best.get("codebook_sha256") != codec.codebook_sha256:
         raise ValueError("best checkpoint codebook digest mismatch")
+    if best.get("corpus_sha256") != corpus_digest:
+        raise ValueError("best checkpoint corpus digest mismatch")
     model.load_state_dict(best["model_state"], strict=True)
     test_metrics = evaluate(model, examples["test"], batch_size=batch_size, device=device)
     split_document_ids = {
@@ -431,6 +448,7 @@ def train(
             for name, rows in splits.items()
         },
         "split_example_counts": {name: len(rows) for name, rows in examples.items()},
+        "corpus_sha256": corpus_digest,
         "best_epoch": best["best_epoch"],
         "best_validation": best["best_validation"],
         "test": test_metrics,
