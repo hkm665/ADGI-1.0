@@ -43,6 +43,7 @@ def assign_sqlite_components(
     train_fraction: float,
     validation_fraction: float,
     byte_balance_weight: float = 0.5,
+    digest_strategy: str = "batched",
 ) -> dict:
     """Assign precomputed component_stats rows without materializing all components."""
     weight = byte_balance_weight
@@ -234,33 +235,55 @@ def assign_sqlite_components(
     else:
         raise RuntimeError("residual pairwise refinement did not converge within the pass limit")
 
+    if digest_strategy not in ("legacy_per_component", "batched"):
+        raise ValueError("digest_strategy must be 'legacy_per_component' or 'batched'")
+    digest_started = __import__("time").perf_counter()
+    digest_cpu_started = __import__("time").process_time()
     db.execute(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
         "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
     )
-    # Materialize all component fingerprints with one ordered SQLite scan.
-    # This replaces one membership query per component (50k queries at 100k docs).
-    digest_component_count = _create_component_digest_table(db)
     component_count = 0
     largest_component = 0
-    for component_id, count, byte_count, name, component_digest, actual_count in db.execute(
-        "SELECT s.component_id, s.document_count, s.byte_count, s.split, "
-        "d.component_sha256, d.document_count "
-        "FROM component_stats AS s JOIN temp.component_digests AS d "
-        "ON d.component_id = s.component_id "
-        "ORDER BY s.component_id COLLATE BINARY"
-    ):
-        if actual_count != count:
-            raise RuntimeError("component document count changed during residual allocation")
-        db.execute(
-            "INSERT INTO document_splits(document_id, split, component_sha256, component_size) "
-            "SELECT document_id, ?, ?, ? FROM corpus_group_nodes WHERE parent_id = ?",
-            (name, component_digest, count, component_id),
-        )
-        component_count += 1
-        largest_component = max(largest_component, count)
-    if component_count != digest_component_count:
-        raise RuntimeError("component digest scan did not cover every allocated component")
+    if digest_strategy == "legacy_per_component":
+        # Reference implementation retained only for controlled performance ablation.
+        for component_id, count, byte_count, name in db.execute(
+            "SELECT component_id, document_count, byte_count, split FROM component_stats "
+            "ORDER BY component_id COLLATE BINARY"
+        ):
+            component_digest, actual_count = _component_digest(db, component_id)
+            if actual_count != count:
+                raise RuntimeError("component document count changed during residual allocation")
+            db.execute(
+                "INSERT INTO document_splits(document_id, split, component_sha256, component_size) "
+                "SELECT document_id, ?, ?, ? FROM corpus_group_nodes WHERE parent_id = ? OR document_id = ?",
+                (name, component_digest, count, component_id, component_id),
+            )
+            component_count += 1
+            largest_component = max(largest_component, count)
+    else:
+        # Production path: one ordered scan materializes every component digest.
+        digest_component_count = _create_component_digest_table(db)
+        for component_id, count, byte_count, name, component_digest, actual_count in db.execute(
+            "SELECT s.component_id, s.document_count, s.byte_count, s.split, "
+            "d.component_sha256, d.document_count "
+            "FROM component_stats AS s JOIN temp.component_digests AS d "
+            "ON d.component_id = s.component_id "
+            "ORDER BY s.component_id COLLATE BINARY"
+        ):
+            if actual_count != count:
+                raise RuntimeError("component document count changed during residual allocation")
+            db.execute(
+                "INSERT INTO document_splits(document_id, split, component_sha256, component_size) "
+                "SELECT document_id, ?, ?, ? FROM corpus_group_nodes WHERE parent_id = ?",
+                (name, component_digest, count, component_id),
+            )
+            component_count += 1
+            largest_component = max(largest_component, count)
+        if component_count != digest_component_count:
+            raise RuntimeError("component digest scan did not cover every allocated component")
+    digest_phase_seconds = __import__("time").perf_counter() - digest_started
+    digest_phase_cpu_seconds = __import__("time").process_time() - digest_cpu_started
 
     actual_docs = {name: doc_counts[name] for name in SPLIT_NAMES}
     actual_bytes = {name: byte_counts[name] for name in SPLIT_NAMES}
@@ -285,6 +308,9 @@ def assign_sqlite_components(
         "byte_residual": {n: actual_bytes[n] - targets_bytes[n] for n in SPLIT_NAMES},
         "byte_max_abs_residual_fraction": max(abs(actual_bytes[n] - targets_bytes[n]) / targets_bytes[n] for n in SPLIT_NAMES),
         "objective": objective(actual_docs, actual_bytes),
+        "digest_strategy": digest_strategy,
+        "component_digest_phase_seconds": digest_phase_seconds,
+        "component_digest_phase_cpu_seconds": digest_phase_cpu_seconds,
     }
 
 
