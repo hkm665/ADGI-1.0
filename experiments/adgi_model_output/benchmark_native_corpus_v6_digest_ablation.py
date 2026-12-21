@@ -114,9 +114,14 @@ def run(output_dir: Path, *, documents: int, giant_fraction: float, repeats: int
                 "--worker-output", str(worker_dir), "--mode", mode,
             ]
             completed = subprocess.run(
-                command, check=True, capture_output=True, text=True,
+                command, check=False, capture_output=True, text=True,
                 env={**os.environ, "PYTHONHASHSEED": "0"},
             )
+            if completed.returncode != 0:
+                raise RuntimeError(
+                    f"{mode} worker failed (exit={completed.returncode}): "
+                    f"{completed.stderr[-12000:]}"
+                )
             row = json.loads(completed.stdout)
             row["repeat"] = repeat
             measurements[mode].append(row)
@@ -165,7 +170,7 @@ def run(output_dir: Path, *, documents: int, giant_fraction: float, repeats: int
         if summaries["legacy_per_component"][key]
     }
     (output_dir / "v6_digest_ablation_report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     return report
