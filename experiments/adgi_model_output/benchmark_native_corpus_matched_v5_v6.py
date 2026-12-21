@@ -32,7 +32,6 @@ STRATEGIES = {
 
 def _worker(source: Path, output: Path, strategy: str) -> dict:
     import resource
-    import threading
     from experiments.adgi_model_output.prepare_native_corpus_shards import prepare_shards
     from experiments.adgi_model_output.verify_native_corpus_shards import verify_source_to_shards
 
@@ -94,7 +93,11 @@ def run(output_dir: Path, *, documents: int, giant_fraction: float, repeats: int
         source, documents=documents, giant_component_fraction=giant_fraction
     )
     # Verify the on-disk input independently before timing either implementation.
-    actual_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+    source_hasher = hashlib.sha256()
+    with source.open("rb") as source_stream:
+        for chunk in iter(lambda: source_stream.read(1024 * 1024), b""):
+            source_hasher.update(chunk)
+    actual_sha = source_hasher.hexdigest()
     if actual_sha != source_sha or source.stat().st_size != source_bytes:
         raise RuntimeError("generated source fingerprint/byte count mismatch")
 
@@ -138,6 +141,7 @@ def run(output_dir: Path, *, documents: int, giant_fraction: float, repeats: int
         "giant_component_documents": giant_count,
         "source_corpus_sha256": source_sha,
         "source_corpus_bytes": source_bytes,
+        "source_hash_method": "streaming_sha256_1MiB",
         "platform": platform.platform(),
         "python": platform.python_version(),
         "repeats": repeats,
