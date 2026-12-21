@@ -56,6 +56,18 @@ def parameter_update(before: torch.Tensor, after: torch.Tensor) -> dict[str, flo
     }
 
 
+def stage_a_optimizer_parameters(
+    child: torch.nn.Module,
+    stage_b_parameters: list[torch.nn.Parameter],
+) -> list[torch.nn.Parameter]:
+    """Train the preserved parent and new output projections during Stage A."""
+    stage_b_ids = {id(parameter) for parameter in stage_b_parameters}
+    return [
+        parameter for parameter in child.parameters()
+        if parameter.requires_grad and id(parameter) not in stage_b_ids
+    ]
+
+
 def interval(values: list[float]) -> tuple[float, float, float, float]:
     mean = statistics.mean(values)
     stdev = statistics.stdev(values)
@@ -98,7 +110,13 @@ def run_schedule(
 
     for parameter in upstream_parameters:
         parameter.requires_grad_(False)
-    optimizer = torch.optim.AdamW(output_parameters, lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+    stage_a_parameters = stage_a_optimizer_parameters(child, upstream_parameters)
+    if not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in output_parameters):
+        raise AssertionError("both new output projections must be trainable in Stage A")
+    parent_parameters = [parameter for parameter in child.parameters() if id(parameter) not in {id(p) for p in block.parameters()}]
+    if not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
+        raise AssertionError("all preserved parent parameters must remain trainable in Stage A")
+    optimizer = torch.optim.AdamW(stage_a_parameters, lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
 
     stage_a_trace = []
     stage_b_trace = []
@@ -167,6 +185,7 @@ def run_schedule(
         "seed": seed,
         "stage_a_steps": stage_a_steps,
         "stage_b_steps": TRAIN_STEPS - stage_a_steps,
+        "stage_a_optimizer_parameter_count": sum(parameter.numel() for parameter in stage_a_parameters),
         "stage_a_trace": stage_a_trace,
         "stage_b_trace": stage_b_trace,
         "mean_train_loss": statistics.mean(train_losses),
@@ -328,6 +347,7 @@ def main() -> None:
             "insertion_position": 24,
             "model_width": {"d_model": 256, "d_ff": 704, "layers_parent": 48, "layers_candidate": 49},
             "flops_note": "All arms use equal update and token budgets; all grown arms compute 49 layers, so Stage A schedule is the only intended treatment.",
+            "stage_a_trainability": "All 48 preserved parent layers plus the two new output projections are optimized; only the new block Q/K/V/gate/up and other upstream parameters are frozen until Stage B.",
         },
         "baseline_48_layer_aggregate": {
             "mean_final_validation_loss": statistics.mean(
