@@ -68,7 +68,7 @@ def _run_one(source: Path, out: Path, mode: str) -> dict:
         "component_assignment_and_digest_seconds": stages.get("component_assignment_and_digest"),
         "independent_replay_verified": True,
         "document_counts": manifest.get("document_counts"),
-        "manifest_sha256": _sha256(out / "manifest.json"),
+        "shard_hashes": {name: _sha256(out / f"{name}.jsonl") for name in ("train", "validation", "test")},
     }
 
 
@@ -141,8 +141,8 @@ def main(argv=None):
         "python": platform.python_version(),
         "repeats": args.repeats,
         "all_runs_independently_replayed": all(r["independent_replay_verified"] for r in runs),
-        "manifest_hashes_match_within_each_pair": all(
-            next(r for r in runs if r["pair"] == i and r["mode"] == "baseline")["manifest_sha256"]
+        "shard_hashes_match_within_each_pair": all(
+            next(r for r in runs if r["pair"] == i and r["mode"] == "baseline")["shard_hashes"]
             == next(r for r in runs if r["pair"] == i and r["mode"] == "optimized")["manifest_sha256"]
             for i in range(1, args.repeats + 1)
         ),
@@ -153,7 +153,7 @@ def main(argv=None):
         "component_assignment_and_digest": summary("component_assignment_and_digest_seconds"),
         "runs": runs,
     }
-    if not report["manifest_hashes_match_within_each_pair"]:
+    if not report["shard_hashes_match_within_each_pair"]:
         raise RuntimeError("baseline and optimized manifests differ")
     (root / "normalization_paired_ablation_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
