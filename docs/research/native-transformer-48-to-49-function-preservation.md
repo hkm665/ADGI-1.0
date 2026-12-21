@@ -112,3 +112,23 @@ python scripts/native_transformer_growth_experiment.py --output artifacts/native
 4. 保留48层基线与49层候选，不新增第三种模型结构；先验证评测信号是否稳定，再决定是否调整Stage A/Stage B。
 
 这一步仍是受控合成任务，不替代真实语言语料评估，也不构成旧能力保持或完整持续学习安全证明。
+
+
+## 阶段五：条件规则泛化任务（新增实验，等待CI实测）
+
+阶段三的固定模16递增任务每轮反复使用8条训练序列，训练loss已降至约0.15–0.19，但验证loss仍约1.22–1.23。为减少固定样本记忆造成的评估噪声，新实验保持48层基线与48→49增长机制不变，只更换为覆盖更广的条件序列任务：
+
+- 规则token 4、5、6、7分别代表模16加1、加2、减1、减2。
+- 数据token为16–31；每条序列先给出规则token和随机起点，再连续生成8个符合规则的后继token。
+- 起点token本身是随机值，因此仅屏蔽“规则token预测随机起点”这一目标；其余8个条件转移全部计入loss和token accuracy。
+- 训练起点限定16–23；验证起点限定24–31，按起点范围隔离。每次更新使用16条新生成训练序列，验证集128条。
+- 8个配对seed（20261232–20261239），每个候选32次更新。每个seed预先生成同一批次序列，供48层和49层两组使用。
+- 正式宽度d_model=256、d_ff=704、8 query heads、4 KV heads；插层位置24；保持原有零输出插层、Stage A/Stage B和AdamW设置。
+- 除loss外，报告token accuracy、配对差值及95% t区间。
+
+新增实现：
+- `scripts/native_transformer_growth_rule_generalization.py`
+- `tests/test_native_transformer_growth_rule_generalization.py`
+- 已接入 `.github/workflows/native-transformer-growth.yml`。
+
+**当前状态：** 代码与测试已提交到PR分支，CI尚未完成；在获得真实artifact之前不报告任务结果。该任务仍是受控合成算法任务，不能替代真实语言语料或旧能力保持评估。
