@@ -216,6 +216,7 @@ def assign_sqlite_components(
     # cap the stable anchor set at 128 to bound O(K * 128) comparison work.
     pairwise_refinement_passes = 0
     pairwise_refinement_moves = 0
+    pairwise_candidate_evaluations = 0
     anchor_limit = min(component_total, 128 if component_total > 512 else 512)
     candidate_rows = list(db.execute(
         "SELECT component_id, document_count, byte_count, split FROM component_stats "
@@ -258,6 +259,7 @@ def assign_sqlite_components(
                 partner_split = candidate_splits[partner_id]
                 if partner_split == current_split:
                     continue
+                pairwise_candidate_evaluations += 1
                 candidate_delta = _pairwise_swap_loss_delta_from_residuals(
                     residual_docs[current_split], residual_docs[partner_split],
                     residual_bytes[current_split], residual_bytes[partner_split],
@@ -360,6 +362,7 @@ def assign_sqlite_components(
         "refinement_moves": refinement_moves,
         "pairwise_refinement_passes": pairwise_refinement_passes,
         "pairwise_refinement_moves": pairwise_refinement_moves,
+        "pairwise_candidate_evaluations": pairwise_candidate_evaluations,
         "component_count": component_count,
         "largest_component_documents": largest_component,
         "component_document_counts": actual_docs,
