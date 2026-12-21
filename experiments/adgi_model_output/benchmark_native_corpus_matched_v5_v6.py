@@ -71,6 +71,13 @@ def _worker(source: Path, output: Path, strategy: str) -> dict:
     if strategy == "group_aware_residual":
         allocation = split["residual_allocation"]
         result.update({
+            "phase_seconds": allocation.get("phase_seconds", {}),
+            "refinement_candidate_evaluations": allocation.get("refinement_candidate_evaluations", 0),
+            "pairwise_candidate_evaluations": allocation.get("pairwise_candidate_evaluations", 0),
+            "refinement_passes": allocation.get("refinement_passes", 0),
+            "refinement_moves": allocation.get("refinement_moves", 0),
+            "pairwise_refinement_passes": allocation.get("pairwise_refinement_passes", 0),
+            "pairwise_refinement_moves": allocation.get("pairwise_refinement_moves", 0),
             "document_targets": allocation["document_targets"],
             "document_actual": allocation["document_actual"],
             "document_max_abs_residual_fraction": allocation["document_max_abs_residual_fraction"],

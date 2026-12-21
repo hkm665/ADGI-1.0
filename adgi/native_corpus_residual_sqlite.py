@@ -8,6 +8,7 @@ from __future__ import annotations
 import itertools
 import math
 import sqlite3
+import time
 
 SPLIT_NAMES = ("train", "validation", "test")
 ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement"
@@ -72,6 +73,8 @@ def assign_sqlite_components(
     def priority(doc_count, byte_count):
         return (1.0 - weight) * (doc_count / total_docs) + weight * (byte_count / total_bytes)
 
+    phase_seconds = {}
+    phase_started = time.perf_counter()
     db.execute("ALTER TABLE component_stats ADD COLUMN split TEXT")
     seed = list(db.execute(
         "SELECT component_id, document_count, byte_count FROM component_stats "
@@ -120,8 +123,12 @@ def assign_sqlite_components(
         doc_counts[selected] += count
         byte_counts[selected] += byte_count
 
+    phase_seconds["seed_and_greedy_assignment"] = time.perf_counter() - phase_started
+
     # Deterministic single-component local refinement repairs greedy LPT
     # overshoot without splitting connected components or materializing them.
+    phase_started = time.perf_counter()
+    refinement_candidate_evaluations = 0
     refinement_passes = 0
     refinement_moves = 0
     max_refinement_passes = 16
@@ -137,6 +144,7 @@ def assign_sqlite_components(
             for candidate_split in SPLIT_NAMES:
                 if candidate_split == current_split:
                     continue
+                refinement_candidate_evaluations += 1
                 projected_docs = dict(doc_counts)
                 projected_bytes = dict(byte_counts)
                 projected_docs[current_split] -= count
@@ -165,9 +173,13 @@ def assign_sqlite_components(
         raise RuntimeError("residual local refinement did not converge within the pass limit")
 
 
+    phase_seconds["single_component_refinement"] = time.perf_counter() - phase_started
+
     # Bounded deterministic pairwise swaps escape one-component local minima.
     # Preserve exhaustive candidates for <=512 components. Above that size,
     # cap the stable anchor set at 128 to bound O(K * 128) comparison work.
+    phase_started = time.perf_counter()
+    pairwise_candidate_evaluations = 0
     pairwise_refinement_passes = 0
     pairwise_refinement_moves = 0
     anchor_limit = min(component_total, 128 if component_total > 512 else 512)
@@ -198,6 +210,7 @@ def assign_sqlite_components(
                 partner_split = candidate_splits[partner_id]
                 if partner_split == current_split:
                     continue
+                pairwise_candidate_evaluations += 1
                 candidate_loss = current_loss + _pairwise_swap_loss_delta(
                     doc_counts, byte_counts, targets_docs, targets_bytes, weight,
                     current_split, partner_split, count, byte_count,
@@ -234,26 +247,37 @@ def assign_sqlite_components(
     else:
         raise RuntimeError("residual pairwise refinement did not converge within the pass limit")
 
+    phase_seconds["pairwise_refinement"] = time.perf_counter() - phase_started
+    phase_started = time.perf_counter()
     db.execute(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
         "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
     )
+    # Materialize all component fingerprints with one ordered SQLite scan.
+    # This replaces one membership query per component (50k queries at 100k docs).
+    digest_component_count = _create_component_digest_table(db)
     component_count = 0
     largest_component = 0
-    for component_id, count, byte_count, name in db.execute(
-        "SELECT component_id, document_count, byte_count, split FROM component_stats "
-        "ORDER BY component_id COLLATE BINARY"
+    for component_id, count, byte_count, name, component_digest, actual_count in db.execute(
+        "SELECT s.component_id, s.document_count, s.byte_count, s.split, "
+        "d.component_sha256, d.document_count "
+        "FROM component_stats AS s JOIN temp.component_digests AS d "
+        "ON d.component_id = s.component_id "
+        "ORDER BY s.component_id COLLATE BINARY"
     ):
-        component_digest, actual_count = _component_digest(db, component_id)
         if actual_count != count:
             raise RuntimeError("component document count changed during residual allocation")
         db.execute(
             "INSERT INTO document_splits(document_id, split, component_sha256, component_size) "
-            "SELECT document_id, ?, ?, ? FROM corpus_group_nodes WHERE parent_id = ? OR document_id = ?",
-            (name, component_digest, count, component_id, component_id),
+            "SELECT document_id, ?, ?, ? FROM corpus_group_nodes WHERE parent_id = ?",
+            (name, component_digest, count, component_id),
         )
         component_count += 1
         largest_component = max(largest_component, count)
+    if component_count != digest_component_count:
+        raise RuntimeError("component digest scan did not cover every allocated component")
+
+    phase_seconds["digest_and_document_materialization"] = time.perf_counter() - phase_started
 
     actual_docs = {name: doc_counts[name] for name in SPLIT_NAMES}
     actual_bytes = {name: byte_counts[name] for name in SPLIT_NAMES}
@@ -266,6 +290,9 @@ def assign_sqlite_components(
         "refinement_moves": refinement_moves,
         "pairwise_refinement_passes": pairwise_refinement_passes,
         "pairwise_refinement_moves": pairwise_refinement_moves,
+        "phase_seconds": phase_seconds,
+        "refinement_candidate_evaluations": refinement_candidate_evaluations,
+        "pairwise_candidate_evaluations": pairwise_candidate_evaluations,
         "component_count": component_count,
         "largest_component_documents": largest_component,
         "component_document_counts": actual_docs,
@@ -279,6 +306,47 @@ def assign_sqlite_components(
         "byte_max_abs_residual_fraction": max(abs(actual_bytes[n] - targets_bytes[n]) / targets_bytes[n] for n in SPLIT_NAMES),
         "objective": objective(actual_docs, actual_bytes),
     }
+
+
+def _create_component_digest_table(db: sqlite3.Connection) -> int:
+    """Materialize exact component digests from one ordered SQLite scan."""
+    import hashlib
+
+    db.execute(
+        "CREATE TEMP TABLE component_digests ("
+        "component_id TEXT PRIMARY KEY, component_sha256 TEXT NOT NULL, "
+        "document_count INTEGER NOT NULL)"
+    )
+    cursor = db.execute(
+        "SELECT parent_id, document_id FROM corpus_group_nodes "
+        "ORDER BY parent_id COLLATE BINARY, CAST(document_id AS BLOB)"
+    )
+    current_component = None
+    digest = None
+    count = 0
+    component_count = 0
+
+    def flush():
+        if current_component is not None:
+            db.execute(
+                "INSERT INTO temp.component_digests(component_id, component_sha256, document_count) "
+                "VALUES (?, ?, ?)",
+                (current_component, digest.hexdigest(), count),
+            )
+
+    for component_id, document_id in cursor:
+        if component_id != current_component:
+            flush()
+            current_component = component_id
+            digest = hashlib.sha256()
+            count = 0
+            component_count += 1
+        encoded = document_id.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+        count += 1
+    flush()
+    return component_count
 
 
 def _component_digest(db: sqlite3.Connection, component_id: str) -> tuple[str, int]:

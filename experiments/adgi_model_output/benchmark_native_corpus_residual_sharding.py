@@ -241,6 +241,9 @@ def run_benchmark(
             "refinement_moves": allocation.get("refinement_moves", 0),
             "pairwise_refinement_passes": allocation.get("pairwise_refinement_passes", 0),
             "pairwise_refinement_moves": allocation.get("pairwise_refinement_moves", 0),
+            "phase_seconds": allocation.get("phase_seconds", {}),
+            "refinement_candidate_evaluations": allocation.get("refinement_candidate_evaluations", 0),
+            "pairwise_candidate_evaluations": allocation.get("pairwise_candidate_evaluations", 0),
             "shard_bytes": {
                 name: (generation / f"{name}.jsonl").stat().st_size
                 for name in ("train", "validation", "test")
