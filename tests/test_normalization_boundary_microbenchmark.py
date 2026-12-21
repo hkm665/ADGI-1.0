@@ -48,7 +48,7 @@ class NormalizationBoundaryMicrobenchmarkTests(unittest.TestCase):
                 "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
-            samples, seen, scanned = _sample_pairs(source, limit=100, seed=7, scan_limit=120)
+            samples, seen, scanned = _sample_pairs(source, limit=100, scan_limit=120)
             self.assertEqual(scanned, 120)
             self.assertLessEqual(len(samples["ascii"]), 100)
             self.assertLessEqual(len(samples["non_ascii"]), 100)
