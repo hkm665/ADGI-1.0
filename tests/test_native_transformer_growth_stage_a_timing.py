@@ -23,7 +23,8 @@ class StageATimingDiagnosticsTests(unittest.TestCase):
 
     def test_zero_norm_parameter_uses_finite_relative_update(self):
         result = parameter_update(torch.zeros(2), torch.tensor([1e-4, 0.0]))
-        self.assertTrue(torch.isfinite(torch.tensor(result["relative_update"])).item())
+        self.assertIsNone(result["relative_update"])
+        self.assertFalse(result["relative_update_defined"])
         self.assertGreater(result["update_l2"], 0.0)
 
 
