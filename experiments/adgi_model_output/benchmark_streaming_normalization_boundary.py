@@ -45,7 +45,7 @@ def optimized_safe_boundary(segment: tuple[str, ...], char: str) -> bool:
     return unicodedata.normalize("NFC", pending + char) == unicodedata.normalize("NFC", pending) + normalized_char
 
 
-def _sample_pairs(source: Path, limit: int, seed: int) -> dict[str, list[tuple[tuple[str, ...], str]]]:
+def _sample_pairs(source: Path, limit: int, seed: int, scan_limit: int) -> tuple[dict[str, list[tuple[tuple[str, ...], str]]], dict[str, int], int]:
     rng = random.Random(seed)
     samples = {"ascii": [], "non_ascii": []}
     seen = {"ascii": 0, "non_ascii": 0}
@@ -114,13 +114,13 @@ def _measure_category(pairs, repeats: int) -> dict:
     }
 
 
-def run(source: Path, *, sample_limit: int = 200_000, repeats: int = 7, seed: int = 20261221) -> dict:
+def run(source: Path, *, sample_limit: int = 200_000, repeats: int = 7, seed: int = 20261221, scan_limit: int = 1_000_000) -> dict:
     if repeats < 5:
         raise ValueError("use at least five repeats")
     if sample_limit < 100:
         raise ValueError("sample_limit must be at least 100")
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    samples = _sample_pairs(source, sample_limit, seed)
+    samples, seen, scanned = _sample_pairs(source, sample_limit, seed, scan_limit)
     return {
         "schema": "adgi-streaming-normalization-boundary-microbenchmark-v1",
         "input_sha256": digest,
@@ -129,7 +129,7 @@ def run(source: Path, *, sample_limit: int = 200_000, repeats: int = 7, seed: in
         "platform": platform.platform(),
         "python": platform.python_version(),
         "unicodedata_version": unicodedata.unidata_version,
-        "sample_limit_per_category": sample_limit,
+        "sample_limit_per_category": sample_limit,\n        "scan_limit": scan_limit,\n        "scanned_scalars": scanned,\n        "candidate_scalars_seen": seen,
         "repeats": repeats,
         "seed": seed,
         "ascii_candidates": _measure_category(samples["ascii"], repeats),
