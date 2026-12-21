@@ -90,6 +90,18 @@ def _optimized_safe_boundary(segment: list[str], char: str) -> bool:
     )
 
 
+def _paired_shard_hashes_match(runs: list[dict], repeats: int) -> bool:
+    """Require exact train/validation/test output equality for every pair."""
+    for pair in range(1, repeats + 1):
+        baseline = [r for r in runs if r.get("pair") == pair and r.get("mode") == "baseline"]
+        optimized = [r for r in runs if r.get("pair") == pair and r.get("mode") == "optimized"]
+        if len(baseline) != 1 or len(optimized) != 1:
+            return False
+        if baseline[0].get("shard_hashes") != optimized[0].get("shard_hashes"):
+            return False
+    return True
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--documents", type=int, default=100_000)
@@ -141,11 +153,7 @@ def main(argv=None):
         "python": platform.python_version(),
         "repeats": args.repeats,
         "all_runs_independently_replayed": all(r["independent_replay_verified"] for r in runs),
-        "shard_hashes_match_within_each_pair": all(
-            next(r for r in runs if r["pair"] == i and r["mode"] == "baseline")["shard_hashes"]
-            == next(r for r in runs if r["pair"] == i and r["mode"] == "optimized")["manifest_sha256"]
-            for i in range(1, args.repeats + 1)
-        ),
+        "shard_hashes_match_within_each_pair": _paired_shard_hashes_match(runs, args.repeats),
         "preparation_wall": summary("preparation_wall_seconds"),
         "preparation_cpu": summary("preparation_cpu_seconds"),
         "pass1_ingest_and_grouping": summary("pass1_ingest_and_grouping_seconds"),
@@ -154,7 +162,7 @@ def main(argv=None):
         "runs": runs,
     }
     if not report["shard_hashes_match_within_each_pair"]:
-        raise RuntimeError("baseline and optimized manifests differ")
+        raise RuntimeError("baseline and optimized shard hashes differ")
     (root / "normalization_paired_ablation_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
