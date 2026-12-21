@@ -29,6 +29,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Run paired normalization and external JSONL intake unit tests
+        run: python -m unittest tests.test_normalization_paired_ablation -v
       - name: Run three paired 100k baseline versus ASCII-fastpath preparations
         run: python experiments/adgi_model_output/benchmark_native_corpus_normalization_paired.py --documents 100000 --giant-component-fraction 0.05 --repeats 3 --output-dir "$RUNNER_TEMP/adgi-normalization-paired"
       - name: Upload paired normalization ablation report
