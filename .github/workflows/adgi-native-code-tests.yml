@@ -105,6 +105,28 @@ permissions:
   contents: read
 
 jobs:
+  matched-v5-v6-100k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run matched-input v5 versus v6 benchmark (100k documents, 5% giant component, 3 repeats)
+        run: python experiments/adgi_model_output/benchmark_native_corpus_matched_v5_v6.py --documents 100000 --giant-component-fraction 0.05 --repeats 3 --output-dir "$RUNNER_TEMP/adgi-matched-v5-v6-100k"
+      - name: Upload matched-input 100k benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-matched-v5-v6-corpus-benchmark-100k
+          path: ${{ runner.temp }}/adgi-matched-v5-v6-100k/matched_benchmark_report.json
+          if-no-files-found: warn
+
   windows-generation-lock:
     runs-on: windows-latest
     timeout-minutes: 10
