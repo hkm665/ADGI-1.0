@@ -586,7 +586,30 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     "byte_max_abs_residual_fraction": max(abs(byte_counts[n] - targets_bytes[n]) / targets_bytes[n] for n in split_names),
                     "objective": residual_objective(doc_counts, byte_counts),
                 }
-                if residual_replay != split.get("residual_allocation"):
+                reported_residual = split.get("residual_allocation")
+                if not isinstance(reported_residual, dict):
+                    raise ValueError("v5 residual allocation report is missing or invalid")
+                # Runtime diagnostics describe the writer process, not the
+                # deterministic allocation. Validate their shape separately,
+                # then compare only replayable semantic fields.
+                semantic_report = dict(reported_residual)
+                for diagnostic_key in (
+                    "digest_strategy",
+                    "component_digest_phase_seconds",
+                    "component_digest_phase_cpu_seconds",
+                ):
+                    semantic_report.pop(diagnostic_key, None)
+                for timing_key in (
+                    "component_digest_phase_seconds",
+                    "component_digest_phase_cpu_seconds",
+                ):
+                    if timing_key in reported_residual:
+                        timing = reported_residual[timing_key]
+                        if isinstance(timing, bool) or not isinstance(timing, (int, float)) or not math.isfinite(timing) or timing < 0:
+                            raise ValueError("v5 residual digest timing diagnostic is invalid")
+                if "digest_strategy" in reported_residual and reported_residual["digest_strategy"] not in ("legacy_per_component", "batched"):
+                    raise ValueError("v5 residual digest strategy diagnostic is invalid")
+                if residual_replay != semantic_report:
                     raise ValueError("v5 residual allocation report differs from independently replayed component assignments")
 
             if component_count != split.get("component_count") or largest_component != split.get("largest_component_documents"):
