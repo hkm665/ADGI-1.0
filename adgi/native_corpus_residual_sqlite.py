@@ -75,6 +75,9 @@ def assign_sqlite_components(
     def priority(doc_count, byte_count):
         return (1.0 - weight) * (doc_count / total_docs) + weight * (byte_count / total_bytes)
 
+    import time
+    phase_seconds = {}
+    phase_started = time.perf_counter()
     db.execute("ALTER TABLE component_stats ADD COLUMN split TEXT")
     seed = list(db.execute(
         "SELECT component_id, document_count, byte_count FROM component_stats "
@@ -123,6 +126,9 @@ def assign_sqlite_components(
         doc_counts[selected] += count
         byte_counts[selected] += byte_count
 
+    phase_seconds["seed_and_greedy_assignment"] = time.perf_counter() - phase_started
+    phase_started = time.perf_counter()
+
     # Deterministic single-component local refinement repairs greedy LPT
     # overshoot without splitting connected components or materializing them.
     refinement_passes = 0
@@ -167,6 +173,9 @@ def assign_sqlite_components(
     else:
         raise RuntimeError("residual local refinement did not converge within the pass limit")
 
+
+    phase_seconds["single_component_refinement"] = time.perf_counter() - phase_started
+    phase_started = time.perf_counter()
 
     # Bounded deterministic pairwise swaps escape one-component local minima.
     # Preserve exhaustive candidates for <=512 components. Above that size,
@@ -237,7 +246,8 @@ def assign_sqlite_components(
     else:
         raise RuntimeError("residual pairwise refinement did not converge within the pass limit")
 
-    digest_started = __import__("time").perf_counter()
+    phase_seconds["pairwise_refinement"] = time.perf_counter() - phase_started
+    digest_started = time.perf_counter()
     digest_cpu_started = __import__("time").process_time()
     db.execute(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
@@ -311,6 +321,7 @@ def assign_sqlite_components(
         "digest_strategy": digest_strategy,
         "component_digest_phase_seconds": digest_phase_seconds,
         "component_digest_phase_cpu_seconds": digest_phase_cpu_seconds,
+        "phase_seconds": {**phase_seconds, "component_digest_materialization": digest_phase_seconds},
     }
 
 
