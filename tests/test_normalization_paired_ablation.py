@@ -30,7 +30,7 @@ class PairedNormalizationReportTests(unittest.TestCase):
                 {"document_id": "doc-2", "text": "中文 café"},
             ]
             source.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             metadata = _inspect_jsonl_source(source)
@@ -45,7 +45,7 @@ class PairedNormalizationReportTests(unittest.TestCase):
     def test_rejects_blank_or_malformed_external_jsonl(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "corpus.jsonl"
-            source.write_text('{"document_id":"a","text":"ok"}\\n\\n', encoding="utf-8")
+            source.write_text('{"document_id":"a","text":"ok"}\n\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "blank JSONL record"):
                 _inspect_jsonl_source(source)
             source.write_text('{"document_id":', encoding="utf-8")
@@ -55,7 +55,7 @@ class PairedNormalizationReportTests(unittest.TestCase):
     def test_rejects_external_jsonl_without_required_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "corpus.jsonl"
-            source.write_text('{"id":"a","text":"missing id"}\\n', encoding="utf-8")
+            source.write_text('{"id":"a","text":"missing id"}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "document_id"):
                 _inspect_jsonl_source(source)
 
