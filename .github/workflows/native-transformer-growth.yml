@@ -38,8 +38,7 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile experiment code
-        run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py scripts/native_transformer_growth_formal_width.py scripts/native_transformer_growth_task_comparison.py
-        scripts/native_transformer_growth_rule_generalization.py
+        run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py scripts/native_transformer_growth_formal_width.py scripts/native_transformer_growth_task_comparison.py scripts/native_transformer_growth_rule_generalization.py
       - name: Run 48-to-49 growth contract tests
         run: python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
       - name: Test conditional-rule evaluation data
