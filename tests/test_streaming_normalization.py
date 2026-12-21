@@ -39,6 +39,16 @@ class StreamingNormalizationTests(unittest.TestCase):
                 expected = " ".join(__import__("unicodedata").normalize("NFC", text).split())
                 self.assertEqual(self._normalize(text, read_bytes=8), expected)
 
+    def test_ascii_safe_boundary_skips_unicode_normalization(self):
+        from unittest.mock import patch
+        from adgi.streaming_normalization import _is_safe_boundary
+
+        with patch("adgi.streaming_normalization.unicodedata.normalize",
+                   side_effect=AssertionError("ASCII fast path must not normalize")):
+            self.assertTrue(_is_safe_boundary(["a"], "b"))
+            self.assertTrue(_is_safe_boundary([" "], "x"))
+        self.assertFalse(_is_safe_boundary([], "x"))
+
     def test_rejects_pathological_unbounded_combining_segment(self):
         source = tempfile.TemporaryFile(mode="w+b")
         source.write(("a" + "\u0301" * 20).encode("utf-32le"))
