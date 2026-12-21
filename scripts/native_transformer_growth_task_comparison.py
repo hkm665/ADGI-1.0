@@ -11,6 +11,7 @@ import json
 import platform
 import resource
 import statistics
+from math import sqrt
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -20,8 +21,8 @@ import torch
 from adgi.native_transformer import NativeTransformerConfig, TransformerBlock, build_model
 
 
-SEEDS = (20261222, 20261223, 20261224)
-TRAIN_STEPS = 8
+SEEDS = tuple(range(20261222, 20261232))
+TRAIN_STEPS = 32
 LEARNING_RATE = 2e-4
 WEIGHT_DECAY = 0.01
 
@@ -236,6 +237,16 @@ def main() -> None:
     baseline_parameters = results[0]["baseline_48_layer"]["parameters"]
     candidate_parameters = results[0]["grown_49_layer"]["parameters"]
 
+    mean_difference = statistics.mean(differences)
+    difference_stdev = statistics.stdev(differences)
+    standard_error = difference_stdev / sqrt(len(differences))
+    # Two-sided 95% Student-t critical value for df=9 (the fixed ten-seed design).
+    t_critical_95 = 2.262157
+    confidence_interval_95 = [
+        mean_difference - t_critical_95 * standard_error,
+        mean_difference + t_critical_95 * standard_error,
+    ]
+
     payload = {
         "experiment": "48-layer continuation vs staged 48-to-49 growth",
         "scope": (
@@ -276,8 +287,13 @@ def main() -> None:
         "aggregate": {
             "mean_baseline_final_validation_loss": statistics.mean(baseline_losses),
             "mean_grown_final_validation_loss": statistics.mean(grown_losses),
-            "mean_grown_minus_baseline_final_validation_loss": statistics.mean(differences),
-            "stdev_grown_minus_baseline_final_validation_loss": statistics.stdev(differences),
+            "mean_grown_minus_baseline_final_validation_loss": mean_difference,
+            "stdev_grown_minus_baseline_final_validation_loss": difference_stdev,
+            "standard_error_of_paired_difference": standard_error,
+            "paired_difference_95_percent_t_interval": confidence_interval_95,
+            "grown_candidate_win_count": sum(value < 0.0 for value in differences),
+            "baseline_win_count": sum(value > 0.0 for value in differences),
+            "exact_tie_count": sum(value == 0.0 for value in differences),
             "seed_count": len(SEEDS),
         },
         "runtime": {
