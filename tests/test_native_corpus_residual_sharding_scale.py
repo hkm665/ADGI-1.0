@@ -35,6 +35,73 @@ class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
             places=12,
         )
 
+    def test_cached_residual_pairwise_delta_matches_full_objective(self):
+        from adgi.native_corpus_residual_sqlite import _pairwise_swap_loss_delta_from_residuals
+
+        names = ("train", "validation", "test")
+        targets_docs = {"train": 800.0, "validation": 100.0, "test": 100.0}
+        targets_bytes = {"train": 8000.0, "validation": 1000.0, "test": 1000.0}
+        doc_counts = {"train": 760, "validation": 130, "test": 110}
+        byte_counts = {"train": 8200, "validation": 900, "test": 900}
+        weight = 0.37
+        left, right = "train", "validation"
+
+        def objective(docs, sizes):
+            doc_loss = sum(((docs[n] - targets_docs[n]) / targets_docs[n]) ** 2 for n in names)
+            byte_loss = sum(((sizes[n] - targets_bytes[n]) / targets_bytes[n]) ** 2 for n in names)
+            return (1.0 - weight) * doc_loss + weight * byte_loss
+
+        delta = _pairwise_swap_loss_delta_from_residuals(
+            (doc_counts[left] - targets_docs[left]) / targets_docs[left],
+            (doc_counts[right] - targets_docs[right]) / targets_docs[right],
+            (byte_counts[left] - targets_bytes[left]) / targets_bytes[left],
+            (byte_counts[right] - targets_bytes[right]) / targets_bytes[right],
+            17, 430, 11, 280,
+            1.0 / targets_docs[left], 1.0 / targets_docs[right],
+            1.0 / targets_bytes[left], 1.0 / targets_bytes[right],
+            weight,
+        )
+        projected_docs = dict(doc_counts)
+        projected_bytes = dict(byte_counts)
+        projected_docs[left] += 11 - 17
+        projected_docs[right] += 17 - 11
+        projected_bytes[left] += 280 - 430
+        projected_bytes[right] += 430 - 280
+        self.assertAlmostEqual(
+            delta, objective(projected_docs, projected_bytes) - objective(doc_counts, byte_counts),
+            places=12,
+        )
+
+    def test_cached_residual_updates_match_recomputed_residuals_after_swap(self):
+        names = ("train", "validation", "test")
+        targets_docs = {"train": 800.0, "validation": 100.0, "test": 100.0}
+        targets_bytes = {"train": 8000.0, "validation": 1000.0, "test": 1000.0}
+        doc_counts = {"train": 760, "validation": 130, "test": 110}
+        byte_counts = {"train": 8200, "validation": 900, "test": 900}
+        inv_docs = {name: 1.0 / targets_docs[name] for name in names}
+        inv_bytes = {name: 1.0 / targets_bytes[name] for name in names}
+        residual_docs = {name: (doc_counts[name] - targets_docs[name]) * inv_docs[name] for name in names}
+        residual_bytes = {name: (byte_counts[name] - targets_bytes[name]) * inv_bytes[name] for name in names}
+
+        doc_counts["train"] += 11 - 17
+        doc_counts["validation"] += 17 - 11
+        byte_counts["train"] += 280 - 430
+        byte_counts["validation"] += 430 - 280
+        residual_docs["train"] += (11 - 17) * inv_docs["train"]
+        residual_docs["validation"] += (17 - 11) * inv_docs["validation"]
+        residual_bytes["train"] += (280 - 430) * inv_bytes["train"]
+        residual_bytes["validation"] += (430 - 280) * inv_bytes["validation"]
+
+        for name in names:
+            self.assertAlmostEqual(
+                residual_docs[name], (doc_counts[name] - targets_docs[name]) / targets_docs[name],
+                places=14,
+            )
+            self.assertAlmostEqual(
+                residual_bytes[name], (byte_counts[name] - targets_bytes[name]) / targets_bytes[name],
+                places=14,
+            )
+
     def test_batched_component_digest_scan_matches_per_component_digest_with_utf8_ids(self):
         import sqlite3
         from adgi.native_corpus_residual_sqlite import (
