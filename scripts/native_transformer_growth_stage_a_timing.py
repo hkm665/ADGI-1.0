@@ -13,6 +13,7 @@ import random
 import statistics
 import time
 from math import sqrt
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -64,7 +65,7 @@ def interval(values: list[float]) -> tuple[float, float, float, float]:
 def build_candidate(initial_state: dict[str, torch.Tensor], config: NativeTransformerConfig):
     child = build_model(config)
     child.load_state_dict(initial_state, strict=True)
-    child.config = type(config)(**{**config.__dict__, "n_layers": 49})
+    child.config = replace(config, n_layers=49)
     block = TransformerBlock(child.config)
     torch.nn.init.zeros_(block.attention.o_proj.weight)
     torch.nn.init.zeros_(block.feed_forward.down_proj.weight)
