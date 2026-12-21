@@ -102,24 +102,82 @@ def _paired_shard_hashes_match(runs: list[dict], repeats: int) -> bool:
     return True
 
 
+def _inspect_jsonl_source(source: Path) -> dict:
+    """Fingerprint and validate an externally supplied UTF-8 JSONL corpus."""
+    digest = hashlib.sha256()
+    document_count = 0
+    text_utf8_bytes = 0
+    with source.open("rb") as handle:
+        for line_number, raw_line in enumerate(handle, 1):
+            digest.update(raw_line)
+            if not raw_line.strip():
+                raise ValueError(f"blank JSONL record at line {line_number}")
+            try:
+                row = json.loads(raw_line)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"invalid UTF-8 JSON object at line {line_number}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"JSONL record at line {line_number} must be an object")
+            if not isinstance(row.get("document_id"), str) or not row["document_id"]:
+                raise ValueError(f"record at line {line_number} needs a non-empty document_id")
+            if not isinstance(row.get("text"), str):
+                raise ValueError(f"record at line {line_number} needs string text")
+            text_utf8_bytes += len(row["text"].encode("utf-8"))
+            document_count += 1
+    if document_count < 2:
+        raise ValueError("external corpus must contain at least two JSONL documents")
+    return {
+        "source_corpus_sha256": digest.hexdigest(),
+        "source_corpus_bytes": source.stat().st_size,
+        "source_document_count": document_count,
+        "source_text_utf8_bytes": text_utf8_bytes,
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--documents", type=int, default=100_000)
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument(
+        "--corpus", type=Path,
+        help="external immutable UTF-8 JSONL corpus; rows require document_id and text",
+    )
+    source_group.add_argument("--documents", type=int, default=100_000)
     parser.add_argument("--giant-component-fraction", type=float, default=0.05)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output-dir", required=True)
     args = parser.parse_args(argv)
-    if args.documents < 2 or args.repeats < 3:
-        raise ValueError("use at least two documents and three paired repeats")
+    if args.repeats < 3:
+        raise ValueError("use at least three paired repeats")
+    if args.corpus is None and args.documents < 2:
+        raise ValueError("use at least two documents")
     root = Path(args.output_dir)
     root.mkdir(parents=True, exist_ok=False)
-    source = root / "paired_source.jsonl"
-    source_sha, source_bytes, giant_count = generate_synthetic_corpus(
-        source, documents=args.documents,
-        giant_component_fraction=args.giant_component_fraction,
-    )
-    if _sha256(source) != source_sha:
-        raise RuntimeError("generated source fingerprint mismatch")
+    giant_count = None
+    if args.corpus is not None:
+        source = args.corpus.resolve()
+        if not source.is_file():
+            raise FileNotFoundError(f"external corpus not found: {source}")
+        if source.parent == root.resolve() or root.resolve() in source.parents:
+            raise ValueError("external corpus must remain outside the benchmark output directory")
+        source_metadata = _inspect_jsonl_source(source)
+        input_kind = "external_jsonl"
+        documents = source_metadata["source_document_count"]
+    else:
+        source = root / "paired_source.jsonl"
+        source_sha, source_bytes, giant_count = generate_synthetic_corpus(
+            source, documents=args.documents,
+            giant_component_fraction=args.giant_component_fraction,
+        )
+        if _sha256(source) != source_sha:
+            raise RuntimeError("generated source fingerprint mismatch")
+        source_metadata = {
+            "source_corpus_sha256": source_sha,
+            "source_corpus_bytes": source_bytes,
+            "source_document_count": args.documents,
+            "source_text_utf8_bytes": None,
+        }
+        input_kind = "synthetic_only"
+        documents = args.documents
 
     runs = []
     # Alternate which implementation runs first to reduce order/cache bias.
@@ -143,12 +201,11 @@ def main(argv=None):
         }
     report = {
         "schema": "adgi-v6-normalization-paired-ablation-v1",
-        "input_kind": "synthetic_only",
-        "documents": args.documents,
-        "giant_component_fraction": args.giant_component_fraction,
+        "input_kind": input_kind,
+        "documents": documents,
+        "giant_component_fraction": args.giant_component_fraction if input_kind == "synthetic_only" else None,
         "giant_component_documents": giant_count,
-        "source_corpus_sha256": source_sha,
-        "source_corpus_bytes": source_bytes,
+        **source_metadata,
         "platform": platform.platform(),
         "python": platform.python_version(),
         "repeats": args.repeats,
