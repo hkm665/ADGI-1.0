@@ -42,7 +42,7 @@ class NormalizationBoundaryMicrobenchmarkTests(unittest.TestCase):
             source = Path(directory) / "corpus.jsonl"
             rows = [
                 {"document_id": "1", "text": "abcdef" * 10},
-                {"document_id": "2", "text": "中文e\u0301" * 30},
+                {"document_id": "2", "text": "中文e\u0301" * 15},
             ]
             source.write_text(
                 "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
