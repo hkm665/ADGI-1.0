@@ -130,6 +130,7 @@ def _resolve_content_group(db, identity_file, normalized_spool, digest_hex: str,
 def _assign_component_splits(
     db, groups, train_fraction: float, validation_fraction: float, *,
     residual_aware: bool = False, byte_balance_weight: float = 0.5,
+    residual_digest_strategy: str = "batched",
 ):
     """Persist component-level assignments; residual mode remains disk-backed."""
     groups.compress_all()
@@ -147,6 +148,7 @@ def _assign_component_splits(
         stats = assign_sqlite_components(
             db, train_fraction=train_fraction, validation_fraction=validation_fraction,
             byte_balance_weight=byte_balance_weight,
+            digest_strategy=residual_digest_strategy,
         )
         return stats["component_count"], stats["largest_component_documents"], stats["component_document_counts"], stats
 
@@ -209,9 +211,14 @@ def prepare_shards(
     json_chunk_size: int = 65536,
     split_strategy: str = "content_hash",
     byte_balance_weight: float = 0.5,
+    residual_digest_strategy: str = "batched",
 ) -> dict:
     if split_strategy not in ("content_hash", "group_aware", "group_aware_residual"):
         raise ValueError("split_strategy must be 'content_hash', 'group_aware', or 'group_aware_residual'")
+    if residual_digest_strategy not in ("legacy_per_component", "batched"):
+        raise ValueError("residual_digest_strategy must be 'legacy_per_component' or 'batched'")
+    if split_strategy != "group_aware_residual" and residual_digest_strategy != "batched":
+        raise ValueError("non-default residual digest strategy is only valid for group_aware_residual")
     if not (0 < train_fraction < 1 and 0 < validation_fraction < 1
             and train_fraction + validation_fraction < 1):
         raise ValueError("split fractions must be positive and sum to less than one")
@@ -279,6 +286,7 @@ def prepare_shards(
                     db, groups, train_fraction, validation_fraction,
                     residual_aware=(split_strategy == "group_aware_residual"),
                     byte_balance_weight=byte_balance_weight,
+                    residual_digest_strategy=residual_digest_strategy,
                 )
             else:
                 for document_id, normalized, digest_hex, byte_length, raw_spool in _iter_records(
