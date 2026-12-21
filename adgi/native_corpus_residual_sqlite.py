@@ -47,6 +47,8 @@ def assign_sqlite_components(
 ) -> dict:
     """Assign precomputed component_stats rows without materializing all components."""
     weight = byte_balance_weight
+    if digest_strategy not in ("legacy_per_component", "batched"):
+        raise ValueError("digest_strategy must be 'legacy_per_component' or 'batched'")
     if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or not 0 <= weight <= 1:
         raise ValueError("byte_balance_weight must be a finite number in [0, 1]")
     if not (0 < train_fraction < 1 and 0 < validation_fraction < 1 and train_fraction + validation_fraction < 1):
@@ -235,8 +237,6 @@ def assign_sqlite_components(
     else:
         raise RuntimeError("residual pairwise refinement did not converge within the pass limit")
 
-    if digest_strategy not in ("legacy_per_component", "batched"):
-        raise ValueError("digest_strategy must be 'legacy_per_component' or 'batched'")
     digest_started = __import__("time").perf_counter()
     digest_cpu_started = __import__("time").process_time()
     db.execute(
