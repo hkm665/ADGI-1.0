@@ -285,8 +285,6 @@ def prepare_shards(
                         document_id, groups, insert=True,
                     )
                     unique_count += int(inserted)
-                if unique_count < 3:
-                    raise ValueError("at least three distinct normalized document contents are required")
                 phase_timings["pass1_ingest_and_grouping"] = time.perf_counter() - phase_started
                 if unique_count < 3:
                     raise ValueError("at least three distinct normalized document contents are required")
