@@ -46,11 +46,13 @@ UPSTREAM_NAMES = (
 def parameter_update(before: torch.Tensor, after: torch.Tensor) -> dict[str, float]:
     delta = (after.detach() - before).norm()
     before_norm = before.norm()
+    relative_defined = float(before_norm.item()) > 1e-12
     return {
         "parameter_norm_before": float(before_norm.item()),
         "parameter_norm_after": float(after.detach().norm().item()),
         "update_l2": float(delta.item()),
-        "relative_update": float((delta / before_norm.clamp_min(1e-12)).item()),
+        "relative_update": float((delta / before_norm).item()) if relative_defined else None,
+        "relative_update_defined": relative_defined,
     }
 
 
@@ -82,9 +84,11 @@ def run_schedule(
     train_batches: list[dict[str, torch.Tensor]],
     validation_batch: dict[str, torch.Tensor],
     stage_a_steps: int,
+    block_init_rng_state: torch.Tensor,
 ) -> dict:
     if stage_a_steps not in STAGE_A_SCHEDULES:
         raise ValueError(f"unsupported Stage A schedule: {stage_a_steps}")
+    torch.set_rng_state(block_init_rng_state.clone())
     child, block = build_candidate(initial_state, config)
     output_parameters = [block.attention.o_proj.weight, block.feed_forward.down_proj.weight]
     output_names = ("attention_o", "ffn_down")
@@ -112,6 +116,7 @@ def run_schedule(
         }
         if not all(parameter.grad is None for parameter in upstream_parameters):
             raise AssertionError("Stage A upstream gradients must remain None")
+        torch.nn.utils.clip_grad_norm_(output_parameters, 1.0)
         optimizer.step()
         updates = {
             name: parameter_update(before[name], parameter)
@@ -222,11 +227,13 @@ def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
         reference_logits = initial_model(train_batches[0]["input_ids"])["logits"].detach().clone()
 
     baseline = run_baseline(seed, config, initial_state, train_batches, validation_batch)
+    block_init_rng_state = torch.random.get_rng_state().clone()
     arms = {}
     for stage_a_steps in STAGE_A_SCHEDULES:
         arm = run_schedule(
-            seed, config, initial_state, train_batches, validation_batch, stage_a_steps
+            seed, config, initial_state, train_batches, validation_batch, stage_a_steps, block_init_rng_state
         )
+        torch.set_rng_state(block_init_rng_state.clone())
         check_model, _ = build_candidate(initial_state, config)
         with torch.no_grad():
             candidate_logits = check_model(train_batches[0]["input_ids"])["logits"]
@@ -321,6 +328,14 @@ def main() -> None:
             "insertion_position": 24,
             "model_width": {"d_model": 256, "d_ff": 704, "layers_parent": 48, "layers_candidate": 49},
             "flops_note": "All arms use equal update and token budgets; all grown arms compute 49 layers, so Stage A schedule is the only intended treatment.",
+        },
+        "baseline_48_layer_aggregate": {
+            "mean_final_validation_loss": statistics.mean(
+                row["baseline_48_layer"]["final_validation_loss"] for row in rows
+            ),
+            "mean_final_validation_accuracy": statistics.mean(
+                row["baseline_48_layer"]["final_validation_accuracy"] for row in rows
+            ),
         },
         "aggregate": aggregate,
         "paired_comparisons": comparisons,
