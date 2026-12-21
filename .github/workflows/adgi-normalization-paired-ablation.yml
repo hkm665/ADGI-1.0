@@ -1,0 +1,35 @@
+name: ADGI v6 normalization paired ablation
+
+on:
+  push:
+    paths:
+      - "adgi/streaming_normalization.py"
+      - "experiments/adgi_model_output/benchmark_native_corpus_normalization_paired.py"
+      - ".github/workflows/adgi-normalization-paired-ablation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  normalization-paired-ablation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run three paired 100k baseline versus ASCII-fastpath preparations
+        run: python experiments/adgi_model_output/benchmark_native_corpus_normalization_paired.py --documents 100000 --giant-component-fraction 0.05 --repeats 3 --output-dir "$RUNNER_TEMP/adgi-normalization-paired"
+      - name: Upload paired normalization ablation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-v6-normalization-paired-ablation-100k
+          path: ${{ runner.temp }}/adgi-normalization-paired/normalization_paired_ablation_report.json
+          if-no-files-found: warn
