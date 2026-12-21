@@ -159,7 +159,7 @@ def main(argv=None):
             raise ValueError("output must not overwrite the source corpus")
     report = run(source, sample_limit=args.sample_limit, repeats=args.repeats)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
