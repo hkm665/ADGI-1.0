@@ -35,6 +35,42 @@ class NativeCorpusResidualShardingScaleTests(unittest.TestCase):
             places=12,
         )
 
+    def test_batched_component_digest_scan_matches_per_component_digest_with_utf8_ids(self):
+        import sqlite3
+        from adgi.native_corpus_residual_sqlite import (
+            _component_digest, _create_component_digest_table,
+        )
+
+        db = sqlite3.connect(":memory:")
+        db.execute(
+            "CREATE TABLE corpus_group_nodes ("
+            "document_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, component_size INTEGER NOT NULL)"
+        )
+        rows = [
+            ("组-甲-root", "组-甲-root", 2),
+            ("组-甲-子", "组-甲-root", 1),
+            ("é-root", "é-root", 2),
+            ("é-child", "é-root", 1),
+            ("z-root", "z-root", 1),
+        ]
+        db.executemany(
+            "INSERT INTO corpus_group_nodes(document_id, parent_id, component_size) VALUES (?, ?, ?)",
+            rows,
+        )
+        self.assertEqual(_create_component_digest_table(db), 3)
+        batched = dict(db.execute(
+            "SELECT component_id, component_sha256 FROM temp.component_digests"
+        ))
+        for component_id in ("组-甲-root", "é-root", "z-root"):
+            expected, count = _component_digest(db, component_id)
+            self.assertEqual(batched[component_id], expected)
+            actual_count = db.execute(
+                "SELECT document_count FROM temp.component_digests WHERE component_id = ?",
+                (component_id,),
+            ).fetchone()[0]
+            self.assertEqual(actual_count, count)
+        db.close()
+
     def test_sqlite_sampler_finds_nested_shard_database_files(self):
         with tempfile.TemporaryDirectory() as temp:
             nested = Path(temp) / "residual-shards"
