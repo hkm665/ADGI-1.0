@@ -34,7 +34,11 @@ def main(argv=None):
         source, documents=args.documents,
         giant_component_fraction=args.giant_component_fraction,
     )
-    if hashlib.sha256(source.read_bytes()).hexdigest() != source_sha:
+    source_hasher = hashlib.sha256()
+    with source.open("rb") as source_handle:
+        for block in iter(lambda: source_handle.read(1024 * 1024), b""):
+            source_hasher.update(block)
+    if source_hasher.hexdigest() != source_sha:
         raise RuntimeError("generated source SHA-256 mismatch")
 
     started = time.perf_counter()
