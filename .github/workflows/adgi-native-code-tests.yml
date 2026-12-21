@@ -98,7 +98,9 @@ on:
       - ".github/workflows/adgi-native-code-tests.yml"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # Keep push and pull_request runs in separate groups; GitHub otherwise cancels
+  # the 100k benchmark when the PR event arrives for the same branch.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
@@ -106,6 +108,8 @@ permissions:
 
 jobs:
   matched-v5-v6-100k:
+    # Run the expensive benchmark once per commit, on push. PR checks remain independent.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
