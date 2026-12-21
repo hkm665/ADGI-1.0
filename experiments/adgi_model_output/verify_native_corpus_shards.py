@@ -597,6 +597,7 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     "digest_strategy",
                     "component_digest_phase_seconds",
                     "component_digest_phase_cpu_seconds",
+                    "phase_seconds",
                 ):
                     semantic_report.pop(diagnostic_key, None)
                 for timing_key in (
@@ -607,6 +608,19 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                         timing = reported_residual[timing_key]
                         if isinstance(timing, bool) or not isinstance(timing, (int, float)) or not math.isfinite(timing) or timing < 0:
                             raise ValueError("v5 residual digest timing diagnostic is invalid")
+                if "phase_seconds" in reported_residual:
+                    phase_seconds = reported_residual["phase_seconds"]
+                    allowed_phases = {
+                        "seed_and_greedy_assignment",
+                        "single_component_refinement",
+                        "pairwise_refinement",
+                        "component_digest_materialization",
+                    }
+                    if not isinstance(phase_seconds, dict) or not set(phase_seconds).issubset(allowed_phases):
+                        raise ValueError("v5 residual allocator phase timing diagnostic is invalid")
+                    for timing in phase_seconds.values():
+                        if isinstance(timing, bool) or not isinstance(timing, (int, float)) or not math.isfinite(timing) or timing < 0:
+                            raise ValueError("v5 residual allocator phase timing diagnostic is invalid")
                 if "digest_strategy" in reported_residual and reported_residual["digest_strategy"] not in ("legacy_per_component", "batched"):
                     raise ValueError("v5 residual digest strategy diagnostic is invalid")
                 if residual_replay != semantic_report:

@@ -319,3 +319,12 @@ jobs:
           name: adgi-v6-digest-ablation-100k
           path: ${{ runner.temp }}/adgi-v6-digest-ablation-100k/v6_digest_ablation_report.json
           if-no-files-found: warn
+      - name: Run v6 corpus preparation stage profile (100k documents, 5% giant component)
+        run: python experiments/adgi_model_output/profile_native_corpus_v6_stages.py --documents 100000 --giant-component-fraction 0.05 --output-dir "$RUNNER_TEMP/adgi-v6-stage-profile-100k"
+      - name: Upload v6 corpus preparation stage profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-v6-stage-profile-100k
+          path: ${{ runner.temp }}/adgi-v6-stage-profile-100k/v6_stage_profile_report.json
+          if-no-files-found: warn

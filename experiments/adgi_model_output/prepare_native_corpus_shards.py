@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
+import time
 import uuid
 import warnings
 
@@ -239,9 +240,12 @@ def prepare_shards(
     published = False
     counts = {name: 0 for name in ("train", "validation", "test")}
     digesters = {name: hashlib.sha256() for name in counts}
+    phase_timings = {}
     try:
+        phase_started = time.perf_counter()
         source_stat_before = source.stat()
         source_corpus_sha256 = _sha256_file(source)
+        phase_timings["source_initial_fingerprint"] = time.perf_counter() - phase_started
         with sqlite3.connect(db_path) as db:
             db.execute(
                 "CREATE TABLE content_groups (digest TEXT NOT NULL, byte_length INTEGER NOT NULL, "
@@ -257,6 +261,7 @@ def prepare_shards(
             if split_strategy in ("group_aware", "group_aware_residual"):
                 if split_strategy == "group_aware_residual":
                     db.execute("CREATE TABLE document_sizes (document_id TEXT PRIMARY KEY, byte_count INTEGER NOT NULL CHECK(byte_count > 0))")
+                phase_started = time.perf_counter()
                 source_records = _iter_records(source, chunk_size=json_chunk_size, include_provenance=True)
                 for document_id, normalized, digest_hex, byte_length, raw_spool, provenance in source_records:
                     try:
@@ -280,14 +285,17 @@ def prepare_shards(
                         document_id, groups, insert=True,
                     )
                     unique_count += int(inserted)
+                phase_timings["pass1_ingest_and_grouping"] = time.perf_counter() - phase_started
                 if unique_count < 3:
                     raise ValueError("at least three distinct normalized document contents are required")
+                phase_started = time.perf_counter()
                 component_count, largest_component, component_counts, residual_stats = _assign_component_splits(
                     db, groups, train_fraction, validation_fraction,
                     residual_aware=(split_strategy == "group_aware_residual"),
                     byte_balance_weight=byte_balance_weight,
                     residual_digest_strategy=residual_digest_strategy,
                 )
+                phase_timings["component_assignment_and_digest"] = time.perf_counter() - phase_started
             else:
                 for document_id, normalized, digest_hex, byte_length, raw_spool in _iter_records(
                     source, chunk_size=json_chunk_size
@@ -319,6 +327,7 @@ def prepare_shards(
             handles = {name: temp_paths[name].open("wb") for name in counts}
             try:
                 # Pass 2: recompute identities and emit original source bytes unchanged.
+                phase_started = time.perf_counter()
                 provenance_path = staging_dir / "source_provenance.jsonl"
                 provenance_hasher = hashlib.sha256()
                 provenance_rows = 0
@@ -355,6 +364,7 @@ def prepare_shards(
                         counts[name] += 1
                     provenance_handle.flush()
                     os.fsync(provenance_handle.fileno())
+                phase_timings["pass2_shard_and_provenance_write"] = time.perf_counter() - phase_started
             finally:
                 for handle in handles.values():
                     handle.close()
@@ -405,6 +415,10 @@ def prepare_shards(
                 "Legacy top-level shard files are compatibility mirrors; readers using CURRENT are protected from mixed-generation reads.",
             ],
             "generation_id": generation_id,
+            "runtime_diagnostics": {
+                "stage_seconds": phase_timings,
+                "residual_allocator_phase_seconds": (residual_stats or {}).get("phase_seconds"),
+            },
         }
         manifest_tmp = staging_dir / "manifest.json"
         manifest_tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
