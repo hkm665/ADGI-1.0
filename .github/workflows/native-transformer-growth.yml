@@ -10,6 +10,8 @@ on:
       - "scripts/native_transformer_growth_experiment.py"
       - "scripts/native_transformer_growth_formal_width.py"
       - "scripts/native_transformer_growth_task_comparison.py"
+      - "scripts/native_transformer_growth_rule_generalization.py"
+      - "tests/test_native_transformer_growth_rule_generalization.py"
       - ".github/workflows/native-transformer-growth.yml"
   pull_request:
     paths:
@@ -37,8 +39,11 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile experiment code
         run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py scripts/native_transformer_growth_formal_width.py scripts/native_transformer_growth_task_comparison.py
+        scripts/native_transformer_growth_rule_generalization.py
       - name: Run 48-to-49 growth contract tests
         run: python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
+      - name: Test conditional-rule evaluation data
+        run: python -m unittest discover -s tests -p 'test_native_transformer_growth_rule_generalization.py' -v
       - name: Run three-seed 48-to-49 experiment
         env:
           PYTHONPATH: .
@@ -51,6 +56,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/native_transformer_growth_task_comparison.py
+      - name: Run conditional-rule 48-vs-49 generalization comparison
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_rule_generalization.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
