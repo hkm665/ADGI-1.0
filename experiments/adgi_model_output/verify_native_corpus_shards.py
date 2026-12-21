@@ -586,7 +586,21 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     "byte_max_abs_residual_fraction": max(abs(byte_counts[n] - targets_bytes[n]) / targets_bytes[n] for n in split_names),
                     "objective": residual_objective(doc_counts, byte_counts),
                 }
-                if residual_replay != split.get("residual_allocation"):
+                reported_residual = split.get("residual_allocation")
+                # Runtime diagnostics are observational metadata, not part of
+                # the deterministic allocation/replay contract.
+                diagnostic_keys = {
+                    "phase_seconds",
+                    "refinement_candidate_evaluations",
+                    "pairwise_candidate_evaluations",
+                }
+                if not isinstance(reported_residual, dict):
+                    raise ValueError("v5 residual allocation report is missing or invalid")
+                canonical_reported_residual = {
+                    key: value for key, value in reported_residual.items()
+                    if key not in diagnostic_keys
+                }
+                if residual_replay != canonical_reported_residual:
                     raise ValueError("v5 residual allocation report differs from independently replayed component assignments")
 
             if component_count != split.get("component_count") or largest_component != split.get("largest_component_documents"):
