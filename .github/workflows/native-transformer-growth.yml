@@ -12,6 +12,10 @@ on:
       - "scripts/native_transformer_growth_task_comparison.py"
       - "scripts/native_transformer_growth_rule_generalization.py"
       - "tests/test_native_transformer_growth_rule_generalization.py"
+      - "tests/test_native_transformer_growth_stage_a_timing.py"
+      - "scripts/native_transformer_growth_stage_a_timing.py"
+      - "tests/test_native_transformer_growth_stage_a_timing.py"
+      - "scripts/native_transformer_growth_stage_a_timing.py"
       - ".github/workflows/native-transformer-growth.yml"
   pull_request:
     paths:
