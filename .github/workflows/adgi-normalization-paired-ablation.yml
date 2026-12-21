@@ -1,0 +1,55 @@
+name: ADGI v6 normalization paired ablation
+
+on:
+  push:
+    paths:
+      - "adgi/streaming_normalization.py"
+      - ".github/workflows/adgi-normalization-paired-ablation.yml"
+      - "experiments/adgi_model_output/benchmark_native_corpus_normalization_paired.py"
+      - "tests/test_normalization_paired_ablation.py"
+      - "experiments/adgi_model_output/benchmark_streaming_normalization_boundary.py"
+      - "tests/test_normalization_boundary_microbenchmark.py"
+  workflow_dispatch:
+
+concurrency:
+  group: adgi-v6-normalization-paired-ablation-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  normalization-paired-ablation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run paired normalization and external JSONL intake unit tests
+        run: python -m unittest tests.test_normalization_paired_ablation -v
+      - name: Test isolated normalization boundary microbenchmark
+        run: python -m unittest tests.test_normalization_boundary_microbenchmark -v
+      - name: Run predicate-only boundary microbenchmark on 100k synthetic corpus
+        run: python experiments/adgi_model_output/benchmark_streaming_normalization_boundary.py --documents 100000 --sample-limit 200000 --repeats 7 --output "$RUNNER_TEMP/adgi-normalization-boundary/microbenchmark_report.json"
+      - name: Upload predicate-only boundary microbenchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-v6-normalization-boundary-microbenchmark
+          path: ${{ runner.temp }}/adgi-normalization-boundary/microbenchmark_report.json
+          if-no-files-found: warn
+      - name: Run three paired 100k baseline versus ASCII-fastpath preparations
+        run: python experiments/adgi_model_output/benchmark_native_corpus_normalization_paired.py --documents 100000 --giant-component-fraction 0.05 --repeats 3 --output-dir "$RUNNER_TEMP/adgi-normalization-paired"
+      - name: Upload paired normalization ablation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-v6-normalization-paired-ablation-100k
+          path: ${{ runner.temp }}/adgi-normalization-paired/normalization_paired_ablation_report.json
+          if-no-files-found: warn
