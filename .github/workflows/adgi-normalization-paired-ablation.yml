@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "adgi/streaming_normalization.py"
+      - ".github/workflows/adgi-normalization-paired-ablation.yml"
       - "experiments/adgi_model_output/benchmark_native_corpus_normalization_paired.py"
       - ".github/workflows/adgi-normalization-paired-ablation.yml"
   workflow_dispatch:
