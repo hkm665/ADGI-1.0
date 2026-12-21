@@ -238,22 +238,29 @@ def assign_sqlite_components(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
         "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
     )
+    # Materialize all component fingerprints with one ordered SQLite scan.
+    # This replaces one membership query per component (50k queries at 100k docs).
+    digest_component_count = _create_component_digest_table(db)
     component_count = 0
     largest_component = 0
-    for component_id, count, byte_count, name in db.execute(
-        "SELECT component_id, document_count, byte_count, split FROM component_stats "
-        "ORDER BY component_id COLLATE BINARY"
+    for component_id, count, byte_count, name, component_digest, actual_count in db.execute(
+        "SELECT s.component_id, s.document_count, s.byte_count, s.split, "
+        "d.component_sha256, d.document_count "
+        "FROM component_stats AS s JOIN temp.component_digests AS d "
+        "ON d.component_id = s.component_id "
+        "ORDER BY s.component_id COLLATE BINARY"
     ):
-        component_digest, actual_count = _component_digest(db, component_id)
         if actual_count != count:
             raise RuntimeError("component document count changed during residual allocation")
         db.execute(
             "INSERT INTO document_splits(document_id, split, component_sha256, component_size) "
-            "SELECT document_id, ?, ?, ? FROM corpus_group_nodes WHERE parent_id = ? OR document_id = ?",
-            (name, component_digest, count, component_id, component_id),
+            "SELECT document_id, ?, ?, ? FROM corpus_group_nodes WHERE parent_id = ?",
+            (name, component_digest, count, component_id),
         )
         component_count += 1
         largest_component = max(largest_component, count)
+    if component_count != digest_component_count:
+        raise RuntimeError("component digest scan did not cover every allocated component")
 
     actual_docs = {name: doc_counts[name] for name in SPLIT_NAMES}
     actual_bytes = {name: byte_counts[name] for name in SPLIT_NAMES}
@@ -279,6 +286,47 @@ def assign_sqlite_components(
         "byte_max_abs_residual_fraction": max(abs(actual_bytes[n] - targets_bytes[n]) / targets_bytes[n] for n in SPLIT_NAMES),
         "objective": objective(actual_docs, actual_bytes),
     }
+
+
+def _create_component_digest_table(db: sqlite3.Connection) -> int:
+    """Materialize exact component digests from one ordered SQLite scan."""
+    import hashlib
+
+    db.execute(
+        "CREATE TEMP TABLE component_digests ("
+        "component_id TEXT PRIMARY KEY, component_sha256 TEXT NOT NULL, "
+        "document_count INTEGER NOT NULL)"
+    )
+    cursor = db.execute(
+        "SELECT parent_id, document_id FROM corpus_group_nodes "
+        "ORDER BY parent_id COLLATE BINARY, CAST(document_id AS BLOB)"
+    )
+    current_component = None
+    digest = None
+    count = 0
+    component_count = 0
+
+    def flush():
+        if current_component is not None:
+            db.execute(
+                "INSERT INTO temp.component_digests(component_id, component_sha256, document_count) "
+                "VALUES (?, ?, ?)",
+                (current_component, digest.hexdigest(), count),
+            )
+
+    for component_id, document_id in cursor:
+        if component_id != current_component:
+            flush()
+            current_component = component_id
+            digest = hashlib.sha256()
+            count = 0
+            component_count += 1
+        encoded = document_id.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+        count += 1
+    flush()
+    return component_count
 
 
 def _component_digest(db: sqlite3.Connection, component_id: str) -> tuple[str, int]:
