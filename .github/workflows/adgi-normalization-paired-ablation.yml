@@ -6,8 +6,12 @@ on:
       - "adgi/streaming_normalization.py"
       - ".github/workflows/adgi-normalization-paired-ablation.yml"
       - "experiments/adgi_model_output/benchmark_native_corpus_normalization_paired.py"
-      - ".github/workflows/adgi-normalization-paired-ablation.yml"
+      - "tests/test_normalization_paired_ablation.py"
   workflow_dispatch:
+
+concurrency:
+  group: adgi-v6-normalization-paired-ablation-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
