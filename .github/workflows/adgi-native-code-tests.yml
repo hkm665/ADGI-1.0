@@ -295,3 +295,27 @@ jobs:
             ${{ runner.temp }}/adgi-v5-giant-component/benchmark_report.json
           if-no-files-found: warn
 # Source-provenance leakage audit is part of the native corpus quality gate.
+
+  v6-digest-ablation-100k:
+    # Strictly isolate the old versus batched digest materialization on one input.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run v6 legacy versus batched digest ablation (100k documents, 5% giant component, 3 repeats)
+        run: python experiments/adgi_model_output/benchmark_native_corpus_v6_digest_ablation.py --documents 100000 --giant-component-fraction 0.05 --repeats 3 --output-dir "$RUNNER_TEMP/adgi-v6-digest-ablation-100k"
+      - name: Upload v6 digest ablation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-v6-digest-ablation-100k
+          path: ${{ runner.temp }}/adgi-v6-digest-ablation-100k/v6_digest_ablation_report.json
+          if-no-files-found: warn
