@@ -598,8 +598,13 @@ def _verify_v5_source_to_shards(source: Path, generation: Path, manifest: dict) 
                     "component_digest_phase_seconds",
                     "component_digest_phase_cpu_seconds",
                     "phase_seconds",
+                    "pairwise_candidate_evaluations",
                 ):
                     semantic_report.pop(diagnostic_key, None)
+                if "pairwise_candidate_evaluations" in reported_residual:
+                    evaluations = reported_residual["pairwise_candidate_evaluations"]
+                    if isinstance(evaluations, bool) or not isinstance(evaluations, int) or evaluations < 0:
+                        raise ValueError("v5 residual pairwise evaluation diagnostic is invalid")
                 for timing_key in (
                     "component_digest_phase_seconds",
                     "component_digest_phase_cpu_seconds",
