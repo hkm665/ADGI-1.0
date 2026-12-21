@@ -1,4 +1,4 @@
-"""Three-seed toy-task comparison: continue 48 layers vs staged 48->49 growth.
+"""Ten-seed extended toy-task comparison: continue 48 layers vs staged 48->49 growth.
 
 This fixed synthetic next-token task tests whether a newly inserted layer can
 contribute during training while preserving the initial 48-layer function.
@@ -11,8 +11,8 @@ import json
 import platform
 import resource
 import statistics
-from math import sqrt
 import time
+from math import sqrt
 from dataclasses import replace
 from pathlib import Path
 
@@ -250,8 +250,8 @@ def main() -> None:
     payload = {
         "experiment": "48-layer continuation vs staged 48-to-49 growth",
         "scope": (
-            "three-seed fixed synthetic modular-next-token task; shared initialization "
-            "per seed; same eight training batches/updates and validation set"
+            "ten-seed fixed synthetic modular-next-token task; shared initialization "
+            "per seed; same 32 training updates and validation set"
         ),
         "task": {
             "rule": "next token increments by one modulo 16 over token IDs 4..19",
