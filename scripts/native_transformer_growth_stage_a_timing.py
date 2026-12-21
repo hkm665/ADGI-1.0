@@ -1,0 +1,293 @@
+"""Paired Stage-A timing ablation for 48->49 Transformer growth.
+
+Compares 1, 4, and 8 output-projection-only updates before unfreezing the
+new block's upstream projections. Every arm shares the same initialization,
+precomputed batches, total update count, optimizer settings, and validation set.
+This remains a synthetic algorithmic experiment, not a language benchmark.
+"""
+from __future__ import annotations
+
+import gc
+import json
+import random
+import statistics
+import time
+from math import sqrt
+from pathlib import Path
+
+import torch
+
+from adgi.native_transformer import NativeTransformerConfig, TransformerBlock, build_model
+from scripts.native_transformer_growth_rule_generalization import (
+    LEARNING_RATE,
+    OPERATIONS,
+    SEEDS,
+    TRAIN_BATCH_SIZE,
+    TRAIN_STEPS,
+    VALIDATION_BATCH_SIZE,
+    WEIGHT_DECAY,
+    evaluate,
+    make_config,
+    make_rule_batch,
+    train_step,
+)
+
+STAGE_A_SCHEDULES = (1, 4, 8)
+UPSTREAM_NAMES = (
+    "attention.q_proj.weight",
+    "attention.k_proj.weight",
+    "attention.v_proj.weight",
+    "feed_forward.gate_proj.weight",
+    "feed_forward.up_proj.weight",
+)
+
+
+def parameter_update(before: torch.Tensor, after: torch.Tensor) -> dict[str, float]:
+    delta = (after.detach() - before).norm()
+    before_norm = before.norm()
+    return {
+        "parameter_norm_before": float(before_norm.item()),
+        "parameter_norm_after": float(after.detach().norm().item()),
+        "update_l2": float(delta.item()),
+        "relative_update": float((delta / before_norm.clamp_min(1e-12)).item()),
+    }
+
+
+def interval(values: list[float]) -> tuple[float, float, float, float]:
+    mean = statistics.mean(values)
+    stdev = statistics.stdev(values)
+    standard_error = stdev / sqrt(len(values))
+    critical = 2.364624  # two-sided 95% Student-t, df=7
+    return mean, stdev, mean - critical * standard_error, mean + critical * standard_error
+
+
+def build_candidate(initial_state: dict[str, torch.Tensor], config: NativeTransformerConfig):
+    child = build_model(config)
+    child.load_state_dict(initial_state, strict=True)
+    child.config = type(config)(**{**config.__dict__, "n_layers": 49})
+    block = TransformerBlock(child.config)
+    torch.nn.init.zeros_(block.attention.o_proj.weight)
+    torch.nn.init.zeros_(block.feed_forward.down_proj.weight)
+    child.layers.insert(24, block)
+    if child.config.n_layers != len(child.layers) or len(child.layers) != 49:
+        raise AssertionError("candidate config and actual depth must both equal 49")
+    return child, block
+
+
+def run_schedule(
+    seed: int,
+    config: NativeTransformerConfig,
+    initial_state: dict[str, torch.Tensor],
+    train_batches: list[dict[str, torch.Tensor]],
+    validation_batch: dict[str, torch.Tensor],
+    stage_a_steps: int,
+) -> dict:
+    if stage_a_steps not in STAGE_A_SCHEDULES:
+        raise ValueError(f"unsupported Stage A schedule: {stage_a_steps}")
+    child, block = build_candidate(initial_state, config)
+    output_parameters = [block.attention.o_proj.weight, block.feed_forward.down_proj.weight]
+    output_names = ("attention_o", "ffn_down")
+    output_ids = {id(parameter) for parameter in output_parameters}
+    upstream_parameters = [parameter for parameter in block.parameters() if id(parameter) not in output_ids]
+    named = dict(block.named_parameters())
+
+    for parameter in upstream_parameters:
+        parameter.requires_grad_(False)
+    optimizer = torch.optim.AdamW(output_parameters, lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+
+    stage_a_trace = []
+    stage_b_trace = []
+    train_losses = []
+    for step in range(stage_a_steps):
+        before = {name: parameter.detach().clone() for name, parameter in zip(output_names, output_parameters)}
+        optimizer.zero_grad(set_to_none=True)
+        loss = child(**train_batches[step])["loss"]
+        if not torch.isfinite(loss).item():
+            raise FloatingPointError("non-finite Stage A loss")
+        loss.backward()
+        grad_norms = {
+            name: float(parameter.grad.norm().item())
+            for name, parameter in zip(output_names, output_parameters)
+        }
+        if not all(parameter.grad is None for parameter in upstream_parameters):
+            raise AssertionError("Stage A upstream gradients must remain None")
+        optimizer.step()
+        updates = {
+            name: parameter_update(before[name], parameter)
+            for name, parameter in zip(output_names, output_parameters)
+        }
+        stage_a_trace.append({
+            "step": step + 1,
+            "train_loss": float(loss.detach().item()),
+            "output_projection_gradient_norms": grad_norms,
+            "output_projection_updates": updates,
+            "upstream_gradients_all_none": True,
+        })
+        train_losses.append(float(loss.detach().item()))
+
+    for parameter in upstream_parameters:
+        parameter.requires_grad_(True)
+    optimizer.add_param_group({"params": upstream_parameters})
+
+    for step in range(stage_a_steps, TRAIN_STEPS):
+        before = {name: named[name].detach().clone() for name in UPSTREAM_NAMES}
+        optimizer.zero_grad(set_to_none=True)
+        loss = child(**train_batches[step])["loss"]
+        if not torch.isfinite(loss).item():
+            raise FloatingPointError("non-finite Stage B loss")
+        loss.backward()
+        grad_norms = {name: float(named[name].grad.norm().item()) for name in UPSTREAM_NAMES}
+        if not all(value > 0.0 for value in grad_norms.values()):
+            raise AssertionError("all Stage B Q/K/V/gate/up gradients must be nonzero")
+        torch.nn.utils.clip_grad_norm_(
+            [p for group in optimizer.param_groups for p in group["params"] if p.grad is not None],
+            1.0,
+        )
+        optimizer.step()
+        updates = {
+            name: parameter_update(before[name], named[name])
+            for name in UPSTREAM_NAMES
+        }
+        stage_b_trace.append({
+            "step": step + 1,
+            "train_loss": float(loss.detach().item()),
+            "upstream_gradient_norms": grad_norms,
+            "upstream_parameter_updates": updates,
+        })
+        train_losses.append(float(loss.detach().item()))
+
+    validation_loss, validation_accuracy = evaluate(child, validation_batch)
+    result = {
+        "seed": seed,
+        "stage_a_steps": stage_a_steps,
+        "stage_b_steps": TRAIN_STEPS - stage_a_steps,
+        "stage_a_trace": stage_a_trace,
+        "stage_b_trace": stage_b_trace,
+        "mean_train_loss": statistics.mean(train_losses),
+        "final_validation_loss": validation_loss,
+        "final_validation_accuracy": validation_accuracy,
+        "parameter_count": sum(p.numel() for p in child.parameters()),
+        "new_block_parameter_count": sum(p.numel() for p in block.parameters()),
+    }
+    del optimizer, child, block
+    gc.collect()
+    return result
+
+
+def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
+    torch.manual_seed(seed)
+    rng = random.Random(seed + 700_000)
+    train_batches = [
+        make_rule_batch(rng, TRAIN_BATCH_SIZE, range(16, 24))
+        for _ in range(TRAIN_STEPS)
+    ]
+    validation_batch = make_rule_batch(
+        random.Random(seed + 900_000), VALIDATION_BATCH_SIZE, range(24, 32)
+    )
+    initial_model = build_model(config)
+    initial_state = {
+        name: tensor.detach().cpu().clone()
+        for name, tensor in initial_model.state_dict().items()
+    }
+    initial_loss, initial_accuracy = evaluate(initial_model, validation_batch)
+    with torch.no_grad():
+        reference_logits = initial_model(train_batches[0]["input_ids"])["logits"].detach().clone()
+
+    arms = {}
+    for stage_a_steps in STAGE_A_SCHEDULES:
+        arm = run_schedule(
+            seed, config, initial_state, train_batches, validation_batch, stage_a_steps
+        )
+        check_model, _ = build_candidate(initial_state, config)
+        with torch.no_grad():
+            candidate_logits = check_model(train_batches[0]["input_ids"])["logits"]
+        if not torch.equal(reference_logits, candidate_logits):
+            raise AssertionError("all schedules must begin with bitwise-identical logits")
+        del check_model, candidate_logits
+        arm["initial_validation_loss"] = initial_loss
+        arm["initial_validation_accuracy"] = initial_accuracy
+        arm["initial_logits_bitwise_equal"] = True
+        arms[str(stage_a_steps)] = arm
+
+    del initial_model, reference_logits
+    gc.collect()
+    return {"seed": seed, "arms": arms}
+
+
+def main() -> None:
+    torch.set_num_threads(2)
+    started = time.perf_counter()
+    config = make_config()
+    rows = [run_seed(seed, config) for seed in SEEDS]
+    aggregate = {}
+    for schedule in STAGE_A_SCHEDULES:
+        key = str(schedule)
+        losses = [row["arms"][key]["final_validation_loss"] for row in rows]
+        accuracies = [row["arms"][key]["final_validation_accuracy"] for row in rows]
+        aggregate[key] = {
+            "stage_a_steps": schedule,
+            "stage_b_steps": TRAIN_STEPS - schedule,
+            "mean_final_validation_loss": statistics.mean(losses),
+            "mean_final_validation_accuracy": statistics.mean(accuracies),
+            "losses": losses,
+            "accuracies": accuracies,
+        }
+    comparisons = {}
+    for left, right in ((1, 4), (1, 8), (4, 8)):
+        loss_diff = [
+            row["arms"][str(right)]["final_validation_loss"]
+            - row["arms"][str(left)]["final_validation_loss"] for row in rows
+        ]
+        acc_diff = [
+            row["arms"][str(right)]["final_validation_accuracy"]
+            - row["arms"][str(left)]["final_validation_accuracy"] for row in rows
+        ]
+        lm, ls, ll, lh = interval(loss_diff)
+        am, ass, al, ah = interval(acc_diff)
+        comparisons[f"{left}_vs_{right}"] = {
+            "difference_definition": f"StageA-{right} minus StageA-{left}",
+            "loss_difference_mean": lm,
+            "loss_difference_stdev": ls,
+            "loss_difference_95_percent_t_interval": [ll, lh],
+            "accuracy_difference_mean": am,
+            "accuracy_difference_stdev": ass,
+            "accuracy_difference_95_percent_t_interval": [al, ah],
+        }
+
+    payload = {
+        "experiment": "paired Stage A timing ablation for 48-to-49 Transformer growth",
+        "task": "conditional modular transitions; synthetic algorithmic task only",
+        "controls": {
+            "seeds": list(SEEDS),
+            "stage_a_schedules": list(STAGE_A_SCHEDULES),
+            "total_updates_per_arm": TRAIN_STEPS,
+            "training_sequences_per_update": TRAIN_BATCH_SIZE,
+            "validation_sequences": VALIDATION_BATCH_SIZE,
+            "same_precomputed_batches_per_seed": True,
+            "same_initialization_per_seed": True,
+            "initial_logits_bitwise_equal": True,
+            "optimizer": "AdamW",
+            "learning_rate": LEARNING_RATE,
+            "weight_decay": WEIGHT_DECAY,
+            "insertion_position": 24,
+            "model_width": {"d_model": 256, "d_ff": 704, "layers_parent": 48, "layers_candidate": 49},
+            "flops_note": "All arms use equal update and token budgets; all grown arms compute 49 layers, so Stage A schedule is the only intended treatment.",
+        },
+        "aggregate": aggregate,
+        "paired_comparisons": comparisons,
+        "per_seed": rows,
+        "elapsed_seconds": time.perf_counter() - started,
+        "decision_boundary": (
+            "This ablation estimates the effect of Stage A duration on a synthetic "
+            "conditional-rule task. It does not establish language capability, old-task "
+            "retention, continual-learning safety, or production readiness."
+        ),
+    }
+    output = Path("artifacts/native_transformer_growth_stage_a_timing.json")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
