@@ -14,7 +14,15 @@ import unicodedata
 
 
 def _is_safe_boundary(segment: list[str], char: str) -> bool:
-    if not segment or unicodedata.combining(char) != 0:
+    if not segment:
+        return False
+    # ASCII scalars have canonical combining class zero, no canonical
+    # decomposition, and cannot be the second scalar of a canonical
+    # composition. They are therefore always safe NFC boundaries. This
+    # avoids three Unicode normalization calls per ASCII scalar.
+    if char.isascii():
+        return True
+    if unicodedata.combining(char) != 0:
         return False
     pending = "".join(segment)
     normalized_char = unicodedata.normalize("NFC", char)
