@@ -8,6 +8,7 @@ from __future__ import annotations
 import itertools
 import math
 import sqlite3
+import time
 
 SPLIT_NAMES = ("train", "validation", "test")
 ALGORITHM = "smallest-seed-largest-first-multidimensional-residual-v6-bounded-128-anchor-pairwise-refinement"
@@ -72,6 +73,8 @@ def assign_sqlite_components(
     def priority(doc_count, byte_count):
         return (1.0 - weight) * (doc_count / total_docs) + weight * (byte_count / total_bytes)
 
+    phase_seconds = {}
+    phase_started = time.perf_counter()
     db.execute("ALTER TABLE component_stats ADD COLUMN split TEXT")
     seed = list(db.execute(
         "SELECT component_id, document_count, byte_count FROM component_stats "
@@ -120,8 +123,12 @@ def assign_sqlite_components(
         doc_counts[selected] += count
         byte_counts[selected] += byte_count
 
+    phase_seconds["seed_and_greedy_assignment"] = time.perf_counter() - phase_started
+
     # Deterministic single-component local refinement repairs greedy LPT
     # overshoot without splitting connected components or materializing them.
+    phase_started = time.perf_counter()
+    refinement_candidate_evaluations = 0
     refinement_passes = 0
     refinement_moves = 0
     max_refinement_passes = 16
@@ -137,6 +144,7 @@ def assign_sqlite_components(
             for candidate_split in SPLIT_NAMES:
                 if candidate_split == current_split:
                     continue
+                refinement_candidate_evaluations += 1
                 projected_docs = dict(doc_counts)
                 projected_bytes = dict(byte_counts)
                 projected_docs[current_split] -= count
@@ -165,9 +173,13 @@ def assign_sqlite_components(
         raise RuntimeError("residual local refinement did not converge within the pass limit")
 
 
+    phase_seconds["single_component_refinement"] = time.perf_counter() - phase_started
+
     # Bounded deterministic pairwise swaps escape one-component local minima.
     # Preserve exhaustive candidates for <=512 components. Above that size,
     # cap the stable anchor set at 128 to bound O(K * 128) comparison work.
+    phase_started = time.perf_counter()
+    pairwise_candidate_evaluations = 0
     pairwise_refinement_passes = 0
     pairwise_refinement_moves = 0
     anchor_limit = min(component_total, 128 if component_total > 512 else 512)
@@ -198,6 +210,7 @@ def assign_sqlite_components(
                 partner_split = candidate_splits[partner_id]
                 if partner_split == current_split:
                     continue
+                pairwise_candidate_evaluations += 1
                 candidate_loss = current_loss + _pairwise_swap_loss_delta(
                     doc_counts, byte_counts, targets_docs, targets_bytes, weight,
                     current_split, partner_split, count, byte_count,
@@ -234,6 +247,8 @@ def assign_sqlite_components(
     else:
         raise RuntimeError("residual pairwise refinement did not converge within the pass limit")
 
+    phase_seconds["pairwise_refinement"] = time.perf_counter() - phase_started
+    phase_started = time.perf_counter()
     db.execute(
         "CREATE TABLE document_splits (document_id TEXT PRIMARY KEY, split TEXT NOT NULL, "
         "component_sha256 TEXT NOT NULL, component_size INTEGER NOT NULL)"
@@ -262,6 +277,8 @@ def assign_sqlite_components(
     if component_count != digest_component_count:
         raise RuntimeError("component digest scan did not cover every allocated component")
 
+    phase_seconds["digest_and_document_materialization"] = time.perf_counter() - phase_started
+
     actual_docs = {name: doc_counts[name] for name in SPLIT_NAMES}
     actual_bytes = {name: byte_counts[name] for name in SPLIT_NAMES}
     if any(actual_docs[name] == 0 for name in SPLIT_NAMES):
@@ -273,6 +290,9 @@ def assign_sqlite_components(
         "refinement_moves": refinement_moves,
         "pairwise_refinement_passes": pairwise_refinement_passes,
         "pairwise_refinement_moves": pairwise_refinement_moves,
+        "phase_seconds": phase_seconds,
+        "refinement_candidate_evaluations": refinement_candidate_evaluations,
+        "pairwise_candidate_evaluations": pairwise_candidate_evaluations,
         "component_count": component_count,
         "largest_component_documents": largest_component,
         "component_document_counts": actual_docs,
