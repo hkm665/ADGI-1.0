@@ -175,6 +175,33 @@ def run_schedule(
     return result
 
 
+def run_baseline(
+    seed: int,
+    config: NativeTransformerConfig,
+    initial_state: dict[str, torch.Tensor],
+    train_batches: list[dict[str, torch.Tensor]],
+    validation_batch: dict[str, torch.Tensor],
+) -> dict:
+    model = build_model(config)
+    model.load_state_dict(initial_state, strict=True)
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
+    )
+    losses = [train_step(model, optimizer, batch) for batch in train_batches]
+    validation_loss, validation_accuracy = evaluate(model, validation_batch)
+    result = {
+        "seed": seed,
+        "updates": TRAIN_STEPS,
+        "mean_train_loss": statistics.mean(losses),
+        "final_validation_loss": validation_loss,
+        "final_validation_accuracy": validation_accuracy,
+        "parameter_count": sum(p.numel() for p in model.parameters()),
+    }
+    del optimizer, model
+    gc.collect()
+    return result
+
+
 def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
     torch.manual_seed(seed)
     rng = random.Random(seed + 700_000)
@@ -194,6 +221,7 @@ def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
     with torch.no_grad():
         reference_logits = initial_model(train_batches[0]["input_ids"])["logits"].detach().clone()
 
+    baseline = run_baseline(seed, config, initial_state, train_batches, validation_batch)
     arms = {}
     for stage_a_steps in STAGE_A_SCHEDULES:
         arm = run_schedule(
@@ -212,7 +240,7 @@ def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
 
     del initial_model, reference_logits
     gc.collect()
-    return {"seed": seed, "arms": arms}
+    return {"seed": seed, "baseline_48_layer": baseline, "arms": arms}
 
 
 def main() -> None:
@@ -234,6 +262,26 @@ def main() -> None:
             "accuracies": accuracies,
         }
     comparisons = {}
+    for schedule in STAGE_A_SCHEDULES:
+        loss_diff = [
+            row["arms"][str(schedule)]["final_validation_loss"]
+            - row["baseline_48_layer"]["final_validation_loss"] for row in rows
+        ]
+        acc_diff = [
+            row["arms"][str(schedule)]["final_validation_accuracy"]
+            - row["baseline_48_layer"]["final_validation_accuracy"] for row in rows
+        ]
+        lm, ls, ll, lh = interval(loss_diff)
+        am, ass, al, ah = interval(acc_diff)
+        comparisons[f"stage_a_{schedule}_vs_baseline_48"] = {
+            "difference_definition": f"49-layer Stage A-{schedule} minus 48-layer baseline",
+            "loss_difference_mean": lm,
+            "loss_difference_stdev": ls,
+            "loss_difference_95_percent_t_interval": [ll, lh],
+            "accuracy_difference_mean": am,
+            "accuracy_difference_stdev": ass,
+            "accuracy_difference_95_percent_t_interval": [al, ah],
+        }
     for left, right in ((1, 4), (1, 8), (4, 8)):
         loss_diff = [
             row["arms"][str(right)]["final_validation_loss"]
