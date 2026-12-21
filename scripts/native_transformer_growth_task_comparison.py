@@ -305,7 +305,7 @@ def main() -> None:
             "peak_rss_bytes": peak_rss_bytes(),
         },
         "decision_boundary": (
-            "Three-seed exploratory toy-task comparison only. No claim of broad "
+            "Ten-seed exploratory toy-task comparison only. No claim of broad "
             "language improvement, old-task retention, continual-learning safety, "
             "or exact FLOP parity. A near-zero result means no demonstrated gain."
         ),
