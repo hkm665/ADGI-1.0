@@ -120,6 +120,40 @@ jobs:
       - name: Run cross-axis coupling stress sweep
         run: |
           python -c "import json; from pathlib import Path; from experiments.causal_transportability.cross_axis_coupling_sweep import run_cross_axis_coupling_sweep; p=Path('artifacts/ct_exp018/spectral_cross_axis_coupling_sweep.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_cross_axis_coupling_sweep(), indent=2, sort_keys=True) + chr(10))"
+      - name: Run fine-grid cross-axis violation-onset refinement
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from experiments.causal_transportability.cross_axis_coupling_sweep import run_cross_axis_coupling_sweep
+          levels = tuple(index * 0.00025 for index in range(21))
+          result = run_cross_axis_coupling_sweep(cross_coupling_levels=levels)
+          path = Path("artifacts/ct_exp018/spectral_cross_axis_onset_refinement.json")
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n")
+          PY
+      - name: Summarize fine-grid cross-axis violation onsets
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("artifacts/ct_exp018/spectral_cross_axis_onset_refinement.json").read_text())
+          rows = result["records"]
+          summary = {"grid_step": 0.00025, "side_onsets": {}}
+          for side, field in (
+              ("left", "left_coordinate_leakage_exceeds_naive_side_bound"),
+              ("right", "right_coordinate_leakage_exceeds_naive_side_bound"),
+          ):
+              index = next((i for i, row in enumerate(rows) if row[field]), None)
+              summary["side_onsets"][side] = None if index is None else {
+                  "last_nonviolating_cross_coupling": rows[index - 1]["cross_coupling"],
+                  "first_violating_cross_coupling": rows[index]["cross_coupling"],
+                  "previous_leakage": rows[index - 1][f"{side}_coordinate_leakage"],
+                  "first_violating_leakage": rows[index][f"{side}_coordinate_leakage"],
+                  "side_bound": rows[index][f"{side}_naive_side_bound"],
+              }
+          print("CROSS_AXIS_VIOLATION_ONSET_REFINEMENT=" + json.dumps(summary, sort_keys=True))
+          PY
       - name: Emit cross-axis coordinate-leakage summary
         run: |
           python - <<'PY'
