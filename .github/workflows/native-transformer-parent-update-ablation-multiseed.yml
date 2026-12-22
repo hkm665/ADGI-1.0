@@ -1,0 +1,40 @@
+name: ADGI Multi-seed Parent Readiness Update Counterfactual
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "scripts/native_transformer_parent_update_ablation_multiseed.py"
+      - "tests/test_native_transformer_parent_update_ablation_multiseed.py"
+      - ".github/workflows/native-transformer-parent-update-ablation-multiseed.yml"
+permissions:
+  contents: read
+concurrency:
+  group: parent-update-ablation-multiseed-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  multi-seed-counterfactual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile multi-seed counterfactual
+        run: python -m compileall -q scripts/native_transformer_parent_update_ablation_multiseed.py tests/test_native_transformer_parent_update_ablation_multiseed.py
+      - name: Test batch audit
+        run: python -m unittest discover -s tests -p 'test_native_transformer_parent_update_ablation_multiseed.py' -v
+      - name: Run paired leave-one-update-out counterfactuals
+        env:
+          PYTHONPATH: .
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/native_transformer_parent_update_ablation_multiseed.py --seeds 20261245 20261248 --output artifacts/parent_readiness_update_ablation_multiseed.json
+      - name: Upload multi-seed counterfactual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-parent-readiness-update-ablation-multiseed
+          path: artifacts/parent_readiness_update_ablation_multiseed.json
+          if-no-files-found: warn
