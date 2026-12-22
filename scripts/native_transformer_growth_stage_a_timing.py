@@ -203,12 +203,12 @@ def run_schedule(
 
     for parameter in upstream_parameters:
         parameter.requires_grad_(False)
-    stage_a_parameters = stage_a_optimizer_parameters(child, upstream_parameters)
-    if not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in output_parameters):
-        raise AssertionError("both new output projections must be trainable in Stage A")
     parent_parameters = [parameter for parameter in child.parameters() if id(parameter) not in {id(p) for p in block.parameters()}]
     parent_initial_parameters = [(parameter, parameter.detach().clone()) for parameter in parent_parameters]
     set_parent_parameter_trainability(child, block, parent_trainable)
+    stage_a_parameters = stage_a_optimizer_parameters(child, upstream_parameters)
+    if not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in output_parameters):
+        raise AssertionError("both new output projections must be trainable in Stage A")
     if parent_trainable and not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
         raise AssertionError("all preserved parent parameters must remain trainable in Stage A")
     if not parent_trainable and any(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
