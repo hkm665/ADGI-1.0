@@ -44,7 +44,9 @@ class ClusterUncertaintyTests(unittest.TestCase):
         a = bootstrap_uncertainty(cal, hold, n_resamples=1000, random_seed=91)
         b = bootstrap_uncertainty(cal, hold, n_resamples=1000, random_seed=91)
         self.assertEqual(a, b)
-        self.assertEqual(a["resamples"], 1000)
+        self.assertEqual(a["requested_resamples"], 1000)
+        self.assertGreater(a["valid_resamples"], 0)
+        self.assertGreaterEqual(a["invalid_rank_resamples"], 0)
         for key in ("mae_gain_baseline_minus_model", "rmse_gain_baseline_minus_model"):
             self.assertEqual(len(a[key]["ci95_percentile"]), 2)
             self.assertTrue(np.all(np.isfinite(a[key]["ci95_percentile"])))
