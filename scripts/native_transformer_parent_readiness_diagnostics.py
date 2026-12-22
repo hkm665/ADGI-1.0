@@ -26,7 +26,7 @@ from adgi.native_transformer import build_model
 
 
 DIAGNOSTIC_SEEDS = (20261245, 20261248)
-SNAPSHOT_UPDATES = (208, 224, 240, 256)
+SNAPSHOT_UPDATES = (208, 224, *range(240, 257))
 
 
 def capture_per_example(model: torch.nn.Module, batch: dict[str, torch.Tensor]) -> dict:
@@ -88,8 +88,19 @@ def run_seed(seed: int, snapshot_updates: tuple[int, ...]) -> dict:
         if not torch.isfinite(loss).item():
             raise FloatingPointError(f"non-finite loss at update {update}")
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        gradient_norm_pre_clip = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        parameters_before_step = (
+            [parameter.detach().clone() for parameter in model.parameters()]
+            if update >= 240 else None
+        )
         optimizer.step()
+        parameter_update_norm = None
+        if parameters_before_step is not None:
+            squared_update_norm = sum(
+                (parameter.detach() - previous).float().pow(2).sum()
+                for parameter, previous in zip(model.parameters(), parameters_before_step)
+            )
+            parameter_update_norm = float(torch.sqrt(squared_update_norm).item())
         train_losses.append(float(loss.item()))
         if update in snapshot_updates:
             validation_result = capture_per_example(model, validation)
@@ -101,6 +112,8 @@ def run_seed(seed: int, snapshot_updates: tuple[int, ...]) -> dict:
                 "mean_last_16_train_loss": (
                     sum(train_losses[-16:]) / min(16, len(train_losses))
                 ),
+                "gradient_norm_pre_clip": float(gradient_norm_pre_clip.item()),
+                "parameter_update_norm": parameter_update_norm,
             }
     transitions = {}
     ordered = list(snapshot_updates)
@@ -159,6 +172,7 @@ def main(argv=None) -> int:
         "experiment": "trained-parent readiness per-example instability diagnosis",
         "seeds": args.seeds,
         "snapshot_updates": SNAPSHOT_UPDATES,
+        "update_window_diagnostics": "Per-update validation snapshots and pre-clip gradient / parameter-update norms for updates 240 through 256.",
         "controls": {
             "architecture": make_config().to_dict(),
             "batch_size": 32,
