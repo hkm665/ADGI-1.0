@@ -19,7 +19,7 @@ import torch
 from adgi.native_training import load_native_checkpoint, save_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, TransformerBlock, build_model
 
-NEW_OPERATIONS = {8: 3, 9: 4, 10: -3, 11: -4}
+OLD_OPERATIONS = {4: 1, 5: 2, 6: -1, 7: -2}
 BRANCHES = ("frozen_parent_49", "joint_parent_49", "continue_parent_48")
 DEFAULT_SEEDS = (20261241, 20261242)
 BATCH_SIZE = 32
@@ -31,22 +31,44 @@ WEIGHT_DECAY = 0.0
 CLIP_NORM = 1.0
 
 
-def make_batch(seed: int, batch_size: int, *, new_task: bool, validation: bool) -> dict[str, torch.Tensor]:
+def make_batch(seed: int, batch_size: int, *, task: str, validation: bool) -> dict[str, torch.Tensor]:
+    """Build old single-op or two-step composition examples using only seen tokens."""
+    if task not in ("old", "composition"):
+        raise ValueError("task must be 'old' or 'composition'")
     rng = random.Random(seed)
-    rows, labels = [], []
-    operations = NEW_OPERATIONS if new_task else {4: 1, 5: 2, 6: -1, 7: -2}
-    operation_tokens = tuple(operations)
-    value_range = range(24, 32) if (new_task and validation) else range(16, 24) if new_task else range(16, 32)
+    rows, labels, masks = [], [], []
+    value_range = range(24, 32) if (task == "composition" and validation) else range(16, 24) if task == "composition" else range(16, 32)
+    operation_tokens = tuple(OLD_OPERATIONS)
     for _ in range(batch_size):
-        operation = rng.choice(operation_tokens)
+        first = rng.choice(operation_tokens)
         value = rng.choice(tuple(value_range))
-        target = 16 + ((value - 16 + operations[operation]) % 16)
-        rows.append([operation, value, target])
-        labels.append([-100, -100, target])
+        if task == "old":
+            target = 16 + ((value - 16 + OLD_OPERATIONS[first]) % 16)
+            rows.append([first, value, target, 0])
+            labels.append([-100, -100, target, -100])
+            masks.append([1, 1, 1, 0])
+        else:
+            second = rng.choice(operation_tokens)
+            target = 16 + ((value - 16 + OLD_OPERATIONS[first] + OLD_OPERATIONS[second]) % 16)
+            rows.append([first, second, value, target])
+            labels.append([-100, -100, -100, target])
+            masks.append([1, 1, 1, 1])
     return {
         "input_ids": torch.tensor(rows, dtype=torch.long),
         "labels": torch.tensor(labels, dtype=torch.long),
+        "attention_mask": torch.tensor(masks, dtype=torch.long),
     }
+
+
+def make_mixed_batch(seed: int, batch_size: int) -> dict[str, torch.Tensor]:
+    """A fixed 50/50 old-task/new-composition batch for every training update."""
+    if batch_size % 2:
+        raise ValueError("mixed batch size must be even")
+    old = make_batch(seed * 2 + 1, batch_size // 2, task="old", validation=False)
+    new = make_batch(seed * 2 + 2, batch_size // 2, task="composition", validation=False)
+    merged = {key: torch.cat((old[key], new[key]), dim=0) for key in old}
+    order = torch.randperm(batch_size, generator=torch.Generator().manual_seed(seed + 31))
+    return {key: value[order] for key, value in merged.items()}
 
 
 def evaluate(model: torch.nn.Module, batch: dict[str, torch.Tensor]) -> dict[str, float]:
@@ -83,7 +105,7 @@ def sha256_file(path: Path) -> str:
 
 def load_parent(checkpoint_path: Path):
     payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-    config = NativeTransformerConfig(**payload["model_config"])
+    config = NativeTransformerConfig(**{**payload["model_config"], "max_seq_len": 4})
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     metadata = load_native_checkpoint(checkpoint_path, model, optimizer=optimizer, map_location="cpu")
@@ -176,8 +198,8 @@ def run_branch(
         checkpoint_path, insert_new_layer=False, block_rng_state=block_rng_state
     )
     with torch.no_grad():
-        reference_logits = reference_model(initial_logits_batch["input_ids"])["logits"]
-        grown_logits = model(initial_logits_batch["input_ids"])["logits"]
+        reference_logits = reference_model(initial_logits_batch["input_ids"], attention_mask=initial_logits_batch["attention_mask"])["logits"]
+        grown_logits = model(initial_logits_batch["input_ids"], attention_mask=initial_logits_batch["attention_mask"])["logits"]
     if not torch.equal(reference_logits, grown_logits):
         raise AssertionError("49-layer insertion must preserve parent logits exactly at initialization")
     del reference_model, reference_logits, grown_logits
@@ -216,7 +238,7 @@ def run_branch(
             "completed_epochs": 0,
             "resume_supported": True,
             "training_config": {
-                "experiment": "trained-parent-48-to-49-growth-pilot-v1",
+                "experiment": "trained-parent-48-to-49-growth-pilot-v2",
                 "branch": branch_name,
                 "seed": seed,
                 "new_task_updates": TOTAL_UPDATES,
@@ -255,11 +277,11 @@ def run_seed(seed: int, checkpoint_dir: Path, output_dir: Path, total_updates: i
         raise FileNotFoundError(f"missing trained parent checkpoint: {parent_checkpoint}")
     train_rng = random.Random(seed + 1_700_000)
     train_batches = [
-        make_batch(train_rng.randrange(1, 2**31), BATCH_SIZE, new_task=True, validation=False)
+        make_mixed_batch(train_rng.randrange(1, 2**31), BATCH_SIZE)
         for _ in range(total_updates)
     ]
-    old_validation = make_batch(seed + 900_000, VALIDATION_SIZE, new_task=False, validation=True)
-    new_validation = make_batch(seed + 1_900_000, VALIDATION_SIZE, new_task=True, validation=True)
+    old_validation = make_batch(seed + 900_000, VALIDATION_SIZE, task="old", validation=True)
+    new_validation = make_batch(seed + 1_900_000, VALIDATION_SIZE, task="composition", validation=True)
     torch.manual_seed(seed + 2_700_000)
     block_rng_state = torch.random.get_rng_state().clone()
     results = []
@@ -311,12 +333,15 @@ def main(argv=None):
             "per_seed_new_task_accuracy": [row["new_task_validation"]["accuracy"] for row in rows],
         }
     payload = {
-        "experiment": "trained-parent 48-to-49 paired growth pilot",
+        "experiment": "trained-parent 48-to-49 paired growth pilot v2",
         "task": {
             "old_task": "four modular +/-1,+/-2 operations, operation tokens 4..7, values 16..31",
-            "new_task": "four modular +/-3,+/-4 operations, unseen operation tokens 8..11",
+            "new_task": "two-step compositions of the already-trained modular +/-1,+/-2 operations; only seen operation tokens 4..7",
             "new_task_train_values": "16..23",
             "new_task_validation_values": "24..31 (held-out value range)",
+            "training_mixture": "every update uses a 50/50 batch mixture of old single-operation examples and new two-step compositions",
+            "input_layout": "old: [operation,value,target,PAD]; composition: [operation_1,operation_2,value,target]; attention mask excludes old-task PAD",
+            "vocabulary_constraint": "all input operation and value tokens were present in the trained parent task; no novel input token embeddings"
             "labels": "causal next-token prediction at final sequence position",
         },
         "controls": {
