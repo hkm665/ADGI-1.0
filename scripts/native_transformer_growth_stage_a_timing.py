@@ -68,6 +68,23 @@ def stage_a_optimizer_parameters(
     ]
 
 
+def clip_optimizer_gradients(
+    optimizer: torch.optim.Optimizer,
+    max_norm: float = 1.0,
+) -> float:
+    """Apply one global norm clip to every optimizer parameter with a gradient."""
+    parameters = [
+        parameter
+        for group in optimizer.param_groups
+        for parameter in group["params"]
+        if parameter.grad is not None
+    ]
+    if not parameters:
+        return 0.0
+    total_norm = torch.nn.utils.clip_grad_norm_(parameters, max_norm)
+    return float(total_norm.item())
+
+
 def interval(values: list[float]) -> tuple[float, float, float, float]:
     mean = statistics.mean(values)
     stdev = statistics.stdev(values)
@@ -134,7 +151,7 @@ def run_schedule(
         }
         if not all(parameter.grad is None for parameter in upstream_parameters):
             raise AssertionError("Stage A upstream gradients must remain None")
-        torch.nn.utils.clip_grad_norm_(output_parameters, 1.0)
+        gradient_norm_before_clip = clip_optimizer_gradients(optimizer, 1.0)
         optimizer.step()
         updates = {
             name: parameter_update(before[name], parameter)
@@ -146,6 +163,7 @@ def run_schedule(
             "output_projection_gradient_norms": grad_norms,
             "output_projection_updates": updates,
             "upstream_gradients_all_none": True,
+            "optimizer_gradient_norm_before_clip": gradient_norm_before_clip,
         })
         train_losses.append(float(loss.detach().item()))
 
@@ -163,10 +181,7 @@ def run_schedule(
         grad_norms = {name: float(named[name].grad.norm().item()) for name in UPSTREAM_NAMES}
         if not all(value > 0.0 for value in grad_norms.values()):
             raise AssertionError("all Stage B Q/K/V/gate/up gradients must be nonzero")
-        torch.nn.utils.clip_grad_norm_(
-            [p for group in optimizer.param_groups for p in group["params"] if p.grad is not None],
-            1.0,
-        )
+        gradient_norm_before_clip = clip_optimizer_gradients(optimizer, 1.0)
         optimizer.step()
         updates = {
             name: parameter_update(before[name], named[name])
@@ -177,6 +192,7 @@ def run_schedule(
             "train_loss": float(loss.detach().item()),
             "upstream_gradient_norms": grad_norms,
             "upstream_parameter_updates": updates,
+            "optimizer_gradient_norm_before_clip": gradient_norm_before_clip,
         })
         train_losses.append(float(loss.detach().item()))
 
@@ -348,6 +364,7 @@ def main() -> None:
             "model_width": {"d_model": 256, "d_ff": 704, "layers_parent": 48, "layers_candidate": 49},
             "flops_note": "All arms use equal update and token budgets; all grown arms compute 49 layers, so Stage A schedule is the only intended treatment.",
             "stage_a_trainability": "All 48 preserved parent layers plus the two new output projections are optimized; only the new block Q/K/V/gate/up and other upstream parameters are frozen until Stage B.",
+            "gradient_clipping": "Global norm 1.0 across every optimizer parameter with a non-None gradient in both Stage A and Stage B; Stage A includes all preserved parent parameters plus the new output projections.",
         },
         "baseline_48_layer_aggregate": {
             "mean_final_validation_loss": statistics.mean(
