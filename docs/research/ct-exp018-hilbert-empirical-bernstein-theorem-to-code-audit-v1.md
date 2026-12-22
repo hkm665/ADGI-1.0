@@ -1670,3 +1670,18 @@ The comparison now uses
 which is invariant to common positive rescaling for positive-definite inputs while avoiding a zero denominator. The sensitivity artifact now includes three global scale factors ((10^{-8},1,10^8)) at a fixed relative gap of (10^{-5}), and reports both corrected partitions and the former unit-floor comparator. A regression test requires identical corrected partitions and explicitly confirms that the former rule was scale-dependent.
 
 This is a diagnostic helper contract correction, not an adoption decision. It does not alter the frozen sampler, does not establish a universally optimal tolerance, and does not authorize formal coverage. The updated helper and scale sweep require a fresh CI run before the correction is considered validated.
+
+
+### Run 179 validation of scale-invariant clustering
+
+Run #51057274821 (run 179) completed SUCCESS on commit `42651df26a81b98a1dd24a1b656d870d963aed4d`. Artifact `17544749700`, ZIP SHA256 `dfd8cc29fdf0eb053ac5cee99b7ef4a17d4afe549fc84b07c8ad4e19146bd519`.
+- 86 tests passed in 6.293 s;
+- fixed-draw diagnostics and canonical dispatch comparison passed;
+- near-degenerate boundary and scale-invariance sweep passed;
+- full-parent resource smoke and 5×6 engineering smoke passed;
+- independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 unique rows / 6 cells;
+- formal coverage remained SKIPPED.
+
+At fixed near-pair relative gap (10^{-5}), the corrected cluster ranks were `[1,1,1,1]` at all three global scale factors (10^{-8},1,10^8). The previous unit-floor rule gave `[1,2,1]` at scale (10^{-8}), but `[1,1,1,1]` at scales 1 and (10^8). This directly reproduces the scale-dependence bug and verifies the corrected helper's scale-invariant partition on this controlled family. The sweep remains finite-dimensional and diagnostic; it does not certify every possible scale, dimension, or near-zero singular spectrum.
+
+The run-178 cluster-boundary results are unchanged by this relative-threshold correction at the tested scale around eigenvalue 2.0: 20 records, six merged cases, maximum factor reconstruction residual (1.4043356859275858\times10^{-12}), maximum pair-projector movement (1.313338802660867\times10^{-11}), and maximum individual-eigenvector projector movement (0.7783691209081375). No sampler change or candidate adoption follows from these engineering results.
