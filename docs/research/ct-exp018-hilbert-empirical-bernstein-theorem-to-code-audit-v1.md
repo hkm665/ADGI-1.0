@@ -2159,3 +2159,25 @@ This is a directionally well-defined *diagnostic comparison*, not a theorem that
 New regression coverage checks that each coordinate leakage squared equals its own matched-projector diagonal entry, that direction labels are not inferred from sorted principal angles, and that the existing cross-axis falsification/control cases remain covered. This correction is being committed after Run 213; it requires a new exact-HEAD Actions run before the revised directional fields can be treated as CI-validated.
 
 No production model, Transformer layer-count logic, or ADGI integration is changed. Formal 30,000-replicate coverage remains skipped and unauthorized.
+
+
+### 71.20 Corrected coordinate-leakage implementation passes exact code/test HEAD
+
+The first implementation commit for the coordinate-labelled diagnostic was followed by an intermediate workflow run that failed because the module's result-field names had changed before the test file was updated. Run 214 (`51087779299`, module-only intermediate HEAD `06092005f6743abd740f728b79bf510e8827165c`) failed two old tests with `KeyError` on the removed `left_naive_bound_violated` field. The engineering smoke then correctly stopped because unittest exited nonzero and no valid summary artifact was produced. This was a staged-commit consistency failure, not a syntax error or evidence against the projector identity.
+
+The test file was then updated to consume the new coordinate-labelled fields and to verify
+[
+\ell_L^2=Q_{00},\qquad \ell_R^2=Q_{33}.
+]
+It also asserts that the old direction-mislabelled fields are absent while the two sorted principal-angle sines remain an unordered subspace diagnostic.
+
+Run 215 completed successfully on the combined code/test commit `ff4e9ad7d855f3eb7aaa091b8a640a6ab8738a27`:
+- GitHub Actions run `51087832720`, conclusion `success`;
+- engineering-smoke SUCCESS; formal-coverage-study SKIPPED;
+- 113 unittest cases passed in 8.348 seconds;
+- all five cross-axis tests passed, including `test_direction_labels_come_from_projector_coordinates_not_sorted_angles`;
+- cross-axis sweep, full-parent finite-population MMD resource smoke, five-replicate-per-cell CT smoke and independent artifact validator all succeeded;
+- validator status `VALIDATED_COMPLETE_AND_RECOMPUTED`, 30 raw rows, six cells, five replicates per cell;
+- artifact ID `17559508309`.
+
+The new directional leakage values are now covered by the exact code/test HEAD. The following documentation-only commit records these results; it does not change the tested implementation or test files. The finite cross-axis construction remains a falsification diagnostic, not a general side-specific perturbation theorem. Formal 30,000-replicate coverage remains skipped and unauthorized.
