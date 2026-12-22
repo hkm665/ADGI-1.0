@@ -130,7 +130,7 @@ jobs:
           result = run_cross_axis_coupling_sweep(cross_coupling_levels=levels)
           path = Path("artifacts/ct_exp018/spectral_cross_axis_onset_refinement.json")
           path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n")
+          path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
           PY
       - name: Summarize fine-grid cross-axis violation onsets
         run: |
