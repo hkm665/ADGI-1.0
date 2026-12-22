@@ -10,7 +10,7 @@ from scripts.native_transformer_parent_update_predictive_diagnostics import (
 
 class PerExampleValidationDiagnosticsTests(unittest.TestCase):
     def test_per_example_loss_accuracy_and_margin(self):
-        logits = torch.tensor([[[0.0, 3.0, 1.0]], [[4.0, 1.0, 0.0]]])
+        logits = torch.tensor([[[0.0, 3.0, 1.0], [0.0, 0.0, 0.0]], [[4.0, 1.0, 0.0], [0.0, 0.0, 0.0]]])
         labels = torch.tensor([[0, 1], [0, 1]])
         result = per_example_validation_metrics(logits, labels)
         self.assertEqual(result["per_example_accuracy"], [1.0, 0.0])
