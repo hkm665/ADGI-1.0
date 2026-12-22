@@ -577,12 +577,12 @@ The PR #288 validation exposed two issues that must be resolved before treating 
 
 2. Native checkpoint lifecycle CI found that an older dense checkpoint's saved trainability map lacks exactly the LCSI parameters added to the target architecture. The strict equality check incorrectly rejected this supported legacy model expansion. The isolated follow-up now allows only the exact known LCSI extension set to be absent from the saved trainability map, preserves the caller's current policy for those new parameters during training resume, and reports `trainability_state_partially_restored=true`. Strict resume requests reject this partial restoration. Arbitrary missing or unexpected parameter names remain errors. Inference-only loads (no optimizer and no explicit strict-resume request) do not apply saved training freeze flags; they preserve the caller's inference model policy.
 
-Validation status at documentation time:
-- The PR #288 native checkpoint lifecycle step failed on the two legacy LCSI compatibility tests described above.
-- The PR #288 parent-readiness pilot failed because seed 20261241 missed the fixed-step 90% threshold.
-- The targeted compatibility correction and deterministic pilot controls are committed to the isolated branch `chatgpt/deterministic-parent-pilot-20261222`; they have not yet been run through CI.
-- The earlier successful parent-pilot artifact remains historical evidence only and must not override the later failed rerun.
-- No trained-parent growth comparison should be accepted until the parent readiness pilot passes reproducibly and the checkpoint lifecycle suite passes.
+Validation status update (2026-12-22):
+- PR #288 Native CI originally failed on the two legacy LCSI compatibility tests described above.
+- The isolated correction was submitted as PR #289. Its full Native Transformer job (run `50974177217`, job `157366583439`) has now completed SUCCESS with no failed steps. In particular, `Native training checkpoint lifecycle and resume`, continual-learning EWC/replay lifecycle, and sparse-MoE gradient contracts all passed.
+- PR #288 parent-readiness pilot still fails because seed 20261241 missed the fixed-step 90% threshold. The earlier successful parent-pilot artifact remains historical evidence only and must not override the later failed rerun.
+- Exact same-seed repeatability controls are committed to the follow-up branch `chatgpt/repeatable-parent-readiness-20261222`; they are not yet CI-validated.
+- No trained-parent growth comparison should be accepted until the parent readiness pilot passes its fixed-step threshold and exact repeat-run checks.
 
 ## Stage A 64-update independent CI rerun (PR #287, Run 50971777668)
 
