@@ -95,7 +95,7 @@ def state_tree_sha256(value) -> str:
             digest.update(b"tensor:")
             digest.update(str(tensor.dtype).encode("utf-8"))
             digest.update(repr(tuple(tensor.shape)).encode("utf-8"))
-            digest.update(tensor.view(torch.uint8).numpy().tobytes())
+            digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
         elif isinstance(item, dict):
             digest.update(b"dict:")
             for key in sorted(item, key=lambda candidate: repr(candidate)):
@@ -159,19 +159,19 @@ def run_seed(
             model,
             optimizer=optimizer,
             training_state={
-            "global_step": completed_updates,
-            "completed_epochs": 0,
-            "resume_supported": True,
-            "training_stage": "parent_training_complete",
-            "freeze_policy": {"parent": "trainable"},
-            "training_config": {
-                "seed": seed,
-                "learning_rate": LEARNING_RATE,
-                "weight_decay": 0.0,
-                "task": "single modular operation",
+                "global_step": completed_updates,
+                "completed_epochs": 0,
+                "resume_supported": True,
+                "training_stage": "parent_training_complete",
+                "freeze_policy": {"parent": "trainable"},
+                "training_config": {
+                    "seed": seed,
+                    "learning_rate": LEARNING_RATE,
+                    "weight_decay": 0.0,
+                    "task": "single modular operation",
+                },
+                "pilot": "trained-parent-growth-parent-readiness-v1",
             },
-            "pilot": "trained-parent-growth-parent-readiness-v1",
-        },
             tokenizer_metadata={
                 "kind": "synthetic-token-task-v1",
                 "operations": {str(key): value for key, value in OPERATIONS.items()},
