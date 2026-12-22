@@ -1,4 +1,4 @@
-name: ADGI Virtual AdamW Holdout Confirmation
+name: ADGI Virtual AdamW Expanded Holdout
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -10,10 +10,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: virtual-adamw-holdout-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: virtual-adamw-expanded-holdout-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
-  virtual-adamw-holdout:
+  virtual-adamw-expanded-holdout:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -29,21 +29,21 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m unittest tests.test_native_transformer_parent_update_predictive_diagnostics tests.test_analyze_virtual_update_utility_holdout -v
-      - name: Run sixteen-seed shared-prefix diagnostics
+      - name: Run twenty-four-seed shared-prefix diagnostics
         env:
           PYTHONPATH: .
           PYTHONUNBUFFERED: "1"
-        run: python scripts/native_transformer_parent_update_predictive_diagnostics.py --seeds 20261241 20261242 20261243 20261244 20261245 20261246 20261247 20261248 20261249 20261250 20261251 20261252 20261253 20261254 20261255 20261256 --output artifacts/virtual_adamw_holdout_16seed.json
-      - name: Evaluate disjoint-seed holdout
+        run: python scripts/native_transformer_parent_update_predictive_diagnostics.py --seeds 20261241 20261242 20261243 20261244 20261245 20261246 20261247 20261248 20261249 20261250 20261251 20261252 20261253 20261254 20261255 20261256 20261257 20261258 20261259 20261260 20261261 20261262 20261263 20261264 --output artifacts/virtual_adamw_holdout_24seed.json
+      - name: Evaluate frozen-calibrator expanded holdout
         env:
           PYTHONPATH: .
-        run: python scripts/analyze_virtual_update_utility_holdout.py --input artifacts/virtual_adamw_holdout_16seed.json --output artifacts/virtual_adamw_holdout_analysis.json --calibration-seeds 20261241 20261242 20261243 20261244 20261245 20261246 20261247 20261248 --holdout-seeds 20261249 20261250 20261251 20261252 20261253 20261254 20261255 20261256
-      - name: Upload holdout evidence
+        run: python scripts/analyze_virtual_update_utility_holdout.py --input artifacts/virtual_adamw_holdout_24seed.json --output artifacts/virtual_adamw_holdout_analysis.json --calibration-seeds 20261241 20261242 20261243 20261244 20261245 20261246 20261247 20261248 --holdout-seeds 20261249 20261250 20261251 20261252 20261253 20261254 20261255 20261256 20261257 20261258 20261259 20261260 20261261 20261262 20261263 20261264 --bootstrap-resamples 10000
+      - name: Upload expanded holdout evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: adgi-virtual-adamw-holdout-16seed
+          name: adgi-virtual-adamw-holdout-24seed
           path: |
-            artifacts/virtual_adamw_holdout_16seed.json
+            artifacts/virtual_adamw_holdout_24seed.json
             artifacts/virtual_adamw_holdout_analysis.json
           if-no-files-found: warn
