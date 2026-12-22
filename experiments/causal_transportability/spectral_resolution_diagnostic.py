@@ -6,6 +6,8 @@ an unresolved internal gap is not a claim of exact eigenvalue multiplicity.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 
@@ -363,8 +365,8 @@ def run_subspace_coupling_sweep(
         pair_index = dimension // 2 - 1
         lower_count = pair_index
         upper_count = dimension - pair_index - 2
-        lower = np.linspace(0.5, 0.9, lower_count + 1)[:-1].tolist() + [0.9]
-        upper = [1.1] + np.linspace(1.1, 1.5, upper_count + 1)[1:].tolist()
+        lower = np.linspace(0.5, 0.9, lower_count).tolist()
+        upper = np.linspace(1.1, 1.5, upper_count).tolist()
         spectrum = np.asarray(lower + [1.0, 1.0] + upper, dtype=np.float64)
         if spectrum.size != dimension or not np.all(np.diff(spectrum) >= 0.0):
             raise RuntimeError("failed to construct ordered target spectrum")
