@@ -17,6 +17,20 @@ def _get(row, path):
         value = value[part]
     return value
 
+def _ordered_forward_tensor_keys(keys):
+    """Return forward stages in execution order, not alphabetical order."""
+    def order(key):
+        if key == "embedding":
+            return (0, 0, key)
+        if key.startswith("layer_") and key[6:].isdigit():
+            return (1, int(key[6:]), key)
+        if key == "final_norm":
+            return (2, 0, key)
+        if key == "lm_head_logits":
+            return (3, 0, key)
+        return (4, 0, key)
+    return sorted(keys, key=order)
+
 def compare_payloads(payloads):
     names = sorted(payloads)
     if len(names) < 2:

@@ -52,6 +52,28 @@ class FirstUpdateForensicsTests(unittest.TestCase):
             {"first_update.forward_tensor_sha256.layer_000":1},
         )
 
+    def test_forward_stage_order_follows_model_execution_not_alphabetical_names(self):
+        a, b = payload(), payload()
+        for item in (a, b):
+            row = item["per_seed"][0]["repeat_1"]["first_update"]
+            row["loss_hex"] = "same"
+            row["forward_tensor_sha256"].update({
+                "final_norm": "same-final",
+                "lm_head_logits": "same-logits",
+                "layer_002": "same-layer-2",
+                "layer_010": "same-layer-10",
+            })
+        arow = a["per_seed"][0]["repeat_1"]["first_update"]["forward_tensor_sha256"]
+        brow = b["per_seed"][0]["repeat_1"]["first_update"]["forward_tensor_sha256"]
+        arow["final_norm"] = "different-final"
+        brow["layer_002"] = "different-layer-2"
+        arow["layer_010"] = "different-layer-10"
+        result = compare_payloads({"A": a, "B": b})
+        self.assertEqual(
+            result["pairwise"][0]["first_mismatch_stage_counts"],
+            {"first_update.forward_tensor_sha256.layer_002": 1},
+        )
+
     def test_localizes_parameter_gradient(self):
         a, b = payload("x"), payload("y")
         for item in (a, b):
