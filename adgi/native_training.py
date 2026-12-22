@@ -401,7 +401,7 @@ def load_native_checkpoint(
         for name, parameter in model.named_parameters()
     }
     if saved_trainability is None:
-        if require_trainability_state:
+        if require_trainability_state or expected_training_stage is not None:
             raise ValueError("checkpoint is missing parameter trainability state")
         effective_trainability = current_trainability
         trainability_state_restored = False
