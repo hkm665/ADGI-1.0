@@ -58,14 +58,35 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/native_transformer_growth_stage_a_timing.py
-      - name: Run paired Stage A timing ablation (8 seeds; 64 total updates)
-        env:
-          PYTHONPATH: .
-        run: python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-native-transformer-growth-experiment
           path: artifacts/native_transformer_growth_*.json
+          if-no-files-found: warn
+
+  stage-a-64-updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile Stage A timing experiment
+        run: python -m compileall -q adgi/native_transformer.py scripts/native_transformer_growth_rule_generalization.py scripts/native_transformer_growth_stage_a_timing.py
+      - name: Run paired Stage A timing ablation (8 seeds; 64 total updates)
+        env:
+          PYTHONPATH: .
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates.json
+      - name: Upload 64-update experiment evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-stage-a-64-update-evidence
+          path: artifacts/native_transformer_growth_stage_a_timing_64_updates.json
           if-no-files-found: warn
