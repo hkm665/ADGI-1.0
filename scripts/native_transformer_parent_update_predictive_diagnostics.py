@@ -34,11 +34,12 @@ from scripts.native_transformer_trained_parent_growth_pilot import (
 
 def gradient_update_geometry(train_gradients, validation_gradients, parameter_deltas=None) -> dict:
     """Measure pre-update train/validation gradient alignment and update projection."""
-    pairs = [
-        (train, validation)
-        for train, validation in zip(train_gradients, validation_gradients)
+    indexed_pairs = [
+        (index, train, validation)
+        for index, (train, validation) in enumerate(zip(train_gradients, validation_gradients))
         if train is not None and validation is not None
     ]
+    pairs = [(train, validation) for _, train, validation in indexed_pairs]
     train_sq = sum(float(train.detach().float().pow(2).sum().item()) for train, _ in pairs)
     validation_sq = sum(float(validation.detach().float().pow(2).sum().item()) for _, validation in pairs)
     dot = sum(float((train.detach().float() * validation.detach().float()).sum().item()) for train, validation in pairs)
@@ -54,7 +55,8 @@ def gradient_update_geometry(train_gradients, validation_gradients, parameter_de
     if parameter_deltas is not None:
         result["first_order_predicted_validation_loss_delta"] = sum(
             float((validation.detach().float() * delta.detach().float()).sum().item())
-            for (_, validation), delta in zip(pairs, parameter_deltas)
+            for index, _, validation in indexed_pairs
+            for delta in (parameter_deltas[index],)
         )
     return result
 
