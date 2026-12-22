@@ -205,6 +205,29 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
         self.assertFalse(row["matched_separation_resolved"])
         self.assertEqual(row["overlap_matched_external_spectral_separation"], 0.0)
 
+    def test_adaptive_cluster_expands_rank_when_external_eigenvalue_is_degenerate(self):
+        baseline = np.diag([0.5, 1.0, 1.0, 1.1])
+        perturbed = np.diag([0.5, 1.0, 1.0, 1.0])
+        baseline_subspace = np.eye(4)[:, 1:3]
+        baseline_projector = baseline_subspace @ baseline_subspace.T
+        row = _subspace_perturbation_record(
+            perturbed, baseline, baseline_subspace, baseline_projector,
+            pair_index=1, dimension=4, scale=1.0, geometry="diagonal",
+            gap_ratio=None, direction_name="external_degeneracy",
+            reference_gap=0.1, requested_perturbation_norm=0.1,
+            left_gap=0.5, right_gap=0.1,
+        )
+        self.assertEqual(row["overlap_match_status"], "AMBIGUOUS_OVERLAP_MATCH")
+        self.assertEqual(row["spectral_cluster_indices"], [1, 2, 3])
+        self.assertEqual(row["spectral_cluster_rank"], 3)
+        self.assertEqual(row["spectral_cluster_status"], "ISOLATED_SPECTRAL_CLUSTER")
+        self.assertEqual(row["spectral_cluster_boundary_gap_left"], 0.5)
+        self.assertIsNone(row["spectral_cluster_boundary_gap_right"])
+        self.assertIn(
+            "ADAPTIVE_CLUSTER_EXPANSION_REQUIRED",
+            row["overlap_match_ambiguity_reasons"],
+        )
+
     def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
         with self.assertRaises(ValueError):
             run_subspace_coupling_sweep(
