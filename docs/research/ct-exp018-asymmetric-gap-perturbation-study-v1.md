@@ -131,3 +131,65 @@ Each interval brackets the last sampled non-violation and the first sampled exce
 The global min-gap comparison covered both coordinate leakages for all 505 records, consistent with the projector-distance implication tested separately in Run 223. This is finite-matrix numerical evidence under the declared construction; it does not prove a general side-specific theorem, certify arbitrary perturbations, or imply any Transformer layer-growth threshold.
 
 The artifact's separate CT-EXP-018 coverage summary remains explicitly `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; each of the six cells has only 5/5 hits and a Bonferroni one-sided exact Clopper–Pearson lower bound of 0.3838519496, far below the registered cell floors. Candidate all-cell coverage gate is null/not passed. No adoption decision follows from this smoke.
+
+
+## §71.21 — Cross-axis coupled row-wise leakage bound (conditional block theorem)
+
+### Mathematical setup
+
+Partition the symmetric matrix into a two-dimensional target block and two external coordinates:
+
+\[
+A=\begin{bmatrix}A_T&C^\\top\\C&A_E\end{bmatrix},\qquad
+A_T=2I_2,\quad A_E=\operatorname{diag}(2-g_L,2+g_R).
+\]
+
+The entire target-to-external coupling is in
+\[
+C=\begin{bmatrix}d&x\\x&d\end{bmatrix},
+\]
+where each row contains **both** the direct and cross-axis terms. This is the key correction to the invalid independent-block comparison: the lower coordinate uses \(\|C_{L,:}\|_2=\sqrt{d^2+x^2}\), and the upper coordinate uses \(\|C_{R,:}\|_2=\sqrt{x^2+d^2}\), not merely \(d\).
+
+Assume the target subspace is the invariant graph of \(X\in\mathbb R^{2\times2}\), represented by columns of \([I;X]\). Its invariance equation is
+\[
+C+A_EX=X A_T+X C^\\top X.
+\]
+For external row \(i\), let \(x_i\) and \(c_i\) be the corresponding rows of \(X\) and \(C\). Since \(A_T=2I\) and the external block is diagonal, the row equation and reverse triangle inequality give
+\[
+g_i\|x_i\|_2\leq \|c_i\|_2+\|x_i\|_2\|C\|_2\|X\|_2.
+\]
+Consequently, if \(g_i>\|C\|_2\|X\|_2\),
+\[
+\|x_i\|_2\leq
+\frac{\|c_i\|_2}{g_i-\|C\|_2\|X\|_2}.
+\]
+The orthogonal projector onto the graph is \(Q=[I;X](I+X^\\top X)^{-1}[I;X]^\\top\), so the external-coordinate leakage obeys
+\[
+\sqrt{Q_{ii}}\leq\|x_i\|_2.
+\]
+
+A global Davis–Kahan comparison can upper-bound the graph norm. With \(\epsilon=\|C\|_2\), \(g_{\min}=\min(g_L,g_R)\), and the conservative sine comparison \(s=\epsilon/(g_{\min}-\epsilon)\), if \(\epsilon<g_{\min}\) and \(s<1\), then
+\[
+\|X\|_2=\tan(\theta_{\max})\leq
+t:=\frac{s}{\sqrt{1-s^2}}.
+\]
+Thus a computable conditional row bound is
+\[
+\boxed{
+\sqrt{Q_{ii}}\leq
+\min\!\left(1,\frac{\|c_i\|_2}{g_i-\|C\|_2t}\right)
+}
+\]
+provided the denominator is positive. If the global tangent or denominator is unavailable, the implementation returns no bound rather than extrapolating.
+
+### Exact scope and limitations
+
+This derivation uses a symmetric block matrix, scalar target block \(A_T=2I\), diagonal external block, and all target/external interactions represented in \(C\). It does not cover arbitrary target-block perturbations, off-diagonal external-block perturbations, non-normal matrices, or an arbitrary selected invariant subspace without the stated graph representation. The global sine comparison is deliberately conservative; the row bound is conditional on its strict domain. This is a finite-dimensional block result, not a universal side-specific Davis–Kahan theorem.
+
+### Get Hope implementation and verification
+
+- Implementation: `experiments/causal_transportability/cross_axis_coupled_row_bound.py`.
+- Tests: `tests/test_cross_axis_coupled_row_bound.py`.
+- Workflow artifact: `artifacts/ct_exp018/spectral_cross_axis_coupled_row_bound.json`.
+- The sweep evaluates 41 cross-axis coupling levels from 0 to 0.20. It records full coupling-row norms, the global tangent comparison, corrected side denominators, observed coordinate leakage, and whether each available bound holds.
+- Status remains non-formal. This is deterministic finite-matrix validation, not statistical coverage evidence and not a production SVD/Transformer change.
