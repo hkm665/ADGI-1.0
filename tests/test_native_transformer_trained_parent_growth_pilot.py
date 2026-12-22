@@ -5,6 +5,7 @@ import torch
 from scripts.native_transformer_trained_parent_growth_pilot import (
     OPERATIONS,
     PARENT_ACCURACY_THRESHOLD,
+    MAX_PARENT_UPDATES,
     make_batch,
     make_config,
 )
@@ -17,6 +18,7 @@ class TrainedParentGrowthPilotTests(unittest.TestCase):
         self.assertEqual(config.d_model, 32)
         self.assertEqual(config.max_seq_len, 4)
         self.assertEqual(PARENT_ACCURACY_THRESHOLD, 0.90)
+        self.assertEqual(MAX_PARENT_UPDATES, 256)
 
     def test_old_task_batch_has_one_scored_target_and_valid_modular_answer(self):
         batch = make_batch(1234, 64)
