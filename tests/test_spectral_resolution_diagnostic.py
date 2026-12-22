@@ -6,6 +6,7 @@ from experiments.causal_transportability.spectral_resolution_diagnostic import (
     classify_symmetric_spectrum,
     run_dimension_sweep,
     run_gap_boundary_sweep,
+    run_subspace_coupling_sweep,
 )
 
 
@@ -94,6 +95,34 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
                 geometries=("diagonal",),
                 target_gap_threshold_ratios=(1.0,),
                 perturbation_threshold_multipliers=(-0.1,),
+            )
+
+    def test_subspace_coupling_sweep_measures_random_and_adversarial_directions(self):
+        result = run_subspace_coupling_sweep(
+            dimensions=(4, 8),
+            scales=(1e-8, 1.0),
+            geometries=("diagonal", "rotated"),
+            external_gap_over_perturbation=(10.0, 1.0),
+            random_directions=2,
+        )
+        # 2 dimensions × 2 scales × 2 geometries × 2 gap ratios
+        # × (2 random directions + left/right adversarial) = 64.
+        self.assertEqual(result["record_count"], 64)
+        self.assertTrue(all(row["accepted_as_spd"] for row in result["records"]))
+        for row in result["records"]:
+            self.assertGreaterEqual(row["principal_angle_max_radians"], 0.0)
+            self.assertLessEqual(row["principal_angle_max_radians"], np.pi / 2 + 1e-12)
+            self.assertGreaterEqual(row["projector_operator_distance"], 0.0)
+            self.assertLessEqual(row["projector_operator_distance"], 1.0 + 1e-10)
+            self.assertGreaterEqual(row["projector_frobenius_distance"], 0.0)
+        adversarial = [row for row in result["records"] if row["direction"].startswith("adversarial")]
+        self.assertEqual(len(adversarial), 32)
+
+    def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
+        with self.assertRaises(ValueError):
+            run_subspace_coupling_sweep(
+                dimensions=(4,), scales=(1.0,), geometries=("diagonal",),
+                external_gap_over_perturbation=(0.5,), random_directions=1,
             )
 
     def test_rejects_invalid_inputs(self):

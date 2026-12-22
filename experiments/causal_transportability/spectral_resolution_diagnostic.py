@@ -327,3 +327,142 @@ def run_gap_boundary_sweep(
             "No universal backward-error or coverage guarantee is implied."
         ),
     }
+
+
+def run_subspace_coupling_sweep(
+    *,
+    dimensions: tuple[int, ...] = (4, 8, 16, 32),
+    scales: tuple[float, ...] = (1e-8, 1.0, 1e8),
+    geometries: tuple[str, ...] = ("diagonal", "rotated"),
+    external_gap_over_perturbation: tuple[float, ...] = (100.0, 10.0, 2.0, 1.0),
+    random_directions: int = 8,
+    seed: int = 20261223,
+) -> dict:
+    """Probe rank-2 invariant-subspace stability under random and worst-case coupling.
+
+    The two-dimensional target eigenspace has an exactly repeated eigenvalue.
+    Its nearest external spectral gaps are fixed in the unscaled spectrum.
+    Perturbation operator norms are set by external_gap / ratio, independent
+    of the pair-resolution heuristic. Each case includes repeated random
+    symmetric directions and explicit left/right off-diagonal coupling
+    directions between the target subspace and its nearest external eigenvector.
+    """
+    if random_directions < 1:
+        raise ValueError("random_directions must be positive")
+    if any(d < 4 for d in dimensions):
+        raise ValueError("dimensions must be >= 4")
+    if any((not np.isfinite(s) or s <= 0.0) for s in scales):
+        raise ValueError("scales must be finite and positive")
+    if any((not np.isfinite(r) or r < 1.0) for r in external_gap_over_perturbation):
+        raise ValueError("external gap / perturbation ratios must be finite and >= 1")
+    if any(g not in ("diagonal", "rotated") for g in geometries):
+        raise ValueError("geometry must be diagonal or rotated")
+
+    records = []
+    for dimension in dimensions:
+        pair_index = dimension // 2 - 1
+        lower_count = pair_index
+        upper_count = dimension - pair_index - 2
+        lower = np.linspace(0.5, 0.9, lower_count + 1)[:-1].tolist() + [0.9]
+        upper = [1.1] + np.linspace(1.1, 1.5, upper_count + 1)[1:].tolist()
+        spectrum = np.asarray(lower + [1.0, 1.0] + upper, dtype=np.float64)
+        if spectrum.size != dimension or not np.all(np.diff(spectrum) >= 0.0):
+            raise RuntimeError("failed to construct ordered target spectrum")
+        raw = np.random.default_rng(seed + 7919 * dimension).normal(
+            size=(dimension, dimension)
+        )
+        q, r = np.linalg.qr(raw)
+        q = q * np.where(np.diag(r) < 0.0, -1.0, 1.0)[None, :]
+        for scale in scales:
+            for geometry in geometries:
+                basis = np.eye(dimension) if geometry == "diagonal" else q
+                baseline_matrix = basis @ np.diag(scale * spectrum) @ basis.T
+                baseline_matrix = 0.5 * (baseline_matrix + baseline_matrix.T)
+                base_values, base_vectors = np.linalg.eigh(baseline_matrix)
+                base_subspace = base_vectors[:, pair_index:pair_index + 2]
+                base_projector = base_subspace @ base_subspace.T
+                external_gap = float(0.1 * scale)
+                for ratio in external_gap_over_perturbation:
+                    perturbation_norm = external_gap / ratio
+                    directions = []
+                    for direction_index in range(random_directions):
+                        rng = np.random.default_rng(
+                            seed + dimension * 1000003
+                            + int(round(scale and math.log10(scale) * 1000)) * 1009
+                            + direction_index
+                            + int(round(ratio * 100))
+                        )
+                        raw_direction = rng.normal(size=(dimension, dimension))
+                        symmetric_direction = 0.5 * (raw_direction + raw_direction.T)
+                        norm = float(np.linalg.norm(symmetric_direction, ord=2))
+                        symmetric_direction /= norm
+                        directions.append((f"random_{direction_index}", symmetric_direction))
+                    for side, external_index in (
+                        ("left", pair_index - 1),
+                        ("right", pair_index + 2),
+                    ):
+                        if external_index < 0 or external_index >= dimension:
+                            continue
+                        coupling = np.zeros((dimension, dimension), dtype=np.float64)
+                        coupling[pair_index, external_index] = 1.0
+                        coupling[external_index, pair_index] = 1.0
+                        directions.append((f"adversarial_{side}", coupling))
+                    for direction_name, direction in directions:
+                        delta_basis = perturbation_norm * direction
+                        delta = basis @ delta_basis @ basis.T
+                        matrix = baseline_matrix + delta
+                        matrix = 0.5 * (matrix + matrix.T)
+                        values, vectors = np.linalg.eigh(matrix)
+                        subspace = vectors[:, pair_index:pair_index + 2]
+                        singular_values = np.linalg.svd(
+                            base_subspace.T @ subspace, compute_uv=False
+                        )
+                        singular_values = np.clip(singular_values, 0.0, 1.0)
+                        principal_angles = np.arccos(singular_values)
+                        projector = subspace @ subspace.T
+                        projector_operator = float(
+                            np.linalg.norm(projector - base_projector, ord=2)
+                        )
+                        projector_frobenius = float(
+                            np.linalg.norm(projector - base_projector, ord="fro")
+                        )
+                        records.append({
+                            "dimension": dimension,
+                            "scale": float(scale),
+                            "geometry": geometry,
+                            "external_gap_over_perturbation": float(ratio),
+                            "external_gap": external_gap,
+                            "perturbation_operator_norm": float(
+                                np.linalg.norm(delta, ord=2)
+                            ),
+                            "direction": direction_name,
+                            "principal_angle_max_radians": float(max(principal_angles)),
+                            "principal_angle_min_radians": float(min(principal_angles)),
+                            "projector_operator_distance": projector_operator,
+                            "projector_frobenius_distance": projector_frobenius,
+                            "minimum_singular_value_overlap": float(min(singular_values)),
+                            "minimum_eigenvalue": float(min(values)),
+                            "accepted_as_spd": bool(min(values) > 0.0),
+                            "baseline_external_gap_left": float(
+                                base_values[pair_index] - base_values[pair_index - 1]
+                            ),
+                            "baseline_external_gap_right": float(
+                                base_values[pair_index + 2] - base_values[pair_index + 1]
+                            ),
+                        })
+    return {
+        "status": "NON_FORMAL_SUBSPACE_RANDOM_AND_ADVERSARIAL_COUPLING_SWEEP",
+        "record_count": len(records),
+        "dimensions": list(dimensions),
+        "scales": list(scales),
+        "geometries": list(geometries),
+        "external_gap_over_perturbation": list(external_gap_over_perturbation),
+        "random_directions_per_case": random_directions,
+        "records": records,
+        "interpretation": (
+            "Finite synthetic subspace sensitivity experiment. Perturbation norms are "
+            "scaled to external spectral gaps, independently of the pair-resolution "
+            "threshold. Principal angles and projector distances are empirical; no "
+            "universal perturbation theorem or probability guarantee is asserted."
+        ),
+    }

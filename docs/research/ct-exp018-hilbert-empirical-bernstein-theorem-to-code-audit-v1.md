@@ -1863,3 +1863,20 @@ Important limitations:
 4. The CT artifact validator's success must not be misrepresented as independent validation of the 1,650 spectral records.
 
 Decision: keep the pair-level threshold explicitly diagnostic and boundary-sensitive. Do not infer subspace instability from pair-label flips. Keep production SVD helper and CT sampler unchanged; canonicalization remains NOT ADOPTED.
+
+
+### 71.5 Random-direction and adversarial subspace-coupling experiment
+
+Run 186 exposed that pair labels can flip while the selected rank-2 projector remains stable, but its perturbation direction was deterministic and its external spectral gaps were large. The next experiment isolates the missing mechanism: coupling between the target subspace and its nearest external eigenvectors.
+
+Added `run_subspace_coupling_sweep`:
+- dimensions 4/8/16/32;
+- global scales (10^{-8},1,10^8);
+- diagonal and orthogonally rotated geometry;
+- external-gap / perturbation-norm ratios 100, 10, 2, 1;
+- eight independently seeded random symmetric directions per configuration;
+- two explicit adversarial directions coupling the target rank-2 subspace to its nearest left or right external eigenvector.
+
+The target two-dimensional eigenspace starts with an exactly repeated eigenvalue, while its external gap is controlled. Perturbation magnitude is set from the external gap, not from the pair-resolution threshold; this avoids reusing the decision threshold as both the test scale and the claimed calibration. Each record includes both principal angles, minimum singular-value overlap, operator/Frobenius projector distances, SPD status, and the actual external gaps.
+
+The adversarial directions are designed to expose the Davis–Kahan mechanism: a perturbation that couples the target invariant subspace to a nearby external eigendirection can rotate the subspace, unlike a perturbation acting only inside the target subspace. This remains a finite synthetic diagnostic, not a proof of a universal bound. The next CI run must verify the direction construction and confirm that adversarial coupling increases subspace movement as the external gap shrinks.

@@ -94,6 +94,9 @@ jobs:
             --haswell artifacts/ct_exp018/multivariate_normal_repro_diagnostic_haswell.json \
             --skylakex artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json \
             --output artifacts/ct_exp018/canonical_dispatch_comparison.json
+      - name: Run subspace random and adversarial coupling sweep
+        run: |
+          python -c "import json; from pathlib import Path; from experiments.causal_transportability.spectral_resolution_diagnostic import run_subspace_coupling_sweep; p=Path('artifacts/ct_exp018/spectral_subspace_coupling_sweep.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_subspace_coupling_sweep(), indent=2, sort_keys=True) + chr(10))"
       - name: Run tri-state spectral resolution gap-boundary and perturbation sweep
         run: |
           python -c "import json; from pathlib import Path; from experiments.causal_transportability.spectral_resolution_diagnostic import run_gap_boundary_sweep; p=Path('artifacts/ct_exp018/spectral_resolution_gap_boundary_sweep.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_gap_boundary_sweep(), indent=2, sort_keys=True) + chr(10))"
