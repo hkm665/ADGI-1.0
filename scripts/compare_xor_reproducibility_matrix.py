@@ -50,6 +50,24 @@ def compare_payloads(payloads: dict[str, dict]) -> dict:
                 left_rows[s]["repeat_2"]["parent_fingerprints"] == right_rows[s]["repeat_2"]["parent_fingerprints"]
                 for s in expected
             )
+            def trace_mismatches(repeat_key):
+                mismatches = []
+                first_updates = []
+                for seed in expected:
+                    left_trace = left_rows[seed][repeat_key].get("parent_model_trajectory")
+                    right_trace = right_rows[seed][repeat_key].get("parent_model_trajectory")
+                    if left_trace is None or right_trace is None:
+                        continue
+                    left_by_update = {int(x["update"]): x["model_sha256"] for x in left_trace}
+                    right_by_update = {int(x["update"]): x["model_sha256"] for x in right_trace}
+                    updates = sorted(set(left_by_update) | set(right_by_update))
+                    first = next((u for u in updates if left_by_update.get(u) != right_by_update.get(u)), None)
+                    if first is not None:
+                        mismatches.append(seed)
+                        first_updates.append(first)
+                return mismatches, (min(first_updates) if first_updates else None)
+            trace1_seeds, trace1_first = trace_mismatches("repeat_1")
+            trace2_seeds, trace2_first = trace_mismatches("repeat_2")
             pairs.append({
                 "replica_a": left, "provider_a": providers[left],
                 "replica_b": right, "provider_b": providers[right],
@@ -58,6 +76,10 @@ def compare_payloads(payloads: dict[str, dict]) -> dict:
                 "repeat2_exact_all_seeds": repeat2,
                 "parent_repeat1_match_all_seeds": parent1,
                 "parent_repeat2_match_all_seeds": parent2,
+                "trajectory_repeat1_mismatch_seed_count": len(trace1_seeds),
+                "trajectory_repeat1_first_divergence_update_min": trace1_first,
+                "trajectory_repeat2_mismatch_seed_count": len(trace2_seeds),
+                "trajectory_repeat2_first_divergence_update_min": trace2_first,
             })
 
     cross_cloud = [p for p in pairs if p["cross_cloud"]]
