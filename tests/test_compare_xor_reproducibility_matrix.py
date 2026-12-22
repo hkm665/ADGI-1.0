@@ -42,6 +42,24 @@ class CompareMatrixTests(unittest.TestCase):
         self.assertFalse(result["summary"]["cloud_diversity_observed"])
         self.assertIsNone(result["summary"]["all_observed_cross_cloud_pairs_repeat1_exact"])
 
+    def test_reports_earliest_parent_model_divergence(self):
+        left = payload("Linux-6.8-azure-x86_64")
+        right = payload("Linux-6.8-azure-x86_64")
+        left["per_seed"][0]["repeat_1"]["parent_model_trajectory"] = [
+            {"update": 0, "model_sha256": "m0"},
+            {"update": 1, "model_sha256": "m1"},
+            {"update": 8, "model_sha256": "m8"},
+        ]
+        right["per_seed"][0]["repeat_1"]["parent_model_trajectory"] = [
+            {"update": 0, "model_sha256": "m0"},
+            {"update": 1, "model_sha256": "different"},
+            {"update": 8, "model_sha256": "other"},
+        ]
+        result = compare_payloads({"A": left, "B": right})
+        pair = result["pairwise"][0]
+        self.assertEqual(pair["trajectory_repeat1_mismatch_seed_count"], 1)
+        self.assertEqual(pair["trajectory_repeat1_first_divergence_update_min"], 1)
+
     def test_seed_mismatch_rejected(self):
         with self.assertRaises(ValueError):
             compare_payloads({
