@@ -18,7 +18,9 @@ def diagnostic(offset=0.0, architecture="Haswell"):
             "covariance_sha256": "same-cov",
             "standard_normal_sha256": "same-z",
             "canonical_svd_factor": factor.tolist(),
+            "canonical_svd_sample": (factor * 2.0).tolist(),
             "canonical_svd_factor_sha256": "same-factor" if offset == 0 else "other-factor",
+            "canonical_svd_sample_sha256": "same-sample" if offset == 0 else "other-sample",
             "canonical_svd_reconstruction_frobenius": 0.0,
         }
     return {
@@ -47,6 +49,7 @@ class TestCompareCanonicalDispatchDiagnostics(unittest.TestCase):
             item = result["comparisons"]["default_vs_haswell"]
             self.assertTrue(item["same_covariance_and_Z_all_domains"])
             self.assertGreater(item["per_domain"]["source"]["canonical_factor_max_abs_delta"], 0.0)
+            self.assertGreater(item["per_domain"]["source"]["canonical_sample_max_abs_delta"], 0.0)
             self.assertEqual(result["comparisons"]["default_vs_skylakex"]["per_domain"]["source"]["canonical_factor_max_abs_delta"], 0.0)
 
     def test_marks_unsupported_skylakex_as_skipped(self):
