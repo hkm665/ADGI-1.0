@@ -1,0 +1,64 @@
+name: ADGI Zero-Threshold Delayed Rollback 64-Seed Replication
+
+on:
+  push:
+    branches:
+      - chatgpt/zero-threshold-rollback-64seed-replication-20261222
+    paths:
+      - "scripts/native_transformer_delayed_update_rollback.py"
+      - "scripts/analyze_delayed_rollback_policy.py"
+      - "tests/test_analyze_delayed_rollback_policy.py"
+      - ".github/workflows/native-transformer-zero-threshold-rollback-64seed.yml"
+  pull_request:
+    paths:
+      - "scripts/native_transformer_delayed_update_rollback.py"
+      - "scripts/analyze_delayed_rollback_policy.py"
+      - "tests/test_analyze_delayed_rollback_policy.py"
+      - ".github/workflows/native-transformer-zero-threshold-rollback-64seed.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zero-threshold-64seed-replication:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile runner, analyzer and tests
+        run: python -m py_compile scripts/native_transformer_delayed_update_rollback.py scripts/analyze_delayed_rollback_policy.py tests/test_analyze_delayed_rollback_policy.py
+      - name: Run policy analyzer tests
+        run: python -m unittest tests.test_analyze_delayed_rollback_policy -v
+      - name: Run 64 fresh independent rollback seeds
+        run: >-
+          python scripts/native_transformer_delayed_update_rollback.py
+          --output artifacts/delayed_update_rollback_independent_64seed.json
+          --seeds 20261297 20261298 20261299 20261300 20261301 20261302 20261303 20261304
+          20261305 20261306 20261307 20261308 20261309 20261310 20261311 20261312
+          20261313 20261314 20261315 20261316 20261317 20261318 20261319 20261320
+          20261321 20261322 20261323 20261324 20261325 20261326 20261327 20261328
+          20261329 20261330 20261331 20261332 20261333 20261334 20261335 20261336
+          20261337 20261338 20261339 20261340 20261341 20261342 20261343 20261344
+          20261345 20261346 20261347 20261348 20261349 20261350 20261351 20261352
+          20261353 20261354 20261355 20261356 20261357 20261358 20261359 20261360
+      - name: Evaluate fixed zero-threshold rollback policy
+        run: >-
+          python scripts/analyze_delayed_rollback_policy.py
+          --input artifacts/delayed_update_rollback_independent_64seed.json
+          --output artifacts/delayed_rollback_policy_independent_64seed_analysis.json
+          --resamples 10000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-zero-threshold-delayed-rollback-64seed
+          path: |
+            artifacts/delayed_update_rollback_independent_64seed.json
+            artifacts/delayed_rollback_policy_independent_64seed_analysis.json
+          if-no-files-found: error
