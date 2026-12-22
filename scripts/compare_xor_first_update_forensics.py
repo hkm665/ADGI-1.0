@@ -9,9 +9,6 @@ STAGES = [
     "initial.rng_sha256",
     "batch_sha256",
     "first_update.loss_hex",
-    "first_update.gradient_preclip_sha256",
-    "first_update.gradient_norm_preclip_hex",
-    "first_update.gradient_postclip_sha256",
     "first_update.parameter_update_l2_hex",
     "first_update.model_after_sha256",
     "first_update.optimizer_after_sha256",
@@ -58,6 +55,15 @@ def compare_payloads(payloads):
                                       set(b["first_update"].get("gradient_parameter_sha256", {}))):
                         if a["first_update"].get("gradient_parameter_sha256", {}).get(key) != b["first_update"].get("gradient_parameter_sha256", {}).get(key):
                             stage = f"first_update.gradient_parameter_sha256.{key}"
+                            break
+                if stage is None:
+                    for path in (
+                        "first_update.gradient_preclip_sha256",
+                        "first_update.gradient_norm_preclip_hex",
+                        "first_update.gradient_postclip_sha256",
+                    ):
+                        if _get(a, path) != _get(b, path):
+                            stage = path
                             break
                 if stage is not None:
                     mismatch_seed_count += 1
