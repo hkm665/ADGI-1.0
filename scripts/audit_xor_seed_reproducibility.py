@@ -64,13 +64,15 @@ def run_once(seed: int) -> dict:
     for update in range(1, base.PARENT_UPDATES + 1):
         batch = base.make_batch(seed * 10_000 + update, base.BATCH_SIZE)
         base.apply_training_update(model, optimizer, batch)
+    parent_rng = torch.get_rng_state().clone()
     parent = {
         "model_sha256": base.state_tree_sha256(model.state_dict()),
         "optimizer_sha256": base.state_tree_sha256(optimizer.state_dict()),
-        "rng_sha256": rng_sha256(),
+        "rng_sha256": sha256_bytes(bytes(parent_rng.tolist())),
     }
-    no_rollback = base.run_no_rollback(seed, model, optimizer, torch.get_rng_state().clone(), validation)
-    delayed = base.run_delayed_rollback(seed, model, optimizer, torch.get_rng_state().clone(), validation)
+    # Both counterfactual arms must fork from the identical parent RNG state.
+    no_rollback = base.run_no_rollback(seed, model, optimizer, parent_rng.clone(), validation)
+    delayed = base.run_delayed_rollback(seed, model, optimizer, parent_rng.clone(), validation)
     return {
         "seed": seed,
         "parent_checkpoint_update": base.PARENT_UPDATES,
