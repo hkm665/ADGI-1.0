@@ -23,6 +23,8 @@ def analyze(payload: dict, resamples: int = 10000, seed: int = 20261222) -> dict
     n = len(rows)
     if n < 2:
         raise ValueError("at least two independent seeds are required")
+    if resamples < 1:
+        raise ValueError("resamples must be positive")
     triggered = [r for r in rows if r["rollback_triggered"]]
     policy_loss = [r["policy_final_loss_delta_vs_always_keep"] for r in rows]
     policy_acc = [r["policy_final_accuracy_delta_vs_always_keep"] for r in rows]
@@ -43,8 +45,18 @@ def analyze(payload: dict, resamples: int = 10000, seed: int = 20261222) -> dict
         "experiment": "independent replication of trigger: rollback update 255 iff its immediate validation loss delta is positive",
         "seed_count": n,
         "trigger_threshold": 0.0,
+        "bootstrap_resamples": resamples,
+        "bootstrap_seed": seed,
         "triggered_seed_count": len(triggered),
         "triggered_seed_ids": [x["seed"] for x in triggered],
+        "triggered_loss_better_count": sum(x["rollback_minus_keep_final_loss"] < 0 for x in triggered),
+        "triggered_accuracy_better_count": sum(x["rollback_minus_keep_final_accuracy"] > 0 for x in triggered),
+        "triggered_mean_final_loss_delta_rollback_minus_keep": (
+            sum(x["rollback_minus_keep_final_loss"] for x in triggered) / len(triggered) if triggered else None
+        ),
+        "triggered_mean_final_accuracy_delta_rollback_minus_keep": (
+            sum(x["rollback_minus_keep_final_accuracy"] for x in triggered) / len(triggered) if triggered else None
+        ),
         "mean_policy_final_loss_delta_vs_always_keep": mean_policy_loss,
         "mean_policy_final_accuracy_delta_vs_always_keep": mean_policy_acc,
         "mean_always_rollback_final_loss_delta_vs_keep": sum(always_loss) / n,
