@@ -34,7 +34,7 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile runner, analyzer and tests
-        run: python -m py_compile scripts/native_transformer_delayed_update_rollback.py scripts/analyze_delayed_rollback_policy.py tests/test_analyze_delayed_rollback_policy.py
+        run: python -m py_compile scripts/native_transformer_delayed_update_rollback.py scripts/analyze_delayed_rollback_policy.py tests/test_analyze_delayed_rollback_policy.py scripts/audit_delayed_rollback_policy.py tests/test_audit_delayed_rollback_policy.py
       - name: Run policy analyzer tests
         run: python -m unittest tests.test_analyze_delayed_rollback_policy tests.test_audit_delayed_rollback_policy -v
       - name: Run 16 fresh independent rollback seeds
