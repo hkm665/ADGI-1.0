@@ -2075,3 +2075,22 @@ A regression assertion checks that the non-contiguous [0,2] fixture reports two 
 
 Implementation commit: `851aee00940abd15ca5d5438488a3def03943838`.
 Test commit: `af09ff101732fb131df28d610b7b0bb4b00a854b`.
+
+
+### 71.15 Controlled perturbation-to-gap stability sweep
+
+The next diagnostic quantifies how a tracked rank-2 eigenspace responds as symmetric perturbation strength grows relative to its external spectral gap. It uses a deterministic four-dimensional baseline spectrum `[1, 2, 2, 3]`, target eigenspace spanned by coordinates 1 and 2, and unit gaps on both sides. Three perturbation geometries are evaluated: coupling to the lower external coordinate, coupling to the upper external coordinate, and simultaneous two-sided coupling.
+
+For each perturbation fraction `epsilon / gap`, the sweep records:
+- actual spectral-norm perturbation;
+- overlap-matched principal angles and projector distances;
+- fixed-rank versus overlap-matched diagnostics;
+- selected spectral components and their rank sum;
+- whether the matched external separation is numerically resolved;
+- a Davis-Kahan-style sine-angle envelope `min(1, epsilon / (gap - epsilon))` when `epsilon < gap`, and whether the observed sine of the maximum principal angle lies within that envelope.
+
+The envelope is deliberately marked nontrivial only when its clipped value is below one. It is not a new coverage interval and does not turn the residual-based component classifier into a certified eigensolver error bound. This deterministic construction checks qualitative perturbation scaling and the implementation's measurement consistency; it does not estimate a universal random-noise threshold.
+
+Two tests check monotonic angle response over the chosen fractions, verify the recorded envelope for the controlled cases, and reject invalid fractions. The GitHub Actions engineering workflow now runs and uploads `spectral_perturbation_stability_sweep.json` alongside the existing spectral diagnostics.
+
+No production canonicalization, CT sampler, model architecture, or layer-count logic is changed. The result is a numerical stability diagnostic only, not evidence that a neural network should grow a layer at any particular threshold.
