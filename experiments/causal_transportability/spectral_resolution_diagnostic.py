@@ -527,6 +527,30 @@ def _subspace_perturbation_record(
         abs(float(values[i] - values[j]))
         for i in matched_indices for j in excluded
     )
+    eigenpair_residuals = np.linalg.norm(
+        matrix @ vectors - vectors * values[None, :], axis=0
+    )
+    matched_boundary_residual = max(
+        float(eigenpair_residuals[i] + eigenpair_residuals[j])
+        for i in matched_indices for j in excluded
+    )
+    eps = np.finfo(np.float64).eps
+    gamma_n = dimension * eps / (1.0 - dimension * eps)
+    spectral_norm = float(np.linalg.norm(matrix, ord=2))
+    spectral_resolution_floor = (
+        matched_boundary_residual + gamma_n * spectral_norm
+    )
+    separation_unresolved = bool(
+        matched_separation <= spectral_resolution_floor
+    )
+    overlap_match_ambiguous = bool(
+        overlap_match_ambiguous or separation_unresolved
+    )
+    ambiguity_reasons = []
+    if overlap_score_margin <= 1e-10:
+        ambiguity_reasons.append("OVERLAP_SCORE_TIE")
+    if separation_unresolved:
+        ambiguity_reasons.append("EXTERNAL_SEPARATION_BELOW_NUMERICAL_FLOOR")
 
     return {
         "dimension": dimension,
@@ -558,6 +582,10 @@ def _subspace_perturbation_record(
             "AMBIGUOUS_OVERLAP_MATCH" if overlap_match_ambiguous
             else "UNIQUE_OVERLAP_MATCH"
         ),
+        "overlap_match_ambiguity_reasons": ambiguity_reasons,
+        "matched_boundary_residual": float(matched_boundary_residual),
+        "spectral_resolution_floor": float(spectral_resolution_floor),
+        "matched_separation_resolved": not separation_unresolved,
         "overlap_matched_principal_angle_max_radians": float(max(matched_angles)),
         "overlap_matched_principal_angle_min_radians": float(min(matched_angles)),
         "overlap_matched_minimum_singular_value": float(min(matched_singular)),
