@@ -1694,3 +1694,37 @@ The next diagnostic layer extends the same near-degenerate cluster study to nomi
 The diagonal cases provide a controlled arithmetic baseline: their eigenvalues are represented directly and should preserve the near-zero pair's relative cluster decision across common positive scales. The rotated cases probe the numerical difficulty of representing a highly ill-conditioned SPD matrix after dense orthogonal mixing. A rejection by the SPD check is recorded as a boundary of representable input, not silently treated as a successful factorization. This sweep does not force acceptance of numerically indefinite matrices.
 
 A dedicated regression test checks that a near-zero pair at nominal condition (10^{16}) remains in the same cluster at scales (10^{-8},1,10^8). The workflow adds these cases to the existing non-formal artifact; it does not alter the frozen sampler or formal-coverage gate. Run status and numerical results are pending a fresh GitHub Actions execution.
+
+
+## 69. Run 180: rotated near-zero spectra expose a resolvability failure
+
+Run #51058090780 (run 180) completed SUCCESS on commit `5d9c8bb92c647401734d9b713facda61e0c8b172`. Artifact `17547830477`, ZIP SHA256 `81452b5520573598218883bb30de2e330a68b055f47afb5fee682d9ed3e9699b`.
+- 87 tests passed in 6.443 s;
+- fixed-draw diagnostics, dispatch comparison, near-degenerate sweep, full-parent resource smoke, and five-replicate-per-cell engineering smoke passed;
+- independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 unique rows / 6 cells;
+- formal coverage remained SKIPPED.
+
+The high-condition sweep has 30 cases (five condition numbers × three scales × two geometries). All 30 matrices were accepted as SPD by the current computed-eigenvalue check. Yet the low-end near-pair partition differed systematically by geometry:
+- all 15 diagonal cases merged the intended near-zero pair;
+- all 15 rotated cases split it into two singleton clusters.
+
+This occurred even at nominal condition (10^4), where the pair gap is only (0.9\tau\lambda_{min}), but its absolute scale is already below the rounding perturbation induced by representing the dense rotated matrix. At higher condition numbers the relative gap becomes still less resolvable. The diagonal construction preserves the pair by exact coordinate structure; the rotated construction exposes finite-precision perturbation from matrix formation and eigensolver/SVD evaluation.
+
+The key diagnosis is not that the rotated matrices were rejected as non-SPD: they were accepted. Rather, the helper's local relative-gap threshold is blind to absolute spectral uncertainty inherited from the matrix norm. Therefore a pure `tau × local singular value` rule is not sufficient for a reliable near-zero cluster decision on dense, ill-conditioned inputs.
+
+### 69.1 Next diagnostic: residual-aware spectral resolution
+
+A non-adopting comparator is added. For symmetric matrices it uses `eigh` eigenpairs and records per-eigenpair residual norms
+\[
+r_i=\|A v_i-\hat\lambda_i v_i\|_2,
+\]
+alongside a dimension-scaled roundoff guard
+\[
+\gamma_n=\frac{n\epsilon}{1-n\epsilon},\qquad
+g=c\,\gamma_n\|A\|_2.
+\]
+The candidate unresolved-gap threshold is
+\[
+\tau\max(|\hat\lambda_i|,\mathrm{tiny})+r_i+r_j+g.
+\]
+The multiplier (c\) is swept over 0, 0.5, 1, 2, 4, and 8. This is explicitly a numerical sensitivity heuristic, not a proven universal eigensolver error bound. The next run will compare its merge decisions across scale and geometry before any production helper change is considered.

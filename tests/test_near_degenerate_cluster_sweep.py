@@ -80,6 +80,20 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
         self.assertEqual(first["scale_invariance_records"], second["scale_invariance_records"])
         self.assertEqual(first["condition_number_records"], second["condition_number_records"])
         self.assertEqual(len(first["condition_number_records"]), 30)
+        self.assertEqual(first["spectral_resolution_records"], second["spectral_resolution_records"])
+        self.assertEqual(len(first["spectral_resolution_records"]), 180)
+        for multiplier in (0.0, 0.5, 1.0, 2.0, 4.0, 8.0):
+            for geometry in ("diagonal", "rotated"):
+                rows = [
+                    row for row in first["spectral_resolution_records"]
+                    if row["guard_multiplier"] == multiplier
+                    and row["geometry"] == geometry
+                ]
+                self.assertEqual(len(rows), 15)
+                self.assertTrue(all(
+                    row["residual_aware_rule_merges"] for row in rows
+                    if multiplier >= 1.0
+                ))
         diagonal_rows = [
             row for row in first["condition_number_records"]
             if row["geometry"] == "diagonal"

@@ -212,6 +212,64 @@ def run_sweep(
                     })
                 condition_number_records.append(record)
 
+    spectral_resolution_records = []
+    # Compare raw relative-gap clustering with an explicitly residual-aware
+    # diagnostic for symmetric SPD matrices. The gamma_n term is a numerical
+    # sensitivity guard, not a claimed eigensolver theorem constant.
+    for condition_number in condition_numbers:
+        low = 1.0 / condition_number
+        pair_gap = 0.9 * cluster_relative_tolerance * low
+        spectrum = np.array([
+            1.0, 0.1, 0.01, low + pair_gap / 2.0, low - pair_gap / 2.0
+        ])
+        for scale in condition_scales:
+            for geometry in ("diagonal", "rotated"):
+                diagonal = np.diag(spectrum * scale)
+                matrix = diagonal
+                if geometry == "rotated":
+                    rotation_rng = np.random.default_rng(
+                        seed + int(condition_number) + int(scale * 1e8)
+                    )
+                    rotation = _orthogonal_matrix(rotation_rng, 5)
+                    matrix = rotation @ diagonal @ rotation.T
+                matrix = 0.5 * (matrix + matrix.T)
+                eigenvalues, eigenvectors = np.linalg.eigh(matrix)
+                residual_vectors = matrix @ eigenvectors - eigenvectors * eigenvalues[None, :]
+                residuals = np.linalg.norm(residual_vectors, axis=0)
+                norm2 = float(np.linalg.norm(matrix, ord=2))
+                gamma_n = (matrix.shape[0] * np.finfo(np.float64).eps) / (
+                    1.0 - matrix.shape[0] * np.finfo(np.float64).eps
+                )
+                pair_gap_observed = float(eigenvalues[1] - eigenvalues[0])
+                local_threshold = cluster_relative_tolerance * max(
+                    abs(float(eigenvalues[0])), np.finfo(np.float64).tiny
+                )
+                pair_residual_sum = float(residuals[0] + residuals[1])
+                for guard_multiplier in (0.0, 0.5, 1.0, 2.0, 4.0, 8.0):
+                    threshold = (
+                        local_threshold + pair_residual_sum
+                        + guard_multiplier * gamma_n * norm2
+                    )
+                    spectral_resolution_records.append({
+                        "nominal_condition_number": float(condition_number),
+                        "global_scale_factor": float(scale),
+                        "geometry": geometry,
+                        "guard_multiplier": float(guard_multiplier),
+                        "computed_condition_number": float(
+                            abs(eigenvalues[-1] / eigenvalues[0])
+                        ) if eigenvalues[0] != 0.0 else None,
+                        "minimum_eigenvalue": float(eigenvalues[0]),
+                        "near_pair_gap": pair_gap_observed,
+                        "relative_threshold": float(local_threshold),
+                        "pair_residual_sum": pair_residual_sum,
+                        "gamma_n": float(gamma_n),
+                        "matrix_spectral_norm": norm2,
+                        "roundoff_guard": float(guard_multiplier * gamma_n * norm2),
+                        "total_threshold": float(threshold),
+                        "raw_relative_rule_merges": bool(pair_gap_observed <= local_threshold),
+                        "residual_aware_rule_merges": bool(pair_gap_observed <= threshold),
+                    })
+
     return {
         "status": "NON_FORMAL_NEAR_DEGENERATE_CLUSTER_BOUNDARY_SWEEP",
         "seed": seed,
@@ -223,6 +281,7 @@ def run_sweep(
         "records": records,
         "scale_invariance_records": scale_invariance_records,
         "condition_number_records": condition_number_records,
+        "spectral_resolution_records": spectral_resolution_records,
         "interpretation_boundary": (
             "Deterministic numerical sensitivity diagnostic only. It measures the "
             "declared cluster rule, cluster-mean reconstruction error, and observed "
@@ -269,6 +328,18 @@ def main() -> None:
                 if row["geometry"] == geometry
             )
             for geometry in ("diagonal", "rotated")
+        },
+        "spectral_resolution_merge_counts": {
+            str(multiplier): {
+                geometry: sum(
+                    row["residual_aware_rule_merges"]
+                    for row in result["spectral_resolution_records"]
+                    if row["guard_multiplier"] == multiplier
+                    and row["geometry"] == geometry
+                )
+                for geometry in ("diagonal", "rotated")
+            }
+            for multiplier in (0.0, 0.5, 1.0, 2.0, 4.0, 8.0)
         },
     }, indent=2, sort_keys=True))
 
