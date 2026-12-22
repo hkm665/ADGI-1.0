@@ -61,6 +61,34 @@ def gradient_update_geometry(train_gradients, validation_gradients, parameter_de
     return result
 
 
+def virtual_optimizer_update_geometry(model, optimizer, parameters, validation_gradients) -> tuple[dict, list[torch.Tensor]]:
+    """Preview the exact optimizer step on cloned model/state without mutating the live branch."""
+    import copy
+
+    virtual_model, virtual_optimizer = copy.deepcopy((model, optimizer))
+    virtual_parameters = [parameter for parameter in virtual_model.parameters() if parameter.requires_grad]
+    if len(virtual_parameters) != len(parameters):
+        raise AssertionError("virtual optimizer parameter ordering does not match the live model")
+    for live_parameter, virtual_parameter in zip(parameters, virtual_parameters):
+        gradient = live_parameter.grad
+        virtual_parameter.grad = None if gradient is None else gradient.detach().clone()
+    virtual_optimizer.step()
+    deltas = [
+        virtual_parameter.detach() - live_parameter.detach()
+        for live_parameter, virtual_parameter in zip(parameters, virtual_parameters)
+    ]
+    projection = sum(
+        float((validation_gradient.detach().float() * delta.detach().float()).sum().item())
+        for validation_gradient, delta in zip(validation_gradients, deltas)
+        if validation_gradient is not None
+    )
+    squared = sum(delta.detach().float().pow(2).sum() for delta in deltas)
+    return {
+        "virtual_first_order_predicted_validation_loss_delta": projection,
+        "virtual_parameter_update_l2": float(torch.sqrt(squared).item()),
+    }, deltas
+
+
 def apply_training_update_with_geometry(model, optimizer, batch, validation) -> dict:
     """Apply one update while measuring its pre-update validation-gradient geometry."""
     model.train()
@@ -80,15 +108,28 @@ def apply_training_update_with_geometry(model, optimizer, batch, validation) -> 
     for parameter, gradient in zip(parameters, train_gradients):
         parameter.grad = None if gradient is None else gradient.detach().clone()
     gradient_norm = torch.nn.utils.clip_grad_norm_(parameters, 1.0)
+    virtual_geometry, virtual_deltas = virtual_optimizer_update_geometry(
+        model, optimizer, parameters, validation_gradients
+    )
     before = [parameter.detach().clone() for parameter in parameters]
     optimizer.step()
     deltas = [parameter.detach() - previous for parameter, previous in zip(parameters, before)]
+    max_virtual_error = max(
+        (float((actual - predicted).abs().max().item()) for actual, predicted in zip(deltas, virtual_deltas)),
+        default=0.0,
+    )
+    if max_virtual_error > 1e-7:
+        raise AssertionError(
+            f"virtual optimizer preview diverged from committed AdamW step: {max_virtual_error}"
+        )
     squared = sum(delta.float().pow(2).sum() for delta in deltas)
     result = {
         "train_loss": float(train_loss.item()),
         "gradient_norm_pre_clip": float(gradient_norm.item()),
         "parameter_update_l2": float(torch.sqrt(squared).item()),
+        "virtual_optimizer_step_max_abs_error": max_virtual_error,
     }
+    result.update(virtual_geometry)
     result.update(gradient_update_geometry(train_gradients, validation_gradients, deltas))
     return result
 
