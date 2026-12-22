@@ -123,6 +123,8 @@ def run_seed(seed: int, output_dir: Path, max_updates: int) -> dict:
             "global_step": completed_updates,
             "completed_epochs": 0,
             "resume_supported": True,
+            "training_stage": "parent_training_complete",
+            "freeze_policy": {"parent": "trainable"},
             "training_config": {
                 "seed": seed,
                 "learning_rate": LEARNING_RATE,
