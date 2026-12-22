@@ -86,6 +86,19 @@ def evaluate_training_checkpoint(
     return None
 
 
+def cpu_hardware_metadata() -> dict:
+    """Capture host CPU identity because hosted runners can vary below platform.platform()."""
+    metadata = {"model_name": None, "flags": []}
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        for line in cpuinfo.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("model name") and metadata["model_name"] is None:
+                metadata["model_name"] = line.split(":", 1)[-1].strip()
+            elif line.startswith("flags") and not metadata["flags"]:
+                metadata["flags"] = line.split(":", 1)[-1].strip().split()
+    return metadata
+
+
 def run_seed(seed: int, snapshot_updates: tuple[int, ...]) -> dict:
     torch.manual_seed(seed)
     model = build_model(make_config())
@@ -208,6 +221,7 @@ def main(argv=None) -> int:
             "platform": platform.platform(),
             "processor": platform.processor(),
             "cpu_count": os.cpu_count(),
+            "cpu_hardware": cpu_hardware_metadata(),
         },
         "per_seed": results,
         "elapsed_seconds": time.perf_counter() - started,
