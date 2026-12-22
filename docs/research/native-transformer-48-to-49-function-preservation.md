@@ -583,3 +583,32 @@ Validation status at documentation time:
 - The targeted compatibility correction and deterministic pilot controls are committed to the isolated branch `chatgpt/deterministic-parent-pilot-20261222`; they have not yet been run through CI.
 - The earlier successful parent-pilot artifact remains historical evidence only and must not override the later failed rerun.
 - No trained-parent growth comparison should be accepted until the parent readiness pilot passes reproducibly and the checkpoint lifecycle suite passes.
+
+## Stage A 64-update independent CI rerun (PR #287, Run 50971777668)
+
+The completed 64-update job produced artifact `17510909580` (`adgi-stage-a-64-update-evidence`). Downloaded ZIP SHA-256 `1badf5fe087652c263b90d89146893d4f934e914a745d6c74d16ad5ccb848f36` matched the GitHub artifact digest. The JSON was parsed and its paired statistics independently recomputed.
+
+Eight paired seeds (20261232–20261239), 64 updates per arm:
+
+| Arm | Mean validation accuracy | Mean validation loss |
+|---|---:|---:|
+| 48-layer baseline | 0.328125 | 2.764688 |
+| 49-layer, Stage A=1 | 0.324097 | 2.789895 |
+| 49-layer, Stage A=4 | 0.310547 | 2.801291 |
+| 49-layer, Stage A=8 | 0.318848 | 2.798865 |
+
+Paired accuracy differences (49-layer minus 48-layer):
+- A=1: `-0.004028`, 95% CI `[-0.034289, +0.026233]`.
+- A=4: `-0.017578`, 95% CI `[-0.033813, -0.001343]`.
+- A=8: `-0.009277`, 95% CI `[-0.034133, +0.015578]`.
+
+The A=4 accuracy interval is nominally below zero, but this is one of multiple exploratory comparisons without multiplicity correction; it is not a universal Stage-A=4 harm claim. All three loss intervals include zero, and all pairwise schedule-vs-schedule intervals include zero. No Stage A duration is selected.
+
+New-block bypass loss improvement (bypass loss minus full-model loss) remains negative for every joint-training schedule:
+- A=1: mean `-0.016455`, 95% CI `[-0.023597, -0.009314]`.
+- A=4: mean `-0.018315`, 95% CI `[-0.026921, -0.009710]`.
+- A=8: mean `-0.020989`, 95% CI `[-0.029396, -0.012583]`.
+
+The Parent-Frozen A=1 control again has exactly zero parent parameter drift and positive local new-block contribution (loss improvement `+0.693229`, 95% CI `[+0.648228, +0.738229]`; accuracy improvement `+0.067993`, 95% CI `[+0.060486, +0.075500]`). As before, its parent is random initialization rather than a trained parent, so this is not evidence that freezing learned knowledge improves growth.
+
+The new run is directionally consistent with the earlier 64-update run but not bitwise identical. It reinforces the current decision: the joint-trained inserted block has not shown positive held-out loss contribution in this synthetic task, while the frozen-random-parent control is not a valid proxy for preserving learned capability. It does not settle the trained-parent growth question.
