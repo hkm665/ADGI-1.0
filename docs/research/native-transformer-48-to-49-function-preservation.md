@@ -295,3 +295,58 @@ A=4的accuracy配对区间在未作多重比较校正的名义95%水平下略低
 4. **渐进扩层总命题尚未验证：** 现有实验只覆盖48→49和一个合成条件规则任务。尚未证明2→3→4逐层增长、真实语言能力增益、旧任务/知识保持、扩展触发条件、全FLOPs预算下的经济性、完整optimizer/checkpoint状态迁移或长期持续学习安全。
 5. **后续工作边界：** 仍沿同一研究主线，先分析当前负向/不确定结果并补齐严格的计算预算比较与能力保持证据；不因梯度轨迹好看而直接扩大模型深度，不合并、不发布、不部署。
 
+
+
+## 阶段七：训练后新增Block因果贡献消融（Run 50942422988，已完成）
+
+阶段六显示Stage A时长改变了新增层的梯度动力学，但没有在48层基线之上带来可确认的验证收益。仅看梯度和参数更新仍不能回答新增Block是否真正学到了有用变换。因此本阶段不改训练流程，只在每个训练完成的49层模型上执行一次局部因果干预：
+
+- 使用同一验证batch先评估完整49层模型；
+- 临时将新增Block的Attention `o_proj.weight` 与SwiGLU `down_proj.weight` 置零，使标准残差Block退化为恒等映射；父模型及其他参数保持不变；
+- 再评估旁路模型，记录loss、accuracy和logits差异；
+- 在finally中恢复两个输出投影权重和模型原training状态；
+- 定义 `loss_improvement_from_new_block = bypass_loss - full_loss`，因此**正值表示新增Block降低loss，负值表示新增Block使loss变差**；accuracy improvement定义为full accuracy减bypass accuracy。
+
+源码结构复核确认当前实验配置下Attention `o_proj` 与SwiGLU `down_proj` 均为无bias线性层，TransformerBlock两条子层均以残差相加；故同时置零两个输出投影会使该Block成为恒等残差映射。该解释限定于本实验的标准Transformer配置（LCSI等额外支路关闭），不外推到带额外状态支路的模型。
+
+### 执行、CI与artifact
+
+- 代码提交：`2482007f8df6950458e2e209336592f44e2fc46a`；专项测试提交：`8e805879bb36e760108e2cf02efceb270e64b257`。
+- PR #287 head：`8e805879bb36e760108e2cf02efceb270e64b257`，仍为Draft/Open/unmerged。
+- Growth workflow Run：`50942422988`，两个job均SUCCESS；Native Transformer Run：`50942422947`，SUCCESS。
+- 专项测试日志明确显示 `test_identity_new_block_has_zero_measured_contribution_and_is_restored` 通过；该测试验证恒等Block的测量贡献为零且参数被恢复。
+- 32-update artifact：ID `17499776139`，ZIP SHA-256 `e2b79a1526ef6bd569cf8575f28077fba2c52d4ac980cc840fb57df3397acea7`。
+- 64-update artifact：ID `17498909776`，ZIP SHA-256 `659f207dafc686d524b9c0caa1da1f30fa831f40ff26f28389230c73fce5c598`。
+- 两份ZIP均已下载并在本地解压检查；32-update JSON和64-update JSON分别包含8个seed、A=1/4/8三个训练臂的完整贡献测量及聚合统计。CI运行和artifact上传成功，且统计值已直接从原始JSON复算。
+
+### 32-update因果消融结果
+
+| Stage A | 新Block loss improvement均值 | 95%配对t区间 | accuracy improvement均值 | 95%配对t区间 | logit delta RMS均值 |
+|---|---:|---:|---:|---:|---:|
+| 1 | -0.003013 | [-0.005200, -0.000825] | -0.001465 | [-0.008529, +0.005599] | 0.014067 |
+| 4 | -0.005222 | [-0.007976, -0.002467] | -0.001099 | [-0.006121, +0.003924] | 0.016263 |
+| 8 | -0.004639 | [-0.007850, -0.001429] | -0.000122 | [-0.004084, +0.003840] | 0.017509 |
+
+三个Stage A schedule的loss improvement区间均严格低于0；accuracy区间均跨0。新增Block确实改变了logits（RMS约0.0141–0.0175），但在该验证集上，完整Block的loss反而高于恒等旁路模型。准确率差异没有统计上可确认的方向。
+
+### 64-update因果消融结果
+
+| Stage A | 新Block loss improvement均值 | 95%配对t区间 | accuracy improvement均值 | 95%配对t区间 | logit delta RMS均值 |
+|---|---:|---:|---:|---:|---:|
+| 1 | -0.016455 | [-0.023597, -0.009314] | +0.000488 | [-0.002202, +0.003178] | 0.024466 |
+| 4 | -0.018315 | [-0.026921, -0.009710] | -0.002319 | [-0.004824, +0.000185] | 0.025606 |
+| 8 | -0.020989 | [-0.029396, -0.012583] | -0.003296 | [-0.007270, +0.000678] | 0.028204 |
+
+三个Stage A schedule的loss improvement区间仍全部严格低于0；accuracy区间仍跨0。完整新增Block相对旁路模型使验证loss平均增加约0.0165–0.0210，logits变化RMS约0.0245–0.0282。逐seed原始值显示64-update三个schedule下8个seed的loss improvement均为负。
+
+### 因果解释与当前判定
+
+1. **新Block并非没有参与计算。** 完整模型与旁路模型的logits存在可测差异；新Block的输出分支已经离开零点，且前序实验记录到上游参数获得梯度并发生更新。
+2. **但“发生变化”不等于“学到有用能力”。** 在当前合成conditional modular transitions任务和当前训练配方下，旁路新增Block反而降低验证loss；32与64更新预算、A=1/4/8三种schedule的loss差方向一致，六个聚合区间均严格低于零。
+3. **准确率证据较弱。** 所有accuracy improvement置信区间均跨零，因此不能声称新增层稳定改变了离散预测正确率；更准确的说法是它稳定地改变了logits，并使当前验证loss恶化。
+4. **这不是“48→49必然有害”的普遍定理。** 干预只识别当前训练模型、当前验证batch和当前合成任务中的局部新增Block贡献；它不说明新增层在更大数据、更充分训练、不同初始化/训练目标或真实语言任务中必然无效。
+5. **增长机制的能力收益仍未通过验收。** 现有证据支持函数保持和梯度可达性，但不支持新增层在本任务上提供正向净能力贡献；因此不选择Stage A默认值、不继续增加层数，也不把逐层自增长描述为已验证能力。
+
+### 下一步边界
+
+下一步仍只围绕同一个问题：弄清楚为什么新Block的可训练参数在训练后对验证loss产生负贡献。需要先在同一因果框架中区分“新增Block本身的表征/变换质量”与“训练时对父模型参数的共同扰动”，而不是立刻铺开2→3→4层增长或引入新的架构机制。当前结果仍限于合成任务，尚未验证真实语言能力、旧任务保持、长期持续学习安全、完整checkpoint/optimizer状态迁移或FLOPs匹配下的经济性。
