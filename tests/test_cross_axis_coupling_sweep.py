@@ -63,6 +63,19 @@ class CrossAxisCouplingSweepTests(unittest.TestCase):
         self.assertFalse(left_flags[left_first - 1])
         self.assertFalse(right_flags[right_first - 1])
 
+    def test_global_operator_norm_bound_controls_both_coordinate_leakages(self):
+        # For the baseline projector P0 onto coordinates 1 and 2, each
+        # external-coordinate leakage ||Q e_i|| is bounded by
+        # ||Q-P0||_2 = sin(theta_max). This checks the implication directly,
+        # rather than only checking the principal-angle summary field.
+        levels = tuple(index * 0.0005 for index in range(51))
+        result = run_cross_axis_coupling_sweep(cross_coupling_levels=levels)
+        for row in result["records"]:
+            self.assertTrue(row["global_min_gap_bound_available"])
+            bound = row["global_min_gap_sine_bound"]
+            self.assertLessEqual(row["left_coordinate_leakage"], bound + 1e-12)
+            self.assertLessEqual(row["right_coordinate_leakage"], bound + 1e-12)
+
     def test_invalid_inputs_rejected(self):
         with self.assertRaises(ValueError):
             run_cross_axis_coupling_sweep(direct_coupling=-0.1)
