@@ -248,3 +248,16 @@ This contraction radius is an alternative, sharper global graph-norm control for
 - Workflow artifact: `artifacts/ct_exp018/spectral_cross_axis_graph_contraction_bound.json`.
 - The sweep compares the fixed-point graph projector with the overlap-matched eigenspace projector and checks both row-wise bounds. Tests include unequal coupling rows and unequal left/right gaps, the strict contraction boundary, and the zero-coupling limit.
 - This remains a deterministic finite-dimensional theorem/engineering check, not coverage evidence or a claim about arbitrary matrices or Transformer layer counts.
+
+
+### Run #230 cloud result (coordinate-order correction included)
+
+- Run: `51102004702`, SUCCESS, exact tested HEAD `17a9e31b586af06b938ea1d83f5cc9c9789c8d8e`.
+- Complete test suite: 129 tests passed in 6.801 seconds.
+- Banach contraction sweep: 41/41 records in the strict contraction domain; both left and right row-wise bounds held for every record.
+- Fixed-point graph projector versus overlap-matched eigenspace projector: maximum operator-norm disagreement \(3.6113823255691516\times10^{-15}\). This confirms numerical agreement for this deterministic finite-dimensional sweep after correcting the coordinate ordering; it is not a general eigensolver guarantee.
+- Engineering smoke: 30 raw rows, 6 cells, 5 replicates per cell; independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`. This remains `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; candidate all-cell coverage gate is null/not passed.
+- Artifact: `17566341523`, SHA256 `ebec9b6f417580311eb5a2604f684e311fc289d5c0fd97868d2519f3c8f39ca5`.
+- Formal 30,000-replicate coverage job: `SKIPPED`.
+
+The first attempt (Run #229) failed two projector-comparison assertions because the graph basis was emitted in target-first order while the matrix used left-external / target / right-external coordinate order. The implementation was corrected to reorder the graph basis into the matrix's original coordinate order. The corrected exact-HEAD run above passed all 129 tests. The failure and correction are both retained in Issue #1.
