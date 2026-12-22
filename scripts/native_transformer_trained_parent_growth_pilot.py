@@ -182,7 +182,12 @@ def main(argv=None) -> int:
     if not args.seeds:
         parser.error("at least one seed is required")
 
-    torch.set_num_threads(2)
+    # The 48-layer pilot is sensitive to tiny floating-point path differences:
+    # a repeated seed previously produced materially different learning curves
+    # across CI runs. Use single-threaded CPU kernels and PyTorch deterministic
+    # algorithms so seed-paired parent checkpoints are reproducible.
+    torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True)
     started = time.perf_counter()
     output_path = Path(args.output)
     checkpoint_dir = Path(args.checkpoint_dir)
@@ -223,6 +228,8 @@ def main(argv=None) -> int:
         "runtime": {
             "torch": torch.__version__,
             "threads": torch.get_num_threads(),
+            "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+            "mkldnn_enabled": bool(torch.backends.mkldnn.enabled),
             "elapsed_seconds": time.perf_counter() - started,
         },
         "decision": (
