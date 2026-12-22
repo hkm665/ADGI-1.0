@@ -2094,3 +2094,26 @@ The envelope is deliberately marked nontrivial only when its clipped value is be
 Two tests check monotonic angle response over the chosen fractions, verify the recorded envelope for the controlled cases, and reject invalid fractions. The GitHub Actions engineering workflow now runs and uploads `spectral_perturbation_stability_sweep.json` alongside the existing spectral diagnostics.
 
 No production canonicalization, CT sampler, model architecture, or layer-count logic is changed. The result is a numerical stability diagnostic only, not evidence that a neural network should grow a layer at any particular threshold.
+
+
+### 71.17 Side-specific gap envelopes for independent asymmetric couplings
+
+Run 210 completed successfully on the rank-two continuation/split-component regression commit:
+- GitHub Actions run `51083187519`, conclusion `success`;
+- engineering-smoke job SUCCESS; formal-coverage-study SKIPPED;
+- artifact ID `17558231890`, SHA256 `eed23fff070d4394ffe689bc2443faecc590b540f27dd2d2e980dfbade23bed9`.
+This validates the preceding test/workflow state, not the new side-specific sweep added below.
+
+A separate deterministic comparison is added in `experiments/causal_transportability/side_specific_gap_envelope.py`. For independent two-level couplings with gaps (g_L=1), (g_R=0.5), and common coupling magnitude (epsilon), the exact principal angle on each side is
+[
+\theta_g(\epsilon)=\tfrac12\arctan(2\epsilon/g).
+]
+The diagnostic reports side-specific clipped comparison envelopes
+[
+b_s=\min\{1,\epsilon/(g_s-\epsilon)\},\qquad \epsilon<g_s,
+]
+alongside the common-minimum-gap envelope. At (epsilon=0.4), the left-side envelope is (2/3), while the common-minimum-gap envelope is trivial (1); the right-side envelope is also trivial (1). The exact sine-angle values are checked against each available envelope over the full deterministic grid.
+
+**Scope restriction:** side-specific envelopes are only evaluated here for independent lower/upper two-level couplings and their block-diagonal union. They must not be used as certified bounds for arbitrary perturbations containing cross-coupling terms. The quantity is a Davis–Kahan-style comparison envelope, not a new eigensolver residual certificate, a coverage interval, or a learned-model capacity criterion.
+
+The new module, five focused regression tests, and CI artifact step are added. Run 210 does not validate these new files because they were committed after that run; a new engineering workflow run is required. Formal 30,000-replicate coverage remains skipped and unauthorized.
