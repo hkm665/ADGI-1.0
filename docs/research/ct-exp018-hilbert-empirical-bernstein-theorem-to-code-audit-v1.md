@@ -1950,3 +1950,21 @@ Corrective implementation:
 The overlap-matched selection is a diagnostic continuation heuristic, not a theorem and not guaranteed to identify a unique continuation after a true gap closure. If its matched external separation approaches zero or multiple pairs tie in overlap, the tracked-subspace interpretation is itself ambiguous. Run 190's old \\(\pi/2\\) counts must therefore be read as fixed-rank-slice exchanges; they must not be reported as counts of genuine target-subspace rotations. The new dual-metric sweep is pending exact-head GitHub Actions validation.
 
 No production helper or CT sampler is changed. The previous Run 190 artifact remains immutable historical evidence; corrected tracking metrics will be produced by a new run and will not overwrite or be pooled into that artifact.
+
+
+### 71.9 Ambiguous overlap matching and projector-geometry consistency
+
+The overlap-matched diagnostic now retains the best and second-best rank-2 overlap scores. It reports `UNIQUE_OVERLAP_MATCH` only when their score margin exceeds (10^{-10}); otherwise it reports `AMBIGUOUS_OVERLAP_MATCH`. The selected pair and metrics remain present for auditability, but an ambiguous result must not be interpreted as a unique continuation of the baseline subspace. This fixed numerical score-margin is a conservative diagnostic convention for this experiment, not a scale-free theorem or a universal identifiability threshold.
+
+Focused tests now verify the equal-rank projector identities for both fixed-rank and overlap-matched metrics:
+[
+\|P-Q\|_2=\sin(\theta_{\max}),\qquad
+\|P-Q\|_F=\sqrt{2(\sin^2\theta_1+\sin^2\theta_2)}.
+]
+These checks guard against inconsistent principal-angle and projector-distance reporting. They do not prove that the overlap-matched pair is the mathematically correct continuation when the external gap closes.
+
+Commits:
+- overlap ambiguity status: `13eee3783f757c8ec70f8eb9ada5fafb036de419`;
+- geometric consistency test: `6331aae2661b4eff8e2ce1127190fcaa3882c35d`.
+
+Both changes are pending exact-head GitHub Actions validation. The Run 192 result (if successful) only validates its earlier code commit `3d48050bf8118b33f817d345484a21b31c965a1e`; it cannot validate these later changes. No production code or sampler changes.
