@@ -54,6 +54,7 @@ def run_first_update(seed: int) -> dict:
         "rng_sha256": hashlib.sha256(bytes(torch.get_rng_state().tolist())).hexdigest(),
     }
     forward_tensors = {}
+    forward_numeric_summaries = {}
     handles = []
 
     def capture_tensor(name):
@@ -86,6 +87,11 @@ def run_first_update(seed: int) -> dict:
     gradient_preclip_sha256 = sha_tensor_tree(gradients)
     gradient_parameter_sha256 = {
         name: sha_tensor_tree([(name, parameter.grad)])
+        for name, parameter in model.named_parameters()
+        if parameter.grad is not None
+    }
+    gradient_parameter_numeric_summaries = {
+        name: tensor_numeric_summary(parameter.grad)
         for name, parameter in model.named_parameters()
         if parameter.grad is not None
     }
