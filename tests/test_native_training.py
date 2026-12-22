@@ -397,6 +397,11 @@ class NativeTrainingTests(unittest.TestCase):
             restored = build_model(self.config(enable_lcsi=True))
             metadata = load_native_checkpoint(path, restored)
             self.assertEqual(metadata["schema"], payload["schema"])
+            self.assertFalse(metadata["trainability_state_restored"])
+            self.assertTrue(metadata["trainability_state_partially_restored"])
+            for name, parameter in restored.named_parameters():
+                if name not in dict(model.named_parameters()):
+                    self.assertTrue(parameter.requires_grad)
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
             for layer in restored.layers:
@@ -420,9 +425,26 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, target, optimizer=fresh_optimizer)
             self.assertTrue(metadata["legacy_lcsi_checkpoint"])
             self.assertFalse(metadata["optimizer_state_restored"])
+            self.assertFalse(metadata["trainability_state_restored"])
+            self.assertTrue(metadata["trainability_state_partially_restored"])
             self.assertEqual(len(fresh_optimizer.state), 0)
             for key, value in legacy_model.state_dict().items():
                 self.assertTrue(torch.equal(value, target.state_dict()[key]))
+
+    def test_strict_resume_rejects_partial_legacy_lcsi_trainability(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-partial-trainability.pt"
+            save_native_checkpoint(path, model)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("enable_lcsi")
+            torch.save(payload, path)
+
+            target = build_model(self.config(enable_lcsi=True))
+            with self.assertRaisesRegex(ValueError, "trainability state is incomplete"):
+                load_native_checkpoint(
+                    path, target, require_trainability_state=True
+                )
 
     def test_legacy_config_without_lcsi_flag_loads_as_baseline(self):
         model = build_model(self.config())
