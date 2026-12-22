@@ -98,10 +98,36 @@ These are first sampled exceedances on this deterministic finite grid, not conti
 The workflow also ran the fixed-draw Gaussian factor diagnostic under forced OpenBLAS Haswell and SkylakeX dispatch settings and compared canonical factors. This provides a controlled numerical-dispatch probe relevant to reproducibility investigations, but its result alone does not establish that BLAS dispatch caused the earlier XOR divergence. The diagnostic remains separate from the XOR training trajectory experiment.
 
 
-## §71.20 — Cross-axis onset parameter sensitivity (implementation pending CI)
+## §71.20 — Cross-axis onset parameter sensitivity (Run 225 validated)
 
 A finite-grid sensitivity study tests whether the Run 221 onset brackets are specific to one direct-coupling/gap configuration. The fixed matrix varies left/right external-gap ratio and direct coupling relative to the minimum external gap across five cases (gap ratios 1.5–3.0; direct/min-gap ratios 0.02–0.08).
 
 Each case uses cross coupling from 0 to 0.025 in increments of 0.00025 (101 points). The output reports the first sampled coordinate-leakage exceedance separately for left and right, including the immediately preceding non-violating point. If no exceedance is observed, it reports `NO_VIOLATION_WITHIN_GRID`; it does not invent an infinite threshold. Each case checks positive definiteness and whether the global min-gap comparison remains available and covers both coordinate leakages.
 
 This is a finite deterministic 4x4 matrix diagnostic. It does not assert monotonicity between grid points, infer a continuous critical value, or establish a universal side-specific theorem. Exact-head Get Hope CI validation is pending.
+
+
+### Run 225 exact-head result
+
+GitHub Actions Run `51091527733` completed SUCCESS on exact HEAD `449b27b875f0df854b133c93bf733427b0d59d87`:
+- Engineering-smoke job SUCCESS; all 119 unit tests passed in 13.802 seconds.
+- Five-case cross-axis onset sensitivity runner completed (101 cross-coupling points per case over [0, 0.025], step 0.00025).
+- All 505 matrix records were positive definite; the global min-gap comparison was available on all records and covered both left and right coordinate leakages on every record.
+- Full-parent finite-population MMD resource smoke completed.
+- CT engineering smoke: 30 raw rows, 6 cells, 5 replicates per cell; independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`.
+- Artifact ID `17560457352`; ZIP SHA256 `2f54df15ebe87ae5babf2d91abd69fbb68a2a1bd451a52d72b88adf6e565e57e`.
+- Formal coverage job SKIPPED. The 5-replicate engineering smoke is not coverage evidence and cannot pass the formal gate.
+
+| Case | Left onset interval | Right onset interval |
+|---|---:|---:|
+| gaps (1.0, 0.5), direct 0.02 | (0.00400, 0.00425] | (0.00600, 0.00625] |
+| gaps (0.75, 0.5), direct 0.02 | (0.00475, 0.00500] | (0.00600, 0.00625] |
+| gaps (1.5, 0.5), direct 0.02 | (0.00325, 0.00350] | (0.00600, 0.00625] |
+| gaps (1.0, 0.5), direct 0.01 | (0.00125, 0.00150] | (0.00200, 0.00225] |
+| gaps (1.0, 0.5), direct 0.04 | (0.01200, 0.01225] | (0.01800, 0.01825] |
+
+Each interval brackets the last sampled non-violation and the first sampled exceedance, not a continuous critical point. The observed onsets move substantially with direct-coupling magnitude and the asymmetric external gaps; therefore the Run 221 brackets are configuration-specific, not reusable constants. All five configurations retained positive definiteness throughout the sampled grid.
+
+The global min-gap comparison covered both coordinate leakages for all 505 records, consistent with the projector-distance implication tested separately in Run 223. This is finite-matrix numerical evidence under the declared construction; it does not prove a general side-specific theorem, certify arbitrary perturbations, or imply any Transformer layer-growth threshold.
+
+The artifact's separate CT-EXP-018 coverage summary remains explicitly `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; each of the six cells has only 5/5 hits and a Bonferroni one-sided exact Clopper–Pearson lower bound of 0.3838519496, far below the registered cell floors. Candidate all-cell coverage gate is null/not passed. No adoption decision follows from this smoke.
