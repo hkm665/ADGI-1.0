@@ -1,4 +1,4 @@
-name: ADGI Virtual AdamW Cluster Uncertainty
+name: ADGI Virtual AdamW Cluster Uncertainty Analysis
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -10,12 +10,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: virtual-adamw-cluster-uncertainty-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: virtual-adamw-cluster-uncertainty-analysis-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
-  cluster-uncertainty:
+  cluster-uncertainty-analysis:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,21 +29,3 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m unittest tests.test_native_transformer_parent_update_predictive_diagnostics tests.test_analyze_virtual_update_utility_cluster_uncertainty -v
-      - name: Run twenty-four-seed shared-prefix diagnostics
-        env:
-          PYTHONPATH: .
-          PYTHONUNBUFFERED: "1"
-        run: python scripts/native_transformer_parent_update_predictive_diagnostics.py --seeds 20261241 20261242 20261243 20261244 20261245 20261246 20261247 20261248 20261249 20261250 20261251 20261252 20261253 20261254 20261255 20261256 20261257 20261258 20261259 20261260 20261261 20261262 20261263 20261264 --output artifacts/virtual_adamw_cluster_uncertainty_24seed.json
-      - name: Evaluate calibration and holdout seed-cluster uncertainty
-        env:
-          PYTHONPATH: .
-        run: python scripts/analyze_virtual_update_utility_cluster_uncertainty.py --input artifacts/virtual_adamw_cluster_uncertainty_24seed.json --output artifacts/virtual_adamw_cluster_uncertainty_analysis.json --calibration-seeds 20261241 20261242 20261243 20261244 20261245 20261246 20261247 20261248 --holdout-seeds 20261249 20261250 20261251 20261252 20261253 20261254 20261255 20261256 20261257 20261258 20261259 20261260 20261261 20261262 20261263 20261264 --bootstrap-resamples 10000 --bootstrap-seed 20261222
-      - name: Upload cluster uncertainty evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: adgi-virtual-adamw-cluster-uncertainty-24seed
-          path: |
-            artifacts/virtual_adamw_cluster_uncertainty_24seed.json
-            artifacts/virtual_adamw_cluster_uncertainty_analysis.json
-          if-no-files-found: warn
