@@ -7,6 +7,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.native_transformer_growth_stage_a_timing import (
     STAGE_A_SCHEDULES,
     clip_optimizer_gradients,
+    make_stage_a_optimizer,
     evaluate_new_block_contribution,
     parameter_update,
     validate_total_updates,
@@ -22,6 +23,12 @@ class StageATimingDiagnosticsTests(unittest.TestCase):
         self.assertEqual(validate_total_updates(64), 64)
         with self.assertRaises(ValueError):
             validate_total_updates(8)
+
+    def test_stage_a_adamw_disables_foreach_and_fused_kernels(self):
+        parameter = torch.nn.Parameter(torch.zeros(2))
+        optimizer = make_stage_a_optimizer([parameter])
+        self.assertIs(optimizer.param_groups[0]["foreach"], False)
+        self.assertIs(optimizer.param_groups[0]["fused"], False)
 
     def test_optimizer_gradient_clipping_uses_all_parameters_jointly(self):
         parent = torch.nn.Parameter(torch.zeros(2))
