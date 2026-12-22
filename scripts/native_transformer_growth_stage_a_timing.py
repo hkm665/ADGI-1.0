@@ -207,6 +207,7 @@ def run_schedule(
     if not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in output_parameters):
         raise AssertionError("both new output projections must be trainable in Stage A")
     parent_parameters = [parameter for parameter in child.parameters() if id(parameter) not in {id(p) for p in block.parameters()}]
+    parent_initial_parameters = [(parameter, parameter.detach().clone()) for parameter in parent_parameters]
     set_parent_parameter_trainability(child, block, parent_trainable)
     if parent_trainable and not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
         raise AssertionError("all preserved parent parameters must remain trainable in Stage A")
@@ -277,13 +278,11 @@ def run_schedule(
 
     validation_loss, validation_accuracy = evaluate(child, validation_batch)
     new_block_contribution = evaluate_new_block_contribution(child, block, validation_batch)
-    parent_delta_sq = 0.0
-    parent_initial_sq = 0.0
-    for name, parameter in child.named_parameters():
-        if name.startswith("layers.") and parameter.data_ptr() not in {p.data_ptr() for p in block.parameters()}:
-            initial = initial_state[name].to(device=parameter.device, dtype=parameter.dtype)
-            parent_delta_sq += float((parameter.detach() - initial).square().sum().item())
-            parent_initial_sq += float(initial.square().sum().item())
+    parent_delta_sq = sum(
+        float((parameter.detach() - initial).square().sum().item())
+        for parameter, initial in parent_initial_parameters
+    )
+    parent_initial_sq = sum(float(initial.square().sum().item()) for _, initial in parent_initial_parameters)
     result = {
         "seed": seed,
         "parent_trainable": parent_trainable,
