@@ -119,6 +119,6 @@ def main(argv=None):
     a=p.parse_args(argv); payload=json.loads(Path(a.input).read_text(encoding="utf-8"))
     result=analyze(payload,a.calibration_seeds,a.holdout_seeds,a.bootstrap_resamples,a.bootstrap_seed)
     out=Path(a.output); out.parent.mkdir(parents=True,exist_ok=True)
-    out.write_text(json.dumps(result,indent=2,sort_keys=True)+"\\n",encoding="utf-8")
+    out.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print(json.dumps(result,indent=2,sort_keys=True)); return 0
 if __name__=="__main__": raise SystemExit(main())
