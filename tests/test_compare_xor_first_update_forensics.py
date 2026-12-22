@@ -96,6 +96,7 @@ class FirstUpdateForensicsTests(unittest.TestCase):
             item["per_seed"][0]["repeat_1"]["first_update"]["loss_hex"] = "same"
             item["per_seed"][0]["repeat_1"]["first_update"]["gradient_preclip_sha256"] = "same"
             item["per_seed"][0]["repeat_1"]["first_update"]["forward_tensor_sha256"]["layer_000"] = "same"
+            item["per_seed"][0]["repeat_1"]["first_update"]["backward_tensor_sha256"]["layer_000"] = "same"
         result = compare_payloads({"A":a, "B":b})
         self.assertEqual(
             result["pairwise"][0]["first_mismatch_stage_counts"],
@@ -108,12 +109,12 @@ class FirstUpdateForensicsTests(unittest.TestCase):
         brow = b["per_seed"][0]["repeat_1"]["first_update"]
         brow["forward_tensor_numeric_summaries"]["layer_000"]["max"] = 1.25
         brow["gradient_parameter_numeric_summaries"]["layers.0.attention.q_proj.weight"]["rms"] = 0.03
+        brow["backward_tensor_numeric_summaries"]["layer_000"]["rms"] = 0.55
         result = compare_payloads({"A": a, "B": b})
         numeric = result["pairwise"][0]["numeric_summary_deltas_by_seed"]["7"]
         self.assertAlmostEqual(
             numeric["forward"]["layer_000"]["deltas"]["max"], 0.25
         )
-        brow["backward_tensor_numeric_summaries"]["layer_000"]["rms"] = 0.55
         self.assertAlmostEqual(
             numeric["parameter_gradients"]["layers.0.attention.q_proj.weight"]["deltas"]["rms"],
             0.01,
