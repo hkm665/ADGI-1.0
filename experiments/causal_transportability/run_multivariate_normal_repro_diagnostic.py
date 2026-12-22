@@ -97,6 +97,7 @@ def diagnose(seed: int = 20261220, n: int = 512, bandwidth: float = 1.0) -> dict
             "cholesky_factor_sha256": array_sha256(cholesky_factor),
             "canonical_svd_factor_sha256": array_sha256(canonical_factor),
             "canonical_svd_sample_sha256": array_sha256(canonical_sample),
+            "canonical_svd_sample": canonical_sample.tolist(),
             "canonical_svd_factor": canonical_factor.tolist(),
             "canonical_svd_basis": canonical_vectors.tolist(),
             "canonical_svd_clusters": canonical_clusters,
