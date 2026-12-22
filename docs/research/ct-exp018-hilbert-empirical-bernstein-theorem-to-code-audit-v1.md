@@ -2132,3 +2132,30 @@ The perturbation retains small direct couplings ((0,1)) and ((2,3)), but adds cr
 The deterministic fixture is designed as a falsification test, not as a proof of a universal failure theorem. A detected violation means only that the independent-block side envelope cannot be transferred unchanged to this cross-axis construction. Conversely, no violation on the finite grid would not establish general validity. The common norm/minimum-gap comparator is retained because it accounts for the complete perturbation rather than only the direct entries.
 
 The CI workflow now emits `spectral_cross_axis_coupling_sweep.json` alongside `spectral_side_specific_gap_envelope.json`. Formal coverage remains skipped; neither this finite-matrix diagnostic nor the engineering smoke is population coverage evidence. No production model structure or layer-growth rule is changed.
+
+
+### 71.19 Direction-labelled projector leakage correction and exact-head CI validation
+
+Run 213 completed successfully on workflow HEAD `5df3e3f0b029984797f6ce17560a457927b53ce0`:
+- GitHub Actions run `51086871336`, conclusion `success`;
+- engineering-smoke job SUCCESS; formal-coverage-study SKIPPED;
+- 112 unittest cases passed in 6.298 seconds, including all four tests in `tests.test_cross_axis_coupling_sweep`;
+- cross-axis coupling stress sweep step SUCCESS;
+- full-parent finite-population MMD resource smoke SUCCESS;
+- 30-row, six-cell, five-replicate-per-cell engineering smoke independently validated as `VALIDATED_COMPLETE_AND_RECOMPUTED`;
+- artifact ID `17558228172`.
+
+The first cross-axis implementation incorrectly assigned the smaller/larger sorted principal-angle sine to the lower/upper external sides. Principal angles are invariant subspace quantities without side labels; sorting them cannot identify which external coordinate is responsible for leakage. The previous fields `left_naive_bound_violated` and `right_naive_bound_violated` therefore had unsupported directional semantics.
+
+The implementation now forms the projector (Q=UU^T) of the overlap-matched rank-two subspace and reports coordinate-labelled leakage:
+[
+\ell_L=\|Qe_0\|_2=\sqrt{Q_{00}},\qquad
+\ell_R=\|Qe_3\|_2=\sqrt{Q_{33}}.
+]
+The output retains the two sorted principal angles as unordered subspace geometry, emits the projector diagonal, and compares `left_coordinate_leakage` and `right_coordinate_leakage` separately with the corresponding direct-side envelopes. Violation fields are now explicitly named `left_coordinate_leakage_exceeds_naive_side_bound` and `right_coordinate_leakage_exceeds_naive_side_bound`.
+
+This is a directionally well-defined *diagnostic comparison*, not a theorem that the independent-block side envelopes remain valid under cross-axis coupling. A violation is a finite-matrix counterexample to transferring that envelope unchanged; non-violation on this finite grid is not a general guarantee. The global operator-norm/minimum-gap comparator remains separate and is not relabelled as a side-specific bound.
+
+New regression coverage checks that each coordinate leakage squared equals its own matched-projector diagonal entry, that direction labels are not inferred from sorted principal angles, and that the existing cross-axis falsification/control cases remain covered. This correction is being committed after Run 213; it requires a new exact-HEAD Actions run before the revised directional fields can be treated as CI-validated.
+
+No production model, Transformer layer-count logic, or ADGI integration is changed. Formal 30,000-replicate coverage remains skipped and unauthorized.
