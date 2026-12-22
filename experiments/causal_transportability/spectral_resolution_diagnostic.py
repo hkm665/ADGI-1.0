@@ -543,6 +543,50 @@ def _subspace_perturbation_record(
     separation_unresolved = bool(
         matched_separation <= spectral_resolution_floor
     )
+
+    # Grow the smallest contiguous spectral interval containing the
+    # overlap-matched indices until each available external boundary is
+    # numerically resolved. This is a conservative cluster diagnostic:
+    # it may enlarge rank when repeated/near-repeated external eigenvalues
+    # touch the matched block. It does not infer a latent "true" dimension.
+    cluster_left = min(matched_indices)
+    cluster_right = max(matched_indices)
+    while cluster_left > 0:
+        left_boundary_gap = float(values[cluster_left] - values[cluster_left - 1])
+        if left_boundary_gap > spectral_resolution_floor:
+            break
+        cluster_left -= 1
+    while cluster_right < dimension - 1:
+        right_boundary_gap = float(values[cluster_right + 1] - values[cluster_right])
+        if right_boundary_gap > spectral_resolution_floor:
+            break
+        cluster_right += 1
+    spectral_cluster_indices = list(range(cluster_left, cluster_right + 1))
+    spectral_cluster_rank = len(spectral_cluster_indices)
+    spectral_cluster_left_gap = (
+        float(values[cluster_left] - values[cluster_left - 1])
+        if cluster_left > 0 else None
+    )
+    spectral_cluster_right_gap = (
+        float(values[cluster_right + 1] - values[cluster_right])
+        if cluster_right < dimension - 1 else None
+    )
+    cluster_left_resolved = (
+        spectral_cluster_left_gap is None
+        or spectral_cluster_left_gap > spectral_resolution_floor
+    )
+    cluster_right_resolved = (
+        spectral_cluster_right_gap is None
+        or spectral_cluster_right_gap > spectral_resolution_floor
+    )
+    cluster_spans_full_spectrum = spectral_cluster_rank == dimension
+    if cluster_spans_full_spectrum:
+        spectral_cluster_status = "UNRESOLVED_FULL_SPECTRUM"
+    elif cluster_left_resolved and cluster_right_resolved:
+        spectral_cluster_status = "ISOLATED_SPECTRAL_CLUSTER"
+    else:
+        spectral_cluster_status = "UNRESOLVED_SPECTRAL_BOUNDARY"
+
     overlap_match_ambiguous = bool(
         overlap_match_ambiguous or separation_unresolved
     )
@@ -551,6 +595,10 @@ def _subspace_perturbation_record(
         ambiguity_reasons.append("OVERLAP_SCORE_TIE")
     if separation_unresolved:
         ambiguity_reasons.append("EXTERNAL_SEPARATION_BELOW_NUMERICAL_FLOOR")
+    if spectral_cluster_rank > len(matched_indices):
+        ambiguity_reasons.append("ADAPTIVE_CLUSTER_EXPANSION_REQUIRED")
+    if cluster_spans_full_spectrum:
+        ambiguity_reasons.append("NO_RESOLVED_SPECTRAL_BOUNDARY")
 
     return {
         "dimension": dimension,
@@ -586,6 +634,12 @@ def _subspace_perturbation_record(
         "matched_boundary_residual": float(matched_boundary_residual),
         "spectral_resolution_floor": float(spectral_resolution_floor),
         "matched_separation_resolved": not separation_unresolved,
+        "spectral_cluster_indices": spectral_cluster_indices,
+        "spectral_cluster_rank": spectral_cluster_rank,
+        "spectral_cluster_status": spectral_cluster_status,
+        "spectral_cluster_boundary_gap_left": spectral_cluster_left_gap,
+        "spectral_cluster_boundary_gap_right": spectral_cluster_right_gap,
+        "spectral_cluster_resolution_floor": float(spectral_resolution_floor),
         "overlap_matched_principal_angle_max_radians": float(max(matched_angles)),
         "overlap_matched_principal_angle_min_radians": float(min(matched_angles)),
         "overlap_matched_minimum_singular_value": float(min(matched_singular)),
