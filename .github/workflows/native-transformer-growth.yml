@@ -113,7 +113,7 @@ jobs:
         env:
           PYTHONPATH: .
           PYTHONUNBUFFERED: "1"
-        run: python scripts/native_transformer_trained_parent_growth_pilot.py --output artifacts/trained_parent_growth_pilot.json --checkpoint-dir artifacts/trained_parent_growth_pilot_checkpoints
+        run: python scripts/native_transformer_trained_parent_growth_pilot.py --max-updates 256 --output artifacts/trained_parent_growth_pilot.json --checkpoint-dir artifacts/trained_parent_growth_pilot_checkpoints
       - name: Upload trained-parent pilot evidence and checkpoints
         if: always()
         uses: actions/upload-artifact@v4
