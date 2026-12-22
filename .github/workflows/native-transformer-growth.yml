@@ -13,6 +13,8 @@ on:
       - "tests/test_native_transformer_growth_rule_generalization.py"
       - "scripts/native_transformer_growth_stage_a_timing.py"
       - "tests/test_native_transformer_growth_stage_a_timing.py"
+      - "scripts/native_transformer_trained_parent_growth_pilot.py"
+      - "tests/test_native_transformer_trained_parent_growth_pilot.py"
       - ".github/workflows/native-transformer-growth.yml"
 
 concurrency:
@@ -31,7 +33,7 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile experiment code
-        run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py scripts/native_transformer_growth_formal_width.py scripts/native_transformer_growth_task_comparison.py scripts/native_transformer_growth_rule_generalization.py scripts/native_transformer_growth_stage_a_timing.py
+        run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py scripts/native_transformer_growth_formal_width.py scripts/native_transformer_growth_task_comparison.py scripts/native_transformer_growth_rule_generalization.py scripts/native_transformer_growth_stage_a_timing.py scripts/native_transformer_trained_parent_growth_pilot.py
       - name: Run 48-to-49 growth contract tests
         run: python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
       - name: Test conditional-rule evaluation data
@@ -89,4 +91,33 @@ jobs:
         with:
           name: adgi-stage-a-64-update-evidence
           path: artifacts/native_transformer_growth_stage_a_timing_64_updates.json
+          if-no-files-found: warn
+
+  trained-parent-readiness-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile trained-parent pilot
+        run: python -m compileall -q adgi/native_transformer.py adgi/native_training.py scripts/native_transformer_trained_parent_growth_pilot.py tests/test_native_transformer_trained_parent_growth_pilot.py
+      - name: Test trained-parent pilot contracts
+        run: python -m unittest discover -s tests -p 'test_native_transformer_trained_parent_growth_pilot.py' -v
+      - name: Train 48-layer parents to the declared readiness threshold
+        env:
+          PYTHONPATH: .
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/native_transformer_trained_parent_growth_pilot.py --output artifacts/trained_parent_growth_pilot.json --checkpoint-dir artifacts/trained_parent_growth_pilot_checkpoints
+      - name: Upload trained-parent pilot evidence and checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-trained-parent-growth-pilot
+          path: |
+            artifacts/trained_parent_growth_pilot.json
+            artifacts/trained_parent_growth_pilot_checkpoints/*.pt
           if-no-files-found: warn
