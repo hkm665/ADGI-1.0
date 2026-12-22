@@ -178,7 +178,8 @@ def environment():
         "torch_build_config_sha256": hashlib.sha256(torch.__config__.show().encode()).hexdigest(),
         "torch_build_config": torch.__config__.show(),
         "cpu_flags": next((line.split(":", 1)[1].strip().split() for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines() if line.lower().startswith("flags")), []),
-        "runtime_env": {key: os.environ.get(key) for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OPENBLAS_CORETYPE", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")},
+        "cpu_capability": torch.backends.cpu.get_cpu_capability() if hasattr(torch.backends, "cpu") and hasattr(torch.backends.cpu, "get_cpu_capability") else "unavailable",
+        "runtime_env": {key: os.environ.get(key) for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "MKL_CBWR", "MKL_DEBUG_CPU_TYPE", "OPENBLAS_NUM_THREADS", "OPENBLAS_CORETYPE", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")},
     }
 
 def main(argv=None):
