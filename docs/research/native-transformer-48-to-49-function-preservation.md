@@ -538,3 +538,33 @@ Parent-Frozen A=1臂中父参数更新L2严格为0；新增Block的loss improvem
 新增测试覆盖通用 checkpoint 的冻结状态恢复、旧 checkpoint 兼容、参数名称错配的原子拒绝，以及 48→49 增长测试中的 Stage A 冻结/Stage B 解冻恢复和 optimizer 精确续训对照。
 
 **状态边界：**这些代码目前只在隔离分支上提交，尚未合入 PR #287，也尚未通过 CI。必须等 PR #287 当前长实验结束后再将分支提交接入该 PR，避免取消正在运行的实验。当前不能声称冻结策略恢复已通过验收。
+
+
+## 固定 256-update 已训练父模型的 48→49 三分支结果（探索性，2 seeds）
+
+PR #287 head `aee0261` 的 Growth CI 中，固定训练预算 readiness pilot 与 trained-parent growth pilot 均成功。两个父模型均从头训练恰好 256 updates，最终旧任务验证准确率分别为 91.992%（seed 20261241）与 90.625%（seed 20261242），均超过预先设定的 90% 门槛。未提前停止、未挑选中途 checkpoint；两个父 checkpoint 均包含模型和 AdamW 状态。
+
+Growth artifact：
+- artifact ID：`17510837851`
+- ZIP SHA-256：`1e3b96a7c6172ae137a68922b4513638d52c2cfb29e838251ab2aaca08e20548`
+- 两个 seed；每个分支 96 mixed-task updates；每 seed 使用同一父 checkpoint、同一混合训练 batch 序列和同一新增层初始化。
+- 新任务是已见运算符的双步组合，训练值域与验证值域分离；旧任务是单步运算。
+- 48/49 层分支 update/token budget相同，但49层每步计算量更高；不是 FLOPs 配平。
+
+| 分支 | 旧任务准确率均值 | 新组合任务准确率均值 |
+|---|---:|---:|
+| Frozen parent 49 | 95.51% | 30.47% |
+| Joint parent 49 | 83.69% | 31.45% |
+| Continue parent 48 | 87.99% | 34.47% |
+
+按 seed 配对，Joint-49 相对 Continue-48 的新任务准确率差值分别为 -5.27 与 -0.78 个百分点；旧任务准确率差值分别为 -0.20 与 -8.40 个百分点。只有两个 seed，故只报告逐 seed 差值和均值，不构造确认性置信区间。
+
+新增层 bypass 因果消融（`bypass_loss - full_loss`，正数表示新增层降低验证 loss）：
+- Joint-49：seed 20261241 为 +0.00442；seed 20261242 为 -0.01314，方向相反。
+- Frozen-49：seed 20261241 为 +0.11701；seed 20261242 为 -0.17947，方向相反且异质性很大。
+
+因此，即使父模型已学会旧任务，当前插层机制仍未显示稳定新增能力；49层联合训练在新任务准确率上未超过48层继续训练。函数保持（扩层初始 logits 逐位相等）成立，但不等于扩层后训练有效。该结果不证明自然语言能力、深度增长的普遍规律或计算经济性。
+
+## 本轮 CI 状态
+
+固定 256-update readiness pilot job 与 trained-parent growth pilot job均成功；Native Transformer workflow `50971777833` 成功。PR #287 head `aee0261` 的 64-update Stage A 与 function-preservation 长任务仍在运行，尚未形成最终整轮证据。以上数据仅为探索性 2-seed pilot，后续确认性实验至少需要 8 个固定预算 seed，并严格记录 FLOPs。
