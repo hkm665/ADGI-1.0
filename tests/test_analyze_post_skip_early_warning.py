@@ -1,5 +1,10 @@
+import contextlib
+import io
+import json
+import tempfile
 import unittest
-from scripts.analyze_post_skip_early_warning import analyze, extract_rows
+from pathlib import Path
+from scripts.analyze_post_skip_early_warning import analyze, extract_rows, main
 
 class PostSkipEarlyWarningTests(unittest.TestCase):
     @staticmethod
@@ -38,5 +43,20 @@ class PostSkipEarlyWarningTests(unittest.TestCase):
     def test_rejects_missing_seed(self):
         with self.assertRaisesRegex(ValueError,"missing from artifact"):
             analyze(self.fixture(),[0,1,2,3,4,5,6,7],[20,21,22,23],n_resamples=1000)
+
+
+    def test_cli_writes_parseable_json(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source=Path(directory)/"input.json"
+            target=Path(directory)/"output.json"
+            source.write_text(json.dumps(self.fixture()),encoding="utf-8")
+            args=["--input",str(source),"--output",str(target),
+                  "--calibration-seeds",*map(str,range(8)),
+                  "--holdout-seeds",*map(str,range(8,12)),
+                  "--bootstrap-resamples","1000"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(args),0)
+            report=json.loads(target.read_text(encoding="utf-8"))
+            self.assertEqual(report["holdout_rows"],4)
 
 if __name__=="__main__": unittest.main()
