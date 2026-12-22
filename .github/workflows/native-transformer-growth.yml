@@ -126,7 +126,7 @@ jobs:
               "second_elapsed_seconds": second_elapsed,
           }
           Path("artifacts/native_transformer_growth_stage_a_timing_repeatability.json").write_text(
-              json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+              json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
           )
           print(json.dumps(result, indent=2, sort_keys=True))
           if mismatches:
