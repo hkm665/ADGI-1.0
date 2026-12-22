@@ -521,3 +521,20 @@ Parent-Frozen A=1臂中父参数更新L2严格为0；新增Block的loss improvem
 下一轮已将 pilot 改为**每个 seed 固定训练 256 updates**，在固定终点评估 90% 门槛，不再提前停止，也不从训练中途挑选 checkpoint。任一 seed 在固定终点未达门槛，整个 readiness pilot 判为不通过，不进入后续增长比较。checkpoint 仍保存模型、AdamW optimizer 与 global step。
 
 这项修正只消除父模型训练预算不一致这一混淆，不代表 256 updates 已被证明是充分训练预算；必须等新 CI artifact 核实所有 seed 的固定终点指标后才能决定是否启动确认性三分支实验。当前仍是合成模运算任务，不构成自然语言能力或扩层收益证明。
+
+
+## Checkpoint 冻结策略恢复契约（实现候选，待 CI 验证）
+
+已在隔离分支 `chatgpt/checkpoint-trainability-contract-20261222` 补充 Native checkpoint 的参数可训练状态恢复：
+
+- 保存每个稳定参数名对应的 `requires_grad` 布尔值，而不是依赖 `state_dict`（PyTorch 的 `state_dict` 不包含该属性）。
+- 保存 `training_stage` 与 `freeze_policy` 元数据，支持区分 Stage A / Stage B。
+- 加载前先验证参数名称集合、布尔值类型、stage/policy 元数据，以及 optimizer state 可恢复性；参数清单不匹配时不得先修改模型或 optimizer。
+- 加载模型参数后恢复逐参数可训练状态，再恢复 optimizer state。
+- 新增严格选项 `require_trainability_state` 和 `expected_training_stage`。确认性续训可要求两者；旧 checkpoint 默认保持调用方当前的冻结设置并明确返回 `trainability_state_restored=false`，不会伪装成完整恢复。
+- EWC 参数名检查使用 checkpoint 中的目标 trainability map，避免把当前构造模型的临时默认状态误当作 checkpoint 的冻结策略。
+- Growth 分支 checkpoint 记录 Stage B 与父模型/新增层冻结策略；父模型 readiness checkpoint 标记为训练完成状态。
+
+新增测试覆盖通用 checkpoint 的冻结状态恢复、旧 checkpoint 兼容、参数名称错配的原子拒绝，以及 48→49 增长测试中的 Stage A 冻结/Stage B 解冻恢复和 optimizer 精确续训对照。
+
+**状态边界：**这些代码目前只在隔离分支上提交，尚未合入 PR #287，也尚未通过 CI。必须等 PR #287 当前长实验结束后再将分支提交接入该 PR，避免取消正在运行的实验。当前不能声称冻结策略恢复已通过验收。
