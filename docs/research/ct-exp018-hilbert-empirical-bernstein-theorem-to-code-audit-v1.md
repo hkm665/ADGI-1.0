@@ -1932,3 +1932,21 @@ Interpretation:
 5. The previous 960-row Run 188 results and the corrected 1,296-row Run 190 results are not pooled.
 
 Decision: preserve the tri-state pair/block diagnostic as research-only. Do not alter production `canonical_svd_factor.py` or the CT sampler; canonicalization remains NOT ADOPTED. Formal 30,000-replicate coverage remains unrun.
+
+
+### 71.8 Corrective audit: fixed sorted-rank slice can report eigenvalue exchange as subspace rotation
+
+A deeper audit of Run 190's \\(\pi/2\\) adversarial cases found a measurement-semantic issue in the original record function. It always compared the baseline target subspace with the two eigenvectors occupying the same sorted rank indices after perturbation. Once a perturbed target eigenvalue crosses the *opposite* external boundary, that fixed rank slice can include an external eigenvector and exclude the eigenvector continuously connected to the original target block. Its \\(\pi/2\\) principal angle then describes a rank-index exchange, not necessarily the rotation of the tracked target eigenspace.
+
+This is observable in the dimension-4 diagonal control: the baseline spectrum is proportional to [0.5, 1.0, 1.0, 1.1]. A left-side coupling scaled to half the left gap has norm 0.25, which exceeds the smaller right-side gap 0.1. The fixed sorted-rank slice therefore crosses the opposite boundary. In this case the fixed-rank angle reaches \\(\pi/2\\), while the rank-2 eigenspace selected by maximum total squared overlap with the baseline has maximum principal angle \\(\pi/8\\). This is not a numerical eigensolver failure; it is a mismatch between fixed-rank selection and tracking a subspace through eigenvalue reordering.
+
+Corrective implementation:
+- Preserve existing fields as explicitly documented fixed sorted-rank-slice diagnostics for backward compatibility.
+- Add an overlap-matched rank-2 eigenspace, selected by maximizing the total squared singular-value overlap with the baseline subspace over all two-eigenvector combinations.
+- Record matched indices, both principal angles, minimum singular overlap, operator/Frobenius projector distances, and the minimum spectral separation between the matched pair and its complement.
+- Record the post-perturbation left/right boundary gaps of the fixed sorted-rank slice.
+- Add a deterministic regression fixture for the dimension-4 crossing case, requiring fixed-rank angle \\(\pi/2\\) but overlap-matched angle \\(\pi/8\\).
+
+The overlap-matched selection is a diagnostic continuation heuristic, not a theorem and not guaranteed to identify a unique continuation after a true gap closure. If its matched external separation approaches zero or multiple pairs tie in overlap, the tracked-subspace interpretation is itself ambiguous. Run 190's old \\(\pi/2\\) counts must therefore be read as fixed-rank-slice exchanges; they must not be reported as counts of genuine target-subspace rotations. The new dual-metric sweep is pending exact-head GitHub Actions validation.
+
+No production helper or CT sampler is changed. The previous Run 190 artifact remains immutable historical evidence; corrected tracking metrics will be produced by a new run and will not overwrite or be pooled into that artifact.
