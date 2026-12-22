@@ -1743,3 +1743,6 @@ Run #51059033839 (run 181) completed SUCCESS on commit `69ef9c4bbf16afbb720b2527
 A second control grid is added before considering any adoption. It places positive near-zero eigenvalue pairs at 0.5, 1, 2, 4, 8, and 16 multiples of the nominal \\(\gamma_n\|A\|_2\\) scale, across condition numbers (10^4,10^8,10^{12}), three global scales, and diagonal/rotated geometry (216 cases). The candidate rule is fixed at (c=0.5), with the local relative term and both computed eigenpair residuals retained.
 
 The critical test is not simply whether sub-floor gaps merge. It is whether clearly supra-floor gaps (especially 4× and above) remain separated while all matrices remain SPD. The threshold remains a diagnostic heuristic; no helper change or sampler adoption is made pending the control results.
+
+
+Run #182 initially failed one assertion because the test expected 216 controls, while the declared Cartesian grid is correctly (3\text{ conditions}\times3\text{ scales}\times2\text{ geometries}\times6\text{ gaps}=108) cases. The experiment code generated 108; the failure was a test-count arithmetic error, not a numerical result. The test expectation and this section's count are corrected to 108; all 87 tests must pass in a fresh run before any control result is reported.

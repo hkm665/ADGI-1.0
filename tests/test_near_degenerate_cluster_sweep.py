@@ -83,7 +83,7 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
         self.assertEqual(first["spectral_resolution_records"], second["spectral_resolution_records"])
         self.assertEqual(len(first["spectral_resolution_records"]), 180)
         self.assertEqual(first["resolution_control_records"], second["resolution_control_records"])
-        self.assertEqual(len(first["resolution_control_records"]), 216)
+        self.assertEqual(len(first["resolution_control_records"]), 108)
         for multiplier in (0.5, 1.0, 2.0, 4.0, 8.0, 16.0):
             for geometry in ("diagonal", "rotated"):
                 rows = [
