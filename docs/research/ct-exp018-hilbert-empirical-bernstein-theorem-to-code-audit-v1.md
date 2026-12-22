@@ -2027,3 +2027,31 @@ This reduces unnecessary coupling between opposite sides, but it does not yet so
 
 Implementation commit: `da05391287a18c28ed0e14be2f426b240325d936`.
 Regression test commit: `881e1404badef9a4f5711be26b606a817db08872`.
+
+
+### 71.13 Non-contiguous overlap matches are represented as multiple spectral components
+
+The previous adaptive-cluster representation used the minimum-to-maximum interval of the overlap-matched indices. That is not valid as a connected-cluster description when the matched indices are non-contiguous: a resolved eigenvalue between two matched indices could be incorrectly absorbed into one reported cluster.
+
+The diagnostic now partitions the sorted spectrum at each adjacent gap that is resolved by its own local residual floor,
+\[
+g_i > r_i+r_{i+1}+\gamma_n\|A\|_2.
+\]
+It then retains every resulting connected component that contains at least one overlap-matched index. Each component reports its own indices, rank, left/right boundary gaps, corresponding local resolution floors, and status.
+
+New fields:
+- `spectral_cluster_components`: component records for the selected matched spectrum;
+- `spectral_cluster_component_count`: number of distinct selected components;
+- `spectral_cluster_indices`: flattened selected component indices (not the enclosing interval);
+- `spectral_cluster_rank`: sum of selected component ranks;
+- `spectral_cluster_envelope_indices`: explicitly labelled min-to-max envelope, retained only as a geometric summary;
+- `spectral_cluster_status`: `MULTIPLE_ISOLATED_SPECTRAL_CLUSTERS` when multiple resolved components contain matched indices, `ISOLATED_SPECTRAL_CLUSTER` for one proper component, or `UNRESOLVED_FULL_SPECTRUM` when the selected component is the entire spectrum.
+
+This also fixes a consistency bug from §71.12: the final boundary-resolution decision now uses the same side-specific local floor used to partition/expand the spectrum, rather than reverting to the old global matched/complement floor.
+
+Two deterministic regressions were added. First, an exact overlap match at non-contiguous indices [0, 2] in a four-dimensional spectrum remains two rank-1 components; the middle eigenvalue is not silently included, while the envelope is separately reported as [0, 1, 2]. Second, a fully degenerate four-dimensional spectrum is reported as `UNRESOLVED_FULL_SPECTRUM`, not as an isolated cluster. Existing adjacent-degeneracy tests continue to expect one rank-3 component.
+
+Implementation commit: `9f8e42171da9e3c2a514280cc1ce413685c915c1`.
+Regression test commit: `82b2c352913ded9767269c0b7cc006ed8e917088`.
+
+These are finite-matrix numerical diagnostics, not a theorem about latent model dimension, neural-network capacity, or the physical multiplicity of a learned representation. No production SVD canonicalization or CT sampler is changed.
