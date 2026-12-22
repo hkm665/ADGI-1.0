@@ -549,53 +549,110 @@ def _subspace_perturbation_record(
     # numerically resolved. This is a conservative cluster diagnostic:
     # it may enlarge rank when repeated/near-repeated external eigenvalues
     # touch the matched block. It does not infer a latent "true" dimension.
-    cluster_left = min(matched_indices)
-    cluster_right = max(matched_indices)
-    left_boundary_resolution_floor = None
-    right_boundary_resolution_floor = None
-    while cluster_left > 0:
-        left_pair_residual = float(
-            eigenpair_residuals[cluster_left - 1] + eigenpair_residuals[cluster_left]
+    # Partition the full sorted spectrum at each numerically resolved adjacent
+    # gap. Matched indices can belong to more than one component; do not force
+    # their minimum/maximum envelope to masquerade as one connected cluster.
+    boundary_records = []
+    for boundary in range(dimension - 1):
+        gap = float(values[boundary + 1] - values[boundary])
+        local_floor = float(
+            eigenpair_residuals[boundary]
+            + eigenpair_residuals[boundary + 1]
+            + gamma_n * spectral_norm
         )
-        left_boundary_resolution_floor = left_pair_residual + gamma_n * spectral_norm
-        left_boundary_gap = float(values[cluster_left] - values[cluster_left - 1])
-        if left_boundary_gap > left_boundary_resolution_floor:
-            break
-        cluster_left -= 1
-    while cluster_right < dimension - 1:
-        right_pair_residual = float(
-            eigenpair_residuals[cluster_right] + eigenpair_residuals[cluster_right + 1]
+        boundary_records.append({
+            "left_index": boundary,
+            "right_index": boundary + 1,
+            "gap": gap,
+            "resolution_floor": local_floor,
+            "resolved": bool(gap > local_floor),
+        })
+
+    all_spectral_components = []
+    component_left = 0
+    for boundary_record in boundary_records:
+        if boundary_record["resolved"]:
+            component_right = boundary_record["left_index"]
+            all_spectral_components.append(
+                list(range(component_left, component_right + 1))
+            )
+            component_left = component_right + 1
+    all_spectral_components.append(list(range(component_left, dimension)))
+
+    matched_set = set(matched_indices)
+    selected_components = [
+        indices for indices in all_spectral_components
+        if matched_set.intersection(indices)
+    ]
+    spectral_cluster_components = []
+    for indices in selected_components:
+        left_index, right_index = indices[0], indices[-1]
+        left_record = (
+            boundary_records[left_index - 1] if left_index > 0 else None
         )
-        right_boundary_resolution_floor = right_pair_residual + gamma_n * spectral_norm
-        right_boundary_gap = float(values[cluster_right + 1] - values[cluster_right])
-        if right_boundary_gap > right_boundary_resolution_floor:
-            break
-        cluster_right += 1
-    spectral_cluster_indices = list(range(cluster_left, cluster_right + 1))
+        right_record = (
+            boundary_records[right_index] if right_index < dimension - 1 else None
+        )
+        spectral_cluster_components.append({
+            "indices": indices,
+            "rank": len(indices),
+            "left_boundary_gap": (
+                None if left_record is None else left_record["gap"]
+            ),
+            "left_boundary_resolution_floor": (
+                None if left_record is None else left_record["resolution_floor"]
+            ),
+            "right_boundary_gap": (
+                None if right_record is None else right_record["gap"]
+            ),
+            "right_boundary_resolution_floor": (
+                None if right_record is None else right_record["resolution_floor"]
+            ),
+            "status": (
+                "UNRESOLVED_FULL_SPECTRUM"
+                if len(indices) == dimension
+                else "ISOLATED_SPECTRAL_CLUSTER"
+            ),
+        })
+
+    spectral_cluster_indices = sorted(
+        index
+        for component in spectral_cluster_components
+        for index in component["indices"]
+    )
     spectral_cluster_rank = len(spectral_cluster_indices)
+    spectral_cluster_component_count = len(spectral_cluster_components)
+    spectral_cluster_envelope_indices = list(
+        range(min(spectral_cluster_indices), max(spectral_cluster_indices) + 1)
+    )
+    spectral_cluster_left = min(spectral_cluster_indices)
+    spectral_cluster_right = max(spectral_cluster_indices)
     spectral_cluster_left_gap = (
-        float(values[cluster_left] - values[cluster_left - 1])
-        if cluster_left > 0 else None
+        float(values[spectral_cluster_left] - values[spectral_cluster_left - 1])
+        if spectral_cluster_left > 0 else None
     )
     spectral_cluster_right_gap = (
-        float(values[cluster_right + 1] - values[cluster_right])
-        if cluster_right < dimension - 1 else None
+        float(values[spectral_cluster_right + 1] - values[spectral_cluster_right])
+        if spectral_cluster_right < dimension - 1 else None
     )
-    cluster_left_resolved = (
-        spectral_cluster_left_gap is None
-        or spectral_cluster_left_gap > spectral_resolution_floor
+    left_boundary_resolution_floor = (
+        None if spectral_cluster_left == 0
+        else boundary_records[spectral_cluster_left - 1]["resolution_floor"]
     )
-    cluster_right_resolved = (
-        spectral_cluster_right_gap is None
-        or spectral_cluster_right_gap > spectral_resolution_floor
+    right_boundary_resolution_floor = (
+        None if spectral_cluster_right == dimension - 1
+        else boundary_records[spectral_cluster_right]["resolution_floor"]
     )
-    cluster_spans_full_spectrum = spectral_cluster_rank == dimension
+    cluster_spans_full_spectrum = (
+        spectral_cluster_component_count == 1
+        and spectral_cluster_rank == dimension
+    )
     if cluster_spans_full_spectrum:
         spectral_cluster_status = "UNRESOLVED_FULL_SPECTRUM"
-    elif cluster_left_resolved and cluster_right_resolved:
-        spectral_cluster_status = "ISOLATED_SPECTRAL_CLUSTER"
+    elif spectral_cluster_component_count > 1:
+        spectral_cluster_status = "MULTIPLE_ISOLATED_SPECTRAL_CLUSTERS"
     else:
-        spectral_cluster_status = "UNRESOLVED_SPECTRAL_BOUNDARY"
+        spectral_cluster_status = "ISOLATED_SPECTRAL_CLUSTER"
 
     overlap_match_ambiguous = bool(
         overlap_match_ambiguous or separation_unresolved
@@ -646,6 +703,9 @@ def _subspace_perturbation_record(
         "matched_separation_resolved": not separation_unresolved,
         "spectral_cluster_indices": spectral_cluster_indices,
         "spectral_cluster_rank": spectral_cluster_rank,
+        "spectral_cluster_component_count": spectral_cluster_component_count,
+        "spectral_cluster_components": spectral_cluster_components,
+        "spectral_cluster_envelope_indices": spectral_cluster_envelope_indices,
         "spectral_cluster_status": spectral_cluster_status,
         "spectral_cluster_boundary_gap_left": spectral_cluster_left_gap,
         "spectral_cluster_boundary_gap_right": spectral_cluster_right_gap,
