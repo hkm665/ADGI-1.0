@@ -1968,3 +1968,24 @@ Commits:
 - geometric consistency test: `6331aae2661b4eff8e2ce1127190fcaa3882c35d`.
 
 Both changes are pending exact-head GitHub Actions validation. The Run 192 result (if successful) only validates its earlier code commit `3d48050bf8118b33f817d345484a21b31c965a1e`; it cannot validate these later changes. No production code or sampler changes.
+
+
+### 71.10 External-gap closure now forces an ambiguous tracking status
+
+The previous ambiguity status considered only the difference between the best and second-best overlap scores. That is insufficient: a rank-2 eigenspace can have a uniquely largest overlap score while its external spectral separation is exactly zero. In that case the selected pair is not an isolated spectral subspace, and a unique-continuation claim is not justified by the overlap score alone.
+
+The diagnostic now also computes:
+- residual norm for each computed eigenpair, (r_i=\|Av_i-\hat\lambda_i v_i\|_2);
+- maximum matched-to-complement residual sum;
+- a scale-aware numerical resolution floor (\eta=\max_{i\in I,j\notin I}(r_i+r_j)+\gamma_n\|A\|_2), with (\gamma_n=n\epsilon/(1-n\epsilon));
+- matched external separation (g_I=\min_{i\in I,j\notin I}|\hat\lambda_i-\hat\lambda_j|).
+
+If (g_I\le\eta), the record is now `AMBIGUOUS_OVERLAP_MATCH` even if the overlap score margin is large. The record includes separate reason codes for overlap-score tie and external separation below numerical floor. This is a conservative floating-point diagnostic, not a certified backward-error bound or universal eigenspace-identifiability theorem.
+
+A deterministic regression fixture closes an external gap exactly while retaining a uniquely largest overlap score; it must return ambiguous and report zero external separation. This directly guards the failure mode not covered by the previous top-two score-margin test.
+
+Commits:
+- external-gap ambiguity implementation: `110178a9e2f7e842f33611b39c49419e6ae10771`;
+- exact-gap-closure regression: `9ef6ab0890e31edb20d6b5c3dffcb3016b8ee9f3`.
+
+These changes are pending exact-head GitHub Actions validation. They do not modify production SVD canonicalization or the CT sampler.
