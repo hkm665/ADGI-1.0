@@ -4,7 +4,7 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_training import save_native_checkpoint
+from adgi.native_training import load_native_checkpoint, save_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.native_transformer_trained_parent_growth import (
     OLD_OPERATIONS,
@@ -70,6 +70,97 @@ class TrainedParentGrowthTests(unittest.TestCase):
             self.assertTrue(metadata["optimizer_state_restored"])
             self.assertEqual(len(block.attention.o_proj.weight.shape), 2)
             self.assertGreater(len(restored_optimizer.state), 0)
+
+    def test_49_layer_three_group_optimizer_checkpoint_resumes_for_frozen_and_joint_parent(self):
+        config = NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=48, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=4, max_position_embeddings=8, dropout=0.0,
+            ffn_type="swiglu",
+        )
+        parent = build_model(config)
+        parent_optimizer = torch.optim.AdamW(parent.parameters(), lr=1e-3, weight_decay=0.0)
+        batch = make_batch(106, 8, task="old", validation=False)
+        parent_optimizer.zero_grad(set_to_none=True)
+        parent(**batch)["loss"].backward()
+        parent_optimizer.step()
+
+        with tempfile.TemporaryDirectory() as directory:
+            parent_checkpoint = Path(directory) / "parent.pt"
+            save_native_checkpoint(
+                parent_checkpoint, parent, optimizer=parent_optimizer,
+                training_state={"global_step": 1, "completed_epochs": 0, "resume_supported": True},
+            )
+            rng_state = torch.random.get_rng_state().clone()
+
+            for branch in ("joint", "frozen"):
+                grown, optimizer, block, parent_initial, metadata = branch_from_checkpoint(
+                    parent_checkpoint, insert_new_layer=True, block_rng_state=rng_state,
+                )
+                parent_parameters = [parameter for parameter, _ in parent_initial]
+                output_parameters = [block.attention.o_proj.weight, block.feed_forward.down_proj.weight]
+                output_ids = {id(parameter) for parameter in output_parameters}
+                upstream_parameters = [
+                    parameter for parameter in block.parameters() if id(parameter) not in output_ids
+                ]
+                for parameter in upstream_parameters:
+                    parameter.requires_grad_(False)
+                if branch == "frozen":
+                    for parameter in parent_parameters:
+                        parameter.requires_grad_(False)
+                optimizer.add_param_group({"params": output_parameters})
+
+                optimizer.zero_grad(set_to_none=True)
+                grown(**batch)["loss"].backward()
+                optimizer.step()
+
+                for parameter in upstream_parameters:
+                    parameter.requires_grad_(True)
+                optimizer.add_param_group({"params": upstream_parameters})
+                optimizer.zero_grad(set_to_none=True)
+                grown(**batch)["loss"].backward()
+                optimizer.step()
+
+                checkpoint = Path(directory) / f"{branch}-49.pt"
+                save_native_checkpoint(
+                    checkpoint, grown, optimizer=optimizer,
+                    training_state={"global_step": 3, "completed_epochs": 0, "resume_supported": True},
+                )
+
+                restored = build_model(NativeTransformerConfig(**grown.config.to_dict()))
+                restored_block = restored.layers[24]
+                restored_block_parameters = {id(parameter) for parameter in restored_block.parameters()}
+                restored_parent_parameters = [
+                    parameter for parameter in restored.parameters()
+                    if id(parameter) not in restored_block_parameters
+                ]
+                restored_output_parameters = [
+                    restored_block.attention.o_proj.weight,
+                    restored_block.feed_forward.down_proj.weight,
+                ]
+                restored_output_ids = {id(parameter) for parameter in restored_output_parameters}
+                restored_upstream_parameters = [
+                    parameter for parameter in restored_block.parameters()
+                    if id(parameter) not in restored_output_ids
+                ]
+                if branch == "frozen":
+                    for parameter in restored_parent_parameters:
+                        parameter.requires_grad_(False)
+                restored_optimizer = torch.optim.AdamW(
+                    restored_parent_parameters, lr=1e-3, weight_decay=0.0,
+                )
+                restored_optimizer.add_param_group({"params": restored_output_parameters})
+                restored_optimizer.add_param_group({"params": restored_upstream_parameters})
+                restored_metadata = load_native_checkpoint(
+                    checkpoint, restored, optimizer=restored_optimizer, map_location="cpu",
+                )
+                self.assertTrue(restored_metadata["optimizer_state_restored"])
+                self.assertEqual(restored_metadata["training_state"]["global_step"], 3)
+                self.assertEqual(len(restored_optimizer.param_groups), 3)
+                self.assertGreater(len(restored_optimizer.state), 0)
+
+                restored_optimizer.zero_grad(set_to_none=True)
+                restored(**batch)["loss"].backward()
+                restored_optimizer.step()
 
 
 if __name__ == "__main__":
