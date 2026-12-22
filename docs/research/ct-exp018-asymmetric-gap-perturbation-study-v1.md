@@ -193,3 +193,58 @@ This derivation uses a symmetric block matrix, scalar target block \(A_T=2I\), d
 - Workflow artifact: `artifacts/ct_exp018/spectral_cross_axis_coupled_row_bound.json`.
 - The sweep evaluates 41 cross-axis coupling levels from 0 to 0.20. It records full coupling-row norms, the global tangent comparison, corrected side denominators, observed coordinate leakage, and whether each available bound holds.
 - Status remains non-formal. This is deterministic finite-matrix validation, not statistical coverage evidence and not a production SVD/Transformer change.
+
+
+## §71.22 — Banach contraction bound for the cross-axis invariant graph
+
+### Contraction argument
+
+For the same symmetric block matrix and graph representation as §71.21, write
+\[
+G=\operatorname{diag}(-g_L,g_R),\qquad
+GX=XC^\\top X-C.
+\]
+The fixed-point map is
+\[
+T(X)=G^{-1}(XC^\\top X-C).
+\]
+Let \(q=\|C\|_2/g_{\min}\), where \(g_{\min}=\min(g_L,g_R)\). For \(0<q<1/2\), define
+\[
+r=\frac{1-\sqrt{1-4q^2}}{2q},
+\]
+and set \(r=0\) at \(q=0\). It satisfies \(q(1+r^2)=r\) and \(2qr=1-\sqrt{1-4q^2}<1\).
+
+For every \(X\) with \(\|X\|_2\le r\),
+\[
+\|T(X)\|_2
+\le q(\|X\|_2^2+1)
+\le q(r^2+1)=r.
+\]
+For any \(X,Y\) in this ball,
+\[
+\|T(X)-T(Y)\|_2
+\le 2qr\|X-Y\|_2.
+\]
+Thus Banach's fixed-point theorem gives a unique fixed point in the ball, with \(\|X\|_2\le r\). Along the path \(sC\), \(0\le s\le1\), the same strict contraction condition holds; the fixed point continues from \(X=0\) at \(s=0\). The Weyl separation lower bound \(g_{\min}-2s\|C\|_2>0\) prevents the rank-two target cluster from crossing the external spectrum. Under these assumptions, the fixed point is the target-branch invariant graph.
+
+The graph projector satisfies \(Q_{EE}=X(I+X^\\top X)^{-1}X^\\top\), hence \(\sqrt{Q_{ii}}\le\|x_i\|_2\). The row equation gives
+\[
+(g_i-\|C\|_2r)\|x_i\|_2\le\|c_i\|_2.
+\]
+Therefore, when the denominator is positive,
+\[
+\boxed{\sqrt{Q_{ii}}\le
+\min\!\left(1,\frac{\|c_i\|_2}{g_i-\|C\|_2r}\right).}
+\]
+
+### Relationship to §71.21
+
+This contraction radius is an alternative, sharper global graph-norm control for the stated block family. It replaces the prior global sine-to-tangent comparison. The row numerator remains the full row norm of \(C\), and the side denominator retains the corresponding external gap. The condition \(q<1/2\) is sufficient, not claimed necessary.
+
+### Cloud implementation and checks
+
+- Implementation: `experiments/causal_transportability/cross_axis_graph_contraction_bound.py`.
+- Tests: `tests/test_cross_axis_graph_contraction_bound.py`.
+- Workflow artifact: `artifacts/ct_exp018/spectral_cross_axis_graph_contraction_bound.json`.
+- The sweep compares the fixed-point graph projector with the overlap-matched eigenspace projector and checks both row-wise bounds. Tests include unequal coupling rows and unequal left/right gaps, the strict contraction boundary, and the zero-coupling limit.
+- This remains a deterministic finite-dimensional theorem/engineering check, not coverage evidence or a claim about arbitrary matrices or Transformer layer counts.
