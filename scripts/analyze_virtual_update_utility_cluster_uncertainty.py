@@ -102,12 +102,23 @@ def bootstrap_uncertainty(
     cal_blocks, hold_blocks = seed_blocks(cal_rows), seed_blocks(hold_rows)
     rng = np.random.default_rng(random_seed)
     mae_gains, rmse_gains = [], []
+    invalid_rank_resamples = 0
     for _ in range(n_resamples):
         sampled_cal = resample_blocks(cal_blocks, rng)
         sampled_hold = resample_blocks(hold_blocks, rng)
-        model_metrics, baseline_metrics, _ = evaluate(sampled_cal, sampled_hold)
+        try:
+            model_metrics, baseline_metrics, _ = evaluate(sampled_cal, sampled_hold)
+        except ValueError as exc:
+            if "rank deficient" not in str(exc):
+                raise
+            # A resample containing too few distinct calibration clusters cannot
+            # identify the projection coefficient; exclude and report it explicitly.
+            invalid_rank_resamples += 1
+            continue
         mae_gains.append(baseline_metrics["mae"] - model_metrics["mae"])
         rmse_gains.append(baseline_metrics["rmse"] - model_metrics["rmse"])
+    if len(mae_gains) < 0.95 * n_resamples:
+        raise ValueError("more than 5% of bootstrap calibration samples were rank deficient")
 
     def summarize(values: list[float]) -> dict:
         array = np.asarray(values, dtype=float)
@@ -120,7 +131,9 @@ def bootstrap_uncertainty(
 
     return {
         "method": "paired hierarchical cluster bootstrap; resample calibration and holdout seeds as intact three-update blocks",
-        "resamples": n_resamples,
+        "requested_resamples": n_resamples,
+        "valid_resamples": len(mae_gains),
+        "invalid_rank_resamples": invalid_rank_resamples,
         "random_seed": random_seed,
         "mae_gain_baseline_minus_model": summarize(mae_gains),
         "rmse_gain_baseline_minus_model": summarize(rmse_gains),
