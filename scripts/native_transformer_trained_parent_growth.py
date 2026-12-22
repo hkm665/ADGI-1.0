@@ -256,6 +256,16 @@ def run_branch(
             "global_step": int(parent_metadata["training_state"]["global_step"]) + TOTAL_UPDATES,
             "completed_epochs": 0,
             "resume_supported": True,
+            "training_stage": "stage_b" if insert else "continued_training",
+            "freeze_policy": {
+                "parent": (
+                    "frozen" if branch_name == "frozen_parent_49"
+                    else "trainable" if branch_name in ("joint_parent_49", "continue_parent_48")
+                    else "not_applicable"
+                ),
+                "new_block_output": "trainable" if insert else "not_applicable",
+                "new_block_upstream": "trainable" if insert else "not_applicable",
+            },
             "training_config": {
                 "experiment": "trained-parent-48-to-49-growth-pilot-v2",
                 "branch": branch_name,
