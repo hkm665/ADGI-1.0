@@ -248,6 +248,47 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
         )
         self.assertEqual(row["spectral_cluster_rank"], 3)
 
+    def test_noncontiguous_matched_indices_remain_separate_components(self):
+        baseline = np.diag([0.5, 0.8, 1.0, 1.2])
+        baseline_subspace = np.eye(4)[:, [0, 2]]
+        baseline_projector = baseline_subspace @ baseline_subspace.T
+        row = _subspace_perturbation_record(
+            baseline, baseline, baseline_subspace, baseline_projector,
+            pair_index=1, dimension=4, scale=1.0, geometry="diagonal",
+            gap_ratio=None, direction_name="noncontiguous_match",
+            reference_gap=0.2, requested_perturbation_norm=0.0,
+            left_gap=0.2, right_gap=0.2,
+        )
+        self.assertEqual(row["overlap_matched_indices"], [0, 2])
+        self.assertEqual(row["spectral_cluster_indices"], [0, 2])
+        self.assertEqual(row["spectral_cluster_rank"], 2)
+        self.assertEqual(row["spectral_cluster_component_count"], 2)
+        self.assertEqual(
+            [component["indices"] for component in row["spectral_cluster_components"]],
+            [[0], [2]],
+        )
+        self.assertEqual(
+            row["spectral_cluster_status"],
+            "MULTIPLE_ISOLATED_SPECTRAL_CLUSTERS",
+        )
+        self.assertEqual(row["spectral_cluster_envelope_indices"], [0, 1, 2])
+
+    def test_full_spectrum_degeneracy_is_not_reported_as_isolated(self):
+        baseline = np.eye(4)
+        baseline_subspace = np.eye(4)[:, :2]
+        baseline_projector = baseline_subspace @ baseline_subspace.T
+        row = _subspace_perturbation_record(
+            baseline, baseline, baseline_subspace, baseline_projector,
+            pair_index=1, dimension=4, scale=1.0, geometry="diagonal",
+            gap_ratio=None, direction_name="full_spectrum_degeneracy",
+            reference_gap=0.0, requested_perturbation_norm=0.0,
+            left_gap=0.0, right_gap=0.0,
+        )
+        self.assertEqual(row["spectral_cluster_indices"], [0, 1, 2, 3])
+        self.assertEqual(row["spectral_cluster_component_count"], 1)
+        self.assertEqual(row["spectral_cluster_status"], "UNRESOLVED_FULL_SPECTRUM")
+        self.assertIn("NO_RESOLVED_SPECTRAL_BOUNDARY", row["overlap_match_ambiguity_reasons"])
+
     def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
         with self.assertRaises(ValueError):
             run_subspace_coupling_sweep(
