@@ -47,8 +47,13 @@ def compare_diagnostics(paths: dict[str, Path]) -> dict:
                 "canonical_factor_bitwise_equal": bool(np.array_equal(fa, fb)),
                 "canonical_factor_max_abs_delta": float(np.max(np.abs(fa - fb))),
                 "canonical_factor_frobenius_delta": float(np.linalg.norm(fa - fb, ord="fro")),
+                "canonical_factor_relative_frobenius_delta": float(
+                    np.linalg.norm(fa - fb, ord="fro") / max(np.linalg.norm(fa, ord="fro"), np.finfo(float).tiny)
+                ),
                 "canonical_reconstruction_left": da["canonical_svd_reconstruction_frobenius"],
                 "canonical_reconstruction_right": db["canonical_svd_reconstruction_frobenius"],
+                "canonical_sample_hash_equal": da["canonical_svd_sample_sha256"] == db["canonical_svd_sample_sha256"],
+                "canonical_sample_bitwise_equal": da["canonical_svd_sample_sha256"] == db["canonical_svd_sample_sha256"],
             }
         mmd = {}
         for target in ("moderate", "severe"):
