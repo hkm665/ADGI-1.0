@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import copy
 import hashlib
 import json
 import platform
@@ -86,30 +87,34 @@ def make_model_and_optimizer():
 
 def run_counterfactual(
     skip_update: int | None,
-    parent_model_state,
-    parent_optimizer_state,
+    parent_model,
+    parent_optimizer,
     parent_rng_state: torch.Tensor,
     validation,
 ):
-    model, optimizer = make_model_and_optimizer()
-    model.load_state_dict(parent_model_state)
-    optimizer.load_state_dict(parent_optimizer_state)
-    # Model construction consumes RNG; restore the exact fork RNG state after
-    # constructing each branch so stochastic kernels/dropout share one stream.
+    # Deep-copy model and optimizer together to preserve parameter references.
+    model, optimizer = copy.deepcopy((parent_model, parent_optimizer))
+    model_parameter_ids = {id(parameter) for parameter in model.parameters()}
+    optimizer_parameter_ids = {
+        id(parameter)
+        for group in optimizer.param_groups
+        for parameter in group["params"]
+    }
+    if not optimizer_parameter_ids.issubset(model_parameter_ids):
+        raise AssertionError("deep-copied optimizer is not bound to the copied model")
     torch.set_rng_state(parent_rng_state.clone())
-    steps = []
-    batches = []
+    steps, batches = [], []
     for update in WINDOW_UPDATES:
         batch = make_batch(SEED * 10_000 + update, BATCH_SIZE)
         batches.append(batch_summary(batch, update))
         if update == skip_update:
-            steps.append({"update": update, "skipped": True})
+            step = {"update": update, "skipped": True}
         else:
-            steps.append({
-                "update": update,
-                "skipped": False,
-                **apply_training_update(model, optimizer, batch),
-            })
+            step = {"update": update, "skipped": False, **apply_training_update(model, optimizer, batch)}
+        step["model_state_sha256_after_step"] = state_tree_sha256(model.state_dict())
+        step["optimizer_state_sha256_after_step"] = state_tree_sha256(optimizer.state_dict())
+        step["batch_sha256"] = batches[-1]["batch_sha256"]
+        steps.append(step)
     metrics = evaluate_parent(model, validation)
     return {
         "skip_update": skip_update,
@@ -119,7 +124,6 @@ def run_counterfactual(
         "model_state_sha256": state_tree_sha256(model.state_dict()),
         "optimizer_state_sha256": state_tree_sha256(optimizer.state_dict()),
     }
-
 
 def run_experiment() -> dict:
     torch.manual_seed(SEED)
@@ -132,23 +136,19 @@ def run_experiment() -> dict:
         if update % 16 == 0:
             prefix_history.append({"update": update, **evaluate_parent(model, validation)})
 
-    parent_model_state = {
-        key: value.detach().clone() for key, value in model.state_dict().items()
-    }
-    # Optimizer state contains tensors; deepcopy preserves exact AdamW moments.
-    import copy
-    parent_optimizer_state = copy.deepcopy(optimizer.state_dict())
+    parent_model = model
+    parent_optimizer = optimizer
     parent_rng_state = torch.get_rng_state().clone()
-    parent_model_sha256 = state_tree_sha256(parent_model_state)
-    parent_optimizer_sha256 = state_tree_sha256(parent_optimizer_state)
+    parent_model_sha256 = state_tree_sha256(parent_model.state_dict())
+    parent_optimizer_sha256 = state_tree_sha256(parent_optimizer.state_dict())
     parent_rng_sha256 = hashlib.sha256(bytes(parent_rng_state.tolist())).hexdigest()
 
     # Two no-skip branches establish an exact within-run reference on this host.
     branches = [
-        run_counterfactual(None, parent_model_state, parent_optimizer_state, parent_rng_state, validation),
-        run_counterfactual(None, parent_model_state, parent_optimizer_state, parent_rng_state, validation),
+        run_counterfactual(None, parent_model, parent_optimizer, parent_rng_state, validation),
+        run_counterfactual(None, parent_model, parent_optimizer, parent_rng_state, validation),
         *[
-            run_counterfactual(skip, parent_model_state, parent_optimizer_state, parent_rng_state, validation)
+            run_counterfactual(skip, parent_model, parent_optimizer, parent_rng_state, validation)
             for skip in WINDOW_UPDATES
         ],
     ]
@@ -158,12 +158,16 @@ def run_experiment() -> dict:
         and baseline["optimizer_state_sha256"] == no_skip_repeat["optimizer_state_sha256"]
         and baseline["final_validation"] == no_skip_repeat["final_validation"]
     )
+    first_mismatch_update = None
     if not no_skip_repeat_exact:
-        raise AssertionError(
-            "Two no-skip branches from the same update-253 model+optimizer+RNG state were not identical: "
-            f"first=({baseline['model_state_sha256']}, {baseline['optimizer_state_sha256']}) "
-            f"repeat=({no_skip_repeat['model_state_sha256']}, {no_skip_repeat['optimizer_state_sha256']})"
-        )
+        for first_step, repeat_step in zip(baseline["steps"], no_skip_repeat["steps"]):
+            if (
+                first_step["model_state_sha256_after_step"] != repeat_step["model_state_sha256_after_step"]
+                or first_step["optimizer_state_sha256_after_step"] != repeat_step["optimizer_state_sha256_after_step"]
+                or first_step["batch_sha256"] != repeat_step["batch_sha256"]
+            ):
+                first_mismatch_update = first_step["update"]
+                break
     for branch in branches[2:]:
         branch["skipped_update"] = branch.pop("skip_update")
     baseline_acc = baseline["final_validation"]["accuracy"]
@@ -183,6 +187,7 @@ def run_experiment() -> dict:
         "parent_rng_state_sha256": parent_rng_sha256,
         "prefix_validation_history": prefix_history,
         "within_run_no_skip_repeat_exact": no_skip_repeat_exact,
+        "within_run_first_mismatch_update": first_mismatch_update,
         "baseline_reference": baseline,
         "branches": branches,
         "controls": {
@@ -225,6 +230,9 @@ def main(argv=None) -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(payload, indent=2, sort_keys=True))
+    if not payload["within_run_no_skip_repeat_exact"]:
+        print("ERROR: no-skip branches diverged; skip effects are not interpretable.", flush=True)
+        return 1
     return 0
 
 
