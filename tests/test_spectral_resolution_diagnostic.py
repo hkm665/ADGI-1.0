@@ -1,0 +1,78 @@
+import unittest
+
+import numpy as np
+
+from experiments.causal_transportability.spectral_resolution_diagnostic import (
+    classify_symmetric_spectrum,
+    run_dimension_sweep,
+)
+
+
+class TestSpectralResolutionDiagnostic(unittest.TestCase):
+    def test_exact_pair_is_reported_as_isolated_subspace_not_exact_multiplicity(self):
+        matrix = np.diag([4.0, 2.0, 2.0, 1.0])
+        result = classify_symmetric_spectrum(matrix)
+        pair = result["pair_records"][1]
+        self.assertEqual(pair["status"], "UNRESOLVED_GAP")
+        cluster = next(block for block in result["blocks"] if block["rank"] == 2)
+        self.assertEqual(cluster["status"], "ISOLATED_SUBSPACE_CLUSTER")
+        self.assertTrue(cluster["external_left_gap_resolved"])
+        self.assertTrue(cluster["external_right_gap_resolved"])
+        self.assertIn("does not assert", result["interpretation"])
+
+    def test_well_separated_pair_is_not_grouped(self):
+        matrix = np.diag([4.0, 2.0, 2.0 - 1e-7, 1.0])
+        result = classify_symmetric_spectrum(matrix)
+        self.assertEqual(result["pair_records"][1]["status"], "RESOLVED_SEPARATED")
+        self.assertFalse(any(block["rank"] == 2 for block in result["blocks"]))
+
+    def test_global_scaling_preserves_pair_and_subspace_decisions(self):
+        base = np.diag([4.0, 2.0, 2.0, 1.0])
+        signatures = []
+        for scale in (1e-8, 1.0, 1e8):
+            result = classify_symmetric_spectrum(scale * base)
+            signatures.append((
+                [pair["status"] for pair in result["pair_records"]],
+                [(block["rank"], block["status"]) for block in result["blocks"]],
+            ))
+        self.assertEqual(signatures[0], signatures[1])
+        self.assertEqual(signatures[1], signatures[2])
+
+    def test_dimension_sweep_keeps_equal_and_separated_controls_distinct(self):
+        result = run_dimension_sweep()
+        self.assertEqual(result["record_count"], 60)
+        for dimension in result["dimensions"]:
+            for scale in result["scales"]:
+                for geometry in ("diagonal", "rotated"):
+                    equal = [
+                        row for row in result["records"]
+                        if row["dimension"] == dimension
+                        and row["scale"] == scale
+                        and row["geometry"] == geometry
+                        and row["control"] == "equal_pair"
+                    ]
+                    separated = [
+                        row for row in result["records"]
+                        if row["dimension"] == dimension
+                        and row["scale"] == scale
+                        and row["geometry"] == geometry
+                        and row["control"] == "separated_pair"
+                    ]
+                    self.assertEqual(len(equal), 1)
+                    self.assertEqual(equal[0]["status"], "ISOLATED_SUBSPACE_CLUSTER")
+                    self.assertEqual(equal[0]["block_rank"], 2)
+                    self.assertEqual(equal[0]["pair_gap_status"], "UNRESOLVED_GAP")
+                    self.assertEqual(len(separated), 1)
+                    self.assertEqual(separated[0]["pair_gap_status"], "RESOLVED_SEPARATED")
+
+    def test_rejects_invalid_inputs(self):
+        with self.assertRaises(ValueError):
+            classify_symmetric_spectrum(np.ones((2, 3)))
+        with self.assertRaises(ValueError):
+            classify_symmetric_spectrum(np.array([[1.0, 2.0], [0.0, 1.0]]))
+        with self.assertRaises(ValueError):
+            classify_symmetric_spectrum(np.eye(2), guard_multiplier=-1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

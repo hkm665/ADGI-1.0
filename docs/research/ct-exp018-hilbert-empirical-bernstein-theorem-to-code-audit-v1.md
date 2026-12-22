@@ -1778,3 +1778,20 @@ This is the first positive/negative resolution pair of controls supporting a pra
 However, this does not establish a theorem-backed error bound for arbitrary eigensolvers, matrix families, dimensions, or conditioning. The (gamma_n|A|_2) term remains a sensitivity guard. In particular, the narrowest diagonal 0.5× cases sit close to the decision boundary (gap/threshold minimum 0.847? Wait: the aggregate minimum is 0.8473; maximum is 0.999999998), so exact-boundary robustness under alternative LAPACK/BLAS builds remains untested.
 
 Decision: retain this as a diagnostic candidate only. Do not modify the production canonical SVD helper, do not claim exact eigenvalue multiplicity, and do not adopt it in the CT sampler. Next research step is to define an explicit tri-state interface (resolved-separated / unresolved-cluster / resolved-cluster) and test it against backward-error or eigensolver residual bounds across dimensions and numerical backends.
+
+
+## 71. Tri-state spectral semantics and dimension sweep
+
+The Run 184 controls suggest a (c=0.5) residual/roundoff sensitivity guard can separate the constructed sub-floor and supra-floor examples, but it does not justify calling an unresolved pair an exact repeated eigenvalue. The diagnostic interface is therefore separated into two levels:
+
+1. Adjacent-gap state:
+   - `RESOLVED_SEPARATED`: observed gap exceeds local relative tolerance + both eigenpair residuals + the roundoff sensitivity guard.
+   - `UNRESOLVED_GAP`: the numerical intervals are not separated by that heuristic.
+2. Block/subspace state:
+   - `RESOLVED_SINGLETON`: an individual eigenvalue separated from its neighbors.
+   - `ISOLATED_SUBSPACE_CLUSTER`: a multi-eigenvalue block with unresolved internal gaps but at least one resolved external boundary; this identifies an invariant subspace separated from its complement, not exact internal multiplicity.
+   - `UNRESOLVED_SPECTRUM`: no resolved boundary separates the full spectrum into a smaller block.
+
+This is intentionally a research-only diagnostic module; it does not change `canonical_svd_factor.py` or the CT sampler. The roundoff term remains heuristic, not a universal backward-error theorem.
+
+A 60-case dimension/scale/geometry sweep is added: dimensions 4, 8, 16, 32, 64; scales (10^{-8},1,10^8); diagonal and orthogonally rotated representations; and two controls per combination (an equal pair and a deliberately separated pair). The expected behavior is an isolated rank-2 subspace for the equal-pair control, while the separated-pair control must remain individually resolved. This checks whether the semantic distinction survives increasing dimension and common scaling without treating a numerically unresolved pair as exact equality.
