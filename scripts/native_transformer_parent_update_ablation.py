@@ -41,7 +41,7 @@ def batch_summary(batch: dict[str, torch.Tensor], update: int) -> dict:
     operation_counts = collections.Counter(int(x) for x in inputs[:, 0].tolist())
     rows = [tuple(int(v) for v in row) for row in inputs.tolist()]
     digest = hashlib.sha256(
-        inputs.numpy().tobytes() + labels.numpy().tobytes()
+        bytes(inputs.reshape(-1).view(torch.uint8).tolist()) + bytes(labels.reshape(-1).view(torch.uint8).tolist())
     ).hexdigest()
     return {
         "update": update,
