@@ -702,8 +702,12 @@ def _subspace_perturbation_record(
         "spectral_resolution_floor": float(spectral_resolution_floor),
         "matched_separation_resolved": not separation_unresolved,
         "spectral_cluster_indices": spectral_cluster_indices,
+        # Sum of ranks across selected components; for multiple components
+        # this is not the dimension of one connected spectral subspace.
+        "selected_spectral_rank_sum": spectral_cluster_rank,
         "spectral_cluster_rank": spectral_cluster_rank,
         "spectral_cluster_component_count": spectral_cluster_component_count,
+        "selected_spectral_component_count": spectral_cluster_component_count,
         "spectral_cluster_components": spectral_cluster_components,
         "spectral_cluster_envelope_indices": spectral_cluster_envelope_indices,
         "spectral_cluster_status": spectral_cluster_status,
