@@ -8,6 +8,7 @@ from adgi.native_training import load_native_checkpoint, save_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.native_transformer_trained_parent_growth import (
     OLD_OPERATIONS,
+    block_contribution,
     branch_from_checkpoint,
     make_batch,
     make_mixed_batch,
@@ -34,6 +35,31 @@ class TrainedParentGrowthTests(unittest.TestCase):
         self.assertEqual(int(new_rows.sum()), 16)
         self.assertTrue(torch.all(batch["labels"][old_rows, 2].ne(-100)))
         self.assertTrue(torch.all(batch["labels"][new_rows, 3].ne(-100)))
+
+    def test_time_resolved_block_ablation_reports_full_and_bypassed_metrics(self):
+        config = NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=4, max_position_embeddings=8, dropout=0.0,
+            ffn_type="swiglu",
+        )
+        model = build_model(config)
+        block = model.layers[0]
+        old_batch = make_batch(107, 8, task="old", validation=True)
+        new_batch = make_batch(108, 8, task="composition", validation=True)
+        original_o = block.attention.o_proj.weight.detach().clone()
+        original_down = block.feed_forward.down_proj.weight.detach().clone()
+
+        result = block_contribution(model, block, old_batch, new_batch)
+
+        self.assertIn("full_model", result)
+        self.assertIn("bypassed_new_block", result)
+        for task in ("old_task", "new_task"):
+            self.assertIn("loss", result["full_model"][task])
+            self.assertIn("accuracy", result["full_model"][task])
+            self.assertIn("loss", result["bypassed_new_block"][task])
+            self.assertIn("accuracy", result["bypassed_new_block"][task])
+        self.assertTrue(torch.equal(original_o, block.attention.o_proj.weight))
+        self.assertTrue(torch.equal(original_down, block.feed_forward.down_proj.weight))
 
     def test_inserted_block_preserves_trained_parent_logits_and_restores_adam_state(self):
         config = NativeTransformerConfig(
