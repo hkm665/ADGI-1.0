@@ -113,7 +113,9 @@ def run_cross_axis_graph_contraction_sweep(
             row_bounds.append(None if denominator <= 0 else min(1.0, row_norm/denominator))
 
         X, iterations, residual = _solve_graph(C, left_gap, right_gap)
-        graph_basis = np.vstack((np.eye(2), X))
+        # Matrix storage order is [left-external, target-1, target-2, right-external].
+        # Reorder the graph basis from [target; external] into that original order.
+        graph_basis = np.vstack((X[0:1, :], np.eye(2), X[1:2, :]))
         graph_projector = graph_basis @ np.linalg.solve(np.eye(2) + X.T @ X, graph_basis.T)
         matrix = baseline.copy()
         matrix[np.ix_([0, 3], [1, 2])] = C
