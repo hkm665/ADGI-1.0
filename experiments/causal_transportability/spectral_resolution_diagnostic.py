@@ -331,6 +331,7 @@ def run_gap_boundary_sweep(
     }
 
 
+
 def run_subspace_coupling_sweep(
     *,
     dimensions: tuple[int, ...] = (4, 8, 16, 32),
@@ -338,16 +339,17 @@ def run_subspace_coupling_sweep(
     geometries: tuple[str, ...] = ("diagonal", "rotated"),
     external_gap_over_perturbation: tuple[float, ...] = (100.0, 10.0, 2.0, 1.0),
     random_directions: int = 8,
+    internal_gap_fractions: tuple[float, ...] = (0.01, 0.1, 0.25),
     seed: int = 20261223,
 ) -> dict:
-    """Probe rank-2 invariant-subspace stability under random and worst-case coupling.
+    """Probe invariant-subspace stability with external and internal controls.
 
-    The two-dimensional target eigenspace has an exactly repeated eigenvalue.
-    Its nearest external spectral gaps are fixed in the unscaled spectrum.
-    Perturbation operator norms are set by external_gap / ratio, independent
-    of the pair-resolution heuristic. Each case includes repeated random
-    symmetric directions and explicit left/right off-diagonal coupling
-    directions between the target subspace and its nearest external eigenvector.
+    Random perturbations are scaled to the minimum actual external gap.
+    Adversarial directions couple either target eigenvector to the nearest
+    left/right external eigenvector and are scaled to that side's actual gap.
+    Internal-only controls act entirely inside the target 2D eigenspace and
+    are scaled below its minimum external gap; they may split the pair but
+    should not move the full target subspace.
     """
     if random_directions < 1:
         raise ValueError("random_directions must be positive")
@@ -357,6 +359,8 @@ def run_subspace_coupling_sweep(
         raise ValueError("scales must be finite and positive")
     if any((not np.isfinite(r) or r < 1.0) for r in external_gap_over_perturbation):
         raise ValueError("external gap / perturbation ratios must be finite and >= 1")
+    if any((not np.isfinite(f) or f <= 0.0 or f >= 1.0) for f in internal_gap_fractions):
+        raise ValueError("internal gap fractions must be finite and between zero and one")
     if any(g not in ("diagonal", "rotated") for g in geometries):
         raise ValueError("geometry must be diagonal or rotated")
 
@@ -373,8 +377,8 @@ def run_subspace_coupling_sweep(
         raw = np.random.default_rng(seed + 7919 * dimension).normal(
             size=(dimension, dimension)
         )
-        q, r = np.linalg.qr(raw)
-        q = q * np.where(np.diag(r) < 0.0, -1.0, 1.0)[None, :]
+        q, qr = np.linalg.qr(raw)
+        q = q * np.where(np.diag(qr) < 0.0, -1.0, 1.0)[None, :]
         for scale in scales:
             for geometry in geometries:
                 basis = np.eye(dimension) if geometry == "diagonal" else q
@@ -383,88 +387,125 @@ def run_subspace_coupling_sweep(
                 base_values, base_vectors = np.linalg.eigh(baseline_matrix)
                 base_subspace = base_vectors[:, pair_index:pair_index + 2]
                 base_projector = base_subspace @ base_subspace.T
-                external_gap = float(0.1 * scale)
+                left_gap = float(base_values[pair_index] - base_values[pair_index - 1])
+                right_gap = float(base_values[pair_index + 2] - base_values[pair_index + 1])
+                min_external_gap = min(left_gap, right_gap)
+
                 for ratio in external_gap_over_perturbation:
-                    perturbation_norm = external_gap / ratio
-                    directions = []
+                    random_norm = min_external_gap / ratio
                     for direction_index in range(random_directions):
                         rng = np.random.default_rng(
                             seed + dimension * 1000003
-                            + int(round(scale and math.log10(scale) * 1000)) * 1009
-                            + direction_index
-                            + int(round(ratio * 100))
+                            + int(round(math.log10(scale) * 1000)) * 1009
+                            + direction_index + int(round(ratio * 100))
                         )
                         raw_direction = rng.normal(size=(dimension, dimension))
-                        symmetric_direction = 0.5 * (raw_direction + raw_direction.T)
-                        norm = float(np.linalg.norm(symmetric_direction, ord=2))
-                        symmetric_direction /= norm
-                        directions.append((f"random_{direction_index}", symmetric_direction))
-                    for side, external_index in (
-                        ("left", pair_index - 1),
-                        ("right", pair_index + 2),
+                        direction = 0.5 * (raw_direction + raw_direction.T)
+                        direction /= float(np.linalg.norm(direction, ord=2))
+                        delta = basis @ (random_norm * direction) @ basis.T
+                        matrix = 0.5 * (baseline_matrix + delta + (baseline_matrix + delta).T)
+                        records.append(_subspace_perturbation_record(
+                            matrix, baseline_matrix, base_subspace, base_projector, pair_index,
+                            dimension, scale, geometry, ratio, "random_" + str(direction_index),
+                            min_external_gap, random_norm, left_gap, right_gap,
+                        ))
+
+                    for side, external_index, side_gap in (
+                        ("left", pair_index - 1, left_gap),
+                        ("right", pair_index + 2, right_gap),
                     ):
-                        if external_index < 0 or external_index >= dimension:
-                            continue
-                        coupling = np.zeros((dimension, dimension), dtype=np.float64)
-                        coupling[pair_index, external_index] = 1.0
-                        coupling[external_index, pair_index] = 1.0
-                        directions.append((f"adversarial_{side}", coupling))
-                    for direction_name, direction in directions:
-                        delta_basis = perturbation_norm * direction
-                        delta = basis @ delta_basis @ basis.T
-                        matrix = baseline_matrix + delta
-                        matrix = 0.5 * (matrix + matrix.T)
-                        values, vectors = np.linalg.eigh(matrix)
-                        subspace = vectors[:, pair_index:pair_index + 2]
-                        singular_values = np.linalg.svd(
-                            base_subspace.T @ subspace, compute_uv=False
-                        )
-                        singular_values = np.clip(singular_values, 0.0, 1.0)
-                        principal_angles = np.arccos(singular_values)
-                        projector = subspace @ subspace.T
-                        projector_operator = float(
-                            np.linalg.norm(projector - base_projector, ord=2)
-                        )
-                        projector_frobenius = float(
-                            np.linalg.norm(projector - base_projector, ord="fro")
-                        )
-                        records.append({
-                            "dimension": dimension,
-                            "scale": float(scale),
-                            "geometry": geometry,
-                            "external_gap_over_perturbation": float(ratio),
-                            "external_gap": external_gap,
-                            "perturbation_operator_norm": float(
-                                np.linalg.norm(delta, ord=2)
-                            ),
-                            "direction": direction_name,
-                            "principal_angle_max_radians": float(max(principal_angles)),
-                            "principal_angle_min_radians": float(min(principal_angles)),
-                            "projector_operator_distance": projector_operator,
-                            "projector_frobenius_distance": projector_frobenius,
-                            "minimum_singular_value_overlap": float(min(singular_values)),
-                            "minimum_eigenvalue": float(min(values)),
-                            "accepted_as_spd": bool(min(values) > 0.0),
-                            "baseline_external_gap_left": float(
-                                base_values[pair_index] - base_values[pair_index - 1]
-                            ),
-                            "baseline_external_gap_right": float(
-                                base_values[pair_index + 2] - base_values[pair_index + 1]
-                            ),
-                        })
+                        for target_offset in (0, 1):
+                            target_index = pair_index + target_offset
+                            coupling = np.zeros((dimension, dimension), dtype=np.float64)
+                            coupling[target_index, external_index] = 1.0
+                            coupling[external_index, target_index] = 1.0
+                            delta = basis @ ((side_gap / ratio) * coupling) @ basis.T
+                            matrix = 0.5 * (baseline_matrix + delta + (baseline_matrix + delta).T)
+                            records.append(_subspace_perturbation_record(
+                                matrix, baseline_matrix, base_subspace, base_projector, pair_index,
+                                dimension, scale, geometry, ratio,
+                                f"adversarial_{side}_target{target_offset}",
+                                side_gap, side_gap / ratio, left_gap, right_gap,
+                            ))
+
+                for fraction in internal_gap_fractions:
+                    internal_directions = (
+                        ("internal_diagonal", np.asarray([[1.0, 0.0], [0.0, -1.0]])),
+                        ("internal_offdiagonal", np.asarray([[0.0, 1.0], [1.0, 0.0]])),
+                    )
+                    for direction_name, block in internal_directions:
+                        direction = np.zeros((dimension, dimension), dtype=np.float64)
+                        direction[pair_index:pair_index + 2, pair_index:pair_index + 2] = block
+                        norm = min_external_gap * fraction
+                        delta = basis @ (norm * direction) @ basis.T
+                        matrix = 0.5 * (baseline_matrix + delta + (baseline_matrix + delta).T)
+                        records.append(_subspace_perturbation_record(
+                            matrix, baseline_matrix, base_subspace, base_projector, pair_index,
+                            dimension, scale, geometry, None,
+                            f"{direction_name}_{fraction:g}",
+                            min_external_gap, norm, left_gap, right_gap,
+                        ))
+
     return {
-        "status": "NON_FORMAL_SUBSPACE_RANDOM_AND_ADVERSARIAL_COUPLING_SWEEP",
+        "status": "NON_FORMAL_SUBSPACE_RANDOM_ADVERSARIAL_AND_INTERNAL_CONTROL_SWEEP",
         "record_count": len(records),
         "dimensions": list(dimensions),
         "scales": list(scales),
         "geometries": list(geometries),
         "external_gap_over_perturbation": list(external_gap_over_perturbation),
         "random_directions_per_case": random_directions,
+        "internal_gap_fractions": list(internal_gap_fractions),
         "records": records,
         "interpretation": (
-            "Finite synthetic subspace sensitivity experiment. Perturbation norms are "
-            "scaled to external spectral gaps, independently of the pair-resolution "
-            "threshold. Principal angles and projector distances are empirical; no "
+            "Finite synthetic sensitivity experiment. Random perturbations use the "
+            "minimum actual external gap; each adversarial coupling uses its own side "
+            "gap. Internal-only controls split the pair without coupling to the "
+            "complement. Principal angles and projector distances are empirical; no "
             "universal perturbation theorem or probability guarantee is asserted."
         ),
+    }
+
+
+def _subspace_perturbation_record(
+    matrix: np.ndarray,
+    baseline_matrix: np.ndarray,
+    baseline_subspace: np.ndarray,
+    baseline_projector: np.ndarray,
+    pair_index: int,
+    dimension: int,
+    scale: float,
+    geometry: str,
+    gap_ratio: float | None,
+    direction_name: str,
+    reference_gap: float,
+    requested_perturbation_norm: float,
+    left_gap: float,
+    right_gap: float,
+) -> dict:
+    values, vectors = np.linalg.eigh(matrix)
+    subspace = vectors[:, pair_index:pair_index + 2]
+    singular_values = np.linalg.svd(baseline_subspace.T @ subspace, compute_uv=False)
+    singular_values = np.clip(singular_values, 0.0, 1.0)
+    angles = np.arccos(singular_values)
+    projector = subspace @ subspace.T
+    return {
+        "dimension": dimension,
+        "scale": float(scale),
+        "geometry": geometry,
+        "external_gap_over_perturbation": (
+            None if gap_ratio is None else float(gap_ratio)
+        ),
+        "direction": direction_name,
+        "reference_external_gap": float(reference_gap),
+        "requested_perturbation_norm": float(requested_perturbation_norm),
+        "actual_perturbation_norm": float(np.linalg.norm(matrix - baseline_matrix, ord=2)),
+        "principal_angle_max_radians": float(max(angles)),
+        "principal_angle_min_radians": float(min(angles)),
+        "minimum_singular_value_overlap": float(min(singular_values)),
+        "projector_operator_distance": float(np.linalg.norm(projector - baseline_projector, ord=2)),
+        "projector_frobenius_distance": float(np.linalg.norm(projector - baseline_projector, ord="fro")),
+        "minimum_eigenvalue": float(min(values)),
+        "accepted_as_spd": bool(min(values) > 0.0),
+        "baseline_external_gap_left": float(left_gap),
+        "baseline_external_gap_right": float(right_gap),
     }

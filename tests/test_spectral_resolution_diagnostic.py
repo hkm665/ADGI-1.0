@@ -105,9 +105,9 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
             external_gap_over_perturbation=(10.0, 1.0),
             random_directions=2,
         )
-        # 2 dimensions × 2 scales × 2 geometries × 2 gap ratios
-        # × (2 random directions + left/right adversarial) = 64.
-        self.assertEqual(result["record_count"], 64)
+        # 2 dimensions × 2 scales × 2 geometries ×
+        # [2 ratios × (2 random + 4 adversarial) + 2 fractions × 2 internal] = 128.
+        self.assertEqual(result["record_count"], 128)
         self.assertTrue(all(row["accepted_as_spd"] for row in result["records"]))
         for row in result["records"]:
             self.assertGreaterEqual(row["principal_angle_max_radians"], 0.0)
@@ -116,7 +116,17 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
             self.assertLessEqual(row["projector_operator_distance"], 1.0 + 1e-10)
             self.assertGreaterEqual(row["projector_frobenius_distance"], 0.0)
         adversarial = [row for row in result["records"] if row["direction"].startswith("adversarial")]
-        self.assertEqual(len(adversarial), 32)
+        internal = [row for row in result["records"] if row["direction"].startswith("internal")]
+        self.assertEqual(len(adversarial), 64)
+        self.assertEqual(len(internal), 32)
+        self.assertLess(max(row["projector_operator_distance"] for row in internal), 1e-10)
+        self.assertLess(max(row["principal_angle_max_radians"] for row in internal), 1e-6)
+        for row in adversarial:
+            self.assertAlmostEqual(
+                row["actual_perturbation_norm"],
+                row["requested_perturbation_norm"],
+                delta=max(1e-14, row["requested_perturbation_norm"] * 1e-10),
+            )
 
     def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
         with self.assertRaises(ValueError):

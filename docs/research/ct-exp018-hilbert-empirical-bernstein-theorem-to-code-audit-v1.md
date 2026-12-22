@@ -1880,3 +1880,20 @@ Added `run_subspace_coupling_sweep`:
 The target two-dimensional eigenspace starts with an exactly repeated eigenvalue, while its external gap is controlled. Perturbation magnitude is set from the external gap, not from the pair-resolution threshold; this avoids reusing the decision threshold as both the test scale and the claimed calibration. Each record includes both principal angles, minimum singular-value overlap, operator/Frobenius projector distances, SPD status, and the actual external gaps.
 
 The adversarial directions are designed to expose the Davis–Kahan mechanism: a perturbation that couples the target invariant subspace to a nearby external eigendirection can rotate the subspace, unlike a perturbation acting only inside the target subspace. This remains a finite synthetic diagnostic, not a proof of a universal bound. The next CI run must verify the direction construction and confirm that adversarial coupling increases subspace movement as the external gap shrinks.
+
+
+### 71.6 Run 188: external-gap scaling and internal negative-control correction
+
+Run #51065455318 (run 188) completed SUCCESS on commit `fc34bf2bd4808534cc6d2e3c491810ba5595114a`. Artifact `17548678873`, SHA256 `26af477359e9ee776b8bb0dbc9d047ea038643e8066b1c56c318b1012fca562e`.
+- engineering-smoke SUCCESS; formal-coverage-study SKIPPED;
+- all 960 subspace-coupling records were SPD;
+- 768 random-direction records and 192 adversarial-coupling records were produced;
+- independent CT smoke validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 rows / 6 cells / 5 reps per cell. It does not validate the spectral sweep records.
+
+For external-gap / perturbation ratios 100, 10, 2, and 1, the maximum principal angle across records was respectively 0.009999, 0.098698, 0.417961, and 0.947675 radians. The maximum projector operator distances were 0.009999, 0.098538, 0.405898, and 0.812061. These are finite-grid sensitivity observations, not probabilities or universal bounds.
+
+The artifact review identified a design correction before interpreting the adversarial comparison: the left and right external gaps are not equal in every dimension (notably dimension 4), but the first version used a single nominal 0.1-scale gap for both sides. Therefore its left-side perturbation strength was not consistently normalized to the actual left gap. The next revision records both actual gaps, scales each left/right adversarial coupling to its own side-specific gap, and scales random directions to the minimum actual external gap.
+
+A within-subspace negative control is added. Two symmetric perturbation types act only inside the target rank-2 block (diagonal splitting and off-diagonal rotation), with norm fractions 0.01/0.1/0.25 of the minimum external gap. They may change the internal eigenbasis and split the repeated pair, but should leave the rank-2 projector unchanged while the block remains separated. This directly tests whether the implementation distinguishes internal basis changes from movement of the invariant subspace.
+
+The corrected experiment remains research-only. The previous 960-row results are retained as a historical run, not pooled with the corrected run.
