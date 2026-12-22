@@ -29,6 +29,10 @@ def canonical_basis_from_projector(
         raise ValueError("projector must be symmetric")
 
     p = 0.5 * (p + p.T)
+    if not np.allclose(p @ p, p, rtol=0.0, atol=100 * tolerance):
+        raise ValueError("matrix must be an approximately idempotent projector")
+    if not np.isclose(float(np.trace(p)), rank, rtol=0.0, atol=100 * tolerance):
+        raise ValueError("projector trace must agree with requested rank")
     basis: list[np.ndarray] = []
     for axis in range(p.shape[0]):
         vector = p[:, axis].copy()
@@ -74,6 +78,8 @@ def canonical_factor_from_svd(
         raise ValueError("matrix must contain only finite values")
     if not np.allclose(a, a.T, rtol=0.0, atol=1e-12):
         raise ValueError("matrix must be symmetric")
+    if float(np.min(np.linalg.eigvalsh(0.5 * (a + a.T)))) <= 0.0:
+        raise ValueError("matrix must be positive definite")
     if not np.isfinite(cluster_relative_tolerance) or cluster_relative_tolerance < 0:
         raise ValueError("cluster tolerance must be finite and nonnegative")
 
