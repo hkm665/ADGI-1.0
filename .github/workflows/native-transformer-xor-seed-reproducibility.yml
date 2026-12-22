@@ -33,13 +33,17 @@ jobs:
           scripts/audit_xor_seed_reproducibility.py
           scripts/compare_xor_reproducibility.py
           scripts/compare_xor_reproducibility_matrix.py
+          scripts/audit_xor_first_update_forensics.py
+          scripts/compare_xor_first_update_forensics.py
           tests/test_compare_xor_reproducibility.py
           tests/test_compare_xor_reproducibility_matrix.py
+          tests/test_compare_xor_first_update_forensics.py
       - name: Test reproducibility comparators
         run: >-
           python -m unittest
           tests.test_compare_xor_reproducibility
           tests.test_compare_xor_reproducibility_matrix
+          tests.test_compare_xor_first_update_forensics
           -v
       - name: Repeat each of 16 seeds twice on this runner
         run: >-
@@ -51,6 +55,17 @@ jobs:
         with:
           name: adgi-xor-seed-repro-${{ matrix.replica }}
           path: artifacts/repro_${{ matrix.replica }}.json
+          if-no-files-found: error
+      - name: Capture first-update loss and gradient fingerprints
+        run: >-
+          python scripts/audit_xor_first_update_forensics.py
+          --output artifacts/forensics_${{ matrix.replica }}.json
+          --seeds 20261329 20261330 20261331 20261332 20261333 20261334 20261335 20261336
+          20261337 20261338 20261339 20261340 20261341 20261342 20261343 20261344
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-first-update-forensics-${{ matrix.replica }}
+          path: artifacts/forensics_${{ matrix.replica }}.json
           if-no-files-found: error
   compare:
     needs: replica
@@ -73,8 +88,24 @@ jobs:
           python scripts/compare_xor_reproducibility_matrix.py
           --replica-dir artifacts/replicas
           --output artifacts/multi_replica_comparison.json
+      - name: Download first-update forensic artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: adgi-xor-first-update-forensics-*
+          path: artifacts/first-update
+          merge-multiple: false
+      - name: Compare the first differing numerical stage
+        run: >-
+          python scripts/compare_xor_first_update_forensics.py
+          --replica-dir artifacts/first-update
+          --output artifacts/first_update_forensics_comparison.json
       - uses: actions/upload-artifact@v4
         with:
           name: adgi-xor-seed-repro-multi-replica-audit
           path: artifacts/multi_replica_comparison.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-first-update-forensics-comparison
+          path: artifacts/first_update_forensics_comparison.json
           if-no-files-found: error
