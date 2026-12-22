@@ -10,6 +10,8 @@ def payload(suffix="x"):
             "batch_sha256":"b0",
             "first_update": {
                 "loss_hex":"loss"+suffix,
+                "forward_tensor_sha256":{"embedding":"e0","layer_000":"l0"+suffix},
+                "gradient_parameter_sha256":{"layers.0.attention.q_proj.weight":"q"+suffix},
                 "gradient_preclip_sha256":"gpre"+suffix,
                 "gradient_norm_preclip_hex":"norm"+suffix,
                 "gradient_postclip_sha256":"gpost"+suffix,
@@ -37,6 +39,30 @@ class FirstUpdateForensicsTests(unittest.TestCase):
         result = compare_payloads({"A":payload("x"), "B":payload("y")})
         pair = result["pairwise"][0]
         self.assertEqual(pair["first_mismatch_stage_counts"], {"first_update.loss_hex":1})
+
+    def test_localizes_forward_tensor_before_gradient(self):
+        a, b = payload("x"), payload("y")
+        a["per_seed"][0]["repeat_1"]["first_update"]["loss_hex"] = "same"
+        b["per_seed"][0]["repeat_1"]["first_update"]["loss_hex"] = "same"
+        a["per_seed"][0]["repeat_1"]["first_update"]["gradient_preclip_sha256"] = "same"
+        b["per_seed"][0]["repeat_1"]["first_update"]["gradient_preclip_sha256"] = "same"
+        result = compare_payloads({"A":a, "B":b})
+        self.assertEqual(
+            result["pairwise"][0]["first_mismatch_stage_counts"],
+            {"first_update.forward_tensor_sha256.layer_000":1},
+        )
+
+    def test_localizes_parameter_gradient(self):
+        a, b = payload("x"), payload("y")
+        for item in (a, b):
+            item["per_seed"][0]["repeat_1"]["first_update"]["loss_hex"] = "same"
+            item["per_seed"][0]["repeat_1"]["first_update"]["gradient_preclip_sha256"] = "same"
+            item["per_seed"][0]["repeat_1"]["first_update"]["forward_tensor_sha256"]["layer_000"] = "same"
+        result = compare_payloads({"A":a, "B":b})
+        self.assertEqual(
+            result["pairwise"][0]["first_mismatch_stage_counts"],
+            {"first_update.gradient_parameter_sha256.layers.0.attention.q_proj.weight":1},
+        )
 
     def test_rejects_seed_mismatch(self):
         a, b = payload(), payload()
