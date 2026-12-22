@@ -1,0 +1,68 @@
+name: ADGI XOR Same-Seed Reproducibility Audit
+on:
+  push:
+    branches:
+      - chatgpt/xor-seed-reproducibility-audit-20261222
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replica:
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [A, B]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile reproducibility runner
+        run: python -m py_compile scripts/audit_xor_seed_reproducibility.py scripts/compare_xor_reproducibility.py tests/test_compare_xor_reproducibility.py
+      - name: Test cross-host comparison
+        run: python -m unittest tests.test_compare_xor_reproducibility -v
+      - name: Repeat each of 16 seeds twice on this runner
+        run: >-
+          python scripts/audit_xor_seed_reproducibility.py
+          --output artifacts/repro_${{ matrix.replica }}.json
+          --seeds 20261329 20261330 20261331 20261332 20261333 20261334 20261335 20261336
+          20261337 20261338 20261339 20261340 20261341 20261342 20261343 20261344
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-seed-repro-${{ matrix.replica }}
+          path: artifacts/repro_${{ matrix.replica }}.json
+          if-no-files-found: error
+  compare:
+    needs: replica
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download both replica artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: adgi-xor-seed-repro-*
+          path: artifacts/replicas
+          merge-multiple: false
+      - name: Compare exact per-seed fingerprints across hosts
+        run: >-
+          python scripts/compare_xor_reproducibility.py
+          --replica-a artifacts/replicas/adgi-xor-seed-repro-A/repro_A.json
+          --replica-b artifacts/replicas/adgi-xor-seed-repro-B/repro_B.json
+          --output artifacts/cross_host_comparison.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-seed-repro-cross-host-audit
+          path: artifacts/cross_host_comparison.json
+          if-no-files-found: error
