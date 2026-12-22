@@ -57,6 +57,60 @@ def parameter_update(before: torch.Tensor, after: torch.Tensor) -> dict[str, flo
     }
 
 
+def evaluate_new_block_contribution(
+    model: torch.nn.Module,
+    block: TransformerBlock,
+    batch: dict[str, torch.Tensor],
+) -> dict[str, float]:
+    """Measure the trained block's causal contribution by bypassing both residual branches.
+
+    Zeroing attention.o_proj and feed_forward.down_proj makes this inserted
+    block an identity map while leaving every parent parameter untouched.
+    We restore the trained weights before returning.
+    """
+    attention_weight = block.attention.o_proj.weight.detach().clone()
+    down_weight = block.feed_forward.down_proj.weight.detach().clone()
+    was_training = model.training
+    try:
+        model.eval()
+        with torch.no_grad():
+            full = model(batch["input_ids"], labels=batch["labels"])
+            full_logits = full["logits"].detach().clone()
+            full_loss = float(full["loss"].item())
+            targets = batch["labels"][:, 1:]
+            mask = targets.ne(-100)
+            full_accuracy = float(
+                (full_logits[:, :-1, :].argmax(dim=-1).eq(targets) & mask).sum().item()
+                / mask.sum().item()
+            )
+
+            block.attention.o_proj.weight.zero_()
+            block.feed_forward.down_proj.weight.zero_()
+            bypassed = model(batch["input_ids"], labels=batch["labels"])
+            bypass_logits = bypassed["logits"]
+            bypass_loss = float(bypassed["loss"].item())
+            bypass_accuracy = float(
+                (bypass_logits[:, :-1, :].argmax(dim=-1).eq(targets) & mask).sum().item()
+                / mask.sum().item()
+            )
+            logit_delta = full_logits - bypass_logits
+            return {
+                "full_validation_loss": full_loss,
+                "bypassed_validation_loss": bypass_loss,
+                "loss_improvement_from_new_block": bypass_loss - full_loss,
+                "full_validation_accuracy": full_accuracy,
+                "bypassed_validation_accuracy": bypass_accuracy,
+                "accuracy_improvement_from_new_block": full_accuracy - bypass_accuracy,
+                "logit_delta_rms": float(logit_delta.square().mean().sqrt().item()),
+                "logit_delta_max_abs": float(logit_delta.abs().max().item()),
+            }
+    finally:
+        with torch.no_grad():
+            block.attention.o_proj.weight.copy_(attention_weight)
+            block.feed_forward.down_proj.weight.copy_(down_weight)
+        model.train(was_training)
+
+
 def stage_a_optimizer_parameters(
     child: torch.nn.Module,
     stage_b_parameters: list[torch.nn.Parameter],
@@ -205,6 +259,7 @@ def run_schedule(
         train_losses.append(float(loss.detach().item()))
 
     validation_loss, validation_accuracy = evaluate(child, validation_batch)
+    new_block_contribution = evaluate_new_block_contribution(child, block, validation_batch)
     result = {
         "seed": seed,
         "stage_a_steps": stage_a_steps,
@@ -215,6 +270,7 @@ def run_schedule(
         "mean_train_loss": statistics.mean(train_losses),
         "final_validation_loss": validation_loss,
         "final_validation_accuracy": validation_accuracy,
+        "new_block_contribution": new_block_contribution,
         "parameter_count": sum(p.numel() for p in child.parameters()),
         "new_block_parameter_count": sum(p.numel() for p in block.parameters()),
     }
@@ -330,6 +386,26 @@ def main() -> None:
             "losses": losses,
             "accuracies": accuracies,
         }
+    new_block_contribution_aggregate = {}
+    for schedule in STAGE_A_SCHEDULES:
+        contributions = [
+            row["arms"][str(schedule)]["new_block_contribution"]
+            for row in rows
+        ]
+        loss_values = [item["loss_improvement_from_new_block"] for item in contributions]
+        accuracy_values = [item["accuracy_improvement_from_new_block"] for item in contributions]
+        lm, ls, ll, lh = interval(loss_values)
+        am, ass, al, ah = interval(accuracy_values)
+        new_block_contribution_aggregate[str(schedule)] = {
+            "mean_loss_improvement_from_new_block": lm,
+            "loss_improvement_95_percent_t_interval": [ll, lh],
+            "mean_accuracy_improvement_from_new_block": am,
+            "accuracy_improvement_95_percent_t_interval": [al, ah],
+            "mean_logit_delta_rms": statistics.mean(
+                item["logit_delta_rms"] for item in contributions
+            ),
+        }
+
     comparisons = {}
     for schedule in STAGE_A_SCHEDULES:
         loss_diff = [
@@ -403,6 +479,7 @@ def main() -> None:
         },
         "aggregate": aggregate,
         "paired_comparisons": comparisons,
+        "new_block_contribution_aggregate": new_block_contribution_aggregate,
         "per_seed": rows,
         "elapsed_seconds": time.perf_counter() - started,
         "decision_boundary": (
