@@ -1900,3 +1900,35 @@ The corrected experiment remains research-only. The previous 960-row results are
 
 
 Run 189 exposed a test expectation arithmetic error, not a numerical failure. The implementation retained the default three internal fractions (0.01/0.1/0.25), while the test count comment mistakenly counted only two fractions. For the reduced test grid the correct count is 2 dimensions × 2 scales × 2 geometries × [2 ratios × (2 random + 4 adversarial) + 3 fractions × 2 internal] = 144 records, including 64 adversarial and 48 internal controls. The test expectation is corrected; no experiment result is inferred from the failed run because compilation/unit-test failure prevented the runner and artifact validation from executing.
+
+
+
+### 71.7 Run 190: side-specific adversarial coupling and within-subspace negative controls
+
+Run #51066679310 (run 190) completed SUCCESS on exact branch HEAD `86d8cdf344c97455fd6f5fe9b6b650ed9365fafe`. The preceding Run 188 artifact is retained as historical evidence; Run 189 failed before experiment execution because a test expected 128 records although the default grid correctly generated 144. The expectation was corrected without changing the experiment generator, and Run 190 is the exact-head rerun.
+
+Artifact: `17549213837`, GitHub ZIP digest `sha256:76f3a695aaedc324fa648f5d3217d92ccaa131af2dd432d4a5e8ebaffcbdb2ee`.
+- engineering-smoke SUCCESS; formal-coverage-study SKIPPED;
+- the coupling sweep contains 1,296 rows: 768 random external-coupling directions, 384 side-/target-specific adversarial external-coupling directions, and 144 within-subspace negative controls;
+- all 1,296 matrices passed the SPD check;
+- the independent CT smoke validator recomputed the separate 30-row / 6-cell / 5-replicate engineering artifact as `VALIDATED_COMPLETE_AND_RECOMPUTED`. This validator does not validate the 1,296 spectral records; their grid and assertions are covered by the dedicated sweep and focused test.
+
+The within-subspace negative control behaved as intended across all 144 rows:
+- diagonal splitting and off-diagonal rotation at 0.01/0.1/0.25 of the minimum external gap;
+- maximum principal angle: (4.95\times10^{-8}) radians;
+- maximum projector operator distance: (1.28\times10^{-14});
+- maximum projector Frobenius distance: (1.91\times10^{-14});
+- minimum singular-value overlap: 1.0.
+
+Thus the internal eigenbasis can change while the rank-2 invariant subspace remains unchanged to floating-point precision in this finite construction.
+
+External coupling shows the contrasting behavior. Across random directions, the maximum principal angle at external-gap / perturbation ratios 100, 10, 2, and 1 was 0.00855, 0.07821, 0.41796, and 0.94768 radians, respectively. Across the side-specific adversarial directions, the corresponding maxima were 0.01000, 0.09870, 1.57080, and 1.57080 radians. At ratios 1 and 2, 12/96 adversarial rows at each ratio reached principal angle at least 1 radian and projector operator distance at least 0.9; the minimum overlap reached zero. These are explicit finite-grid subspace-exchange cases, not probabilistic rates. They show that when the perturbation is comparable to the external gap, the selected rank-2 subspace can rotate substantially or exchange with an external eigendirection. At ratios 10 and 100, the observed adversarial maximum angles were much smaller.
+
+Interpretation:
+1. Pair-level internal gap classification, internal basis orientation, and external invariant-subspace stability are distinct questions.
+2. Within-subspace controls support the distinction: internal splitting/rotation does not by itself move the rank-2 projector.
+3. External coupling is the mechanism that moves the invariant subspace; its effect grows as the perturbation approaches the external gap.
+4. The adversarial constructions are diagnostic examples, not a universal Davis–Kahan certificate. No probability guarantee, global tolerance, or production-ready threshold follows from this finite sweep.
+5. The previous 960-row Run 188 results and the corrected 1,296-row Run 190 results are not pooled.
+
+Decision: preserve the tri-state pair/block diagnostic as research-only. Do not alter production `canonical_svd_factor.py` or the CT sampler; canonicalization remains NOT ADOPTED. Formal 30,000-replicate coverage remains unrun.
