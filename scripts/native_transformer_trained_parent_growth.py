@@ -21,7 +21,7 @@ from adgi.native_transformer import NativeTransformerConfig, TransformerBlock, b
 
 OLD_OPERATIONS = {4: 1, 5: 2, 6: -1, 7: -2}
 BRANCHES = ("frozen_parent_49", "joint_parent_49", "continue_parent_48")
-DEFAULT_SEEDS = (20261241, 20261242)
+DEFAULT_SEEDS = (20261241, 20261242, 20261243, 20261244, 20261245, 20261246, 20261247, 20261248)
 BATCH_SIZE = 32
 VALIDATION_SIZE = 512
 TOTAL_UPDATES = 96
@@ -107,7 +107,7 @@ def load_parent(checkpoint_path: Path):
     payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     config = NativeTransformerConfig(**payload["model_config"])
     model = build_model(config)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY, foreach=False, fused=False)
     metadata = load_native_checkpoint(checkpoint_path, model, optimizer=optimizer, map_location="cpu")
     if not metadata["optimizer_state_restored"]:
         raise AssertionError("parent AdamW state was not restored")
@@ -332,7 +332,10 @@ def main(argv=None):
         parser.error("--total-updates must exceed the Stage A update count")
     if not args.seeds:
         parser.error("at least one seed is required")
-    torch.set_num_threads(2)
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.backends.mkldnn.enabled = False
+    torch.use_deterministic_algorithms(True)
     started = time.perf_counter()
     checkpoint_dir = Path(args.checkpoint_dir)
     output_dir = Path(args.checkpoint_output_dir)
@@ -352,7 +355,7 @@ def main(argv=None):
             "per_seed_new_task_accuracy": [row["new_task_validation"]["accuracy"] for row in rows],
         }
     payload = {
-        "experiment": "trained-parent 48-to-49 paired growth pilot v2",
+        "experiment": "trained-parent 48-to-49 paired growth confirmatory experiment v3 (8 seeds)",
         "task": {
             "old_task": "four modular +/-1,+/-2 operations, operation tokens 4..7, values 16..31",
             "new_task": "two-step compositions of the already-trained modular +/-1,+/-2 operations; only seen operation tokens 4..7",
@@ -380,12 +383,12 @@ def main(argv=None):
             "weight_decay": WEIGHT_DECAY,
             "gradient_clip": "global norm across all optimizer parameters with gradients",
             "compute_fairness": "same update and token budgets; 49-layer branches perform more per-step compute than 48-layer control; no claim of FLOPs parity",
-            "statistics": "two-seed pilot; report per-seed and means only, no confirmatory confidence intervals",
+            "statistics": "eight paired seeds; report per-seed values, means, and paired uncertainty; no claim of language capability",
         },
         "aggregate": branch_summary,
         "per_seed": per_seed,
-        "runtime": {"torch": torch.__version__, "threads": torch.get_num_threads(), "elapsed_seconds": time.perf_counter() - started},
-        "decision_boundary": "Pilot only. A larger-seed confirmatory run is required before claiming trained-parent growth preserves old knowledge or adds generalizable ability.",
+        "runtime": {"torch": torch.__version__, "threads": torch.get_num_threads(), "interop_threads": torch.get_num_interop_threads(), "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(), "mkldnn_enabled": bool(torch.backends.mkldnn.enabled), "elapsed_seconds": time.perf_counter() - started},
+        "decision_boundary": "Eight-seed synthetic confirmatory experiment only. Does not establish natural-language ability or production readiness; interpret paired uncertainty and per-seed heterogeneity.",
     }
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
