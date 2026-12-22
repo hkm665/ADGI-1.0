@@ -66,6 +66,14 @@ def run_cross_axis_coupling_sweep(
         values, best, second_score = _best_overlap_rank_two(matrix, baseline_subspace)
         _, matched_indices, angles = best
         observed_sines = [float(math.sin(float(angle))) for angle in angles]
+        matched_basis = np.linalg.eigh(matrix)[1][:, matched_indices]
+        matched_projector = matched_basis @ matched_basis.T
+        projector_diagonal = np.clip(np.diag(matched_projector), 0.0, 1.0)
+        # Coordinate leakage is direction-labelled: ||Q e_i|| = sqrt(Q_ii)
+        # for an orthogonal projector Q. Unlike principal angles, these values
+        # retain the identity of the lower (i=0) and upper (i=3) axes.
+        left_coordinate_leakage = float(math.sqrt(float(projector_diagonal[0])))
+        right_coordinate_leakage = float(math.sqrt(float(projector_diagonal[3])))
         perturbation_norm = float(np.linalg.norm(perturbation, ord=2))
         minimum_gap = min(left_gap, right_gap)
         global_available = perturbation_norm < minimum_gap
@@ -82,13 +90,18 @@ def run_cross_axis_coupling_sweep(
             "overlap_score_margin": float(best[0] - second_score),
             "matched_principal_angles_radians": [float(x) for x in angles],
             "observed_sines_sorted": observed_sines,
+            "matched_projector_diagonal": [float(x) for x in projector_diagonal],
+            "left_coordinate_leakage": left_coordinate_leakage,
+            "right_coordinate_leakage": right_coordinate_leakage,
             "left_naive_side_bound": left_bound,
             "right_naive_side_bound": right_bound,
-            "left_naive_bound_violated": (
-                None if left_bound is None else observed_sines[0] > left_bound + 1e-12
+            "left_coordinate_leakage_exceeds_naive_side_bound": (
+                None if left_bound is None
+                else left_coordinate_leakage > left_bound + 1e-12
             ),
-            "right_naive_bound_violated": (
-                None if right_bound is None else observed_sines[1] > right_bound + 1e-12
+            "right_coordinate_leakage_exceeds_naive_side_bound": (
+                None if right_bound is None
+                else right_coordinate_leakage > right_bound + 1e-12
             ),
             "perturbation_operator_norm": perturbation_norm,
             "global_min_gap_bound_available": global_available,
@@ -102,7 +115,10 @@ def run_cross_axis_coupling_sweep(
         })
 
     violations = sum(
-        bool(row["left_naive_bound_violated"] or row["right_naive_bound_violated"])
+        bool(
+            row["left_coordinate_leakage_exceeds_naive_side_bound"]
+            or row["right_coordinate_leakage_exceeds_naive_side_bound"]
+        )
         for row in rows
     )
     return {
@@ -120,9 +136,13 @@ def run_cross_axis_coupling_sweep(
         "naive_side_bound_violation_count": violations,
         "records": rows,
         "interpretation": (
-            "A violation falsifies transfer of the independent-block side "
-            "envelope to this cross-axis construction. Non-violation on this "
-            "finite grid is not a general theorem. The global norm/min-gap "
-            "comparison is retained when its denominator is positive."
+            "Principal angles are reported only as unordered subspace geometry. "
+            "Direction-labelled comparisons use coordinate leakage "
+            "sqrt(Q_ii) from the matched rank-two projector Q, separately for "
+            "the lower and upper external axes. A violation falsifies transfer "
+            "of the independent-block side envelope to this cross-axis "
+            "construction; this is a finite-matrix diagnostic, not a general "
+            "side-specific theorem. The global norm/min-gap comparison is "
+            "retained when its denominator is positive."
         ),
     }
