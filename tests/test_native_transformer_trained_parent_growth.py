@@ -98,6 +98,8 @@ class TrainedParentGrowthTests(unittest.TestCase):
             self.assertGreater(len(restored_optimizer.state), 0)
 
     def test_49_layer_three_group_optimizer_checkpoint_resumes_for_frozen_and_joint_parent(self):
+        import copy
+
         config = NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=48, n_heads=4, n_kv_heads=2,
             d_ff=64, max_seq_len=4, max_position_embeddings=8, dropout=0.0,
@@ -110,6 +112,42 @@ class TrainedParentGrowthTests(unittest.TestCase):
         parent(**batch)["loss"].backward()
         parent_optimizer.step()
 
+        def make_three_group_optimizer(model, branch):
+            block = model.layers[24]
+            block_parameters = {id(parameter) for parameter in block.parameters()}
+            parent_parameters = [
+                parameter for parameter in model.parameters()
+                if id(parameter) not in block_parameters
+            ]
+            output_parameters = [block.attention.o_proj.weight, block.feed_forward.down_proj.weight]
+            output_ids = {id(parameter) for parameter in output_parameters}
+            upstream_parameters = [
+                parameter for parameter in block.parameters()
+                if id(parameter) not in output_ids
+            ]
+            if branch == "frozen":
+                for parameter in parent_parameters:
+                    parameter.requires_grad_(False)
+            optimizer = torch.optim.AdamW(parent_parameters, lr=1e-3, weight_decay=0.0)
+            optimizer.add_param_group({"params": output_parameters})
+            optimizer.add_param_group({"params": upstream_parameters})
+            return optimizer
+
+        def assert_nested_equal(testcase, left, right, path="root"):
+            testcase.assertEqual(type(left), type(right), path)
+            if isinstance(left, torch.Tensor):
+                testcase.assertTrue(torch.equal(left, right), path)
+            elif isinstance(left, dict):
+                testcase.assertEqual(set(left), set(right), path)
+                for key in left:
+                    assert_nested_equal(testcase, left[key], right[key], f"{path}.{key}")
+            elif isinstance(left, (list, tuple)):
+                testcase.assertEqual(len(left), len(right), path)
+                for index, (a, b) in enumerate(zip(left, right)):
+                    assert_nested_equal(testcase, a, b, f"{path}[{index}]")
+            else:
+                testcase.assertEqual(left, right, path)
+
         with tempfile.TemporaryDirectory() as directory:
             parent_checkpoint = Path(directory) / "parent.pt"
             save_native_checkpoint(
@@ -119,14 +157,18 @@ class TrainedParentGrowthTests(unittest.TestCase):
             rng_state = torch.random.get_rng_state().clone()
 
             for branch in ("joint", "frozen"):
-                grown, optimizer, block, parent_initial, metadata = branch_from_checkpoint(
+                grown, optimizer, block, _, _ = branch_from_checkpoint(
                     parent_checkpoint, insert_new_layer=True, block_rng_state=rng_state,
                 )
-                parent_parameters = [parameter for parameter, _ in parent_initial]
+                parent_parameters = [
+                    parameter for parameter in grown.parameters()
+                    if id(parameter) not in {id(p) for p in block.parameters()}
+                ]
                 output_parameters = [block.attention.o_proj.weight, block.feed_forward.down_proj.weight]
                 output_ids = {id(parameter) for parameter in output_parameters}
                 upstream_parameters = [
-                    parameter for parameter in block.parameters() if id(parameter) not in output_ids
+                    parameter for parameter in block.parameters()
+                    if id(parameter) not in output_ids
                 ]
                 for parameter in upstream_parameters:
                     parameter.requires_grad_(False)
@@ -134,14 +176,16 @@ class TrainedParentGrowthTests(unittest.TestCase):
                     for parameter in parent_parameters:
                         parameter.requires_grad_(False)
                 optimizer.add_param_group({"params": output_parameters})
+                optimizer.add_param_group({"params": upstream_parameters})
 
+                # Advance through both the output-only Stage A and the joint Stage B.
+                for parameter in upstream_parameters:
+                    parameter.requires_grad_(False)
                 optimizer.zero_grad(set_to_none=True)
                 grown(**batch)["loss"].backward()
                 optimizer.step()
-
                 for parameter in upstream_parameters:
                     parameter.requires_grad_(True)
-                optimizer.add_param_group({"params": upstream_parameters})
                 optimizer.zero_grad(set_to_none=True)
                 grown(**batch)["loss"].backward()
                 optimizer.step()
@@ -152,41 +196,46 @@ class TrainedParentGrowthTests(unittest.TestCase):
                     training_state={"global_step": 3, "completed_epochs": 0, "resume_supported": True},
                 )
 
+                # Preserve an uninterrupted in-memory continuation at the exact checkpoint boundary.
+                uninterrupted = build_model(NativeTransformerConfig(**grown.config.to_dict()))
+                uninterrupted.load_state_dict(copy.deepcopy(grown.state_dict()))
+                uninterrupted_optimizer = make_three_group_optimizer(uninterrupted, branch)
+                uninterrupted_optimizer.load_state_dict(copy.deepcopy(optimizer.state_dict()))
+
                 restored = build_model(NativeTransformerConfig(**grown.config.to_dict()))
-                restored_block = restored.layers[24]
-                restored_block_parameters = {id(parameter) for parameter in restored_block.parameters()}
-                restored_parent_parameters = [
-                    parameter for parameter in restored.parameters()
-                    if id(parameter) not in restored_block_parameters
-                ]
-                restored_output_parameters = [
-                    restored_block.attention.o_proj.weight,
-                    restored_block.feed_forward.down_proj.weight,
-                ]
-                restored_output_ids = {id(parameter) for parameter in restored_output_parameters}
-                restored_upstream_parameters = [
-                    parameter for parameter in restored_block.parameters()
-                    if id(parameter) not in restored_output_ids
-                ]
-                if branch == "frozen":
-                    for parameter in restored_parent_parameters:
-                        parameter.requires_grad_(False)
-                restored_optimizer = torch.optim.AdamW(
-                    restored_parent_parameters, lr=1e-3, weight_decay=0.0,
-                )
-                restored_optimizer.add_param_group({"params": restored_output_parameters})
-                restored_optimizer.add_param_group({"params": restored_upstream_parameters})
+                restored_optimizer = make_three_group_optimizer(restored, branch)
                 restored_metadata = load_native_checkpoint(
                     checkpoint, restored, optimizer=restored_optimizer, map_location="cpu",
                 )
                 self.assertTrue(restored_metadata["optimizer_state_restored"])
                 self.assertEqual(restored_metadata["training_state"]["global_step"], 3)
                 self.assertEqual(len(restored_optimizer.param_groups), 3)
-                self.assertGreater(len(restored_optimizer.state), 0)
 
+                # Every optimizer tensor and scalar must match before the next update.
+                assert_nested_equal(self, optimizer.state_dict(), restored_optimizer.state_dict())
+                assert_nested_equal(
+                    self, uninterrupted_optimizer.state_dict(), restored_optimizer.state_dict()
+                )
+                for expected, actual in zip(uninterrupted.parameters(), restored.parameters()):
+                    self.assertTrue(torch.equal(expected, actual))
+
+                # Same batch, same optimizer, same model state: resumed and uninterrupted
+                # execution must produce exactly the same next update.
+                uninterrupted_optimizer.zero_grad(set_to_none=True)
                 restored_optimizer.zero_grad(set_to_none=True)
-                restored(**batch)["loss"].backward()
+                uninterrupted_loss = uninterrupted(**batch)["loss"]
+                restored_loss = restored(**batch)["loss"]
+                self.assertTrue(torch.equal(uninterrupted_loss, restored_loss))
+                uninterrupted_loss.backward()
+                restored_loss.backward()
+                uninterrupted_optimizer.step()
                 restored_optimizer.step()
+
+                for expected, actual in zip(uninterrupted.parameters(), restored.parameters()):
+                    self.assertTrue(torch.equal(expected, actual))
+                assert_nested_equal(
+                    self, uninterrupted_optimizer.state_dict(), restored_optimizer.state_dict()
+                )
 
 
 if __name__ == "__main__":
