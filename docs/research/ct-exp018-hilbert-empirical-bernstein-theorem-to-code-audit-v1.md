@@ -1795,3 +1795,27 @@ The Run 184 controls suggest a (c=0.5) residual/roundoff sensitivity guard can s
 This is intentionally a research-only diagnostic module; it does not change `canonical_svd_factor.py` or the CT sampler. The roundoff term remains heuristic, not a universal backward-error theorem.
 
 A 60-case dimension/scale/geometry sweep is added: dimensions 4, 8, 16, 32, 64; scales (10^{-8},1,10^8); diagonal and orthogonally rotated representations; and two controls per combination (an equal pair and a deliberately separated pair). The expected behavior is an isolated rank-2 subspace for the equal-pair control, while the separated-pair control must remain individually resolved. This checks whether the semantic distinction survives increasing dimension and common scaling without treating a numerically unresolved pair as exact equality.
+
+
+### 71.1 Run 185 result: dimension/scale/geometry controls
+
+Run #51061054311 (run 185) completed SUCCESS on commit `2cf3d04772c09e53fe2a420a37cbc0926d87e354`. Artifact `17548636394`, SHA256 `bd9e6809d07ce14858d01453434d8740465b66321402098a66169dda8f0d8332`.
+- dedicated compile and all unit tests passed;
+- default/forced Haswell/guarded SkylakeX diagnostics and canonical dispatch comparison passed;
+- tri-state dimension sweep and near-degenerate sweep passed;
+- full-parent MMD resource smoke and five-replicate-per-cell engineering smoke passed;
+- independent validator: `VALIDATED_COMPLETE_AND_RECOMPUTED`, 30 unique rows / 6 cells;
+- formal coverage job remained SKIPPED.
+
+The 60-case spectral sweep produced the intended classification in every case:
+- equal-pair controls: 30/30 `ISOLATED_SUBSPACE_CLUSTER`, rank 2, with the tested internal pair `UNRESOLVED_GAP`;
+- separated-pair controls: 30/30 `RESOLVED_SEPARATED`;
+- no observed classification mismatch across dimensions 4/8/16/32/64, scales (10^{-8},1,10^8), and diagonal/rotated geometries.
+
+This is evidence that the present diagnostic is internally consistent on the designed finite grid. It is not a general numerical backward-error guarantee, and the separated control used a deliberately clear relative gap (1e-8), not a dense sweep around the decision boundary.
+
+### 71.2 Semantic audit and next boundary test
+
+The implementation's block construction splits the ordered spectrum at every resolved adjacent gap. Therefore an edge block has one resolved external boundary, while an interior block has resolved boundaries on both sides. A multi-eigenvalue block is called `ISOLATED_SUBSPACE_CLUSTER` only when it is not the entire spectrum. This is a separated spectral block, not a claim of exact internal multiplicity.
+
+The next test should not simply add more random matrices. It should sweep the observed gap/threshold ratio densely around one (for example 0.8–1.2) over dimensions and geometries, record decision margins and eigenpair residuals, and explicitly test transition stability under small symmetric perturbations. Until that is done, the heuristic threshold remains diagnostic-only.
