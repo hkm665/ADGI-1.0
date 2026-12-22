@@ -55,6 +55,7 @@ class ClusterUncertaintyTests(unittest.TestCase):
         result = analyze(make_payload(), [1, 2, 3, 4], [5, 6, 7, 8],
                          n_resamples=1000, random_seed=17)
         self.assertEqual(result["holdout_rows"], 12)
+        self.assertIn("4 calibration and 4 holdout seed clusters", result["claim_boundary"])
         self.assertEqual(result["holdout_point_estimates"]["seeds_model_better"]["total"], 4)
         self.assertEqual(result["reproducibility"]["max_virtual_optimizer_step_abs_error"], 0.0)
         with self.assertRaises(ValueError):
