@@ -24,14 +24,41 @@ def run_first_update(seed: int) -> dict:
         "optimizer_sha256": base.state_tree_sha256(optimizer.state_dict()),
         "rng_sha256": hashlib.sha256(bytes(torch.get_rng_state().tolist())).hexdigest(),
     }
+    forward_tensors = {}
+    handles = []
+
+    def capture_tensor(name):
+        def hook(_module, _inputs, output):
+            tensor = output[0] if isinstance(output, (tuple, list)) else output
+            if isinstance(tensor, torch.Tensor):
+                forward_tensors[name] = sha_tensor_tree([(name, tensor)])
+        return hook
+
+    handles.append(model.token_embedding.register_forward_hook(capture_tensor("embedding")))
+    for index, layer in enumerate(model.layers):
+        handles.append(layer.register_forward_hook(capture_tensor(f"layer_{index:03d}")))
+    handles.append(model.final_norm.register_forward_hook(capture_tensor("final_norm")))
+    handles.append(model.lm_head.register_forward_hook(capture_tensor("lm_head_logits")))
+
     model.train()
     optimizer.zero_grad(set_to_none=True)
-    loss = model(**batch)["loss"]
-    loss_value_hex = float(loss.detach().item()).hex()
-    loss.backward()
+    try:
+        result = model(**batch)
+        loss = result["loss"]
+        loss_value_hex = float(loss.detach().item()).hex()
+        loss.backward()
+    finally:
+        for handle in handles:
+            handle.remove()
+
     gradients = [(name, parameter.grad) for name, parameter in model.named_parameters()
                  if parameter.grad is not None]
     gradient_preclip_sha256 = sha_tensor_tree(gradients)
+    gradient_parameter_sha256 = {
+        name: sha_tensor_tree([(name, parameter.grad)])
+        for name, parameter in model.named_parameters()
+        if parameter.grad is not None
+    }
     gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     gradient_norm_hex = float(gradient_norm.item()).hex()
     gradient_postclip_sha256 = sha_tensor_tree(
@@ -49,7 +76,9 @@ def run_first_update(seed: int) -> dict:
         "initial": initial,
         "first_update": {
             "loss_hex": loss_value_hex,
+            "forward_tensor_sha256": forward_tensors,
             "gradient_preclip_sha256": gradient_preclip_sha256,
+            "gradient_parameter_sha256": gradient_parameter_sha256,
             "gradient_norm_preclip_hex": gradient_norm_hex,
             "gradient_postclip_sha256": gradient_postclip_sha256,
             "parameter_update_l2_hex": update_l2_hex,
