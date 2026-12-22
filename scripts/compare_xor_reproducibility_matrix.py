@@ -53,10 +53,13 @@ def compare_payloads(payloads: dict[str, dict]) -> dict:
             def trace_mismatches(repeat_key):
                 mismatches = []
                 first_updates = []
+                missing = []
+                per_seed_first = {}
                 for seed in expected:
                     left_trace = left_rows[seed][repeat_key].get("parent_model_trajectory")
                     right_trace = right_rows[seed][repeat_key].get("parent_model_trajectory")
                     if left_trace is None or right_trace is None:
+                        missing.append(seed)
                         continue
                     left_by_update = {int(x["update"]): x["model_sha256"] for x in left_trace}
                     right_by_update = {int(x["update"]): x["model_sha256"] for x in right_trace}
@@ -65,9 +68,10 @@ def compare_payloads(payloads: dict[str, dict]) -> dict:
                     if first is not None:
                         mismatches.append(seed)
                         first_updates.append(first)
-                return mismatches, (min(first_updates) if first_updates else None)
-            trace1_seeds, trace1_first = trace_mismatches("repeat_1")
-            trace2_seeds, trace2_first = trace_mismatches("repeat_2")
+                        per_seed_first[str(seed)] = first
+                return mismatches, (min(first_updates) if first_updates else None), missing, per_seed_first
+            trace1_seeds, trace1_first, trace1_missing, trace1_by_seed = trace_mismatches("repeat_1")
+            trace2_seeds, trace2_first, trace2_missing, trace2_by_seed = trace_mismatches("repeat_2")
             pairs.append({
                 "replica_a": left, "provider_a": providers[left],
                 "replica_b": right, "provider_b": providers[right],
@@ -78,8 +82,12 @@ def compare_payloads(payloads: dict[str, dict]) -> dict:
                 "parent_repeat2_match_all_seeds": parent2,
                 "trajectory_repeat1_mismatch_seed_count": len(trace1_seeds),
                 "trajectory_repeat1_first_divergence_update_min": trace1_first,
+                "trajectory_repeat1_missing_seed_count": len(trace1_missing),
+                "trajectory_repeat1_first_divergence_update_by_seed": trace1_by_seed,
                 "trajectory_repeat2_mismatch_seed_count": len(trace2_seeds),
                 "trajectory_repeat2_first_divergence_update_min": trace2_first,
+                "trajectory_repeat2_missing_seed_count": len(trace2_missing),
+                "trajectory_repeat2_first_divergence_update_by_seed": trace2_by_seed,
             })
 
     cross_cloud = [p for p in pairs if p["cross_cloud"]]
@@ -133,7 +141,15 @@ def main(argv=None):
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
-    print(json.dumps(result["summary"], indent=2, sort_keys=True))
+    print("MATRIX_SUMMARY=" + json.dumps(result["summary"], sort_keys=True))
+    for pair in result["pairwise"]:
+        print("MATRIX_PAIRWISE=" + json.dumps({
+            key: value for key, value in pair.items()
+            if key not in ("replica_a", "replica_b", "provider_a", "provider_b")
+        } | {
+            "replica_a": pair["replica_a"], "provider_a": pair["provider_a"],
+            "replica_b": pair["replica_b"], "provider_b": pair["provider_b"],
+        }, sort_keys=True))
     return 0
 
 
