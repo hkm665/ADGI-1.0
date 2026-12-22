@@ -150,6 +150,8 @@ def block_contribution(model, block, old_batch, new_batch):
         bypass_old = evaluate(model, old_batch)
         bypass_new = evaluate(model, new_batch)
         return {
+            "full_model": {"old_task": full_old, "new_task": full_new},
+            "bypassed_new_block": {"old_task": bypass_old, "new_task": bypass_new},
             "old_task_loss_improvement": bypass_old["loss"] - full_old["loss"],
             "old_task_accuracy_improvement": full_old["accuracy"] - bypass_old["accuracy"],
             "new_task_loss_improvement": bypass_new["loss"] - full_new["loss"],
@@ -205,6 +207,7 @@ def run_branch(
     del reference_model, reference_logits, grown_logits
 
     trace = []
+    diagnostic_updates = sorted({1, 16, 32, 64, TOTAL_UPDATES})
     for update, batch in enumerate(train_batches, start=1):
         optimizer.zero_grad(set_to_none=True)
         loss = model(**batch)["loss"]
@@ -217,8 +220,24 @@ def run_branch(
             for parameter in new_upstream_parameters:
                 parameter.requires_grad_(True)
             optimizer.add_param_group({"params": new_upstream_parameters})
-        if update in (1, STAGE_A_UPDATES, 16, 32, 64, TOTAL_UPDATES):
-            trace.append({"update": update, "train_loss": float(loss.detach().item())})
+        if update in diagnostic_updates:
+            full_old = evaluate(model, old_validation)
+            full_new = evaluate(model, new_validation)
+            contribution = (
+                block_contribution(model, block, old_validation, new_validation)
+                if block is not None else None
+            )
+            parent_delta_sq = sum(
+                float((parameter.detach() - initial).square().sum().item())
+                for parameter, initial in parent_initial
+            )
+            trace.append({
+                "update": update,
+                "train_loss": float(loss.detach().item()),
+                "full_model_validation": {"old_task": full_old, "new_task": full_new},
+                "new_block_causal_ablation": contribution,
+                "parent_parameter_drift_l2": parent_delta_sq ** 0.5,
+            })
 
     old_metrics = evaluate(model, old_validation)
     new_metrics = evaluate(model, new_validation)
