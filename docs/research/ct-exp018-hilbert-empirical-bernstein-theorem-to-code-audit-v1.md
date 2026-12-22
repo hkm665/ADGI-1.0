@@ -1530,3 +1530,20 @@ The first integrated CI run (#50696887269, workflow commit `93ffab15a917892d6d96
 In that run, canonical-path empirical MMD was 0.07677777460686522 for source–moderate and 0.10747066771405762 for source–severe, compared with default-SVD path values 0.06388141660726669 and 0.10061484005032449. This demonstrates that canonicalization is a different finite-sample mapping; it is not evidence for improved coverage or a better estimator. Because SkylakeX was skipped on this host, this run did not yet test canonical-factor agreement across Haswell and SkylakeX.
 
 A dedicated comparator has now been added (`compare_canonical_dispatch_diagnostics.py`) with tests. The engineering workflow will compare canonical factor matrices, exact hashes, max-absolute/Frobenius deltas, covariance and Z fingerprints, and canonical empirical MMD across default/Haswell/SkylakeX when available. It explicitly reports unsupported SkylakeX as skipped rather than treating absence as agreement. This comparator is a diagnostic only; its next CI result is pending. The explicit helper compile and comparator test are included in the workflow. No formal run was triggered.
+
+
+## 62. Cross-dispatch canonicalization result and near-degenerate guard
+
+Run #50697145590 (engineering workflow run 165) completed SUCCESS. Artifact `17395100961`, ZIP SHA256 `88bd3d4d724a710937c9f2b284c70946be71031a9484621293ee90de4a419c5e`. Both effective OpenBLAS paths were exercised on the same host and binary: default/forced SkylakeX reported `SkylakeX`; forced Haswell reported `Haswell`. Formal coverage job remained SKIPPED. Engineering smoke contained 30 rows / 6 cells and independent validation was `VALIDATED_COMPLETE_AND_RECOMPUTED`; this is not coverage evidence.
+
+The canonical factor comparison is now informative:
+- All three covariance hashes and all three fixed-standard-normal hashes match across dispatches.
+- Source/moderate/severe canonical factor max-absolute deltas are respectively `2.220446049250313e-16`, `5.551115123125783e-16`, and `2.7755575615628914e-16`.
+- Corresponding Frobenius deltas are `4.3203894784360144e-16`, `1.1011655157087893e-15`, and `4.921756272113062e-16`.
+- Factors are **not bitwise equal** and hashes differ for all three domains between Haswell and SkylakeX.
+- Yet canonical-path empirical MMD is identical at serialized precision across the two dispatches: source–moderate `0.07677777460686522`; source–severe `0.10747066771405762`.
+- Default and forced SkylakeX are bitwise identical for canonical factors in all three domains.
+
+Interpretation: projector canonicalization removes the order-one basis permutation seen in the raw source SVD and reduces cross-dispatch factor discrepancies to ordinary floating-point roundoff. For this fixed 4×4 / n=512 diagnostic, that roundoff did not change the serialized empirical MMD. It does **not** provide bitwise reproducibility, and a single MMD scalar matching does not imply sample matrices match or that all downstream computations are invariant.
+
+A follow-up precision audit therefore adds the full canonical sample matrix to the diagnostic artifact and compares sample max-absolute/Frobenius/relative errors, not merely sample hashes or aggregate MMD. Tests also now assert that a near-degenerate but resolvably distinct diagonal spectrum is not merged under the declared (10^{-12}) relative cluster tolerance, and that exact repeated clusters reconstruct their covariance. These changes are diagnostic/test-only; no sampler adoption or formal coverage run is authorized.
