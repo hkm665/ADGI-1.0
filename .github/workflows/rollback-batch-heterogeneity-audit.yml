@@ -36,11 +36,7 @@ jobs:
         run: python -m unittest tests.test_audit_rollback_batch_heterogeneity -v
       - name: Estimate batch interaction with independent seed bootstrap
         run: |
-          python scripts/audit_rollback_batch_heterogeneity.py \\
-            --batch-1-dir artifacts/batch-1 \\
-            --batch-2-dir artifacts/batch-2 \\
-            --output artifacts/rollback_batch_heterogeneity.json \\
-            --resamples 10000
+          python scripts/audit_rollback_batch_heterogeneity.py --batch-1-dir artifacts/batch-1 --batch-2-dir artifacts/batch-2 --output artifacts/rollback_batch_heterogeneity.json --resamples 10000
       - uses: actions/upload-artifact@v4
         with:
           name: adgi-rollback-batch-heterogeneity-audit
