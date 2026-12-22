@@ -1,6 +1,8 @@
 name: ADGI XOR Same-Seed Reproducibility Audit
 on:
-  pull_request:
+  push:
+    branches:
+      - chatgpt/xor-seed-reproducibility-audit-20261222
   workflow_dispatch:
 permissions:
   contents: read
