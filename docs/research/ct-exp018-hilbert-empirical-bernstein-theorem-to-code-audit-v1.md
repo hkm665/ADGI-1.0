@@ -1746,3 +1746,6 @@ The critical test is not simply whether sub-floor gaps merge. It is whether clea
 
 
 Run #182 initially failed one assertion because the test expected 216 controls, while the declared Cartesian grid is correctly (3\text{ conditions}\times3\text{ scales}\times2\text{ geometries}\times6\text{ gaps}=108) cases. The experiment code generated 108; the failure was a test-count arithmetic error, not a numerical result. The test expectation and this section's count are corrected to 108; all 87 tests must pass in a fresh run before any control result is reported.
+
+
+Run #183 exposed a second positive-control construction bug: the nominal roundoff floor was multiplied by the global scale when computing the gap, and then the whole spectrum was multiplied by the same scale again. At the largest scale this made some nominally positive matrices indefinite, correctly tripping the SPD assertion. The control grid is corrected to define the gap in normalized spectral units ((m\gamma_n)) and apply the common scale once to the entire spectrum. The observed target gap is recorded in scaled units. The SPD assertion remains strict; no invalid matrix is silently accepted.

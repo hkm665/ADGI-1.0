@@ -284,8 +284,9 @@ def run_sweep(
                 gamma_n = (5.0 * np.finfo(np.float64).eps) / (
                     1.0 - 5.0 * np.finfo(np.float64).eps
                 )
-                matrix_norm_target = float(scale)
-                roundoff_floor = gamma_n * matrix_norm_target
+                # Build the spectrum in normalized units, then apply the
+                # global scale exactly once to every eigenvalue and gap.
+                roundoff_floor = gamma_n
                 for gap_multiplier in gap_floor_multipliers:
                     pair_gap = gap_multiplier * roundoff_floor
                     spectrum = np.array([
@@ -323,7 +324,7 @@ def run_sweep(
                         "global_scale_factor": float(scale),
                         "geometry": geometry,
                         "gap_floor_multiplier": float(gap_multiplier),
-                        "target_gap": float(pair_gap),
+                        "target_gap": float(pair_gap * scale),
                         "observed_gap": observed_gap,
                         "pair_residual_sum": residual_sum,
                         "local_relative_threshold": float(local_threshold),
