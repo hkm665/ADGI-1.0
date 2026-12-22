@@ -32,6 +32,39 @@ For every row, record:
 
 The expected geometric control is that upper-only coupling (the smaller gap) rotates the target subspace more than lower-only coupling for the same operator norm; two-sided coupling should produce two distinct principal angles. These are deterministic construction checks, not a coverage claim.
 
+
+## Run 208 results: unequal gaps change directional sensitivity
+
+Run `51074677095` completed successfully on commit `9da4f374abca50725e1892deacade600c4737128`:
+- `engineering-smoke`: SUCCESS.
+- `formal-coverage-study`: SKIPPED.
+- Asymmetric sweep: 21 records, all completed.
+- CT smoke: 30 rows, 6 cells, 5 replicates per cell; independent validator `VALIDATED_COMPLETE_AND_RECOMPUTED`.
+- Artifact ID: `17553457873`; ZIP SHA256 `4b1f03c874bd2c6f7dc32b88401bc13245df0733657fb2cc964864973ae9eeed`.
+- Formal coverage was not run. The smoke summary explicitly remains `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; all 6 cells have 5/5 observed hits but the one-sided Bonferroni exact CP lower bound is only `0.38385194963737745`, far below the acceptance floors.
+
+For equal perturbation operator norms, the upper-only coupling (smaller baseline gap 0.5) consistently rotates more than lower-only coupling (gap 1.0). At epsilon = 0.1 (fraction 0.2 of the minimum gap):
+- lower-only maximum principal angle: `0.09869778` rad;
+- upper-only maximum principal angle: `0.19025319` rad;
+- two-sided principal angles: `0.09869778` and `0.19025319` rad.
+
+At epsilon = 0.2 (fraction 0.4):
+- lower-only maximum angle: `0.19025319` rad;
+- upper-only maximum angle: `0.33737047` rad;
+- two-sided angles: those same two values.
+The difference is visible even though actual operator norms are equal. At fraction 0.8, the upper-only maximum angle reaches `0.50609851` rad versus `0.33737047` rad lower-only. All 21 observed maximum sine angles are within the recorded clipped comparison. For fractions 0.6 and 0.8 the comparison clips to 1 and is trivial; at fraction 0.4 its bound is `2/3`.
+
+## Important distinction: continued target subspace versus spectral multiplicity cluster
+
+The zero-perturbation baseline has one isolated rank-2 spectral component. After any nonzero external coupling in this construction, the repeated eigenvalue pair splits: overlap matching still tracks the rank-2 target subspace `[1,2]`, but the residual-aware spectral-component diagnostic reports two separate rank-1 components. Thus:
+- overlap-matched target-subspace rank remains 2;
+- selected spectral rank sum remains 2;
+- selected component count changes from 1 to 2.
+
+This is not a contradiction. A subspace continued from a formerly repeated eigenvalue may remain a useful rank-2 geometric object even after its eigenvalues become individually resolved. Conversely, the spectral-component count describes numerical spectral grouping, not the number of latent computational layers. This experiment provides direct evidence against equating a detected spectral multiplicity block with a Transformer layer count.
+
+A regression test now pins this distinction: the baseline is one rank-2 component, while the perturbed case remains overlap-matched rank 2 but is represented as two rank-1 spectral components. This is a semantic contract test, not a proof that overlap matching is uniquely identifiable in arbitrary matrices.
+
 ## Theorem boundary
 
 The Davis–Kahan-style expression is meaningful only when the target spectral cluster is isolated and the perturbation norm and baseline gap correspond to the theorem's Hermitian subspace setting. The overlap-matching algorithm is a diagnostic continuation rule, not the theorem's definition of the target subspace. A clipped bound of one is mathematically safe but conveys no useful stability information. The finite sweep cannot establish a universal eigensolver backward-error certificate, statistical coverage, causal transportability, or any Transformer layer-growth threshold.
