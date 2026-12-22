@@ -40,6 +40,8 @@ def compare_diagnostics(paths: dict[str, Path]) -> dict:
             db = b["covariance_diagnostics"][domain]
             fa = np.asarray(da["canonical_svd_factor"], dtype=np.float64)
             fb = np.asarray(db["canonical_svd_factor"], dtype=np.float64)
+            sa = np.asarray(da["canonical_svd_sample"], dtype=np.float64)
+            sb = np.asarray(db["canonical_svd_sample"], dtype=np.float64)
             per_domain[domain] = {
                 "covariance_hash_equal": da["covariance_sha256"] == db["covariance_sha256"],
                 "standard_normal_hash_equal": da["standard_normal_sha256"] == db["standard_normal_sha256"],
@@ -54,6 +56,11 @@ def compare_diagnostics(paths: dict[str, Path]) -> dict:
                 "canonical_reconstruction_right": db["canonical_svd_reconstruction_frobenius"],
                 "canonical_sample_hash_equal": da["canonical_svd_sample_sha256"] == db["canonical_svd_sample_sha256"],
                 "canonical_sample_bitwise_equal": da["canonical_svd_sample_sha256"] == db["canonical_svd_sample_sha256"],
+                "canonical_sample_max_abs_delta": float(np.max(np.abs(sa - sb))),
+                "canonical_sample_frobenius_delta": float(np.linalg.norm(sa - sb, ord="fro")),
+                "canonical_sample_relative_frobenius_delta": float(
+                    np.linalg.norm(sa - sb, ord="fro") / max(np.linalg.norm(sa, ord="fro"), np.finfo(float).tiny)
+                ),
             }
         mmd = {}
         for target in ("moderate", "severe"):
