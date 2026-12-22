@@ -96,3 +96,12 @@ The cross-axis onset grid used step 0.0005 over [0, 0.025], holding direct coupl
 These are first sampled exceedances on this deterministic finite grid, not continuous exact critical values. The unequal onset intervals show that the two coordinate leakages respond differently in this asymmetric construction. They do not establish a general side-specific perturbation theorem or a universal cross-axis threshold.
 
 The workflow also ran the fixed-draw Gaussian factor diagnostic under forced OpenBLAS Haswell and SkylakeX dispatch settings and compared canonical factors. This provides a controlled numerical-dispatch probe relevant to reproducibility investigations, but its result alone does not establish that BLAS dispatch caused the earlier XOR divergence. The diagnostic remains separate from the XOR training trajectory experiment.
+
+
+## §71.20 — Cross-axis onset parameter sensitivity (implementation pending CI)
+
+A finite-grid sensitivity study tests whether the Run 221 onset brackets are specific to one direct-coupling/gap configuration. The fixed matrix varies left/right external-gap ratio and direct coupling relative to the minimum external gap across five cases (gap ratios 1.5–3.0; direct/min-gap ratios 0.02–0.08).
+
+Each case uses cross coupling from 0 to 0.025 in increments of 0.00025 (101 points). The output reports the first sampled coordinate-leakage exceedance separately for left and right, including the immediately preceding non-violating point. If no exceedance is observed, it reports `NO_VIOLATION_WITHIN_GRID`; it does not invent an infinite threshold. Each case checks positive definiteness and whether the global min-gap comparison remains available and covers both coordinate leakages.
+
+This is a finite deterministic 4x4 matrix diagnostic. It does not assert monotonicity between grid points, infer a continuous critical value, or establish a universal side-specific theorem. Exact-head Get Hope CI validation is pending.
