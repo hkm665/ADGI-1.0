@@ -1,0 +1,43 @@
+name: ADGI Frozen Rollback Policy XOR Second Independent Batch
+on:
+  push:
+    branches:
+      - chatgpt/xor-rollback-second-independent-batch-20261222
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  xor-second-batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile second-batch runner, analyzer, audit and tests
+        run: python -m py_compile scripts/native_transformer_delayed_update_rollback_xor.py scripts/analyze_delayed_rollback_policy_xor_second.py scripts/audit_delayed_rollback_policy_xor_second.py tests/test_xor_rollback_second_batch.py
+      - name: Run second-batch audit and policy tests
+        run: python -m unittest tests.test_xor_rollback_second_batch -v
+      - name: Run 16 fresh XOR seeds with unchanged zero threshold
+        run: >-
+          python scripts/native_transformer_delayed_update_rollback_xor.py
+          --output artifacts/xor_second_batch_16seed.json
+          --seeds 20261329 20261330 20261331 20261332 20261333 20261334 20261335 20261336
+          20261337 20261338 20261339 20261340 20261341 20261342 20261343 20261344
+      - name: Evaluate unchanged frozen zero-threshold policy
+        run: >-
+          python -c "import json; from pathlib import Path; from scripts.analyze_delayed_rollback_policy_xor_second import analyze; p=json.loads(Path('artifacts/xor_second_batch_16seed.json').read_text()); r=analyze(p,10000); Path('artifacts/xor_second_batch_analysis.json').write_text(json.dumps(r,indent=2,sort_keys=True)+'\\n'); print(json.dumps({k:v for k,v in r.items() if k!='per_seed'},indent=2,sort_keys=True))"
+      - name: Independently audit exact second XOR seed set
+        run: >-
+          python -c "import json; from pathlib import Path; from scripts.audit_delayed_rollback_policy_xor_second import audit; p=json.loads(Path('artifacts/xor_second_batch_16seed.json').read_text()); r=audit(p,10000); Path('artifacts/xor_second_batch_audit.json').write_text(json.dumps(r,indent=2,sort_keys=True)+'\\n'); print(json.dumps({k:v for k,v in r.items() if k!='per_seed'},indent=2,sort_keys=True))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-rollback-second-independent-16seed
+          path: artifacts/xor_second_batch_*.json
+          if-no-files-found: error
