@@ -421,9 +421,18 @@ def load_native_checkpoint(
         # A legacy dense checkpoint may be loaded into a target with newly added
         # LCSI parameters. Those parameters have no saved trainability flags;
         # preserve the caller's explicit policy for exactly that known extension.
+        lcsi_manifest = native_lcsi_parameter_manifest(model)
+        legacy_lcsi_parameter_names = (
+            set(lcsi_manifest["reader_parameter_names"])
+            | set(lcsi_manifest["private_encoder_parameter_names"])
+        )
+        expected_missing_lcsi_trainability = (
+            expected_parameter_names & legacy_lcsi_parameter_names
+        ) - saved_parameter_names
         partial_legacy_trainability = (
             legacy_lcsi_checkpoint
-            and missing_trainability_names == missing_keys
+            and missing_trainability_names == expected_missing_lcsi_trainability
+            and missing_trainability_names.issubset(missing_keys)
             and not unexpected_trainability_names
         )
         if (
