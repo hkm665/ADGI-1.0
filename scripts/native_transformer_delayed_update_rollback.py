@@ -54,10 +54,24 @@ def run_no_rollback(seed: int, parent_model, parent_optimizer, parent_rng, valid
     for update in (254, 255, 256):
         batch = make_batch(seed * 10_000 + update, BATCH_SIZE)
         before = validation_snapshot(model, validation)
+        if update == 254:
+            after = validation_snapshot(model, validation)
+            steps.append({
+                "update": update,
+                "skipped": True,
+                "batch_sha256": batch_summary(batch, update)["batch_sha256"],
+                "validation_before": before["aggregate"],
+                "validation_after": after["aggregate"],
+                "validation_delta": 0.0,
+                "validation_before_sha256": snapshot_fingerprint(before),
+                "validation_after_sha256": snapshot_fingerprint(after),
+            })
+            continue
         metrics = apply_training_update_with_geometry(model, optimizer, batch, validation)
         after = validation_snapshot(model, validation)
         steps.append({
             "update": update,
+            "skipped": False,
             "batch_sha256": batch_summary(batch, update)["batch_sha256"],
             "validation_before": before["aggregate"],
             "validation_after": after["aggregate"],
