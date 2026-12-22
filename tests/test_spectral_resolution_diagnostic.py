@@ -5,6 +5,7 @@ import numpy as np
 from experiments.causal_transportability.spectral_resolution_diagnostic import (
     classify_symmetric_spectrum,
     run_dimension_sweep,
+    run_perturbation_stability_sweep,
     run_gap_boundary_sweep,
     run_subspace_coupling_sweep,
     _subspace_perturbation_record,
@@ -290,6 +291,37 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
         self.assertEqual(row["spectral_cluster_component_count"], 1)
         self.assertEqual(row["spectral_cluster_status"], "UNRESOLVED_FULL_SPECTRUM")
         self.assertIn("NO_RESOLVED_SPECTRAL_BOUNDARY", row["overlap_match_ambiguity_reasons"])
+
+    def test_controlled_perturbation_stability_sweep_tracks_gap_ratio(self):
+        result = run_perturbation_stability_sweep(
+            perturbation_gap_fractions=(0.0, 0.1, 0.2, 0.4, 0.6)
+        )
+        self.assertEqual(result["record_count"], 15)
+        by_direction = {}
+        for row in result["records"]:
+            by_direction.setdefault(row["direction"], []).append(row)
+            self.assertTrue(row["accepted_as_spd"])
+            self.assertLessEqual(row["actual_perturbation_norm"], 0.6 + 1e-12)
+            if row["davis_kahan_bound_available"]:
+                self.assertTrue(row["observed_within_recorded_bound"])
+        for rows in by_direction.values():
+            angles = [row["overlap_matched_principal_angle_max_radians"] for row in rows]
+            self.assertEqual(angles[0], 0.0)
+            self.assertTrue(all(a <= b + 1e-12 for a, b in zip(angles, angles[1:])))
+        lower = by_direction["lower_external_coupling"]
+        self.assertTrue(lower[1]["bound_nontrivial"])
+        self.assertLess(
+            lower[1]["observed_sine_max_principal_angle"],
+            lower[1]["davis_kahan_sine_bound"],
+        )
+
+    def test_controlled_perturbation_stability_sweep_rejects_invalid_fractions(self):
+        with self.assertRaises(ValueError):
+            run_perturbation_stability_sweep(perturbation_gap_fractions=())
+        with self.assertRaises(ValueError):
+            run_perturbation_stability_sweep(perturbation_gap_fractions=(-0.1,))
+        with self.assertRaises(ValueError):
+            run_perturbation_stability_sweep(perturbation_gap_fractions=(1.0,))
 
     def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
         with self.assertRaises(ValueError):
