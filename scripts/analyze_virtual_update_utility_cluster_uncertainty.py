@@ -196,7 +196,7 @@ def analyze(payload: dict, calibration_seeds: list[int], holdout_seeds: list[int
                 for item in relevant for step in item["baseline_reference"]["steps"]
             ),
         },
-        "claim_boundary": "Synthetic arithmetic task only. Eight calibration and eight holdout seed clusters; uncertainty is exploratory and does not authorize automatic skipping or rollback.",
+        "claim_boundary": f"Synthetic arithmetic task only. ${cal_set.size} calibration and ${hold_set.size} holdout seed clusters; uncertainty is exploratory and does not authorize automatic skipping or rollback.",
     }
 
 
