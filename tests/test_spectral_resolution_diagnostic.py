@@ -121,6 +121,35 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
         self.assertEqual(len(internal), 48)
         self.assertLess(max(row["projector_operator_distance"] for row in internal), 1e-10)
         self.assertLess(max(row["principal_angle_max_radians"] for row in internal), 1e-6)
+        for row in result["records"]:
+            # For equal-rank orthogonal projectors, ||P-Q||_2 = sin(theta_max)
+            # and ||P-Q||_F = sqrt(2 * sum_i sin(theta_i)^2).
+            for prefix in ("", "overlap_matched_"):
+                max_angle = row[
+                    prefix + "principal_angle_max_radians"
+                ]
+                op_distance = row[
+                    prefix + "projector_operator_distance"
+                ]
+                min_angle = row[
+                    prefix + "principal_angle_min_radians"
+                ]
+                fro_distance = row[
+                    prefix + "projector_frobenius_distance"
+                ]
+                self.assertAlmostEqual(
+                    op_distance, np.sin(max_angle), delta=2e-7
+                )
+                expected_fro = np.sqrt(
+                    2.0 * (
+                        np.sin(max_angle) ** 2 + np.sin(min_angle) ** 2
+                    )
+                )
+                self.assertAlmostEqual(fro_distance, expected_fro, delta=2e-7)
+            self.assertIn(
+                row["overlap_match_status"],
+                ("UNIQUE_OVERLAP_MATCH", "AMBIGUOUS_OVERLAP_MATCH"),
+            )
         for row in adversarial:
             self.assertAlmostEqual(
                 row["actual_perturbation_norm"],
