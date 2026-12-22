@@ -40,6 +40,30 @@ class CrossAxisCouplingSweepTests(unittest.TestCase):
         norms = [row["perturbation_operator_norm"] for row in result["records"]]
         self.assertEqual(norms, sorted(norms))
 
+    def test_fine_grid_localizes_left_and_right_violation_onsets(self):
+        levels = tuple(index * 0.00025 for index in range(21))
+        result = run_cross_axis_coupling_sweep(cross_coupling_levels=levels)
+        rows = result["records"]
+        left_flags = [
+            row["left_coordinate_leakage_exceeds_naive_side_bound"]
+            for row in rows
+        ]
+        right_flags = [
+            row["right_coordinate_leakage_exceeds_naive_side_bound"]
+            for row in rows
+        ]
+        self.assertFalse(left_flags[0])
+        self.assertFalse(right_flags[0])
+        self.assertTrue(left_flags[-1])
+        self.assertTrue(right_flags[-1])
+        left_first = left_flags.index(True)
+        right_first = right_flags.index(True)
+        self.assertGreater(left_first, 0)
+        self.assertGreater(right_first, 0)
+        self.assertFalse(left_flags[left_first - 1])
+        self.assertFalse(right_flags[right_first - 1])
+        self.assertLessEqual(left_first, right_first)
+
     def test_invalid_inputs_rejected(self):
         with self.assertRaises(ValueError):
             run_cross_axis_coupling_sweep(direct_coupling=-0.1)
