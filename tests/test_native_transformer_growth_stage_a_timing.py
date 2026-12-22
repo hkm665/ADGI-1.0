@@ -10,6 +10,7 @@ from scripts.native_transformer_growth_stage_a_timing import (
     evaluate_new_block_contribution,
     parameter_update,
     validate_total_updates,
+    set_parent_parameter_trainability,
 )
 
 
@@ -35,6 +36,20 @@ class StageATimingDiagnosticsTests(unittest.TestCase):
         combined_norm_after_clip = torch.sqrt(parent.grad.square().sum() + new_output.grad.square().sum())
         self.assertAlmostEqual(float(combined_norm_after_clip), 1.0, places=6)
 
+
+    def test_parent_freeze_helper_freezes_only_preserved_parent(self):
+        config = NativeTransformerConfig(
+            vocab_size=16, d_model=8, n_layers=2, n_heads=2, n_kv_heads=1,
+            d_ff=16, max_seq_len=4, max_position_embeddings=8, dropout=0.0,
+        )
+        model = build_model(config)
+        block = model.layers[1]
+        parent_parameters = set_parent_parameter_trainability(model, block, False)
+        self.assertTrue(parent_parameters)
+        self.assertTrue(all(not parameter.requires_grad for parameter in parent_parameters))
+        self.assertTrue(all(parameter.requires_grad for parameter in block.parameters()))
+        set_parent_parameter_trainability(model, block, True)
+        self.assertTrue(all(parameter.requires_grad for parameter in parent_parameters))
 
     def test_identity_new_block_has_zero_measured_contribution_and_is_restored(self):
         config = NativeTransformerConfig(
