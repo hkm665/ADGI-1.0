@@ -551,14 +551,24 @@ def _subspace_perturbation_record(
     # touch the matched block. It does not infer a latent "true" dimension.
     cluster_left = min(matched_indices)
     cluster_right = max(matched_indices)
+    left_boundary_resolution_floor = None
+    right_boundary_resolution_floor = None
     while cluster_left > 0:
+        left_pair_residual = float(
+            eigenpair_residuals[cluster_left - 1] + eigenpair_residuals[cluster_left]
+        )
+        left_boundary_resolution_floor = left_pair_residual + gamma_n * spectral_norm
         left_boundary_gap = float(values[cluster_left] - values[cluster_left - 1])
-        if left_boundary_gap > spectral_resolution_floor:
+        if left_boundary_gap > left_boundary_resolution_floor:
             break
         cluster_left -= 1
     while cluster_right < dimension - 1:
+        right_pair_residual = float(
+            eigenpair_residuals[cluster_right] + eigenpair_residuals[cluster_right + 1]
+        )
+        right_boundary_resolution_floor = right_pair_residual + gamma_n * spectral_norm
         right_boundary_gap = float(values[cluster_right + 1] - values[cluster_right])
-        if right_boundary_gap > spectral_resolution_floor:
+        if right_boundary_gap > right_boundary_resolution_floor:
             break
         cluster_right += 1
     spectral_cluster_indices = list(range(cluster_left, cluster_right + 1))
@@ -640,6 +650,14 @@ def _subspace_perturbation_record(
         "spectral_cluster_boundary_gap_left": spectral_cluster_left_gap,
         "spectral_cluster_boundary_gap_right": spectral_cluster_right_gap,
         "spectral_cluster_resolution_floor": float(spectral_resolution_floor),
+        "spectral_cluster_left_boundary_resolution_floor": (
+            None if left_boundary_resolution_floor is None
+            else float(left_boundary_resolution_floor)
+        ),
+        "spectral_cluster_right_boundary_resolution_floor": (
+            None if right_boundary_resolution_floor is None
+            else float(right_boundary_resolution_floor)
+        ),
         "overlap_matched_principal_angle_max_radians": float(max(matched_angles)),
         "overlap_matched_principal_angle_min_radians": float(min(matched_angles)),
         "overlap_matched_minimum_singular_value": float(min(matched_singular)),
