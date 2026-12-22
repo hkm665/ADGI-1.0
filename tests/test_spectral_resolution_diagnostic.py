@@ -128,6 +128,33 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
                 delta=max(1e-14, row["requested_perturbation_norm"] * 1e-10),
             )
 
+    def test_rank_slice_exchange_is_separated_from_overlap_matched_tracking(self):
+        result = run_subspace_coupling_sweep(
+            dimensions=(4,),
+            scales=(1e-8,),
+            geometries=("diagonal",),
+            external_gap_over_perturbation=(2.0,),
+            random_directions=1,
+        )
+        row = next(
+            row for row in result["records"]
+            if row["direction"] == "adversarial_left_target0"
+        )
+        # The fixed sorted-rank slice exchanges one vector across the opposite
+        # (smaller) boundary; the best-overlap eigenspace tracks the original
+        # two-dimensional block more faithfully.
+        self.assertAlmostEqual(row["principal_angle_max_radians"], np.pi / 2, places=10)
+        self.assertAlmostEqual(
+            row["overlap_matched_principal_angle_max_radians"],
+            np.pi / 8,
+            places=10,
+        )
+        self.assertLess(
+            row["overlap_matched_projector_operator_distance"],
+            row["projector_operator_distance"],
+        )
+        self.assertGreater(row["overlap_matched_external_spectral_separation"], 0.0)
+
     def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
         with self.assertRaises(ValueError):
             run_subspace_coupling_sweep(
