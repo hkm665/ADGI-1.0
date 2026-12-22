@@ -18,14 +18,14 @@ jobs:
         with:
           name: adgi-independent-delayed-rollback-policy-16seed
           run-id: 51048750567
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: artifacts/batch-1
       - name: Download second independent batch artifact
         uses: actions/download-artifact@v4
         with:
           name: adgi-independent-delayed-rollback-policy-16seed
           run-id: 51051149484
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: artifacts/batch-2
       - name: Compile pooled audit and tests
         run: python -m py_compile scripts/audit_delayed_rollback_batches.py tests/test_audit_delayed_rollback_batches.py
