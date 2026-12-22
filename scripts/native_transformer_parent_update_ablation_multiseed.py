@@ -207,7 +207,7 @@ def run_experiment(seed: int) -> dict:
             "platform": platform.platform(),
         },
         "claim_boundary": (
-            Synthetic single-operation arithmetic task. Each seed has paired branches; each branch omits exactly one "
+            "Synthetic single-operation arithmetic task. Each seed has paired branches; each branch omits exactly one "
             "of the same-seed training recipe updates 254-256 from the same model+optimizer+RNG "
             "state at update 253; no-skip repeatability is checked within this run. "
             "This is a local counterfactual, not a direct replay of a historical runner."
