@@ -7,6 +7,7 @@ This remains a synthetic algorithmic experiment, not a language benchmark.
 """
 from __future__ import annotations
 
+import argparse
 import gc
 import json
 import random
@@ -24,7 +25,7 @@ from scripts.native_transformer_growth_rule_generalization import (
     OPERATIONS,
     SEEDS,
     TRAIN_BATCH_SIZE,
-    TRAIN_STEPS,
+    TRAIN_STEPS as DEFAULT_TRAIN_STEPS,
     VALIDATION_BATCH_SIZE,
     WEIGHT_DECAY,
     evaluate,
@@ -85,6 +86,12 @@ def clip_optimizer_gradients(
     return float(total_norm.item())
 
 
+def validate_total_updates(total_updates: int) -> int:
+    if total_updates < max(STAGE_A_SCHEDULES) + 1:
+        raise ValueError("total_updates must leave at least one Stage B update after every Stage A schedule")
+    return total_updates
+
+
 def interval(values: list[float]) -> tuple[float, float, float, float]:
     mean = statistics.mean(values)
     stdev = statistics.stdev(values)
@@ -114,6 +121,7 @@ def run_schedule(
     validation_batch: dict[str, torch.Tensor],
     stage_a_steps: int,
     block_init_rng_state: torch.Tensor,
+    total_updates: int,
 ) -> dict:
     if stage_a_steps not in STAGE_A_SCHEDULES:
         raise ValueError(f"unsupported Stage A schedule: {stage_a_steps}")
@@ -171,7 +179,7 @@ def run_schedule(
         parameter.requires_grad_(True)
     optimizer.add_param_group({"params": upstream_parameters})
 
-    for step in range(stage_a_steps, TRAIN_STEPS):
+    for step in range(stage_a_steps, total_updates):
         before = {name: named[name].detach().clone() for name in UPSTREAM_NAMES}
         optimizer.zero_grad(set_to_none=True)
         loss = child(**train_batches[step])["loss"]
@@ -200,7 +208,7 @@ def run_schedule(
     result = {
         "seed": seed,
         "stage_a_steps": stage_a_steps,
-        "stage_b_steps": TRAIN_STEPS - stage_a_steps,
+        "stage_b_steps": total_updates - stage_a_steps,
         "stage_a_optimizer_parameter_count": sum(parameter.numel() for parameter in stage_a_parameters),
         "stage_a_trace": stage_a_trace,
         "stage_b_trace": stage_b_trace,
@@ -221,6 +229,7 @@ def run_baseline(
     initial_state: dict[str, torch.Tensor],
     train_batches: list[dict[str, torch.Tensor]],
     validation_batch: dict[str, torch.Tensor],
+    total_updates: int,
 ) -> dict:
     model = build_model(config)
     model.load_state_dict(initial_state, strict=True)
@@ -231,7 +240,7 @@ def run_baseline(
     validation_loss, validation_accuracy = evaluate(model, validation_batch)
     result = {
         "seed": seed,
-        "updates": TRAIN_STEPS,
+        "updates": total_updates,
         "mean_train_loss": statistics.mean(losses),
         "final_validation_loss": validation_loss,
         "final_validation_accuracy": validation_accuracy,
@@ -242,12 +251,12 @@ def run_baseline(
     return result
 
 
-def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
+def run_seed(seed: int, config: NativeTransformerConfig, total_updates: int) -> dict:
     torch.manual_seed(seed)
     rng = random.Random(seed + 700_000)
     train_batches = [
         make_rule_batch(rng, TRAIN_BATCH_SIZE, range(16, 24))
-        for _ in range(TRAIN_STEPS)
+        for _ in range(total_updates)
     ]
     validation_batch = make_rule_batch(
         random.Random(seed + 900_000), VALIDATION_BATCH_SIZE, range(24, 32)
@@ -261,12 +270,12 @@ def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
     with torch.no_grad():
         reference_logits = initial_model(train_batches[0]["input_ids"])["logits"].detach().clone()
 
-    baseline = run_baseline(seed, config, initial_state, train_batches, validation_batch)
+    baseline = run_baseline(seed, config, initial_state, train_batches, validation_batch, total_updates)
     block_init_rng_state = torch.random.get_rng_state().clone()
     arms = {}
     for stage_a_steps in STAGE_A_SCHEDULES:
         arm = run_schedule(
-            seed, config, initial_state, train_batches, validation_batch, stage_a_steps, block_init_rng_state
+            seed, config, initial_state, train_batches, validation_batch, stage_a_steps, block_init_rng_state, total_updates
         )
         torch.set_rng_state(block_init_rng_state.clone())
         check_model, _ = build_candidate(initial_state, config)
@@ -286,10 +295,16 @@ def run_seed(seed: int, config: NativeTransformerConfig) -> dict:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--total-updates", type=int, default=DEFAULT_TRAIN_STEPS)
+    parser.add_argument("--output", default="artifacts/native_transformer_growth_stage_a_timing.json")
+    args = parser.parse_args()
+    total_updates = validate_total_updates(args.total_updates)
+
     torch.set_num_threads(2)
     started = time.perf_counter()
     config = make_config()
-    rows = [run_seed(seed, config) for seed in SEEDS]
+    rows = [run_seed(seed, config, total_updates) for seed in SEEDS]
     aggregate = {}
     for schedule in STAGE_A_SCHEDULES:
         key = str(schedule)
@@ -297,7 +312,7 @@ def main() -> None:
         accuracies = [row["arms"][key]["final_validation_accuracy"] for row in rows]
         aggregate[key] = {
             "stage_a_steps": schedule,
-            "stage_b_steps": TRAIN_STEPS - schedule,
+            "stage_b_steps": total_updates - schedule,
             "mean_final_validation_loss": statistics.mean(losses),
             "mean_final_validation_accuracy": statistics.mean(accuracies),
             "losses": losses,
@@ -351,7 +366,7 @@ def main() -> None:
         "controls": {
             "seeds": list(SEEDS),
             "stage_a_schedules": list(STAGE_A_SCHEDULES),
-            "total_updates_per_arm": TRAIN_STEPS,
+            "total_updates_per_arm": total_updates,
             "training_sequences_per_update": TRAIN_BATCH_SIZE,
             "validation_sequences": VALIDATION_BATCH_SIZE,
             "same_precomputed_batches_per_seed": True,
@@ -384,7 +399,7 @@ def main() -> None:
             "retention, continual-learning safety, or production readiness."
         ),
     }
-    output = Path("artifacts/native_transformer_growth_stage_a_timing.json")
+    output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(payload, indent=2, sort_keys=True))

@@ -58,6 +58,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/native_transformer_growth_stage_a_timing.py
+      - name: Run paired Stage A timing ablation (8 seeds; 64 total updates)
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4

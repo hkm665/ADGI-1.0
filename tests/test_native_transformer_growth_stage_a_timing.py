@@ -6,12 +6,18 @@ from scripts.native_transformer_growth_stage_a_timing import (
     STAGE_A_SCHEDULES,
     clip_optimizer_gradients,
     parameter_update,
+    validate_total_updates,
 )
 
 
 class StageATimingDiagnosticsTests(unittest.TestCase):
     def test_schedule_has_one_four_and_eight_stage_a_updates(self):
         self.assertEqual(STAGE_A_SCHEDULES, (1, 4, 8))
+
+    def test_total_update_budget_is_configurable_but_must_leave_stage_b(self):
+        self.assertEqual(validate_total_updates(64), 64)
+        with self.assertRaises(ValueError):
+            validate_total_updates(8)
 
     def test_optimizer_gradient_clipping_uses_all_parameters_jointly(self):
         parent = torch.nn.Parameter(torch.zeros(2))
