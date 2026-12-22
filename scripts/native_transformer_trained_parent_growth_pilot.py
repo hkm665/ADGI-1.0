@@ -256,16 +256,25 @@ def main(argv=None) -> int:
                 and repeated["model_state_sha256"] == reference["model_state_sha256"]
                 and repeated["optimizer_state_sha256"] == reference["optimizer_state_sha256"]
             )
+            history_mismatch_updates = [
+                expected["update"]
+                for expected, observed in zip(reference["history"], repeated["history"])
+                if expected != observed
+            ]
             repeat_checks.append({
                 "repeat": repeat_index + 1,
                 "exact_match": exact_match,
                 "history_match": repeated["history"] == reference["history"],
+                "history_mismatch_updates": history_mismatch_updates,
+                "final_old_task_validation": repeated["final_old_task_validation"],
                 "model_state_match": (
                     repeated["model_state_sha256"] == reference["model_state_sha256"]
                 ),
+                "repeat_model_state_sha256": repeated["model_state_sha256"],
                 "optimizer_state_match": (
                     repeated["optimizer_state_sha256"] == reference["optimizer_state_sha256"]
                 ),
+                "repeat_optimizer_state_sha256": repeated["optimizer_state_sha256"],
             })
         reference["reproducibility"] = {
             "repeats_requested": args.repeats,
