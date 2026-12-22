@@ -1819,3 +1819,12 @@ This is evidence that the present diagnostic is internally consistent on the des
 The implementation's block construction splits the ordered spectrum at every resolved adjacent gap. Therefore an edge block has one resolved external boundary, while an interior block has resolved boundaries on both sides. A multi-eigenvalue block is called `ISOLATED_SUBSPACE_CLUSTER` only when it is not the entire spectrum. This is a separated spectral block, not a claim of exact internal multiplicity.
 
 The next test should not simply add more random matrices. It should sweep the observed gap/threshold ratio densely around one (for example 0.8–1.2) over dimensions and geometries, record decision margins and eigenpair residuals, and explicitly test transition stability under small symmetric perturbations. Until that is done, the heuristic threshold remains diagnostic-only.
+
+
+### 71.3 Gap/threshold boundary and perturbation protocol
+
+Added `run_gap_boundary_sweep` as a non-formal experiment. It targets observed gap/threshold ratios around the decision boundary (0.80, 0.85, 0.90, 0.95, 0.975, 1.0, 1.025, 1.05, 1.10, 1.15, 1.20) over dimensions 4/8/16/32/64, scales (10^{-8},1,10^8), and diagonal/rotated geometry. For each base matrix it applies symmetric perturbations with spectral norms 0, 0.25, 0.5, 1, and 2 times the computed baseline candidate threshold.
+
+Each record stores the actual observed gap/threshold ratio, decision margin, pair state, eigenpair residual sum, SPD check, perturbation norm, and operator-norm distance between the perturbed and unperturbed rank-2 spectral projectors. The projector distance measures stability of the subspace rather than the arbitrary basis vectors within it.
+
+The perturbation scale is a sensitivity design parameter, not a certified backward error. The sweep is intended to expose abrupt classification changes and distinguish internal basis rotation from external subspace instability. It does not establish a universal threshold or justify production adoption.

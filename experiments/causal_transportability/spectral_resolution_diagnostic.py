@@ -197,3 +197,133 @@ def run_dimension_sweep(
             "isolated invariant subspace; no exact repeated-eigenvalue claim is made."
         ),
     }
+
+
+def run_gap_boundary_sweep(
+    *,
+    dimensions: tuple[int, ...] = (4, 8, 16, 32, 64),
+    scales: tuple[float, ...] = (1e-8, 1.0, 1e8),
+    geometries: tuple[str, ...] = ("diagonal", "rotated"),
+    target_gap_threshold_ratios: tuple[float, ...] = (
+        0.80, 0.85, 0.90, 0.95, 0.975, 1.0, 1.025, 1.05, 1.10, 1.15, 1.20,
+    ),
+    perturbation_threshold_multipliers: tuple[float, ...] = (
+        0.0, 0.25, 0.5, 1.0, 2.0,
+    ),
+    seed: int = 20261222,
+) -> dict:
+    """Sweep the decision boundary and symmetric perturbation sensitivity.
+
+    Perturbation magnitudes are expressed relative to the *unperturbed
+    candidate threshold*, not as a probability or a certified backward error.
+    The returned projector distance is an empirical stability diagnostic.
+    """
+    records = []
+    relative_tolerance = 1e-12
+    guard_multiplier = 0.5
+    for dimension in dimensions:
+        if dimension < 4:
+            raise ValueError("dimensions must be >= 4")
+        spectrum = np.geomspace(0.25, 4.0, dimension)
+        pair_index = dimension // 2 - 1
+        center = float(np.sqrt(spectrum[pair_index] * spectrum[pair_index + 1]))
+        rng = np.random.default_rng(seed + 1009 * dimension)
+        raw = rng.normal(size=(dimension, dimension))
+        q, r = np.linalg.qr(raw)
+        q = q * np.where(np.diag(r) < 0.0, -1.0, 1.0)[None, :]
+        perturbation_raw = rng.normal(size=(dimension, dimension))
+        perturbation = 0.5 * (perturbation_raw + perturbation_raw.T)
+        perturbation_norm = float(np.linalg.norm(perturbation, ord=2))
+        if perturbation_norm == 0.0:
+            raise RuntimeError("degenerate deterministic perturbation")
+        perturbation = perturbation / perturbation_norm
+
+        for scale in scales:
+            base_norm = float(4.0 * scale)
+            gamma_n = (dimension * np.finfo(np.float64).eps) / (
+                1.0 - dimension * np.finfo(np.float64).eps
+            )
+            for geometry in geometries:
+                if geometry not in ("diagonal", "rotated"):
+                    raise ValueError("geometry must be diagonal or rotated")
+                for target_ratio in target_gap_threshold_ratios:
+                    if not np.isfinite(target_ratio) or target_ratio <= 0.0:
+                        raise ValueError("target ratios must be finite and positive")
+                    threshold_design = (
+                        relative_tolerance * center * scale
+                        + guard_multiplier * gamma_n * base_norm
+                    )
+                    target_gap = float(target_ratio * threshold_design)
+                    eigenvalues = scale * spectrum.copy()
+                    eigenvalues[pair_index] = scale * center - target_gap / 2.0
+                    eigenvalues[pair_index + 1] = scale * center + target_gap / 2.0
+                    base = np.diag(eigenvalues)
+                    baseline_matrix = base if geometry == "diagonal" else q @ base @ q.T
+                    baseline_matrix = 0.5 * (baseline_matrix + baseline_matrix.T)
+                    baseline = classify_symmetric_spectrum(
+                        baseline_matrix,
+                        relative_tolerance=relative_tolerance,
+                        guard_multiplier=guard_multiplier,
+                    )
+                    baseline_vectors = np.linalg.eigh(baseline_matrix)[1][:, pair_index:pair_index + 2]
+                    baseline_projector = baseline_vectors @ baseline_vectors.T
+                    baseline_pair = baseline["pair_records"][pair_index]
+                    for perturbation_multiplier in perturbation_threshold_multipliers:
+                        if not np.isfinite(perturbation_multiplier) or perturbation_multiplier < 0.0:
+                            raise ValueError("perturbation multipliers must be finite and nonnegative")
+                        delta = (
+                            perturbation_multiplier
+                            * baseline_pair["threshold"]
+                            * perturbation
+                        )
+                        matrix = baseline_matrix + delta
+                        matrix = 0.5 * (matrix + matrix.T)
+                        result = classify_symmetric_spectrum(
+                            matrix,
+                            relative_tolerance=relative_tolerance,
+                            guard_multiplier=guard_multiplier,
+                        )
+                        vectors = np.linalg.eigh(matrix)[1][:, pair_index:pair_index + 2]
+                        projector = vectors @ vectors.T
+                        projector_distance = float(
+                            np.linalg.norm(projector - baseline_projector, ord=2)
+                        )
+                        pair = result["pair_records"][pair_index]
+                        ratio = (
+                            float(pair["observed_gap"] / pair["threshold"])
+                            if pair["threshold"] > 0.0 else float("inf")
+                        )
+                        records.append({
+                            "dimension": dimension,
+                            "scale": float(scale),
+                            "geometry": geometry,
+                            "target_gap_threshold_ratio": float(target_ratio),
+                            "actual_gap_threshold_ratio": ratio,
+                            "perturbation_threshold_multiplier": float(perturbation_multiplier),
+                            "perturbation_spectral_norm": float(np.linalg.norm(delta, ord=2)),
+                            "observed_gap": pair["observed_gap"],
+                            "candidate_threshold": pair["threshold"],
+                            "decision_margin": pair["margin"],
+                            "pair_status": pair["status"],
+                            "projector_distance_from_unperturbed": projector_distance,
+                            "minimum_eigenvalue": float(min(result["eigenvalues"])),
+                            "accepted_as_spd": bool(min(result["eigenvalues"]) > 0.0),
+                            "eigenpair_residual_sum": pair["residual_radius"],
+                        })
+    return {
+        "status": "NON_FORMAL_SPECTRAL_GAP_BOUNDARY_AND_PERTURBATION_SWEEP",
+        "record_count": len(records),
+        "dimensions": list(dimensions),
+        "scales": list(scales),
+        "geometries": list(geometries),
+        "target_gap_threshold_ratios": list(target_gap_threshold_ratios),
+        "perturbation_threshold_multipliers": list(perturbation_threshold_multipliers),
+        "relative_tolerance": relative_tolerance,
+        "guard_multiplier": guard_multiplier,
+        "records": records,
+        "interpretation": (
+            "Finite synthetic sensitivity diagnostic. Perturbation sizes are relative "
+            "to the computed baseline threshold; projector distances are empirical. "
+            "No universal backward-error or coverage guarantee is implied."
+        ),
+    }

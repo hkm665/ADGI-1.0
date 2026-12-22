@@ -5,6 +5,7 @@ import numpy as np
 from experiments.causal_transportability.spectral_resolution_diagnostic import (
     classify_symmetric_spectrum,
     run_dimension_sweep,
+    run_gap_boundary_sweep,
 )
 
 
@@ -64,6 +65,36 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
                     self.assertEqual(equal[0]["pair_gap_status"], "UNRESOLVED_GAP")
                     self.assertEqual(len(separated), 1)
                     self.assertEqual(separated[0]["pair_gap_status"], "RESOLVED_SEPARATED")
+
+    def test_gap_boundary_sweep_records_margins_and_projector_stability(self):
+        result = run_gap_boundary_sweep(
+            dimensions=(4, 8),
+            scales=(1e-8, 1.0),
+            geometries=("diagonal", "rotated"),
+            target_gap_threshold_ratios=(0.8, 1.0, 1.2),
+            perturbation_threshold_multipliers=(0.0, 0.5, 1.0),
+        )
+        self.assertEqual(result["record_count"], 72)
+        for row in result["records"]:
+            self.assertTrue(row["accepted_as_spd"])
+            self.assertGreaterEqual(row["projector_distance_from_unperturbed"], 0.0)
+            self.assertLessEqual(row["projector_distance_from_unperturbed"], 1.0 + 1e-10)
+            self.assertAlmostEqual(
+                row["decision_margin"],
+                row["observed_gap"] - row["candidate_threshold"],
+                places=14,
+            )
+            self.assertIn(row["pair_status"], ("RESOLVED_SEPARATED", "UNRESOLVED_GAP"))
+
+    def test_gap_boundary_sweep_rejects_invalid_perturbation(self):
+        with self.assertRaises(ValueError):
+            run_gap_boundary_sweep(
+                dimensions=(4,),
+                scales=(1.0,),
+                geometries=("diagonal",),
+                target_gap_threshold_ratios=(1.0,),
+                perturbation_threshold_multipliers=(-0.1,),
+            )
 
     def test_rejects_invalid_inputs(self):
         with self.assertRaises(ValueError):
