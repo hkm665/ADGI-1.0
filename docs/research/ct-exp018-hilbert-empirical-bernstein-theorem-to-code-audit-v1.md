@@ -2055,3 +2055,23 @@ Implementation commit: `9f8e42171da9e3c2a514280cc1ce413685c915c1`.
 Regression test commit: `82b2c352913ded9767269c0b7cc006ed8e917088`.
 
 These are finite-matrix numerical diagnostics, not a theorem about latent model dimension, neural-network capacity, or the physical multiplicity of a learned representation. No production SVD canonicalization or CT sampler is changed.
+
+
+### 71.14 Explicit terminology for multiple selected spectral components
+
+Run 202 completed successfully on the §71.13 implementation/test commit:
+- GitHub Actions run `51070555695`, conclusion `success`;
+- 102 unit tests passed in 8.637 s;
+- fixed-draw dispatch diagnostics, subspace coupling, tri-state gap/dimension sweeps, near-degenerate sweep, and full-parent resource smoke all passed;
+- engineering smoke produced 30 raw rows (5 replicates × 6 cells), and the independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`, with 30 unique keys, six cells, recomputed seed mapping and summary;
+- artifact ID `17552441437`, ZIP SHA256 `02820d652703c2f210d405c8f64e99ffc42d15aacb63d94288b0145717735100`;
+- formal coverage job remained `SKIPPED`. This is engineering validation, not coverage evidence.
+
+Terminology audit: when two or more disconnected components contain overlap-matched indices, summing their ranks does not give the dimension of one connected spectral subspace. The legacy `spectral_cluster_rank` field is retained for compatibility, but a clearer alias `selected_spectral_rank_sum` is now emitted, together with `selected_spectral_component_count`. The component list remains the primary structural representation.
+
+Likewise, `ISOLATED_SPECTRAL_CLUSTER` means separated from neighboring computed eigenvalues under this residual-aware finite-matrix heuristic; it is not a certified spectral-gap theorem or a statement about a latent semantic/model subspace. A component touching a spectrum endpoint has only the available one-sided external boundary; the finite matrix has no eigenvalues beyond that endpoint to test.
+
+A regression assertion checks that the non-contiguous [0,2] fixture reports two components and a selected rank sum of 2. This sum must not be interpreted as a single rank-2 connected cluster.
+
+Implementation commit: `851aee00940abd15ca5d5438488a3def03943838`.
+Test commit: `af09ff101732fb131df28d610b7b0bb4b00a854b`.
