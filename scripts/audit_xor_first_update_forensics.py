@@ -12,7 +12,7 @@ def sha_tensor_tree(named_tensors):
         value = tensor.detach().cpu().contiguous()
         h.update(str(value.dtype).encode() + b"\\0")
         h.update(json.dumps(list(value.shape), separators=(",", ":")).encode() + b"\\0")
-        h.update(value.numpy().tobytes())
+        h.update(bytes(value.untyped_storage()))
     return h.hexdigest()
 
 def run_first_update(seed: int) -> dict:
