@@ -12,8 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replica: [A, B]
-    runs-on: ubuntu-latest
+        include:
+          - replica: A
+            os: ubuntu-24.04
+          - replica: B
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
       PYTHONPATH: .
