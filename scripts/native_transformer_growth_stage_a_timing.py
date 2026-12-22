@@ -57,6 +57,73 @@ def parameter_update(before: torch.Tensor, after: torch.Tensor) -> dict[str, flo
     }
 
 
+def evaluate_new_block_contribution(
+    model: torch.nn.Module,
+    block: TransformerBlock,
+    batch: dict[str, torch.Tensor],
+) -> dict[str, float]:
+    """Measure the trained block's causal contribution by bypassing both residual branches.
+
+    Zeroing attention.o_proj and feed_forward.down_proj makes this inserted
+    block an identity map while leaving every parent parameter untouched.
+    We restore the trained weights before returning.
+    """
+    attention_weight = block.attention.o_proj.weight.detach().clone()
+    down_weight = block.feed_forward.down_proj.weight.detach().clone()
+    was_training = model.training
+    try:
+        model.eval()
+        with torch.no_grad():
+            full = model(batch["input_ids"], labels=batch["labels"])
+            full_logits = full["logits"].detach().clone()
+            full_loss = float(full["loss"].item())
+            targets = batch["labels"][:, 1:]
+            mask = targets.ne(-100)
+            full_accuracy = float(
+                (full_logits[:, :-1, :].argmax(dim=-1).eq(targets) & mask).sum().item()
+                / mask.sum().item()
+            )
+
+            block.attention.o_proj.weight.zero_()
+            block.feed_forward.down_proj.weight.zero_()
+            bypassed = model(batch["input_ids"], labels=batch["labels"])
+            bypass_logits = bypassed["logits"]
+            bypass_loss = float(bypassed["loss"].item())
+            bypass_accuracy = float(
+                (bypass_logits[:, :-1, :].argmax(dim=-1).eq(targets) & mask).sum().item()
+                / mask.sum().item()
+            )
+            logit_delta = full_logits - bypass_logits
+            return {
+                "full_validation_loss": full_loss,
+                "bypassed_validation_loss": bypass_loss,
+                "loss_improvement_from_new_block": bypass_loss - full_loss,
+                "full_validation_accuracy": full_accuracy,
+                "bypassed_validation_accuracy": bypass_accuracy,
+                "accuracy_improvement_from_new_block": full_accuracy - bypass_accuracy,
+                "logit_delta_rms": float(logit_delta.square().mean().sqrt().item()),
+                "logit_delta_max_abs": float(logit_delta.abs().max().item()),
+            }
+    finally:
+        with torch.no_grad():
+            block.attention.o_proj.weight.copy_(attention_weight)
+            block.feed_forward.down_proj.weight.copy_(down_weight)
+        model.train(was_training)
+
+
+def set_parent_parameter_trainability(
+    child: torch.nn.Module,
+    block: TransformerBlock,
+    trainable: bool,
+) -> list[torch.nn.Parameter]:
+    """Set requires_grad on the preserved parent, never on the inserted block."""
+    block_ids = {id(parameter) for parameter in block.parameters()}
+    parent_parameters = [parameter for parameter in child.parameters() if id(parameter) not in block_ids]
+    for parameter in parent_parameters:
+        parameter.requires_grad_(trainable)
+    return parent_parameters
+
+
 def stage_a_optimizer_parameters(
     child: torch.nn.Module,
     stage_b_parameters: list[torch.nn.Parameter],
@@ -122,6 +189,7 @@ def run_schedule(
     stage_a_steps: int,
     block_init_rng_state: torch.Tensor,
     total_updates: int,
+    parent_trainable: bool = True,
 ) -> dict:
     if stage_a_steps not in STAGE_A_SCHEDULES:
         raise ValueError(f"unsupported Stage A schedule: {stage_a_steps}")
@@ -135,12 +203,16 @@ def run_schedule(
 
     for parameter in upstream_parameters:
         parameter.requires_grad_(False)
+    parent_parameters = [parameter for parameter in child.parameters() if id(parameter) not in {id(p) for p in block.parameters()}]
+    parent_initial_parameters = [(parameter, parameter.detach().clone()) for parameter in parent_parameters]
+    set_parent_parameter_trainability(child, block, parent_trainable)
     stage_a_parameters = stage_a_optimizer_parameters(child, upstream_parameters)
     if not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in output_parameters):
         raise AssertionError("both new output projections must be trainable in Stage A")
-    parent_parameters = [parameter for parameter in child.parameters() if id(parameter) not in {id(p) for p in block.parameters()}]
-    if not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
+    if parent_trainable and not all(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
         raise AssertionError("all preserved parent parameters must remain trainable in Stage A")
+    if not parent_trainable and any(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
+        raise AssertionError("parent parameters must be excluded from the frozen-parent optimizer")
     optimizer = torch.optim.AdamW(stage_a_parameters, lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
 
     stage_a_trace = []
@@ -205,8 +277,17 @@ def run_schedule(
         train_losses.append(float(loss.detach().item()))
 
     validation_loss, validation_accuracy = evaluate(child, validation_batch)
+    new_block_contribution = evaluate_new_block_contribution(child, block, validation_batch)
+    parent_delta_sq = sum(
+        float((parameter.detach() - initial).square().sum().item())
+        for parameter, initial in parent_initial_parameters
+    )
+    parent_initial_sq = sum(float(initial.square().sum().item()) for _, initial in parent_initial_parameters)
     result = {
         "seed": seed,
+        "parent_trainable": parent_trainable,
+        "parent_parameter_update_l2": parent_delta_sq ** 0.5,
+        "parent_parameter_relative_update": (parent_delta_sq / parent_initial_sq) ** 0.5 if parent_initial_sq > 0 else None,
         "stage_a_steps": stage_a_steps,
         "stage_b_steps": total_updates - stage_a_steps,
         "stage_a_optimizer_parameter_count": sum(parameter.numel() for parameter in stage_a_parameters),
@@ -215,6 +296,7 @@ def run_schedule(
         "mean_train_loss": statistics.mean(train_losses),
         "final_validation_loss": validation_loss,
         "final_validation_accuracy": validation_accuracy,
+        "new_block_contribution": new_block_contribution,
         "parameter_count": sum(p.numel() for p in child.parameters()),
         "new_block_parameter_count": sum(p.numel() for p in block.parameters()),
     }
@@ -289,9 +371,31 @@ def run_seed(seed: int, config: NativeTransformerConfig, total_updates: int) -> 
         arm["initial_logits_bitwise_equal"] = True
         arms[str(stage_a_steps)] = arm
 
+    # Matched causal control: same seed, initialization, batches, optimizer,
+    # update budget and Stage-A schedule, but freeze all 48 parent layers.
+    frozen_parent_arm = run_schedule(
+        seed, config, initial_state, train_batches, validation_batch, 1,
+        block_init_rng_state, total_updates, parent_trainable=False,
+    )
+    torch.set_rng_state(block_init_rng_state.clone())
+    frozen_check, _ = build_candidate(initial_state, config)
+    with torch.no_grad():
+        frozen_logits = frozen_check(train_batches[0]["input_ids"])["logits"]
+    if not torch.equal(reference_logits, frozen_logits):
+        raise AssertionError("frozen-parent arm must begin with bitwise-identical logits")
+    del frozen_check, frozen_logits
+    frozen_parent_arm["initial_validation_loss"] = initial_loss
+    frozen_parent_arm["initial_validation_accuracy"] = initial_accuracy
+    frozen_parent_arm["initial_logits_bitwise_equal"] = True
+
     del initial_model, reference_logits
     gc.collect()
-    return {"seed": seed, "baseline_48_layer": baseline, "arms": arms}
+    return {
+        "seed": seed,
+        "baseline_48_layer": baseline,
+        "arms": arms,
+        "parent_frozen_stage_a_1": frozen_parent_arm,
+    }
 
 
 def main() -> None:
@@ -304,7 +408,19 @@ def main() -> None:
     torch.set_num_threads(2)
     started = time.perf_counter()
     config = make_config()
-    rows = [run_seed(seed, config, total_updates) for seed in SEEDS]
+    rows = []
+    for index, seed in enumerate(SEEDS, start=1):
+        seed_started = time.perf_counter()
+        print(
+            f"[progress] starting seed {index}/{len(SEEDS)} (seed={seed}, total_updates={total_updates})",
+            flush=True,
+        )
+        rows.append(run_seed(seed, config, total_updates))
+        print(
+            f"[progress] completed seed {index}/{len(SEEDS)} (seed={seed}, "
+            f"elapsed_seconds={time.perf_counter() - seed_started:.1f})",
+            flush=True,
+        )
     aggregate = {}
     for schedule in STAGE_A_SCHEDULES:
         key = str(schedule)
@@ -318,6 +434,43 @@ def main() -> None:
             "losses": losses,
             "accuracies": accuracies,
         }
+    new_block_contribution_aggregate = {}
+    for schedule in STAGE_A_SCHEDULES:
+        contributions = [
+            row["arms"][str(schedule)]["new_block_contribution"]
+            for row in rows
+        ]
+        loss_values = [item["loss_improvement_from_new_block"] for item in contributions]
+        accuracy_values = [item["accuracy_improvement_from_new_block"] for item in contributions]
+        lm, ls, ll, lh = interval(loss_values)
+        am, ass, al, ah = interval(accuracy_values)
+        new_block_contribution_aggregate[str(schedule)] = {
+            "mean_loss_improvement_from_new_block": lm,
+            "loss_improvement_95_percent_t_interval": [ll, lh],
+            "mean_accuracy_improvement_from_new_block": am,
+            "accuracy_improvement_95_percent_t_interval": [al, ah],
+            "mean_logit_delta_rms": statistics.mean(
+                item["logit_delta_rms"] for item in contributions
+            ),
+        }
+
+    frozen_contributions = [row["parent_frozen_stage_a_1"]["new_block_contribution"] for row in rows]
+    frozen_loss_values = [item["loss_improvement_from_new_block"] for item in frozen_contributions]
+    frozen_accuracy_values = [item["accuracy_improvement_from_new_block"] for item in frozen_contributions]
+    flm, fls, fll, flh = interval(frozen_loss_values)
+    fam, fas, fal, fah = interval(frozen_accuracy_values)
+    parent_frozen_aggregate = {
+        "stage_a_steps": 1,
+        "total_updates": total_updates,
+        "mean_loss_improvement_from_new_block": flm,
+        "loss_improvement_95_percent_t_interval": [fll, flh],
+        "mean_accuracy_improvement_from_new_block": fam,
+        "accuracy_improvement_95_percent_t_interval": [fal, fah],
+        "mean_logit_delta_rms": statistics.mean(item["logit_delta_rms"] for item in frozen_contributions),
+        "mean_parent_parameter_update_l2": statistics.mean(row["parent_frozen_stage_a_1"]["parent_parameter_update_l2"] for row in rows),
+        "all_parent_parameters_frozen": all(row["parent_frozen_stage_a_1"]["parent_parameter_update_l2"] == 0.0 for row in rows),
+    }
+
     comparisons = {}
     for schedule in STAGE_A_SCHEDULES:
         loss_diff = [
@@ -378,7 +531,8 @@ def main() -> None:
             "insertion_position": 24,
             "model_width": {"d_model": 256, "d_ff": 704, "layers_parent": 48, "layers_candidate": 49},
             "flops_note": "All arms use equal update and token budgets; all grown arms compute 49 layers, so Stage A schedule is the only intended treatment.",
-            "stage_a_trainability": "All 48 preserved parent layers plus the two new output projections are optimized; only the new block Q/K/V/gate/up and other upstream parameters are frozen until Stage B.",
+            "stage_a_trainability": "In the primary arms, all 48 preserved parent layers plus the two new output projections are optimized; only the new block upstream parameters are frozen until Stage B.",
+            "parent_frozen_control": "An additional Stage-A-1 matched arm freezes all 48 parent layers for the entire run and trains only the inserted block; it shares seed, initial state, precomputed batches, optimizer hyperparameters, validation batch, and total updates with the joint-training Stage-A-1 arm.",
             "gradient_clipping": "Global norm 1.0 across every optimizer parameter with a non-None gradient in both Stage A and Stage B; Stage A includes all preserved parent parameters plus the new output projections.",
         },
         "baseline_48_layer_aggregate": {
@@ -391,6 +545,8 @@ def main() -> None:
         },
         "aggregate": aggregate,
         "paired_comparisons": comparisons,
+        "new_block_contribution_aggregate": new_block_contribution_aggregate,
+        "parent_frozen_stage_a_1_aggregate": parent_frozen_aggregate,
         "per_seed": rows,
         "elapsed_seconds": time.perf_counter() - started,
         "decision_boundary": (
