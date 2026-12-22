@@ -369,6 +369,22 @@ class NativeTrainingTests(unittest.TestCase):
         for name, value in target.state_dict().items():
             self.assertTrue(torch.equal(value, before[name]))
 
+    def test_legacy_checkpoint_without_trainability_preserves_caller_policy(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        target_name = "layers.0.attention.q_proj.weight"
+        dict(target.named_parameters())[target_name].requires_grad_(False)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-trainability-absent.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload.pop("trainability_state")
+            torch.save(payload, path)
+            metadata = load_native_checkpoint(path, target)
+        self.assertFalse(metadata["trainability_state_restored"])
+        self.assertIsNone(metadata["training_stage"])
+        self.assertFalse(dict(target.named_parameters())[target_name].requires_grad)
+
     def test_pre_lcsi_checkpoint_loads_into_explicit_lcsi_model(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
