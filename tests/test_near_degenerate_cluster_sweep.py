@@ -35,7 +35,7 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
         self.assertEqual([x["rank"] for x in clusters], [1, 2, 1])
         observed = float(np.linalg.norm(factor @ factor.T - matrix, ord="fro"))
         expected = gap / np.sqrt(2.0)
-        self.assertAlmostEqual(observed / expected, 1.0, places=5)
+        self.assertAlmostEqual(observed / expected, 1.0, delta=1e-4)
 
     def test_internal_eigenvector_can_move_while_pair_subspace_is_fixed(self):
         gap = 1e-8
@@ -70,7 +70,7 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
             for ratio in first["gap_ratios"]
         }
         self.assertTrue(all(row["near_pair_merged"] for row in by_gap[0.5]
-                            if row["perturbation_gap_fraction"] == 0.0))
+                            if row["perturbation_fraction_of_gap"] == 0.0))
         self.assertTrue(all(not row["near_pair_merged"] for row in by_gap[10.0]
                             if row["perturbation_gap_fraction"] == 0.0))
         for row in first["records"]:

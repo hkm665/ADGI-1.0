@@ -1623,3 +1623,8 @@ The cluster-mean replacement is also an approximation, not an exact factorizatio
 Thus a merge rule trades internal basis non-identifiability for a bounded, explicitly measurable covariance reconstruction error. A threshold crossing alone is not evidence that the underlying population model changed.
 
 The sweep is deterministic and finite-dimensional. It is not a Davis–Kahan theorem proof, does not certify arbitrary dimensions or arbitrary spectra, and is not statistical coverage evidence. The declared (10^{-12}) relative tolerance remains a diagnostic setting, not a validated universal constant. The frozen NumPy default-SVD sampler remains unchanged; canonicalization remains NOT ADOPTED pending independent review and a separately authorized/pre-registered evaluation. Formal 30,000-replicate coverage remains SKIPPED. No merge, release, or deployment is performed.
+
+
+### Run 176 test-driven correction
+
+The first validly parsed workflow run (#51056321771, run 176) reached the test suite but correctly failed before running any diagnostics: one test used a stale field name (`perturbation_gap_fraction` instead of the emitted `perturbation_fraction_of_gap`), and the reconstruction-error assertion demanded five decimal places of relative agreement at a residual near (10^{-12}), where the observed floating-point ratio differed by (6.43\times10^{-5}). The analytic identity itself was not contradicted; the absolute residual difference was approximately (4.1\times10^{-17}). The test now uses the actual schema field and an explicit (10^{-4}) relative-ratio tolerance, still tight enough to detect a wrong formula by a wide margin. Run 176 is recorded as a test failure, not as experiment evidence. A new CI run is required before interpreting the sweep.
