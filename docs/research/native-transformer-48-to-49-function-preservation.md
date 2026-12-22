@@ -612,3 +612,115 @@ New-block bypass loss improvement (bypass loss minus full-model loss) remains ne
 The Parent-Frozen A=1 control again has exactly zero parent parameter drift and positive local new-block contribution (loss improvement `+0.693229`, 95% CI `[+0.648228, +0.738229]`; accuracy improvement `+0.067993`, 95% CI `[+0.060486, +0.075500]`). As before, its parent is random initialization rather than a trained parent, so this is not evidence that freezing learned knowledge improves growth.
 
 The new run is directionally consistent with the earlier 64-update run but not bitwise identical. Comparing the two raw per-seed traces shows that tiny differences can begin as early as the first Stage-B update: for seed 20261236, the A=1 first observed train-loss difference is about `9.78e-6`; across all seed/schedule pairs, the largest final accuracy difference is 1.46 percentage points (seed 20261236, A=8), and the largest final loss difference is about 0.00957 (seed 20261237, A=4). Six of eight seeds have identical final accuracy in all three schedules; the remaining two show small but nonzero final metric drift. This further supports adding exact same-seed repeat checks before relying on narrow differences between growth arms. It reinforces the current decision: the joint-trained inserted block has not shown positive held-out loss contribution in this synthetic task, while the frozen-random-parent control is not a valid proxy for preserving learned capability. It does not settle the trained-parent growth question.
+
+
+## 阶段七：八种子已训练父模型增长确认实验（已执行；readiness gate 未通过）
+
+### 为什么需要扩大样本
+
+阶段六后的已训练父模型 pilot 只包含两个配对 seed。虽然父模型 readiness 对每个 seed 做了两次独立训练，并要求完整验证轨迹、模型状态指纹和优化器状态指纹精确一致，但增长分支本身只有两个 seed，且新增 Block bypass 的新任务 loss 改善在两个 seed 间变号。因此该 pilot 不能支持“新增层稳定产生新能力”的结论。
+
+### 已准备的确认实验配置
+
+新分支：`chatgpt/confirm-trained-parent-growth-8seed-20261222`，基于 PR #290 head `8840e548648938e87c6a37c246f8e8cc82ab92d5`。
+
+- seed：20261241–20261248，共八个配对 seed。
+- 父模型：每个 seed 从头训练同一 48 层配置，固定 256 updates；每个 seed 在同一 CI job 内重复训练，比较完整验证轨迹、模型参数指纹和优化器状态指纹。
+- readiness：每个 seed 最终旧任务准确率至少 90%，且重复训练必须精确一致；任一 seed 不满足时，增长分支被依赖门禁阻止。
+- 三个分支：冻结父模型的 49 层、联合训练的 49 层、继续训练的 48 层；均从该 seed 的同一父 checkpoint 分叉。
+- 训练：每分支 96 updates，固定 50%旧任务/50%双步组合任务混合批次；新组合任务验证值域与训练值域分离。
+- 函数保持：扩层初始 logits 必须与对应 48 层父模型逐位相等。
+- 因果消融：记录新增 Block 完整模型与 bypass 后的旧任务/新任务 loss、accuracy。
+- 计算公平性：当前仍按相同更新数和token预算配对；49层每步计算更多，未达到 FLOPs 配平，因此不作效率优势声明。
+- 数值控制：增长分支固定单线程、关闭 MKLDNN、启用 PyTorch deterministic algorithms，并将 AdamW foreach/fused 设为 false；运行时元数据一并记录。
+
+### 预先规定的判读边界
+
+八个 seed 仍是小规模确认实验，不等于自然语言能力验证。主要报告逐 seed 配对差值、均值和不确定区间；不能只看均值。只有新增层 bypass 对新任务的影响在多数 seed 中方向一致、总体配对区间支持正向贡献，并且增长分支在旧任务保持及新任务泛化上相对 48 层继续训练有可重复优势，才可考虑更大规模实验。若 readiness gate 未通过，或因果贡献仍频繁变号，则停止宣称当前增长策略有效，先定位失败机制。
+
+### 当前状态
+
+该实验已提交为 PR #291（Draft/Open/unmerged），head 52da4492d3f98d0972b8043e84a4144e716add63。Native Transformer job 成功；八种子 readiness pilot 因 2/8 个 seed 未达到固定 256-update 的 90% 终点门槛而失败，故 trained-parent growth 三分支按预设 gate 跳过。两个 Stage A job 均成功并已上传 artifact。没有合并、发布或部署。
+
+## 阶段七执行结果与证据归档（PR #291，2026-12-22）
+
+### 1. 八种子 readiness gate：重复性通过，父模型门槛未通过
+
+Readiness artifact 17513309581，ZIP SHA-256 27d888ac1c530d367b6b5652f869c07f480ba631d42bf499e2e459eae0df1413。
+
+- 八个 seed 均在同一 job 内从头重复训练两次；每个 seed 的完整 validation history、model-state SHA-256、optimizer-state SHA-256 均完全一致。
+- 但只有 6/8 个 seed 在固定 256 updates 终点达到旧任务准确率至少 90%。
+- seed 20261245 终点 83.20%；seed 20261248 终点 84.96%。其余六个 seed 通过。
+- 八 seed 平均终点准确率 92.58% 不能抵消逐 seed gate 失败；没有使用中途 best checkpoint，也没有事后延长训练步数。
+- 因此 decision 为 PILOT_NOT_READY，增长三分支 job 按依赖关系跳过。不能把此前两 seed pilot 的通过结果替代本轮八 seed gate。
+
+### 2. 32-update Stage A timing：八种子实验完成
+
+Function-preservation artifact 17515990186，ZIP SHA-256 b5187cf72b720b6f2200e63bbcccaf321e291e09512d966825ce0e294fb403db。JSON 中 script elapsed time 为 667.48 秒。八个 seed 为 20261232–20261239；每个 arm 总预算 32 updates。
+
+| Arm | Stage A / Stage B updates | Mean validation accuracy | Mean validation loss |
+|---|---:|---:|---:|
+| 48-layer baseline | — / 32 | 0.140259 | 3.185032 |
+| 49-layer, A=1 | 1 / 31 | 0.140747 | 3.198195 |
+| 49-layer, A=4 | 4 / 28 | 0.140381 | 3.191656 |
+| 49-layer, A=8 | 8 / 24 | 0.146851 | 3.179674 |
+
+配对差值（49-layer minus 48-layer）：
+- A=1：accuracy +0.000488，95% CI [-0.008707, +0.009684]；loss +0.013163，95% CI [-0.006025, +0.032352]。
+- A=4：accuracy +0.000122，95% CI [-0.009834, +0.010078]；loss +0.006625，95% CI [-0.011164, +0.024413]。
+- A=8：accuracy +0.006592，95% CI [-0.008359, +0.021543]；loss -0.005358，95% CI [-0.031416, +0.020700]。
+
+所有 Stage A schedule 两两比较的 accuracy 与 loss 95% 区间均跨零；A=8 的均值方向最好，但没有统计依据将其定为最佳。
+
+新增层 bypass 因果消融（bypass loss minus full-model loss；正值代表保留新增层降低验证 loss）：
+- A=1：mean -0.003013，95% CI [-0.005202, -0.000825]。
+- A=4：mean -0.005222，95% CI [-0.007977, -0.002467]。
+- A=8：mean -0.004640，95% CI [-0.007851, -0.001428]。
+
+三个区间均低于零；accuracy contribution 区间均跨零。该任务下新增层改变了函数，但联合训练的新增层没有带来正向验证 loss 贡献。
+
+Parent-Frozen A=1 control：父参数漂移严格为零；新增层 loss improvement +0.555843，95% CI [+0.511232, +0.600454]；accuracy improvement +0.021118，95% CI [+0.007120, +0.035117]。但其父模型是随机初始化父模型，并非已训练父模型，因此不能用它证明冻结已学知识后扩层有效。
+
+### 3. 64-update Stage A timing：八种子独立任务完成
+
+Artifact 17515118556，ZIP SHA-256 ceb832edce84892fea1caebf05e84ea6a0f78c021fa01cc5ef0f33e273b7db46。JSON script elapsed time 994.90 秒；八个 seed 为 20261232–20261239；每个 arm 64 updates。
+
+| Arm | Mean validation accuracy | Mean validation loss |
+|---|---:|---:|
+| 48-layer baseline | 0.328247 | 2.764856 |
+| 49-layer, A=1 | 0.323975 | 2.788567 |
+| 49-layer, A=4 | 0.311523 | 2.799872 |
+| 49-layer, A=8 | 0.320923 | 2.800248 |
+
+配对 accuracy 差值：
+- A=1：-0.004272，95% CI [-0.034770, +0.026225]。
+- A=4：-0.016724，95% CI [-0.032843, -0.000604]。
+- A=8：-0.007324，95% CI [-0.032961, +0.018312]。
+
+A=4 的区间名义上低于零，但这是多项探索性比较之一且未作多重比较校正；不据此宣称普遍退化。三个 schedule 的 loss 差值区间均跨零，schedule 之间的成对比较区间也跨零。
+
+新增层 bypass loss improvement：
+- A=1：-0.016405，95% CI [-0.023602, -0.009207]。
+- A=4：-0.018308，95% CI [-0.026931, -0.009685]。
+- A=8：-0.021077，95% CI [-0.029556, -0.012598]。
+
+三个区间均低于零。Parent-Frozen A=1 control 的父参数漂移为零，新增层 loss improvement +0.693229，95% CI [+0.648228, +0.738229]；accuracy improvement +0.067993，95% CI [+0.060486, +0.075500]。同样，该父模型为随机初始化，不代表已训练父模型。
+
+### 4. 64-update 跨 CI rerun 数值复现审计
+
+将 PR #290 run 50976560186 的 64-update artifact（17513637419，ZIP SHA-256 ead820c7d54ea2260f45e608ab97613063e2f2cb748d3893426cc6ef8b44547a）与 PR #291 run 50979793575 的 artifact 逐字段比较：
+
+- 源码文件 SHA 一致：Stage A script f8377a7bf13802cbf675c2b813700843f7e278df；核心任务脚本与 Transformer 实现的 SHA 也一致。
+- seeds、模型配置、预计算批次控制说明、训练预算与实验配置一致。
+- 但 JSON 并非逐字段相同（排除 elapsed_seconds 后仍有数值差异）。A=1/A=4/A=8 中分别有 1/2/2 个 seed 的最终 accuracy 发生变化；最大单 seed accuracy 差 1.4648 个百分点；最大单 seed final loss 差约 0.00957。
+- 两轮均使用 PyTorch 2.16.0+cpu、Python 3.12、Ubuntu 26.04；Stage A script 只固定 torch.set_num_threads(2)，未启用 torch.use_deterministic_algorithms(True)，也未关闭 MKLDNN。当前没有证据确认两轮 runner 的 CPU 型号/底层执行路径相同。
+- 因此，先前“两个 64-update artifact 仅 elapsed_seconds 不同、逐字段精确复现”的描述在这次复核后更正为：两轮总体结论方向一致，但不是 bitwise/fieldwise reproducible；具体数值漂移原因尚未证实。不能把浮点差异直接归因于 CPU 或云区域。
+- script elapsed：PR #290 为 871.85 秒，PR #291 为 994.90 秒（约 +14.1%）。另一个历史成功 run 的 script elapsed 为 1092.59 秒。该差异表明 CI 执行速度有明显波动；不能用单次耗时外推固定 runner 性能。
+
+### 5. PR #291 最终 CI 状态与结论边界
+
+- Growth run 50979793575：function-preservation job 157384877061 SUCCESS；64-update Stage A job 157384877506 SUCCESS；readiness job 157384877349 FAILURE（预设 gate 未通过）；trained-parent growth job 157388597301 SKIPPED（符合 gate 设计）。
+- Native run 50979793559：job 157384877346 SUCCESS。
+- PR #291 仍为 Draft/Open/unmerged；PR #275/#287/#288/#289/#290 也保持 Open/Draft/unmerged。
+
+**阶段七结论：**当前 48→49 Stage A timing 实验未找到能可靠优于48层基线的 Stage A 时长；三个 schedule 的新增层联合训练因果消融在32与64 updates任务中都没有显示正向 held-out loss 贡献。冻结随机父模型的局部正向贡献不能外推到冻结已学父模型。八 seed readiness gate 阻止了已训练父模型增长确认实验，因此“从已训练的小模型逐层增长能保留旧能力并学到新能力”仍未验证。实验均为合成算法/规则任务，不代表自然语言能力、通用模型能力或生产可用性。

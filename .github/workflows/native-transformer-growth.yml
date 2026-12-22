@@ -26,7 +26,7 @@ concurrency:
 jobs:
   function-preservation:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -86,13 +86,58 @@ jobs:
         env:
           PYTHONPATH: .
           PYTHONUNBUFFERED: "1"
-        run: python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates.json
+        run: |
+          python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat1.json
+          python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat2.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          first_path = Path("artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat1.json")
+          second_path = Path("artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat2.json")
+          first = json.loads(first_path.read_text(encoding="utf-8"))
+          second = json.loads(second_path.read_text(encoding="utf-8"))
+          first_elapsed = first.pop("elapsed_seconds")
+          second_elapsed = second.pop("elapsed_seconds")
+          mismatches = []
+
+          def compare(left, right, path="$"):
+              if type(left) is not type(right):
+                  mismatches.append(path)
+              elif isinstance(left, dict):
+                  if set(left) != set(right):
+                      mismatches.append(path + ".<keys>")
+                  for key in sorted(set(left) & set(right)):
+                      compare(left[key], right[key], path + "." + key)
+              elif isinstance(left, list):
+                  if len(left) != len(right):
+                      mismatches.append(path + ".<length>")
+                  for index, (a, b) in enumerate(zip(left, right)):
+                      compare(a, b, f"{path}[{index}]")
+              elif left != right:
+                  mismatches.append(path)
+
+          compare(first, second)
+          result = {
+              "exact_match_ignoring_elapsed_seconds": not mismatches,
+              "mismatch_count": len(mismatches),
+              "first_mismatch_paths": mismatches[:100],
+              "first_elapsed_seconds": first_elapsed,
+              "second_elapsed_seconds": second_elapsed,
+          }
+          Path("artifacts/native_transformer_growth_stage_a_timing_repeatability.json").write_text(
+              json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(result, indent=2, sort_keys=True))
+          if mismatches:
+              raise SystemExit("64-update Stage A repeatability check failed")
+          PY
       - name: Upload 64-update experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-stage-a-64-update-evidence
-          path: artifacts/native_transformer_growth_stage_a_timing_64_updates.json
+          path: artifacts/native_transformer_growth_stage_a_timing_64_updates*.json
           if-no-files-found: warn
 
   trained-parent-readiness-pilot:

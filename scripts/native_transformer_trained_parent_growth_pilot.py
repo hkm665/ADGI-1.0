@@ -21,7 +21,7 @@ from adgi.native_training import save_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 OPERATIONS = {4: 1, 5: 2, 6: -1, 7: -2}
-DEFAULT_SEEDS = (20261241, 20261242)
+DEFAULT_SEEDS = (20261241, 20261242, 20261243, 20261244, 20261245, 20261246, 20261247, 20261248)
 BATCH_SIZE = 32
 VALIDATION_SIZE = 512
 LEARNING_RATE = 1e-3
@@ -288,7 +288,7 @@ def main(argv=None) -> int:
         for row in results
     )
     payload = {
-        "experiment": "48-layer trained-parent readiness pilot",
+        "experiment": "48-layer trained-parent readiness confirmatory pilot (8 seeds)",
         "task": {
             "definition": "Given one operation token and a value in [16,31], predict the modular result.",
             "operations": {str(key): value for key, value in OPERATIONS.items()},
@@ -344,7 +344,7 @@ def main(argv=None) -> int:
             if ready else
             "PILOT_NOT_READY: at least one seed missed the fixed-step endpoint threshold or failed exact repeat-run checks; do not run growth comparisons"
         ),
-        "claim_boundary": "Synthetic arithmetic task only; this pilot establishes parent readiness and checkpoint integrity, not language ability or growth benefit.",
+        "claim_boundary": "Synthetic arithmetic task only; eight seeds establish readiness reproducibility and checkpoint integrity, not language ability or growth benefit.",
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")

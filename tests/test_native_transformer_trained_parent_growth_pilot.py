@@ -6,6 +6,7 @@ from scripts.native_transformer_trained_parent_growth_pilot import (
     OPERATIONS,
     PARENT_ACCURACY_THRESHOLD,
     MAX_PARENT_UPDATES,
+    DEFAULT_SEEDS,
     make_batch,
     make_config,
     state_tree_sha256,
@@ -20,6 +21,8 @@ class TrainedParentGrowthPilotTests(unittest.TestCase):
         self.assertEqual(config.max_seq_len, 4)
         self.assertEqual(PARENT_ACCURACY_THRESHOLD, 0.90)
         self.assertEqual(MAX_PARENT_UPDATES, 256)
+        self.assertEqual(len(DEFAULT_SEEDS), 8)
+        self.assertEqual(len(set(DEFAULT_SEEDS)), 8)
 
     def test_old_task_batch_has_one_scored_target_and_valid_modular_answer(self):
         batch = make_batch(1234, 64)

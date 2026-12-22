@@ -10,8 +10,11 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import os
+import platform
 import random
 import statistics
+import sys
 import time
 from math import sqrt
 from dataclasses import replace
@@ -42,6 +45,36 @@ UPSTREAM_NAMES = (
     "feed_forward.gate_proj.weight",
     "feed_forward.up_proj.weight",
 )
+
+
+def make_stage_a_optimizer(parameters) -> torch.optim.AdamW:
+    return torch.optim.AdamW(
+        parameters,
+        lr=LEARNING_RATE,
+        weight_decay=WEIGHT_DECAY,
+        foreach=False,
+        fused=False,
+    )
+
+
+def configure_reproducible_cpu() -> dict[str, object]:
+    """Apply and report deterministic CPU execution controls before model work."""
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.backends.mkldnn.enabled = False
+    torch.use_deterministic_algorithms(True)
+    return {
+        "torch_version": torch.__version__,
+        "python_version": sys.version.split()[0],
+        "platform": platform.platform(),
+        "processor": platform.processor(),
+        "machine": platform.machine(),
+        "cpu_count": os.cpu_count(),
+        "intra_op_threads": torch.get_num_threads(),
+        "inter_op_threads": torch.get_num_interop_threads(),
+        "mkldnn_enabled": torch.backends.mkldnn.enabled,
+        "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+    }
 
 
 def parameter_update(before: torch.Tensor, after: torch.Tensor) -> dict[str, float]:
@@ -213,7 +246,7 @@ def run_schedule(
         raise AssertionError("all preserved parent parameters must remain trainable in Stage A")
     if not parent_trainable and any(id(parameter) in {id(p) for p in stage_a_parameters} for parameter in parent_parameters):
         raise AssertionError("parent parameters must be excluded from the frozen-parent optimizer")
-    optimizer = torch.optim.AdamW(stage_a_parameters, lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+    optimizer = make_stage_a_optimizer(stage_a_parameters)
 
     stage_a_trace = []
     stage_b_trace = []
@@ -315,9 +348,7 @@ def run_baseline(
 ) -> dict:
     model = build_model(config)
     model.load_state_dict(initial_state, strict=True)
-    optimizer = torch.optim.AdamW(
-        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
-    )
+    optimizer = make_stage_a_optimizer(model.parameters())
     losses = [train_step(model, optimizer, batch) for batch in train_batches]
     validation_loss, validation_accuracy = evaluate(model, validation_batch)
     result = {
@@ -405,7 +436,7 @@ def main() -> None:
     args = parser.parse_args()
     total_updates = validate_total_updates(args.total_updates)
 
-    torch.set_num_threads(2)
+    execution_environment = configure_reproducible_cpu()
     started = time.perf_counter()
     config = make_config()
     rows = []
@@ -526,6 +557,7 @@ def main() -> None:
             "same_initialization_per_seed": True,
             "initial_logits_bitwise_equal": True,
             "optimizer": "AdamW",
+            "execution_environment": execution_environment,
             "learning_rate": LEARNING_RATE,
             "weight_decay": WEIGHT_DECAY,
             "insertion_position": 24,
