@@ -1,6 +1,13 @@
 name: ADGI Virtual AdamW Long-Horizon Utility Audit
 
 on:
+  push:
+    branches:
+      - chatgpt/virtual-adamw-long-horizon-skip-utility-20261222
+    paths:
+      - "scripts/analyze_virtual_update_long_horizon_utility.py"
+      - "tests/test_analyze_virtual_update_long_horizon_utility.py"
+      - ".github/workflows/native-transformer-virtual-adamw-long-horizon-audit.yml"
   pull_request:
     paths:
       - "scripts/analyze_virtual_update_long_horizon_utility.py"
