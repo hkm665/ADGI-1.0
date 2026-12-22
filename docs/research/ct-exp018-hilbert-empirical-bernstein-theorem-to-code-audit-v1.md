@@ -1828,3 +1828,38 @@ Added `run_gap_boundary_sweep` as a non-formal experiment. It targets observed g
 Each record stores the actual observed gap/threshold ratio, decision margin, pair state, eigenpair residual sum, SPD check, perturbation norm, and operator-norm distance between the perturbed and unperturbed rank-2 spectral projectors. The projector distance measures stability of the subspace rather than the arbitrary basis vectors within it.
 
 The perturbation scale is a sensitivity design parameter, not a certified backward error. The sweep is intended to expose abrupt classification changes and distinguish internal basis rotation from external subspace instability. It does not establish a universal threshold or justify production adoption.
+
+
+### 71.4 Run 186 result: boundary flips versus subspace stability
+
+Run #51064353836 (run 186) completed SUCCESS on commit `3f75ff2005e823a6e4e3df24775d05f486f0de6e`.
+- engineering-smoke job: SUCCESS;
+- formal-coverage-study: SKIPPED;
+- artifact `17548114036`, SHA256 `9eaad99e0f8022639ff61f367e8931aeeb17206a820a08701be727ec40ffb980`;
+- independent CT smoke validator: `VALIDATED_COMPLETE_AND_RECOMPUTED`, 30 rows / 6 cells / 5 replicates per cell. This validator covers the CT smoke rows, not the 1,650 spectral-sweep records.
+
+The spectral boundary artifact contains 1,650 records: 330 baseline cases and four perturbation magnitudes (0.25, 0.5, 1, 2 times the computed baseline candidate threshold) for each case. All 1,650 matrices remained SPD.
+
+At baseline, among 330 cases, 174 were `UNRESOLVED_GAP` and 156 `RESOLVED_SEPARATED`. Relative to each case's unperturbed classification:
+- perturbation 0.25× threshold: 52/330 classifications flipped;
+- 0.5×: 93/330 flipped;
+- 1×: 136/330 flipped;
+- 2×: 151/330 flipped.
+
+Yet the rank-2 spectral-projector operator-norm distance from the unperturbed projector remained very small:
+- 0.25×: maximum (7.09\times10^{-13});
+- 0.5×: maximum (1.42\times10^{-12});
+- 1×: maximum (2.83\times10^{-12});
+- 2×: maximum (5.65\times10^{-12}).
+
+The maximum occurred at dimension 64; the maximum distance increased smoothly with perturbation magnitude and dimension. This is a useful separation of semantics: the *internal adjacent-gap label* is sensitive near its threshold, while the selected two-dimensional spectral subspace remains numerically stable in these constructed cases. It does not show that all near-degenerate subspaces are stable.
+
+The target gap/threshold ratio was only a design target. Actual baseline ratios ranged approximately 0.797–1.200 after eigensolver residuals and recomputed thresholds. This confirms that the experiment must be interpreted using recorded actual ratios and decision margins, not target labels.
+
+Important limitations:
+1. Perturbation direction is deterministic per dimension; there are no repeated random directions, so flip fractions are grid counts, not probabilities.
+2. Perturbation magnitudes are calibrated to the same candidate threshold being evaluated. This is a sensitivity experiment, not an independent calibration or validation of the threshold.
+3. The projector is for the selected rank-2 pair. The experiment does not yet test arbitrary cluster ranks, external spectral-gap collapse, or principal-angle distributions across independent perturbation directions.
+4. The CT artifact validator's success must not be misrepresented as independent validation of the 1,650 spectral records.
+
+Decision: keep the pair-level threshold explicitly diagnostic and boundary-sensitive. Do not infer subspace instability from pair-label flips. Keep production SVD helper and CT sampler unchanged; canonicalization remains NOT ADOPTED.
