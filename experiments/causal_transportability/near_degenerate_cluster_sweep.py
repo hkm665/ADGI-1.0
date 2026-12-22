@@ -270,6 +270,70 @@ def run_sweep(
                         "residual_aware_rule_merges": bool(pair_gap_observed <= threshold),
                     })
 
+    resolution_control_records = []
+    # Positive controls: place the near-zero pair around the roundoff floor
+    # at several multiples. Restrict condition numbers so every pair remains
+    # positive definite even at the largest gap multiplier.
+    control_conditions = (1e4, 1e8, 1e12)
+    gap_floor_multipliers = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0)
+    candidate_guard_multiplier = 0.5
+    for condition_number in control_conditions:
+        low = 1.0 / condition_number
+        for scale in condition_scales:
+            for geometry in ("diagonal", "rotated"):
+                gamma_n = (5.0 * np.finfo(np.float64).eps) / (
+                    1.0 - 5.0 * np.finfo(np.float64).eps
+                )
+                matrix_norm_target = float(scale)
+                roundoff_floor = gamma_n * matrix_norm_target
+                for gap_multiplier in gap_floor_multipliers:
+                    pair_gap = gap_multiplier * roundoff_floor
+                    spectrum = np.array([
+                        1.0, 0.1, 0.01,
+                        low + pair_gap / 2.0,
+                        low - pair_gap / 2.0,
+                    ]) * scale
+                    diagonal = np.diag(spectrum)
+                    matrix = diagonal
+                    if geometry == "rotated":
+                        rotation_rng = np.random.default_rng(
+                            seed + int(condition_number) + int(scale * 1e8)
+                        )
+                        rotation = _orthogonal_matrix(rotation_rng, 5)
+                        matrix = rotation @ diagonal @ rotation.T
+                    matrix = 0.5 * (matrix + matrix.T)
+                    eigenvalues, eigenvectors = np.linalg.eigh(matrix)
+                    residual_vectors = matrix @ eigenvectors - eigenvectors * eigenvalues[None, :]
+                    residuals = np.linalg.norm(residual_vectors, axis=0)
+                    norm2 = float(np.linalg.norm(matrix, ord=2))
+                    gamma_actual = (5.0 * np.finfo(np.float64).eps) / (
+                        1.0 - 5.0 * np.finfo(np.float64).eps
+                    )
+                    local_threshold = cluster_relative_tolerance * max(
+                        abs(float(eigenvalues[0])), np.finfo(np.float64).tiny
+                    )
+                    observed_gap = float(eigenvalues[1] - eigenvalues[0])
+                    residual_sum = float(residuals[0] + residuals[1])
+                    threshold = (
+                        local_threshold + residual_sum
+                        + candidate_guard_multiplier * gamma_actual * norm2
+                    )
+                    resolution_control_records.append({
+                        "nominal_condition_number": float(condition_number),
+                        "global_scale_factor": float(scale),
+                        "geometry": geometry,
+                        "gap_floor_multiplier": float(gap_multiplier),
+                        "target_gap": float(pair_gap),
+                        "observed_gap": observed_gap,
+                        "pair_residual_sum": residual_sum,
+                        "local_relative_threshold": float(local_threshold),
+                        "roundoff_floor": float(gamma_actual * norm2),
+                        "candidate_threshold": float(threshold),
+                        "candidate_merges": bool(observed_gap <= threshold),
+                        "raw_relative_merges": bool(observed_gap <= local_threshold),
+                        "accepted_as_spd": bool(eigenvalues[0] > 0.0),
+                    })
+
     return {
         "status": "NON_FORMAL_NEAR_DEGENERATE_CLUSTER_BOUNDARY_SWEEP",
         "seed": seed,
@@ -282,6 +346,7 @@ def run_sweep(
         "scale_invariance_records": scale_invariance_records,
         "condition_number_records": condition_number_records,
         "spectral_resolution_records": spectral_resolution_records,
+        "resolution_control_records": resolution_control_records,
         "interpretation_boundary": (
             "Deterministic numerical sensitivity diagnostic only. It measures the "
             "declared cluster rule, cluster-mean reconstruction error, and observed "
@@ -328,6 +393,18 @@ def main() -> None:
                 if row["geometry"] == geometry
             )
             for geometry in ("diagonal", "rotated")
+        },
+        "resolution_control_merge_counts": {
+            str(multiplier): {
+                geometry: sum(
+                    row["candidate_merges"]
+                    for row in result["resolution_control_records"]
+                    if row["gap_floor_multiplier"] == multiplier
+                    and row["geometry"] == geometry
+                )
+                for geometry in ("diagonal", "rotated")
+            }
+            for multiplier in (0.5, 1.0, 2.0, 4.0, 8.0, 16.0)
         },
         "spectral_resolution_merge_counts": {
             str(multiplier): {

@@ -1728,3 +1728,18 @@ The candidate unresolved-gap threshold is
 \tau\max(|\hat\lambda_i|,\mathrm{tiny})+r_i+r_j+g.
 \]
 The multiplier (c\) is swept over 0, 0.5, 1, 2, 4, and 8. This is explicitly a numerical sensitivity heuristic, not a proven universal eigensolver error bound. The next run will compare its merge decisions across scale and geometry before any production helper change is considered.
+
+
+## 70. Run 181: residual-aware guard comparison
+
+Run #51059033839 (run 181) completed SUCCESS on commit `69ef9c4bbf16afbb720b252746fee5755c43b0fd`. Artifact `17546617964`, ZIP SHA256 `10ab828f73a257b555dfd18a46328afcdda50249f6e144bd224467c0d3979726`.
+- 87 tests passed; all engineering steps and independent validation passed;
+- formal coverage remained SKIPPED.
+- The 180-row spectral-resolution comparator showed: raw local-relative rule merged 1/15 rotated cases; adding the two eigenpair residuals but no norm guard still merged 1/15; adding (c\gamma_n\|A\|_2) with any tested (c\ge0.5) merged all 15/15 rotated near-zero pairs. Diagonal cases were 15/15 merged under every setting.
+- This is a useful scale/geometry sensitivity signal, but not a threshold selection result: all cases were constructed as unresolved-pair targets. A guard that merges every target could also over-merge genuinely resolved pairs.
+
+### 70.1 Positive resolution controls
+
+A second control grid is added before considering any adoption. It places positive near-zero eigenvalue pairs at 0.5, 1, 2, 4, 8, and 16 multiples of the nominal \\(\gamma_n\|A\|_2\\) scale, across condition numbers (10^4,10^8,10^{12}), three global scales, and diagonal/rotated geometry (216 cases). The candidate rule is fixed at (c=0.5), with the local relative term and both computed eigenpair residuals retained.
+
+The critical test is not simply whether sub-floor gaps merge. It is whether clearly supra-floor gaps (especially 4× and above) remain separated while all matrices remain SPD. The threshold remains a diagnostic heuristic; no helper change or sampler adoption is made pending the control results.

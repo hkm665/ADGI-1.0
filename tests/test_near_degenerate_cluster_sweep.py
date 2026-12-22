@@ -82,6 +82,22 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
         self.assertEqual(len(first["condition_number_records"]), 30)
         self.assertEqual(first["spectral_resolution_records"], second["spectral_resolution_records"])
         self.assertEqual(len(first["spectral_resolution_records"]), 180)
+        self.assertEqual(first["resolution_control_records"], second["resolution_control_records"])
+        self.assertEqual(len(first["resolution_control_records"]), 216)
+        for multiplier in (0.5, 1.0, 2.0, 4.0, 8.0, 16.0):
+            for geometry in ("diagonal", "rotated"):
+                rows = [
+                    row for row in first["resolution_control_records"]
+                    if row["gap_floor_multiplier"] == multiplier
+                    and row["geometry"] == geometry
+                ]
+                self.assertEqual(len(rows), 9)
+                self.assertTrue(all(row["accepted_as_spd"] for row in rows))
+        for row in first["resolution_control_records"]:
+            if row["gap_floor_multiplier"] >= 4.0:
+                self.assertFalse(row["candidate_merges"])
+            if row["gap_floor_multiplier"] == 0.5:
+                self.assertTrue(row["candidate_merges"])
         for multiplier in (0.0, 0.5, 1.0, 2.0, 4.0, 8.0):
             for geometry in ("diagonal", "rotated"):
                 rows = [
