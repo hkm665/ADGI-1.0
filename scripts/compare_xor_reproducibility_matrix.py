@@ -1,0 +1,119 @@
+"""Compare a fan-out of identical XOR reproducibility replicas.
+
+Cloud provider is inferred only from the runner's recorded Linux platform string
+(-aws- or -azure-). Unknown providers remain unknown; no provider is guessed.
+"""
+from __future__ import annotations
+import argparse
+import json
+import re
+from pathlib import Path
+
+
+def _provider(environment: dict) -> str:
+    platform = str(environment.get("platform", "")).lower()
+    match = re.search(r"-(aws|azure)(?:-|_)", platform)
+    return match.group(1) if match else "unknown"
+
+
+def compare_payloads(payloads: dict[str, dict]) -> dict:
+    if len(payloads) < 2:
+        raise ValueError("at least two replica payloads are required")
+    names = sorted(payloads)
+    seed_sets = {name: sorted(int(x) for x in payloads[name]["seed_ids"]) for name in names}
+    expected = seed_sets[names[0]]
+    if any(seed_sets[name] != expected for name in names[1:]):
+        raise ValueError("all replicas must contain exactly the same seed IDs")
+
+    by_replica = {}
+    environments = {}
+    for name in names:
+        payload = payloads[name]
+        rows = {int(row["seed"]): row for row in payload["per_seed"]}
+        if sorted(rows) != expected:
+            raise ValueError(f"{name}: seed_ids do not match per_seed rows")
+        by_replica[name] = rows
+        environments[name] = payload["environment"]
+
+    providers = {name: _provider(environments[name]) for name in names}
+    pairs = []
+    for i, left in enumerate(names):
+        for right in names[i + 1:]:
+            left_rows, right_rows = by_replica[left], by_replica[right]
+            repeat1 = all(left_rows[s]["repeat_1_sha256"] == right_rows[s]["repeat_1_sha256"] for s in expected)
+            repeat2 = all(left_rows[s]["repeat_2_sha256"] == right_rows[s]["repeat_2_sha256"] for s in expected)
+            parent1 = all(
+                left_rows[s]["repeat_1"]["parent_fingerprints"] == right_rows[s]["repeat_1"]["parent_fingerprints"]
+                for s in expected
+            )
+            parent2 = all(
+                left_rows[s]["repeat_2"]["parent_fingerprints"] == right_rows[s]["repeat_2"]["parent_fingerprints"]
+                for s in expected
+            )
+            pairs.append({
+                "replica_a": left, "provider_a": providers[left],
+                "replica_b": right, "provider_b": providers[right],
+                "cross_cloud": providers[left] != "unknown" and providers[right] != "unknown" and providers[left] != providers[right],
+                "repeat1_exact_all_seeds": repeat1,
+                "repeat2_exact_all_seeds": repeat2,
+                "parent_repeat1_match_all_seeds": parent1,
+                "parent_repeat2_match_all_seeds": parent2,
+            })
+
+    cross_cloud = [p for p in pairs if p["cross_cloud"]]
+    return {
+        "experiment": "multi-replica XOR same-seed reproducibility audit",
+        "seed_ids": expected,
+        "replica_count": len(names),
+        "replicas": {
+            name: {"provider_inferred_from_platform": providers[name], "environment": environments[name]}
+            for name in names
+        },
+        "summary": {
+            "seed_count": len(expected),
+            "replica_count": len(names),
+            "all_pairwise_repeat1_exact": all(p["repeat1_exact_all_seeds"] for p in pairs),
+            "all_pairwise_repeat2_exact": all(p["repeat2_exact_all_seeds"] for p in pairs),
+            "all_pairwise_parent_repeat1_match": all(p["parent_repeat1_match_all_seeds"] for p in pairs),
+            "all_pairwise_parent_repeat2_match": all(p["parent_repeat2_match_all_seeds"] for p in pairs),
+            "observed_provider_labels": sorted(set(providers.values())),
+            "cross_cloud_pair_count": len(cross_cloud),
+            "all_observed_cross_cloud_pairs_repeat1_exact": (
+                all(p["repeat1_exact_all_seeds"] for p in cross_cloud) if cross_cloud else None
+            ),
+            "all_observed_cross_cloud_pairs_repeat2_exact": (
+                all(p["repeat2_exact_all_seeds"] for p in cross_cloud) if cross_cloud else None
+            ),
+            "cloud_diversity_observed": bool(cross_cloud),
+        },
+        "pairwise": pairs,
+        "claim_boundary": (
+            "Exactness is established only for the recorded replicas, seeds, code tree, and environments. "
+            "Cloud labels are inferred from the runner platform string; absence of provider diversity is not "
+            "evidence of cross-cloud reproducibility, and a mismatch does not identify its cause."
+        ),
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--replica-dir", required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args(argv)
+    root = Path(args.replica_dir)
+    payloads = {}
+    for path in sorted(root.glob("adgi-xor-seed-repro-*/repro_*.json")):
+        name = path.parent.name.removeprefix("adgi-xor-seed-repro-")
+        if name in payloads:
+            raise ValueError(f"duplicate replica artifact: {name}")
+        payloads[name] = json.loads(path.read_text(encoding="utf-8"))
+    result = compare_payloads(payloads)
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\\n", encoding="utf-8")
+    print(json.dumps(result["summary"], indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
