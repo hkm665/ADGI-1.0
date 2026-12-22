@@ -61,9 +61,19 @@ def run_once(seed: int) -> dict:
     torch.manual_seed(seed)
     model, optimizer = base.make_model_and_optimizer()
     validation = base.make_batch(seed + 900_000, base.VALIDATION_SIZE)
+    checkpoint_updates = {0, 1, 2, 4, 8, 16, 32, 64, 96, 128, 160, 192, 224, 240, 248, 252, base.PARENT_UPDATES}
+    trajectory = [{
+        "update": 0,
+        "model_sha256": base.state_tree_sha256(model.state_dict()),
+    }]
     for update in range(1, base.PARENT_UPDATES + 1):
         batch = base.make_batch(seed * 10_000 + update, base.BATCH_SIZE)
         base.apply_training_update(model, optimizer, batch)
+        if update in checkpoint_updates:
+            trajectory.append({
+                "update": update,
+                "model_sha256": base.state_tree_sha256(model.state_dict()),
+            })
     parent_rng = torch.get_rng_state().clone()
     parent = {
         "model_sha256": base.state_tree_sha256(model.state_dict()),
@@ -77,6 +87,7 @@ def run_once(seed: int) -> dict:
         "seed": seed,
         "parent_checkpoint_update": base.PARENT_UPDATES,
         "parent_fingerprints": parent,
+        "parent_model_trajectory": trajectory,
         "no_rollback": no_rollback,
         "delayed_rollback": delayed,
         "final_loss_delta_rollback_minus_keep": delayed["final_validation"]["loss"] - no_rollback["final_validation"]["loss"],
