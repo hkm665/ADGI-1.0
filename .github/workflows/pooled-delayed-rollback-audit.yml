@@ -1,5 +1,8 @@
 name: ADGI Pooled Independent Delayed Rollback Audit
 on:
+  push:
+    branches:
+      - chatgpt/rollback-policy-pooled-32seed-audit-20261222
   pull_request:
   workflow_dispatch:
 permissions:
