@@ -3,11 +3,13 @@ name: ADGI Independent Delayed Rollback Policy Replication
 on:
   push:
     branches:
-      - chatgpt/independent-delayed-rollback-policy-replication-20261222
+      - chatgpt/audit-independent-rollback-policy-20261222
     paths:
       - "scripts/native_transformer_delayed_update_rollback.py"
       - "scripts/analyze_delayed_rollback_policy.py"
       - "tests/test_analyze_delayed_rollback_policy.py"
+      - "scripts/audit_delayed_rollback_policy.py"
+      - "tests/test_audit_delayed_rollback_policy.py"
       - ".github/workflows/native-transformer-independent-delayed-rollback-policy.yml"
   pull_request:
     paths:
