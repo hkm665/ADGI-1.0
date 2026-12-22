@@ -2117,3 +2117,18 @@ alongside the common-minimum-gap envelope. At (epsilon=0.4), the left-side envel
 **Scope restriction:** side-specific envelopes are only evaluated here for independent lower/upper two-level couplings and their block-diagonal union. They must not be used as certified bounds for arbitrary perturbations containing cross-coupling terms. The quantity is a Davis–Kahan-style comparison envelope, not a new eigensolver residual certificate, a coverage interval, or a learned-model capacity criterion.
 
 The new module, five focused regression tests, and CI artifact step are added. Run 210 does not validate these new files because they were committed after that run; a new engineering workflow run is required. Formal 30,000-replicate coverage remains skipped and unauthorized.
+
+
+### 71.18 Cross-axis coupling falsification test for side-specific envelopes
+
+Run 211 (`51084543904`) remained QUEUED without starting its engineering-smoke job after repeated status checks. Its commit was superseded by this complete follow-up batch; the new workflow run includes the side-specific artifact again, together with the cross-axis stress test.
+
+Added `experiments/causal_transportability/cross_axis_coupling_sweep.py` and four regression tests. The baseline is
+[
+A_0=\operatorname{diag}(2-g_L,2,2,2+g_R),\quad g_L=1,\;g_R=0.5.
+]
+The perturbation retains small direct couplings ((0,1)) and ((2,3)), but adds cross-axis couplings ((0,2)) and ((1,3)). These terms destroy the independent two-level block structure assumed by the preceding side-specific comparison. For each cross-coupling level, the runner selects the rank-two eigenspace with maximum total squared overlap with the baseline, records both principal angles, compares them to the *naively transferred* direct-side envelopes, and also records the full perturbation operator norm and a conservative common-minimum-gap comparison when its denominator is positive.
+
+The deterministic fixture is designed as a falsification test, not as a proof of a universal failure theorem. A detected violation means only that the independent-block side envelope cannot be transferred unchanged to this cross-axis construction. Conversely, no violation on the finite grid would not establish general validity. The common norm/minimum-gap comparator is retained because it accounts for the complete perturbation rather than only the direct entries.
+
+The CI workflow now emits `spectral_cross_axis_coupling_sweep.json` alongside `spectral_side_specific_gap_envelope.json`. Formal coverage remains skipped; neither this finite-matrix diagnostic nor the engineering smoke is population coverage evidence. No production model structure or layer-growth rule is changed.
