@@ -1547,3 +1547,15 @@ The canonical factor comparison is now informative:
 Interpretation: projector canonicalization removes the order-one basis permutation seen in the raw source SVD and reduces cross-dispatch factor discrepancies to ordinary floating-point roundoff. For this fixed 4×4 / n=512 diagnostic, that roundoff did not change the serialized empirical MMD. It does **not** provide bitwise reproducibility, and a single MMD scalar matching does not imply sample matrices match or that all downstream computations are invariant.
 
 A follow-up precision audit therefore adds the full canonical sample matrix to the diagnostic artifact and compares sample max-absolute/Frobenius/relative errors, not merely sample hashes or aggregate MMD. Tests also now assert that a near-degenerate but resolvably distinct diagonal spectrum is not merged under the declared (10^{-12}) relative cluster tolerance, and that exact repeated clusters reconstruct their covariance. These changes are diagnostic/test-only; no sampler adoption or formal coverage run is authorized.
+
+
+## 63. Canonicalization input-contract hardening
+
+A code audit identified that the diagnostic helper's public projector routine checked symmetry but did not explicitly check idempotence or trace/rank consistency, and the factor routine did not reject symmetric indefinite inputs. Although the current caller supplies covariance eigenspace projectors and positive-definite covariance matrices, accepting malformed inputs would make the helper's contract weaker than its mathematical description.
+
+The helper now additionally:
+- checks approximate idempotence (P^2\approx P) under the declared numerical tolerance;
+- checks (operatorname{tr}(P)\approx r) against the requested rank;
+- rejects symmetric matrices that are not positive definite before constructing a covariance factor.
+
+New tests reject a symmetric non-projector, a projector/rank mismatch, and an indefinite symmetric matrix. The existing exact-degeneracy reconstruction and near-degenerate non-merging tests remain. This is diagnostic API hardening only. Run #51026124877 (run 172) is pending for the updated sample-matrix comparison, expanded tests, and engineering smoke; previous run 165 remains the only complete cross-dispatch result. No formal coverage job has been run.
