@@ -1749,3 +1749,32 @@ Run #182 initially failed one assertion because the test expected 216 controls, 
 
 
 Run #183 exposed a second positive-control construction bug: the nominal roundoff floor was multiplied by the global scale when computing the gap, and then the whole spectrum was multiplied by the same scale again. At the largest scale this made some nominally positive matrices indefinite, correctly tripping the SPD assertion. The control grid is corrected to define the gap in normalized spectral units ((m\gamma_n)) and apply the common scale once to the entire spectrum. The observed target gap is recorded in scaled units. The SPD assertion remains strict; no invalid matrix is silently accepted.
+
+
+### 70.2 Run 184 positive-control result
+
+Run #51060120785 (run 184) completed SUCCESS on commit `dfac8cb30befd785f471647b581af5da3638664b`. Artifact `17547892429`, ZIP SHA256 `03819633dcc0c6f4192a021632575d2cf2678eb7ea46d3a87569152bee02e7f0`.
+- 87 tests passed;
+- fixed-draw Gaussian diagnostics, forced dispatch diagnostics, canonical dispatch comparison, near-degenerate sweep, full-parent resource smoke, and five-replicate-per-cell engineering smoke passed;
+- independent artifact validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 unique rows / 6 cells;
+- formal coverage job remained SKIPPED.
+
+The corrected positive-control grid contains 108 cases (3 conditions × 3 global scales × 2 geometries × 6 gap multipliers). All 108 matrices passed the SPD check. For the residual-aware candidate with (c=0.5):
+- gap multiplier 0.5: 9/9 diagonal and 9/9 rotated cases merged (18/18);
+- gap multiplier 1, 2, 4, 8, and 16: 0/9 cases merged in either geometry at each multiplier (0/90 overall).
+The raw local-relative rule merged 0/108 positive-control pairs. Thus the candidate guard separates the designed sub-floor cases (0.5×) from the first tested supra-floor group (1×), with no observed over-merging at 1×–16× in this finite grid. This is a controlled synthetic diagnostic, not a universal false-merge bound.
+
+Observed gap-to-candidate-threshold ratios further show the boundary:
+- 0.5× controls: diagonal 0.8473–1.0000; rotated 0.2905–0.8731;
+- 1× controls: diagonal 1.6947–2.0000; rotated 1.1329–1.6930.
+All 108 controls remained SPD. The gap multiplier is a design label relative to nominal (gamma_n|A|_2); the decision itself uses observed eigenvalue gap, computed residuals, local relative term, and computed matrix norm.
+
+### 70.3 Interpretation and decision
+
+This is the first positive/negative resolution pair of controls supporting a practical distinction:
+- candidate unresolved/merge decision for the constructed 0.5× roundoff-scale pair;
+- resolved/separate decision from the 1× group upward.
+
+However, this does not establish a theorem-backed error bound for arbitrary eigensolvers, matrix families, dimensions, or conditioning. The (gamma_n|A|_2) term remains a sensitivity guard. In particular, the narrowest diagonal 0.5× cases sit close to the decision boundary (gap/threshold minimum 0.847? Wait: the aggregate minimum is 0.8473; maximum is 0.999999998), so exact-boundary robustness under alternative LAPACK/BLAS builds remains untested.
+
+Decision: retain this as a diagnostic candidate only. Do not modify the production canonical SVD helper, do not claim exact eigenvalue multiplicity, and do not adopt it in the CT sampler. Next research step is to define an explicit tri-state interface (resolved-separated / unresolved-cluster / resolved-cluster) and test it against backward-error or eigensolver residual bounds across dimensions and numerical backends.
