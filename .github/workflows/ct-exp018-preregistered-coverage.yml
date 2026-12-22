@@ -126,7 +126,7 @@ jobs:
           import json
           from pathlib import Path
           from experiments.causal_transportability.cross_axis_coupling_sweep import run_cross_axis_coupling_sweep
-          levels = tuple(index * 0.00025 for index in range(21))
+          levels = tuple(index * 0.0005 for index in range(51))
           result = run_cross_axis_coupling_sweep(cross_coupling_levels=levels)
           path = Path("artifacts/ct_exp018/spectral_cross_axis_onset_refinement.json")
           path.parent.mkdir(parents=True, exist_ok=True)
@@ -139,7 +139,7 @@ jobs:
           from pathlib import Path
           result = json.loads(Path("artifacts/ct_exp018/spectral_cross_axis_onset_refinement.json").read_text())
           rows = result["records"]
-          summary = {"grid_step": 0.00025, "side_onsets": {}}
+          summary = {"grid_step": 0.0005, "grid_max": 0.025, "side_onsets": {}}
           for side, field in (
               ("left", "left_coordinate_leakage_exceeds_naive_side_bound"),
               ("right", "right_coordinate_leakage_exceeds_naive_side_bound"),
