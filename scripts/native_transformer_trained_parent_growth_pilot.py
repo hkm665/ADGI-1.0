@@ -95,7 +95,7 @@ def state_tree_sha256(value) -> str:
             digest.update(b"tensor:")
             digest.update(str(tensor.dtype).encode("utf-8"))
             digest.update(repr(tuple(tensor.shape)).encode("utf-8"))
-            digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
+            digest.update(bytes(tensor.reshape(-1).view(torch.uint8).tolist()))
         elif isinstance(item, dict):
             digest.update(b"dict:")
             for key in sorted(item, key=lambda candidate: repr(candidate)):
