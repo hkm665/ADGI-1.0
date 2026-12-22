@@ -16,6 +16,7 @@ def payload(suffix="x"):
                 "forward_tensor_numeric_summaries":{"embedding":{"min":0.0,"max":1.0,"mean":0.5,"rms":0.6,"l2":2.0,"nonfinite_count":0},"layer_000":{"min":-1.0,"max":1.0,"mean":0.0,"rms":0.5,"l2":3.0,"nonfinite_count":0}},
                 "gradient_parameter_sha256":{"layers.0.attention.q_proj.weight":"q"+suffix},
                 "gradient_parameter_numeric_summaries":{"layers.0.attention.q_proj.weight":{"min":-0.1,"max":0.1,"mean":0.0,"rms":0.02,"l2":0.4,"nonfinite_count":0}},
+                "gradient_parameter_samples":{"layers.0.attention.q_proj.weight":{"numel":4,"indices":[0,1,2,3],"values_hex":[float(0.1).hex(),float(0.2).hex(),float(0.3).hex(),float(0.4).hex()]}},
                 "gradient_preclip_sha256":"gpre"+suffix,
                 "gradient_norm_preclip_hex":"norm"+suffix,
                 "gradient_postclip_sha256":"gpost"+suffix,
@@ -118,6 +119,16 @@ class FirstUpdateForensicsTests(unittest.TestCase):
             0.01,
         )
         self.assertAlmostEqual(numeric["backward"]["layer_000"]["deltas"]["rms"], 0.05)
+
+    def test_reports_sampled_gradient_element_differences(self):
+        a, b = payload(), payload()
+        sample = b["per_seed"][0]["repeat_1"]["first_update"]["gradient_parameter_samples"]["layers.0.attention.q_proj.weight"]
+        sample["values_hex"][2] = float(0.3000001).hex()
+        result = compare_payloads({"A": a, "B": b})
+        differences = result["pairwise"][0]["sampled_gradient_differences_by_seed"]["7"]
+        item = differences["layers.0.attention.q_proj.weight"]
+        self.assertEqual(item["status"], "sampled-values-differ")
+        self.assertEqual(item["first_differences"][0]["index"], 2)
 
     def test_rejects_seed_mismatch(self):
         a, b = payload(), payload()

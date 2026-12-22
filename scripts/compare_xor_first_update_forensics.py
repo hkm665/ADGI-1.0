@@ -69,6 +69,36 @@ def _numeric_summary_comparison(a, b):
     return output
 
 
+def _sampled_gradient_differences(a, b):
+    """Compare fixed sampled gradient elements without storing full tensors."""
+    left = a["first_update"].get("gradient_parameter_samples", {})
+    right = b["first_update"].get("gradient_parameter_samples", {})
+    output = {}
+    for name in sorted(set(left) | set(right)):
+        if name not in left or name not in right:
+            output[name] = {"status": "missing-on-one-replica"}
+            continue
+        x, y = left[name], right[name]
+        if x.get("indices") != y.get("indices") or x.get("numel") != y.get("numel"):
+            output[name] = {"status": "sample-layout-mismatch"}
+            continue
+        differences = []
+        for index, hx, hy in zip(x["indices"], x["values_hex"], y["values_hex"]):
+            vx, vy = float.fromhex(hx), float.fromhex(hy)
+            if vx != vy:
+                differences.append({"index": index, "left_hex": hx, "right_hex": hy,
+                                    "abs_delta": abs(vx - vy)})
+        if differences:
+            output[name] = {
+                "status": "sampled-values-differ",
+                "different_sample_count": len(differences),
+                "sample_count": len(x["indices"]),
+                "max_sampled_abs_delta": max(item["abs_delta"] for item in differences),
+                "first_differences": differences[:8],
+            }
+    return output
+
+
 def compare_payloads(payloads):
     names = sorted(payloads)
     if len(names) < 2:
@@ -90,10 +120,12 @@ def compare_payloads(payloads):
             first_stage_counts = {}
             mismatch_seed_count = 0
             numeric_summary_deltas = {}
+            sampled_gradient_differences = {}
             for seed in expected:
                 a = rows[left][seed]["repeat_1"]
                 b = rows[right][seed]["repeat_1"]
                 numeric_summary_deltas[str(seed)] = _numeric_summary_comparison(a, b)
+                sampled_gradient_differences[str(seed)] = _sampled_gradient_differences(a, b)
                 stage = next((s for s in STAGES if _get(a, s) != _get(b, s)), None)
                 if stage is None:
                     forward_keys = set(a["first_update"].get("forward_tensor_sha256", {})) | set(b["first_update"].get("forward_tensor_sha256", {}))
@@ -144,6 +176,7 @@ def compare_payloads(payloads):
                 "mismatch_seed_count": mismatch_seed_count,
                 "first_mismatch_stage_counts": first_stage_counts,
                 "numeric_summary_deltas_by_seed": numeric_summary_deltas,
+                "sampled_gradient_differences_by_seed": sampled_gradient_differences,
                 "all_first_updates_exact": mismatch_seed_count == 0,
             })
     return {
