@@ -112,7 +112,7 @@ class TrainedParentGrowthTests(unittest.TestCase):
         parent(**batch)["loss"].backward()
         parent_optimizer.step()
 
-        def make_three_group_optimizer(model, branch):
+        def make_three_group_optimizer(model):
             block = model.layers[24]
             block_parameters = {id(parameter) for parameter in block.parameters()}
             parent_parameters = [
@@ -125,9 +125,6 @@ class TrainedParentGrowthTests(unittest.TestCase):
                 parameter for parameter in block.parameters()
                 if id(parameter) not in output_ids
             ]
-            if branch == "frozen":
-                for parameter in parent_parameters:
-                    parameter.requires_grad_(False)
             optimizer = torch.optim.AdamW(parent_parameters, lr=1e-3, weight_decay=0.0)
             optimizer.add_param_group({"params": output_parameters})
             optimizer.add_param_group({"params": upstream_parameters})
@@ -178,9 +175,39 @@ class TrainedParentGrowthTests(unittest.TestCase):
                 optimizer.add_param_group({"params": output_parameters})
                 optimizer.add_param_group({"params": upstream_parameters})
 
-                # Advance through both the output-only Stage A and the joint Stage B.
+                # Stage A checkpoint: parent policy and output-only trainability must survive reload.
                 for parameter in upstream_parameters:
                     parameter.requires_grad_(False)
+                stage_a_checkpoint = Path(directory) / f"{branch}-stage-a-49.pt"
+                save_native_checkpoint(
+                    stage_a_checkpoint, grown, optimizer=optimizer,
+                    training_state={
+                        "global_step": 2,
+                        "completed_epochs": 0,
+                        "resume_supported": True,
+                        "training_stage": "stage_a",
+                        "freeze_policy": {
+                            "parent": "frozen" if branch == "frozen" else "trainable",
+                            "new_block_output": "trainable",
+                            "new_block_upstream": "frozen",
+                        },
+                    },
+                )
+                stage_a_restored = build_model(NativeTransformerConfig(**grown.config.to_dict()))
+                stage_a_optimizer = make_three_group_optimizer(stage_a_restored)
+                stage_a_metadata = load_native_checkpoint(
+                    stage_a_checkpoint, stage_a_restored,
+                    optimizer=stage_a_optimizer, map_location="cpu",
+                    require_trainability_state=True, expected_training_stage="stage_a",
+                )
+                self.assertTrue(stage_a_metadata["trainability_state_restored"])
+                self.assertEqual(stage_a_metadata["training_stage"], "stage_a")
+                self.assertEqual(
+                    {name: p.requires_grad for name, p in grown.named_parameters()},
+                    {name: p.requires_grad for name, p in stage_a_restored.named_parameters()},
+                )
+
+                # Advance through output-only Stage A and then unfreeze the new block for Stage B.
                 optimizer.zero_grad(set_to_none=True)
                 grown(**batch)["loss"].backward()
                 optimizer.step()
@@ -193,22 +220,41 @@ class TrainedParentGrowthTests(unittest.TestCase):
                 checkpoint = Path(directory) / f"{branch}-49.pt"
                 save_native_checkpoint(
                     checkpoint, grown, optimizer=optimizer,
-                    training_state={"global_step": 3, "completed_epochs": 0, "resume_supported": True},
+                    training_state={
+                        "global_step": 3,
+                        "completed_epochs": 0,
+                        "resume_supported": True,
+                        "training_stage": "stage_b",
+                        "freeze_policy": {
+                            "parent": "frozen" if branch == "frozen" else "trainable",
+                            "new_block_output": "trainable",
+                            "new_block_upstream": "trainable",
+                        },
+                    },
                 )
 
                 # Preserve an uninterrupted in-memory continuation at the exact checkpoint boundary.
                 uninterrupted = build_model(NativeTransformerConfig(**grown.config.to_dict()))
                 uninterrupted.load_state_dict(copy.deepcopy(grown.state_dict()))
-                uninterrupted_optimizer = make_three_group_optimizer(uninterrupted, branch)
+                for name, parameter in uninterrupted.named_parameters():
+                    parameter.requires_grad_(dict(grown.named_parameters())[name].requires_grad)
+                uninterrupted_optimizer = make_three_group_optimizer(uninterrupted)
                 uninterrupted_optimizer.load_state_dict(copy.deepcopy(optimizer.state_dict()))
 
                 restored = build_model(NativeTransformerConfig(**grown.config.to_dict()))
-                restored_optimizer = make_three_group_optimizer(restored, branch)
+                restored_optimizer = make_three_group_optimizer(restored)
                 restored_metadata = load_native_checkpoint(
                     checkpoint, restored, optimizer=restored_optimizer, map_location="cpu",
+                    require_trainability_state=True, expected_training_stage="stage_b",
                 )
                 self.assertTrue(restored_metadata["optimizer_state_restored"])
+                self.assertTrue(restored_metadata["trainability_state_restored"])
+                self.assertEqual(restored_metadata["training_stage"], "stage_b")
                 self.assertEqual(restored_metadata["training_state"]["global_step"], 3)
+                self.assertEqual(
+                    {name: p.requires_grad for name, p in grown.named_parameters()},
+                    {name: p.requires_grad for name, p in restored.named_parameters()},
+                )
                 self.assertEqual(len(restored_optimizer.param_groups), 3)
 
                 # Every optimizer tensor and scalar must match before the next update.
