@@ -103,6 +103,9 @@ jobs:
       - name: Run tri-state spectral resolution dimension sweep
         run: |
           python -c "import json; from pathlib import Path; from experiments.causal_transportability.spectral_resolution_diagnostic import run_dimension_sweep; p=Path('artifacts/ct_exp018/spectral_resolution_dimension_sweep.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_dimension_sweep(), indent=2, sort_keys=True) + chr(10))"
+      - name: Run controlled spectral perturbation stability sweep
+        run: |
+          python -c "import json; from pathlib import Path; from experiments.causal_transportability.spectral_resolution_diagnostic import run_perturbation_stability_sweep; p=Path('artifacts/ct_exp018/spectral_perturbation_stability_sweep.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_perturbation_stability_sweep(), indent=2, sort_keys=True) + chr(10))"
       - name: Run near-degenerate cluster-boundary sensitivity sweep
         run: python -m experiments.causal_transportability.near_degenerate_cluster_sweep --seed 20261222 --output artifacts/ct_exp018/near_degenerate_cluster_sweep.json
       - name: Run full-parent finite-population MMD resource smoke
