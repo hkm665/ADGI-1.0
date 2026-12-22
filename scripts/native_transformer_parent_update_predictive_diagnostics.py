@@ -32,6 +32,67 @@ from scripts.native_transformer_trained_parent_growth_pilot import (
 )
 
 
+def gradient_update_geometry(train_gradients, validation_gradients, parameter_deltas=None) -> dict:
+    """Measure pre-update train/validation gradient alignment and update projection."""
+    indexed_pairs = [
+        (index, train, validation)
+        for index, (train, validation) in enumerate(zip(train_gradients, validation_gradients))
+        if train is not None and validation is not None
+    ]
+    pairs = [(train, validation) for _, train, validation in indexed_pairs]
+    train_sq = sum(float(train.detach().float().pow(2).sum().item()) for train, _ in pairs)
+    validation_sq = sum(float(validation.detach().float().pow(2).sum().item()) for _, validation in pairs)
+    dot = sum(float((train.detach().float() * validation.detach().float()).sum().item()) for train, validation in pairs)
+    train_norm = train_sq ** 0.5
+    validation_norm = validation_sq ** 0.5
+    cosine = dot / (train_norm * validation_norm) if train_norm > 0.0 and validation_norm > 0.0 else 0.0
+    result = {
+        "train_validation_gradient_dot": dot,
+        "train_validation_gradient_cosine": cosine,
+        "train_gradient_norm_unclipped": train_norm,
+        "validation_gradient_norm": validation_norm,
+    }
+    if parameter_deltas is not None:
+        result["first_order_predicted_validation_loss_delta"] = sum(
+            float((validation.detach().float() * delta.detach().float()).sum().item())
+            for index, _, validation in indexed_pairs
+            for delta in (parameter_deltas[index],)
+        )
+    return result
+
+
+def apply_training_update_with_geometry(model, optimizer, batch, validation) -> dict:
+    """Apply one update while measuring its pre-update validation-gradient geometry."""
+    model.train()
+    optimizer.zero_grad(set_to_none=True)
+    train_loss = model(**batch)["loss"]
+    if not torch.isfinite(train_loss).item():
+        raise FloatingPointError("non-finite loss during update-window counterfactual")
+    parameters = [parameter for parameter in model.parameters() if parameter.requires_grad]
+    train_gradients = torch.autograd.grad(train_loss, parameters, allow_unused=True)
+    was_training = model.training
+    model.eval()
+    validation_loss = model(**validation)["loss"]
+    if not torch.isfinite(validation_loss).item():
+        raise FloatingPointError("non-finite validation loss before candidate update")
+    validation_gradients = torch.autograd.grad(validation_loss, parameters, allow_unused=True)
+    model.train(was_training)
+    for parameter, gradient in zip(parameters, train_gradients):
+        parameter.grad = None if gradient is None else gradient.detach().clone()
+    gradient_norm = torch.nn.utils.clip_grad_norm_(parameters, 1.0)
+    before = [parameter.detach().clone() for parameter in parameters]
+    optimizer.step()
+    deltas = [parameter.detach() - previous for parameter, previous in zip(parameters, before)]
+    squared = sum(delta.float().pow(2).sum() for delta in deltas)
+    result = {
+        "train_loss": float(train_loss.item()),
+        "gradient_norm_pre_clip": float(gradient_norm.item()),
+        "parameter_update_l2": float(torch.sqrt(squared).item()),
+    }
+    result.update(gradient_update_geometry(train_gradients, validation_gradients, deltas))
+    return result
+
+
 def per_example_validation_metrics(logits: torch.Tensor, labels: torch.Tensor) -> dict:
     """Return token-averaged per-example CE, accuracy, and target-vs-best-other margin."""
     predictions = logits[:, :-1, :]
@@ -124,7 +185,7 @@ def run_branch(skip_update, parent_model, parent_optimizer, parent_rng_state, va
         if update == skip_update:
             step = {"update": update, "skipped": True}
         else:
-            step = {"update": update, "skipped": False, **apply_training_update(model, optimizer, batch)}
+            step = {"update": update, "skipped": False, **apply_training_update_with_geometry(model, optimizer, batch, validation)}
         after = validation_snapshot(model, validation)
         attach_validation_effect(step, before, after)
         step["model_state_sha256_after_step"] = state_tree_sha256(model.state_dict())

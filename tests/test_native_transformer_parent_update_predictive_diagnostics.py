@@ -4,6 +4,7 @@ import torch
 
 from scripts.native_transformer_parent_update_predictive_diagnostics import (
     attach_validation_effect,
+    gradient_update_geometry,
     per_example_validation_metrics,
 )
 
@@ -47,6 +48,20 @@ class PerExampleValidationDiagnosticsTests(unittest.TestCase):
         self.assertEqual(step["per_example_loss_delta"], [0.0, 0.0])
         self.assertEqual(step["per_example_accuracy_delta"], [0.0, 0.0])
         self.assertEqual(step["per_example_margin_delta"], [0.0, 0.0])
+
+    def test_gradient_alignment_and_first_order_update_projection(self):
+        train = [torch.tensor([1.0, 0.0]), torch.tensor([0.0, 2.0])]
+        validation = [torch.tensor([0.0, 3.0]), torch.tensor([0.0, 1.0])]
+        deltas = [torch.tensor([0.0, -0.1]), torch.tensor([0.0, -0.2])]
+        result = gradient_update_geometry(train, validation, deltas)
+        self.assertAlmostEqual(result["train_validation_gradient_dot"], 2.0)
+        self.assertGreater(result["train_validation_gradient_cosine"], 0.0)
+        self.assertAlmostEqual(result["first_order_predicted_validation_loss_delta"], -0.5)
+
+    def test_opposed_gradients_have_negative_alignment(self):
+        result = gradient_update_geometry([torch.tensor([1.0, 0.0])], [torch.tensor([-2.0, 0.0])])
+        self.assertAlmostEqual(result["train_validation_gradient_cosine"], -1.0)
+        self.assertLess(result["train_validation_gradient_dot"], 0.0)
 
 
 if __name__ == "__main__":
