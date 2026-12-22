@@ -398,7 +398,7 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, restored)
             self.assertEqual(metadata["schema"], payload["schema"])
             self.assertFalse(metadata["trainability_state_restored"])
-            self.assertTrue(metadata["trainability_state_partially_restored"])
+            self.assertFalse(metadata["trainability_state_partially_restored"])
             for name, parameter in restored.named_parameters():
                 if name not in dict(model.named_parameters()):
                     self.assertTrue(parameter.requires_grad)
