@@ -15,7 +15,7 @@ on:
       - 'tests/test_finite_population_martingale_audit.py'
       - 'experiments/causal_transportability/run_mmd_exp010.py'
       - 'experiments/causal_transportability/run_multivariate_normal_repro_diagnostic.py'
-      - 'experiments/causal_transportability/canonical_svd_factor.py'
+      - 'experiments/causal_transportability/canonical_svd_factor.py'\n      - 'experiments/causal_transportability/near_degenerate_cluster_sweep.py'\n      - 'tests/test_near_degenerate_cluster_sweep.py'
       - 'experiments/causal_transportability/compare_canonical_dispatch_diagnostics.py'
       - 'tests/test_compare_canonical_dispatch_diagnostics.py'
       - 'tests/test_canonical_svd_factor.py'
@@ -90,7 +90,7 @@ jobs:
             --haswell artifacts/ct_exp018/multivariate_normal_repro_diagnostic_haswell.json \
             --skylakex artifacts/ct_exp018/multivariate_normal_repro_diagnostic_skylakex.json \
             --output artifacts/ct_exp018/canonical_dispatch_comparison.json
-      - name: Run full-parent finite-population MMD resource smoke
+      - name: Run near-degenerate cluster-boundary sensitivity sweep\n        run: python -m experiments.causal_transportability.near_degenerate_cluster_sweep --seed 20261222 --output artifacts/ct_exp018/near_degenerate_cluster_sweep.json\n      - name: Run full-parent finite-population MMD resource smoke
         run: python -m experiments.causal_transportability.run_finite_parent_mmd_smoke --seed 20261220 --subsample 512 --output artifacts/ct_exp018/finite_parent_mmd_smoke.json
       - name: Run five-replicate-per-cell engineering smoke
         run: |

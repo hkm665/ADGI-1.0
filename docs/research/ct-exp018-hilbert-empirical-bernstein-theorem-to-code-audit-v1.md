@@ -1595,3 +1595,31 @@ New tests cover the source repeated subspace's large pivot margin, a deliberatel
 The current observed matrices are comfortably away from the pivot threshold, so there is no evidence that the present cross-dispatch residuals are caused by weak coordinate pivots. This does not establish a universal lower bound for arbitrary projectors or high-dimensional subspaces. The diagnostic remains heuristic: a large pivot margin is evidence against threshold-triggered instability for that observed input, not a condition-number theorem. Near-degenerate singular-value cluster boundaries remain a separate source of subspace sensitivity and are not certified by this pivot audit.
 
 Candidate remains NOT ADOPTED; the frozen sampler is unchanged; formal 30,000-replicate coverage remains unauthorized and SKIPPED; McDiarmid remains the fallback. No merge, release, or deployment is performed.
+
+
+## 65. Near-degenerate singular-value cluster-boundary sensitivity
+
+A dedicated deterministic numerical sweep was added without modifying the frozen sampler or the canonicalization adoption status. The sweep constructs positive-definite 4×4 matrices with a near-degenerate eigenvalue pair centered at 2.0. It varies the pair gap across 0.5, 0.9, 1.1, 2, and 10 times the helper's declared cluster threshold at that scale, and varies symmetric perturbation spectral norm from 0 to 1 times the nominal pair gap. This produces 20 deterministic cases.
+
+The diagnostic records:
+- observed pair gap relative to the cluster threshold and whether the helper merges the pair;
+- cluster ranks and spread;
+- canonical factor reconstruction residual after replacing a merged cluster by its mean singular value;
+- predicted Frobenius residual from the two-value mean replacement;
+- movement of the two-dimensional near-pair projector;
+- movement of one individual eigenvector projector.
+
+Four tests cover below/above-threshold decisions, the exact reconstruction cost of cluster-mean replacement, the distinction between internal eigenvector instability and stability of the containing two-dimensional subspace, and deterministic sweep output. The workflow runs this sweep only as a non-formal engineering diagnostic and stores its JSON in the artifact. Formal coverage remains gated and is not invoked.
+
+### Mathematical interpretation to retain
+
+There are two different gaps. The *internal gap* between the two nearly equal eigenvalues controls the stability of individual eigenvectors: when this gap is small, a perturbation can rotate the two eigenvectors substantially. The *external gap* between their two-dimensional invariant subspace and the rest of the spectrum controls stability of the pair projector. Consequently, a large movement of an individual eigenvector does not imply that the two-dimensional subspace itself moved; merging the pair can remove an arbitrary internal coordinate choice, but it does not make the pair projector immune to perturbations that close the external gap.
+
+The cluster-mean replacement is also an approximation, not an exact factorization unless the singular values in the cluster are equal. For a two-value cluster (s_1,s_2), replacing both by their mean gives the exact Frobenius reconstruction residual
+[
+\sqrt{(s_1-\bar s)^2+(s_2-\bar s)^2}
+=\frac{|s_1-s_2|}{\sqrt{2}}.
+]
+Thus a merge rule trades internal basis non-identifiability for a bounded, explicitly measurable covariance reconstruction error. A threshold crossing alone is not evidence that the underlying population model changed.
+
+The sweep is deterministic and finite-dimensional. It is not a Davis–Kahan theorem proof, does not certify arbitrary dimensions or arbitrary spectra, and is not statistical coverage evidence. The declared (10^{-12}) relative tolerance remains a diagnostic setting, not a validated universal constant. The frozen NumPy default-SVD sampler remains unchanged; canonicalization remains NOT ADOPTED pending independent review and a separately authorized/pre-registered evaluation. Formal 30,000-replicate coverage remains SKIPPED. No merge, release, or deployment is performed.
