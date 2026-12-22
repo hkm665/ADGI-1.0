@@ -228,6 +228,26 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
             row["overlap_match_ambiguity_reasons"],
         )
 
+    def test_adaptive_cluster_records_side_specific_resolution_floors(self):
+        baseline = np.diag([0.5, 1.0, 1.0, 1.1])
+        perturbed = np.diag([0.5, 1.0, 1.0, 1.0])
+        baseline_subspace = np.eye(4)[:, 1:3]
+        baseline_projector = baseline_subspace @ baseline_subspace.T
+        row = _subspace_perturbation_record(
+            perturbed, baseline, baseline_subspace, baseline_projector,
+            pair_index=1, dimension=4, scale=1.0, geometry="diagonal",
+            gap_ratio=None, direction_name="side_specific_floor",
+            reference_gap=0.1, requested_perturbation_norm=0.1,
+            left_gap=0.5, right_gap=0.1,
+        )
+        self.assertIsNotNone(row["spectral_cluster_left_boundary_resolution_floor"])
+        self.assertIsNone(row["spectral_cluster_right_boundary_resolution_floor"])
+        self.assertGreater(
+            row["spectral_cluster_boundary_gap_left"],
+            row["spectral_cluster_left_boundary_resolution_floor"],
+        )
+        self.assertEqual(row["spectral_cluster_rank"], 3)
+
     def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
         with self.assertRaises(ValueError):
             run_subspace_coupling_sweep(
