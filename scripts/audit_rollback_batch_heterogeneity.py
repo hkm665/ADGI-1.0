@@ -115,7 +115,7 @@ def load_and_analyze(batch1_dir, batch2_dir, output, resamples=10000):
                                 {x["seed"] for x in b2} == BATCHES["batch_2"])
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    path.write_text(json.dumps(result, indent=2, sort_keys=True) + chr(10), encoding="utf-8")
     print(json.dumps(result, indent=2, sort_keys=True))
     return result
 
