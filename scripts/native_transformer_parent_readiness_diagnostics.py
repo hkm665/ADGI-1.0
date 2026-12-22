@@ -16,9 +16,11 @@ import torch
 
 from scripts.native_transformer_trained_parent_growth_pilot import (
     DEFAULT_SEEDS,
+    EVALUATION_INTERVAL,
     LEARNING_RATE,
     VALIDATION_SIZE,
     make_batch,
+    evaluate_parent,
     make_config,
     state_tree_sha256,
 )
@@ -70,6 +72,20 @@ def capture_per_example(model: torch.nn.Module, batch: dict[str, torch.Tensor]) 
     return result
 
 
+def evaluate_training_checkpoint(
+    model: torch.nn.Module,
+    validation: dict[str, torch.Tensor],
+    update: int,
+    snapshot_updates: tuple[int, ...],
+):
+    """Mirror the parent pilot's evaluation cadence while capturing dense snapshots."""
+    if update in snapshot_updates:
+        return capture_per_example(model, validation)
+    if update % EVALUATION_INTERVAL == 0:
+        return evaluate_parent(model, validation)
+    return None
+
+
 def run_seed(seed: int, snapshot_updates: tuple[int, ...]) -> dict:
     torch.manual_seed(seed)
     model = build_model(make_config())
@@ -102,8 +118,10 @@ def run_seed(seed: int, snapshot_updates: tuple[int, ...]) -> dict:
             )
             parameter_update_norm = float(torch.sqrt(squared_update_norm).item())
         train_losses.append(float(loss.item()))
+        validation_result = evaluate_training_checkpoint(
+            model, validation, update, snapshot_updates
+        )
         if update in snapshot_updates:
-            validation_result = capture_per_example(model, validation)
             snapshots[str(update)] = {
                 **validation_result,
                 "model_state_sha256": state_tree_sha256(model.state_dict()),
@@ -172,7 +190,7 @@ def main(argv=None) -> int:
         "experiment": "trained-parent readiness per-example instability diagnosis",
         "seeds": args.seeds,
         "snapshot_updates": SNAPSHOT_UPDATES,
-        "update_window_diagnostics": "Per-update validation snapshots and pre-clip gradient / parameter-update norms for updates 240 through 256.",
+        "update_window_diagnostics": "Per-update validation snapshots and pre-clip gradient / parameter-update norms for updates 240 through 256; the parent pilot evaluation cadence is reproduced at every 16 updates.",
         "controls": {
             "architecture": make_config().to_dict(),
             "batch_size": 32,
