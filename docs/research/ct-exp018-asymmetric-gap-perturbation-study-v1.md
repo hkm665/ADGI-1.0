@@ -104,7 +104,7 @@ A finite-grid sensitivity study tests whether the Run 221 onset brackets are spe
 
 Each case uses cross coupling from 0 to 0.025 in increments of 0.00025 (101 points). The output reports the first sampled coordinate-leakage exceedance separately for left and right, including the immediately preceding non-violating point. If no exceedance is observed, it reports `NO_VIOLATION_WITHIN_GRID`; it does not invent an infinite threshold. Each case checks positive definiteness and whether the global min-gap comparison remains available and covers both coordinate leakages.
 
-This is a finite deterministic 4x4 matrix diagnostic. It does not assert monotonicity between grid points, infer a continuous critical value, or establish a universal side-specific theorem. Exact-head Get Hope CI validation is pending.
+This is a finite deterministic 4x4 matrix diagnostic. It does not assert monotonicity between grid points, infer a continuous critical value, or establish a universal side-specific theorem. Exact-head Get Hope CI validation is recorded in the Run 225 result immediately below.
 
 
 ### Run 225 exact-head result
