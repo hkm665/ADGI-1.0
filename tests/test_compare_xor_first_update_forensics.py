@@ -10,8 +10,10 @@ def payload(suffix="x"):
             "batch_sha256":"b0",
             "first_update": {
                 "loss_hex":"loss"+suffix,
-                "forward_tensor_sha256":{"embedding":"e0","layer_000":"l0"+suffix},\n                "forward_tensor_numeric_summaries":{"embedding":{"min":0.0,"max":1.0,"mean":0.5,"rms":0.6,"l2":2.0,"nonfinite_count":0},"layer_000":{"min":-1.0,"max":1.0,"mean":0.0,"rms":0.5,"l2":3.0,"nonfinite_count":0}},
-                "gradient_parameter_sha256":{"layers.0.attention.q_proj.weight":"q"+suffix},\n                "gradient_parameter_numeric_summaries":{"layers.0.attention.q_proj.weight":{"min":-0.1,"max":0.1,"mean":0.0,"rms":0.02,"l2":0.4,"nonfinite_count":0}},
+                "forward_tensor_sha256":{"embedding":"e0","layer_000":"l0"+suffix},
+                "forward_tensor_numeric_summaries":{"embedding":{"min":0.0,"max":1.0,"mean":0.5,"rms":0.6,"l2":2.0,"nonfinite_count":0},"layer_000":{"min":-1.0,"max":1.0,"mean":0.0,"rms":0.5,"l2":3.0,"nonfinite_count":0}},
+                "gradient_parameter_sha256":{"layers.0.attention.q_proj.weight":"q"+suffix},
+                "gradient_parameter_numeric_summaries":{"layers.0.attention.q_proj.weight":{"min":-0.1,"max":0.1,"mean":0.0,"rms":0.02,"l2":0.4,"nonfinite_count":0}},
                 "gradient_preclip_sha256":"gpre"+suffix,
                 "gradient_norm_preclip_hex":"norm"+suffix,
                 "gradient_postclip_sha256":"gpost"+suffix,

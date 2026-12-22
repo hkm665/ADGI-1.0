@@ -88,10 +88,12 @@ def compare_payloads(payloads):
         for right in names[i+1:]:
             first_stage_counts = {}
             mismatch_seed_count = 0
+            numeric_summary_deltas = {}
             for seed in expected:
                 a = rows[left][seed]["repeat_1"]
                 b = rows[right][seed]["repeat_1"]
-                numeric_summary_deltas[str(seed)] = _numeric_summary_comparison(a, b)\n                stage = next((s for s in STAGES if _get(a, s) != _get(b, s)), None)
+                numeric_summary_deltas[str(seed)] = _numeric_summary_comparison(a, b)
+                stage = next((s for s in STAGES if _get(a, s) != _get(b, s)), None)
                 if stage is None:
                     forward_keys = set(a["first_update"].get("forward_tensor_sha256", {})) | set(b["first_update"].get("forward_tensor_sha256", {}))
                     for key in _ordered_forward_tensor_keys(forward_keys):
@@ -134,6 +136,7 @@ def compare_payloads(payloads):
                 "seed_count": len(expected),
                 "mismatch_seed_count": mismatch_seed_count,
                 "first_mismatch_stage_counts": first_stage_counts,
+                "numeric_summary_deltas_by_seed": numeric_summary_deltas,
                 "all_first_updates_exact": mismatch_seed_count == 0,
             })
     return {
