@@ -1897,3 +1897,6 @@ The artifact review identified a design correction before interpreting the adver
 A within-subspace negative control is added. Two symmetric perturbation types act only inside the target rank-2 block (diagonal splitting and off-diagonal rotation), with norm fractions 0.01/0.1/0.25 of the minimum external gap. They may change the internal eigenbasis and split the repeated pair, but should leave the rank-2 projector unchanged while the block remains separated. This directly tests whether the implementation distinguishes internal basis changes from movement of the invariant subspace.
 
 The corrected experiment remains research-only. The previous 960-row results are retained as a historical run, not pooled with the corrected run.
+
+
+Run 189 exposed a test expectation arithmetic error, not a numerical failure. The implementation retained the default three internal fractions (0.01/0.1/0.25), while the test count comment mistakenly counted only two fractions. For the reduced test grid the correct count is 2 dimensions × 2 scales × 2 geometries × [2 ratios × (2 random + 4 adversarial) + 3 fractions × 2 internal] = 144 records, including 64 adversarial and 48 internal controls. The test expectation is corrected; no experiment result is inferred from the failed run because compilation/unit-test failure prevented the runner and artifact validation from executing.

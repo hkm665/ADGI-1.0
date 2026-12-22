@@ -106,8 +106,8 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
             random_directions=2,
         )
         # 2 dimensions × 2 scales × 2 geometries ×
-        # [2 ratios × (2 random + 4 adversarial) + 2 fractions × 2 internal] = 128.
-        self.assertEqual(result["record_count"], 128)
+        # [2 ratios × (2 random + 4 adversarial) + 3 default fractions × 2 internal] = 144.
+        self.assertEqual(result["record_count"], 144)
         self.assertTrue(all(row["accepted_as_spd"] for row in result["records"]))
         for row in result["records"]:
             self.assertGreaterEqual(row["principal_angle_max_radians"], 0.0)
@@ -118,7 +118,7 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
         adversarial = [row for row in result["records"] if row["direction"].startswith("adversarial")]
         internal = [row for row in result["records"] if row["direction"].startswith("internal")]
         self.assertEqual(len(adversarial), 64)
-        self.assertEqual(len(internal), 32)
+        self.assertEqual(len(internal), 48)
         self.assertLess(max(row["projector_operator_distance"] for row in internal), 1e-10)
         self.assertLess(max(row["principal_angle_max_radians"] for row in internal), 1e-6)
         for row in adversarial:
