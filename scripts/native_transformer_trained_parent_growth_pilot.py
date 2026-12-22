@@ -36,7 +36,7 @@ def make_config() -> NativeTransformerConfig:
         n_heads=4,
         n_kv_heads=2,
         d_ff=64,
-        max_seq_len=3,
+        max_seq_len=4,
         max_position_embeddings=8,
         dropout=0.0,
         ffn_type="swiglu",
