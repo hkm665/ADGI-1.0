@@ -49,6 +49,20 @@ class TestCanonicalSvdFactor(unittest.TestCase):
             )
             np.testing.assert_allclose(vectors.T @ vectors, np.eye(4), atol=1e-12)
 
+    def test_near_degenerate_singular_values_are_not_merged(self):
+        matrix = np.diag([3.0, 2.0 + 5e-10, 2.0, 1.0])
+        _, vectors, clusters = canonical_factor_from_svd(
+            matrix, cluster_relative_tolerance=1e-12
+        )
+        self.assertEqual([item["rank"] for item in clusters], [1, 1, 1, 1])
+        np.testing.assert_allclose(vectors.T @ vectors, np.eye(4), atol=1e-12)
+
+    def test_exact_cluster_mean_preserves_covariance_within_declared_tolerance(self):
+        matrix = np.diag([3.0, 2.0, 2.0, 1.0])
+        factor, _, clusters = canonical_factor_from_svd(matrix)
+        np.testing.assert_allclose(factor @ factor.T, matrix, rtol=0.0, atol=1e-12)
+        self.assertEqual([item["rank"] for item in clusters], [1, 2, 1])
+
     def test_rejects_nonfinite_or_nonsymmetric_projector(self):
         with self.assertRaises(ValueError):
             canonical_basis_from_projector(np.array([[np.nan]]), 1)
