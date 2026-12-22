@@ -59,6 +59,8 @@ class CompareMatrixTests(unittest.TestCase):
         pair = result["pairwise"][0]
         self.assertEqual(pair["trajectory_repeat1_mismatch_seed_count"], 1)
         self.assertEqual(pair["trajectory_repeat1_first_divergence_update_min"], 1)
+        self.assertEqual(pair["trajectory_repeat1_first_divergence_update_by_seed"], {"7": 1})
+        self.assertEqual(pair["trajectory_repeat1_missing_seed_count"], 0)
 
     def test_seed_mismatch_rejected(self):
         with self.assertRaises(ValueError):
