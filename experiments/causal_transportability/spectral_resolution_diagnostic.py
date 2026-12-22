@@ -502,9 +502,7 @@ def _subspace_perturbation_record(
     # Independently identify the rank-2 eigenspace with maximum total squared
     # overlap with the baseline subspace. This is a tracking diagnostic, not
     # a claim that the selected eigenvalues remain a contiguous spectral block.
-    matched_indices = (0, 1)
-    matched_score = -1.0
-    matched_singular = None
+    candidate_matches = []
     for first in range(dimension - 1):
         for second in range(first + 1, dimension):
             candidate = vectors[:, (first, second)]
@@ -513,10 +511,14 @@ def _subspace_perturbation_record(
             )
             candidate_singular = np.clip(candidate_singular, 0.0, 1.0)
             score = float(np.sum(candidate_singular ** 2))
-            if score > matched_score:
-                matched_score = score
-                matched_indices = (first, second)
-                matched_singular = candidate_singular
+            candidate_matches.append((score, (first, second), candidate_singular))
+    candidate_matches.sort(key=lambda item: (-item[0], item[1]))
+    matched_score, matched_indices, matched_singular = candidate_matches[0]
+    second_best_score = (
+        candidate_matches[1][0] if len(candidate_matches) > 1 else -1.0
+    )
+    overlap_score_margin = float(matched_score - second_best_score)
+    overlap_match_ambiguous = bool(overlap_score_margin <= 1e-10)
     matched_subspace = vectors[:, matched_indices]
     matched_angles = np.arccos(matched_singular)
     matched_projector = matched_subspace @ matched_subspace.T
@@ -550,6 +552,12 @@ def _subspace_perturbation_record(
         "fixed_rank_external_gap_right": fixed_right_gap,
         "overlap_matched_indices": list(matched_indices),
         "overlap_matched_score": matched_score,
+        "overlap_matched_second_best_score": float(second_best_score),
+        "overlap_matched_score_margin": overlap_score_margin,
+        "overlap_match_status": (
+            "AMBIGUOUS_OVERLAP_MATCH" if overlap_match_ambiguous
+            else "UNIQUE_OVERLAP_MATCH"
+        ),
         "overlap_matched_principal_angle_max_radians": float(max(matched_angles)),
         "overlap_matched_principal_angle_min_radians": float(min(matched_angles)),
         "overlap_matched_minimum_singular_value": float(min(matched_singular)),
