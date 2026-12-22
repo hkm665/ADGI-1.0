@@ -405,6 +405,7 @@ def load_native_checkpoint(
             raise ValueError("checkpoint is missing parameter trainability state")
         effective_trainability = current_trainability
         trainability_state_restored = False
+        trainability_state_partially_restored = False
         saved_training_stage = None
         saved_freeze_policy = None
     else:
@@ -415,11 +416,29 @@ def load_native_checkpoint(
             raise ValueError("checkpoint parameter_requires_grad must be a mapping")
         expected_parameter_names = set(current_trainability)
         saved_parameter_names = set(saved_parameter_flags)
-        if saved_parameter_names != expected_parameter_names:
+        missing_trainability_names = expected_parameter_names - saved_parameter_names
+        unexpected_trainability_names = saved_parameter_names - expected_parameter_names
+        # A legacy dense checkpoint may be loaded into a target with newly added
+        # LCSI parameters. Those parameters have no saved trainability flags;
+        # preserve the caller's explicit policy for exactly that known extension.
+        partial_legacy_trainability = (
+            legacy_lcsi_checkpoint
+            and missing_trainability_names == missing_keys
+            and not unexpected_trainability_names
+        )
+        if (
+            missing_trainability_names or unexpected_trainability_names
+        ) and not partial_legacy_trainability:
             raise ValueError(
                 "checkpoint trainability parameter names do not match target model "
-                f"(missing={sorted(expected_parameter_names - saved_parameter_names)}, "
-                f"unexpected={sorted(saved_parameter_names - expected_parameter_names)})"
+                f"(missing={sorted(missing_trainability_names)}, "
+                f"unexpected={sorted(unexpected_trainability_names)})"
+            )
+        if partial_legacy_trainability and (
+            require_trainability_state or expected_training_stage is not None
+        ):
+            raise ValueError(
+                "checkpoint trainability state is incomplete for newly added LCSI parameters"
             )
         if any(type(value) is not bool for value in saved_parameter_flags.values()):
             raise ValueError("checkpoint parameter_requires_grad values must be booleans")
@@ -438,9 +457,12 @@ def load_native_checkpoint(
         if expected_training_stage is not None and saved_training_stage != expected_training_stage:
             raise ValueError("checkpoint training_stage does not match requested stage")
         effective_trainability = {
-            name: saved_parameter_flags[name] for name in current_trainability
+            name: saved_parameter_flags[name] if name in saved_parameter_flags
+            else current_trainability[name]
+            for name in current_trainability
         }
-        trainability_state_restored = True
+        trainability_state_restored = not partial_legacy_trainability
+        trainability_state_partially_restored = partial_legacy_trainability
     # Partial snapshots are valid for inference/evaluation, but must never be
     # mistaken for resumable training state. Reject before mutating model or
     # optimizer objects supplied by the caller.
@@ -573,6 +595,7 @@ def load_native_checkpoint(
         "schema": payload["schema"],
         "optimizer_state_restored": optimizer_state_restored,
         "trainability_state_restored": trainability_state_restored,
+        "trainability_state_partially_restored": trainability_state_partially_restored,
         "training_stage": saved_training_stage,
         "freeze_policy": saved_freeze_policy,
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
