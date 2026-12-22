@@ -3,11 +3,13 @@ name: ADGI Independent Delayed Rollback Policy Replication
 on:
   push:
     branches:
-      - chatgpt/independent-delayed-rollback-policy-replication-20261222
+      - chatgpt/audit-independent-rollback-policy-20261222
     paths:
       - "scripts/native_transformer_delayed_update_rollback.py"
       - "scripts/analyze_delayed_rollback_policy.py"
       - "tests/test_analyze_delayed_rollback_policy.py"
+      - "scripts/audit_delayed_rollback_policy.py"
+      - "tests/test_audit_delayed_rollback_policy.py"
       - ".github/workflows/native-transformer-independent-delayed-rollback-policy.yml"
   pull_request:
     paths:
@@ -34,9 +36,9 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile runner, analyzer and tests
-        run: python -m py_compile scripts/native_transformer_delayed_update_rollback.py scripts/analyze_delayed_rollback_policy.py tests/test_analyze_delayed_rollback_policy.py
+        run: python -m py_compile scripts/native_transformer_delayed_update_rollback.py scripts/analyze_delayed_rollback_policy.py tests/test_analyze_delayed_rollback_policy.py scripts/audit_delayed_rollback_policy.py tests/test_audit_delayed_rollback_policy.py
       - name: Run policy analyzer tests
-        run: python -m unittest tests.test_analyze_delayed_rollback_policy -v
+        run: python -m unittest tests.test_analyze_delayed_rollback_policy tests.test_audit_delayed_rollback_policy -v
       - name: Run 16 fresh independent rollback seeds
         run: >-
           python scripts/native_transformer_delayed_update_rollback.py
@@ -49,10 +51,17 @@ jobs:
           --input artifacts/delayed_update_rollback_independent_16seed.json
           --output artifacts/delayed_rollback_policy_independent_analysis.json
           --resamples 10000
+      - name: Independently audit raw 16-seed results
+        run: >-
+          python scripts/audit_delayed_rollback_policy.py
+          --input artifacts/delayed_update_rollback_independent_16seed.json
+          --output artifacts/delayed_rollback_policy_independent_audit.json
+          --resamples 10000
       - uses: actions/upload-artifact@v4
         with:
           name: adgi-independent-delayed-rollback-policy-16seed
           path: |
             artifacts/delayed_update_rollback_independent_16seed.json
             artifacts/delayed_rollback_policy_independent_analysis.json
+            artifacts/delayed_rollback_policy_independent_audit.json
           if-no-files-found: error
