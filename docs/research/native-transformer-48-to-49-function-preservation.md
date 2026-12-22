@@ -612,3 +612,32 @@ New-block bypass loss improvement (bypass loss minus full-model loss) remains ne
 The Parent-Frozen A=1 control again has exactly zero parent parameter drift and positive local new-block contribution (loss improvement `+0.693229`, 95% CI `[+0.648228, +0.738229]`; accuracy improvement `+0.067993`, 95% CI `[+0.060486, +0.075500]`). As before, its parent is random initialization rather than a trained parent, so this is not evidence that freezing learned knowledge improves growth.
 
 The new run is directionally consistent with the earlier 64-update run but not bitwise identical. Comparing the two raw per-seed traces shows that tiny differences can begin as early as the first Stage-B update: for seed 20261236, the A=1 first observed train-loss difference is about `9.78e-6`; across all seed/schedule pairs, the largest final accuracy difference is 1.46 percentage points (seed 20261236, A=8), and the largest final loss difference is about 0.00957 (seed 20261237, A=4). Six of eight seeds have identical final accuracy in all three schedules; the remaining two show small but nonzero final metric drift. This further supports adding exact same-seed repeat checks before relying on narrow differences between growth arms. It reinforces the current decision: the joint-trained inserted block has not shown positive held-out loss contribution in this synthetic task, while the frozen-random-parent control is not a valid proxy for preserving learned capability. It does not settle the trained-parent growth question.
+
+
+## 阶段七：八种子已训练父模型增长确认实验（待执行）
+
+### 为什么需要扩大样本
+
+阶段六后的已训练父模型 pilot 只包含两个配对 seed。虽然父模型 readiness 对每个 seed 做了两次独立训练，并要求完整验证轨迹、模型状态指纹和优化器状态指纹精确一致，但增长分支本身只有两个 seed，且新增 Block bypass 的新任务 loss 改善在两个 seed 间变号。因此该 pilot 不能支持“新增层稳定产生新能力”的结论。
+
+### 已准备的确认实验配置
+
+新分支：`chatgpt/confirm-trained-parent-growth-8seed-20261222`，基于 PR #290 head `8840e548648938e87c6a37c246f8e8cc82ab92d5`。
+
+- seed：20261241–20261248，共八个配对 seed。
+- 父模型：每个 seed 从头训练同一 48 层配置，固定 256 updates；每个 seed 在同一 CI job 内重复训练，比较完整验证轨迹、模型参数指纹和优化器状态指纹。
+- readiness：每个 seed 最终旧任务准确率至少 90%，且重复训练必须精确一致；任一 seed 不满足时，增长分支被依赖门禁阻止。
+- 三个分支：冻结父模型的 49 层、联合训练的 49 层、继续训练的 48 层；均从该 seed 的同一父 checkpoint 分叉。
+- 训练：每分支 96 updates，固定 50%旧任务/50%双步组合任务混合批次；新组合任务验证值域与训练值域分离。
+- 函数保持：扩层初始 logits 必须与对应 48 层父模型逐位相等。
+- 因果消融：记录新增 Block 完整模型与 bypass 后的旧任务/新任务 loss、accuracy。
+- 计算公平性：当前仍按相同更新数和token预算配对；49层每步计算更多，未达到 FLOPs 配平，因此不作效率优势声明。
+- 数值控制：增长分支固定单线程、关闭 MKLDNN、启用 PyTorch deterministic algorithms，并将 AdamW foreach/fused 设为 false；运行时元数据一并记录。
+
+### 预先规定的判读边界
+
+八个 seed 仍是小规模确认实验，不等于自然语言能力验证。主要报告逐 seed 配对差值、均值和不确定区间；不能只看均值。只有新增层 bypass 对新任务的影响在多数 seed 中方向一致、总体配对区间支持正向贡献，并且增长分支在旧任务保持及新任务泛化上相对 48 层继续训练有可重复优势，才可考虑更大规模实验。若 readiness gate 未通过，或因果贡献仍频繁变号，则停止宣称当前增长策略有效，先定位失败机制。
+
+### 当前状态
+
+代码与测试已准备并提交到上述独立分支；尚未创建 PR、尚未触发八种子 CI，也尚未取得确认实验结果。该工作不改变 PR #275/#287/#288/#289/#290 的状态，不合并、不发布、不部署。
