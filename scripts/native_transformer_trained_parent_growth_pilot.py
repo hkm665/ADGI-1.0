@@ -23,7 +23,7 @@ DEFAULT_SEEDS = (20261241, 20261242)
 BATCH_SIZE = 32
 VALIDATION_SIZE = 512
 LEARNING_RATE = 1e-3
-MAX_PARENT_UPDATES = 512
+MAX_PARENT_UPDATES = 256
 EVALUATION_INTERVAL = 16
 PARENT_ACCURACY_THRESHOLD = 0.90
 
@@ -111,8 +111,6 @@ def run_seed(seed: int, output_dir: Path, max_updates: int) -> dict:
             metrics = evaluate_parent(model, validation)
             history.append({"update": update, **metrics})
             best_accuracy = max(best_accuracy, metrics["accuracy"])
-            if metrics["accuracy"] >= PARENT_ACCURACY_THRESHOLD:
-                break
 
     final_metrics = evaluate_parent(model, validation)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -153,7 +151,7 @@ def run_seed(seed: int, output_dir: Path, max_updates: int) -> dict:
         "seed": seed,
         "parent_layers": model.config.n_layers,
         "parent_parameters": sum(parameter.numel() for parameter in model.parameters()),
-        "updates_to_threshold_or_cap": completed_updates,
+        "updates_completed": completed_updates,
         "accuracy_threshold": PARENT_ACCURACY_THRESHOLD,
         "threshold_reached": final_metrics["accuracy"] >= PARENT_ACCURACY_THRESHOLD,
         "best_observed_validation_accuracy": best_accuracy,
@@ -208,7 +206,7 @@ def main(argv=None) -> int:
             "max_parent_updates": args.max_updates,
             "evaluation_interval": EVALUATION_INTERVAL,
             "parent_accuracy_threshold": PARENT_ACCURACY_THRESHOLD,
-            "threshold_rule": "stop at the first scheduled evaluation meeting the fixed threshold; no seed is discarded",
+            "threshold_rule": "train exactly max_parent_updates for every seed; evaluate the threshold only at the fixed endpoint; no early stopping and no mid-run checkpoint selection",
             "optimizer": "AdamW",
             "gradient_clip_norm": 1.0,
         },
@@ -217,7 +215,7 @@ def main(argv=None) -> int:
             "mean_final_validation_accuracy": statistics.mean(
                 row["final_old_task_validation"]["accuracy"] for row in results
             ),
-            "max_parent_updates_used": max(row["updates_to_threshold_or_cap"] for row in results),
+            "fixed_parent_updates": args.max_updates,
         },
         "per_seed": results,
         "runtime": {
@@ -228,7 +226,7 @@ def main(argv=None) -> int:
         "decision": (
             "PARENT_READY_FOR_PAIRED_GROWTH_EXPERIMENT"
             if ready else
-            "PILOT_NOT_READY: do not run the trained-parent growth comparison until the parent-training budget or task is recalibrated"
+            "PILOT_NOT_READY: at least one seed missed the fixed-step endpoint threshold; do not run growth comparisons"
         ),
         "claim_boundary": "Synthetic arithmetic task only; this pilot establishes parent readiness and checkpoint integrity, not language ability or growth benefit.",
     }
