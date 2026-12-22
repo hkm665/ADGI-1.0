@@ -285,9 +285,19 @@ class NativeTrainingTests(unittest.TestCase):
         optimizer.step()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "nested" / "model.pt"
+            frozen_name = "layers.0.attention.q_proj.weight"
+            dict(model.named_parameters())[frozen_name].requires_grad_(False)
             save_native_checkpoint(
                 path, model, optimizer=optimizer,
-                training_state={"completed_epochs": 2, "global_step": 7},
+                training_state={
+                    "completed_epochs": 2,
+                    "global_step": 7,
+                    "training_stage": "stage_b",
+                    "freeze_policy": {
+                        "parent": "trainable",
+                        "new_block_upstream": "trainable",
+                    },
+                },
                 tokenizer_metadata={"kind": "byte", "version": 1},
             )
             restored = build_model(self.config())
@@ -296,9 +306,84 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(metadata["training_state"]["global_step"], 7)
             self.assertEqual(metadata["tokenizer_metadata"]["kind"], "byte")
             self.assertTrue(metadata["optimizer_state_restored"])
+            self.assertTrue(metadata["trainability_state_restored"])
+            self.assertEqual(metadata["training_stage"], "stage_b")
+            self.assertEqual(metadata["freeze_policy"]["parent"], "trainable")
+            self.assertFalse(dict(restored.named_parameters())[frozen_name].requires_grad)
             self.assertFalse(metadata["legacy_lcsi_checkpoint"])
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
+
+    def test_checkpoint_requires_trainability_state_for_strict_resume(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        with torch.no_grad():
+            for parameter in target.parameters():
+                parameter.add_(0.25)
+        before = {
+            name: value.detach().clone()
+            for name, value in target.state_dict().items()
+        }
+        target_parameters = dict(target.named_parameters())
+        target_parameters["layers.0.attention.q_proj.weight"].requires_grad_(False)
+        before_flags = {
+            name: parameter.requires_grad
+            for name, parameter in target.named_parameters()
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-without-trainability.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload.pop("trainability_state")
+            torch.save(payload, path)
+            with self.assertRaisesRegex(ValueError, "missing parameter trainability state"):
+                load_native_checkpoint(
+                    path, target, require_trainability_state=True,
+                )
+        for name, value in target.state_dict().items():
+            self.assertTrue(torch.equal(value, before[name]))
+        self.assertEqual(
+            before_flags,
+            {name: parameter.requires_grad for name, parameter in target.named_parameters()},
+        )
+
+    def test_checkpoint_rejects_trainability_parameter_name_mismatch_before_mutation(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        with torch.no_grad():
+            for parameter in target.parameters():
+                parameter.add_(0.25)
+        before = {
+            name: value.detach().clone()
+            for name, value in target.state_dict().items()
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mismatched-trainability.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            flags = payload["trainability_state"]["parameter_requires_grad"]
+            flags.pop(next(iter(flags)))
+            torch.save(payload, path)
+            with self.assertRaisesRegex(ValueError, "parameter names do not match"):
+                load_native_checkpoint(path, target)
+        for name, value in target.state_dict().items():
+            self.assertTrue(torch.equal(value, before[name]))
+
+    def test_legacy_checkpoint_without_trainability_preserves_caller_policy(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        target_name = "layers.0.attention.q_proj.weight"
+        dict(target.named_parameters())[target_name].requires_grad_(False)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-trainability-absent.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload.pop("trainability_state")
+            torch.save(payload, path)
+            metadata = load_native_checkpoint(path, target)
+        self.assertFalse(metadata["trainability_state_restored"])
+        self.assertIsNone(metadata["training_stage"])
+        self.assertFalse(dict(target.named_parameters())[target_name].requires_grad)
 
     def test_pre_lcsi_checkpoint_loads_into_explicit_lcsi_model(self):
         model = build_model(self.config())
@@ -312,6 +397,11 @@ class NativeTrainingTests(unittest.TestCase):
             restored = build_model(self.config(enable_lcsi=True))
             metadata = load_native_checkpoint(path, restored)
             self.assertEqual(metadata["schema"], payload["schema"])
+            self.assertFalse(metadata["trainability_state_restored"])
+            self.assertFalse(metadata["trainability_state_partially_restored"])
+            for name, parameter in restored.named_parameters():
+                if name not in dict(model.named_parameters()):
+                    self.assertTrue(parameter.requires_grad)
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
             for layer in restored.layers:
@@ -335,9 +425,26 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, target, optimizer=fresh_optimizer)
             self.assertTrue(metadata["legacy_lcsi_checkpoint"])
             self.assertFalse(metadata["optimizer_state_restored"])
+            self.assertFalse(metadata["trainability_state_restored"])
+            self.assertTrue(metadata["trainability_state_partially_restored"])
             self.assertEqual(len(fresh_optimizer.state), 0)
             for key, value in legacy_model.state_dict().items():
                 self.assertTrue(torch.equal(value, target.state_dict()[key]))
+
+    def test_strict_resume_rejects_partial_legacy_lcsi_trainability(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-partial-trainability.pt"
+            save_native_checkpoint(path, model)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("enable_lcsi")
+            torch.save(payload, path)
+
+            target = build_model(self.config(enable_lcsi=True))
+            with self.assertRaisesRegex(ValueError, "trainability state is incomplete"):
+                load_native_checkpoint(
+                    path, target, require_trainability_state=True
+                )
 
     def test_legacy_config_without_lcsi_flag_loads_as_baseline(self):
         model = build_model(self.config())
