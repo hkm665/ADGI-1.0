@@ -75,3 +75,24 @@ The Davis–Kahan-style expression is meaningful only when the target spectral c
 - Tests: `tests/test_asymmetric_gap_perturbation_sweep.py`
 - Workflow output: `artifacts/ct_exp018/spectral_asymmetric_gap_perturbation_sweep.json`
 - This note records the Run 207 evidence and the follow-up design. The asymmetric sweep results remain pending the next GitHub Actions run.
+
+
+## §71.19 — Run 222 cross-axis violation-onset refinement
+
+Run `51089169713` completed successfully on exact workflow HEAD `406a501f8f8e287628ede016d53a4098ef7835de`:
+- 114 unit tests passed in 14.162 seconds.
+- Fixed-draw Gaussian factor diagnostic completed under the default OpenBLAS dispatch and forced Haswell/SkylakeX dispatches where host ISA support permitted; canonical factor comparison passed.
+- Subspace random/adversarial coupling, tri-state gap-boundary and dimension sweeps, controlled perturbation, asymmetric external-gap, side-envelope, cross-axis coupling, fine-grid onset refinement, coordinate-leakage summary, and near-degenerate cluster-boundary sweeps all completed.
+- Full-parent finite-population MMD resource smoke completed.
+- Engineering smoke: 30 raw rows, 6 cells, 5 replicates per cell; independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`, with seed mapping, summary, and coverage flags recomputed from raw rows.
+- Artifact ID `17560311188`; formal coverage job SKIPPED. This is engineering-smoke evidence only, not a 30,000-replicate coverage result.
+
+### Fine-grid onset result
+
+The cross-axis onset grid used step 0.0005 over [0, 0.025], holding direct coupling at 0.02 and external gaps at (1.0, 0.5). The first observed coordinate-leakage exceedances were:
+- Left external coordinate: last non-violating cross coupling 0.0040 (leakage 0.02038336767148833); first violating point 0.0045 (leakage 0.020487095279629094); side envelope 0.020408163265306124. Thus the grid-localized onset lies in (0.0040, 0.0045].
+- Right external coordinate: last non-violating cross coupling 0.0060 (leakage 0.04166068219228794); first violating point 0.0065 (leakage 0.04195795458140882); side envelope 0.04166666666666667. Thus the grid-localized onset lies in (0.0060, 0.0065].
+
+These are first sampled exceedances on this deterministic finite grid, not continuous exact critical values. The unequal onset intervals show that the two coordinate leakages respond differently in this asymmetric construction. They do not establish a general side-specific perturbation theorem or a universal cross-axis threshold.
+
+The workflow also ran the fixed-draw Gaussian factor diagnostic under forced OpenBLAS Haswell and SkylakeX dispatch settings and compared canonical factors. This provides a controlled numerical-dispatch probe relevant to reproducibility investigations, but its result alone does not establish that BLAS dispatch caused the earlier XOR divergence. The diagnostic remains separate from the XOR training trajectory experiment.
