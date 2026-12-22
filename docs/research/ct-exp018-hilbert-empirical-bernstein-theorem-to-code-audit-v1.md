@@ -2008,3 +2008,22 @@ This is a numerical cluster-selection diagnostic, not a claim that the resulting
 Implementation commit: `1f70a02d36128f7f63617c30b5445ab8f84f8645`.
 Regression test commit: `e476854f67fc36a719db1260f302bb150003f7b0`.
 Both are pending exact-head GitHub Actions validation. Production canonicalization and the CT sampler remain unchanged.
+
+
+### 71.12 Side-specific residual floors for adaptive cluster boundaries
+
+The first adaptive-cluster implementation used one maximum residual floor across every matched/complement eigenpair for both left and right expansion. That is safe as a conservative envelope but can over-expand the side whose local eigensolver residuals are much smaller.
+
+The boundary scan now uses a side-local floor at each candidate boundary:
+\[
+\eta_L=r_{L-1}+r_L+\gamma_n\|A\|_2,\qquad
+\eta_R=r_R+r_{R+1}+\gamma_n\|A\|_2.
+\]
+The left and right scans update these values independently as the candidate boundary moves outward. The global matched/complement floor remains recorded for the rank-2 match's conservative ambiguity status; it is no longer reused as the sole threshold for both cluster boundaries.
+
+A deterministic regression fixture checks that the left boundary remains resolved while the right boundary closes and expands the cluster to rank 3; it also checks that the absent right external boundary is represented as null rather than fabricated.
+
+This reduces unnecessary coupling between opposite sides, but it does not yet solve the distinct issue of a non-contiguous overlap-matched index set. The current single-interval envelope can merge separate spectral components; §71.13 will address that representation rather than interpreting the envelope as a single connected cluster.
+
+Implementation commit: `da05391287a18c28ed0e14be2f426b240325d936`.
+Regression test commit: `881e1404badef9a4f5711be26b606a817db08872`.
