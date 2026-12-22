@@ -8,6 +8,7 @@ from adgi.native_training import load_native_checkpoint, save_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.native_transformer_trained_parent_growth import (
     OLD_OPERATIONS,
+    DEFAULT_SEEDS,
     block_contribution,
     branch_from_checkpoint,
     make_batch,
@@ -16,6 +17,10 @@ from scripts.native_transformer_trained_parent_growth import (
 
 
 class TrainedParentGrowthTests(unittest.TestCase):
+    def test_confirmatory_growth_uses_eight_distinct_paired_seeds(self):
+        self.assertEqual(len(DEFAULT_SEEDS), 8)
+        self.assertEqual(len(set(DEFAULT_SEEDS)), 8)
+
     def test_composition_uses_only_seen_operator_tokens_and_held_out_values(self):
         train = make_batch(101, 128, task="composition", validation=False)
         validation = make_batch(102, 128, task="composition", validation=True)
