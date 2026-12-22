@@ -1,7 +1,7 @@
 """Leave-one-update-out counterfactuals for the seed-20261248 readiness regression.
 
 Replays the original parent pilot through update 253, then forks the exact
-model+AdamW state. Each branch skips at most one of updates 254, 255, 256.
+model+AdamW+CPU-RNG state. Each branch skips at most one of updates 254, 255, 256.
 The no-skip branch must match the original readiness artifact fingerprints.
 """
 from __future__ import annotations
@@ -37,6 +37,7 @@ def batch_summary(batch: dict[str, torch.Tensor], update: int) -> dict:
     inputs = batch["input_ids"].detach().cpu().contiguous()
     labels = batch["labels"].detach().cpu().contiguous()
     operation_counts = collections.Counter(int(x) for x in inputs[:, 0].tolist())
+    target_counts = collections.Counter(int(x) for x in labels.reshape(-1).tolist() if int(x) >= 0)
     rows = [tuple(int(v) for v in row) for row in inputs.tolist()]
     digest = hashlib.sha256(
         bytes(inputs.reshape(-1).view(torch.uint8).tolist()) + bytes(labels.reshape(-1).view(torch.uint8).tolist())
@@ -45,6 +46,7 @@ def batch_summary(batch: dict[str, torch.Tensor], update: int) -> dict:
         "update": update,
         "batch_size": int(inputs.shape[0]),
         "operation_counts": {str(k): operation_counts.get(k, 0) for k in sorted(OPERATIONS)},
+        "target_counts": {str(k): target_counts[k] for k in sorted(target_counts)},
         "value_below_24": int((inputs[:, 1] < 24).sum().item()),
         "value_at_least_24": int((inputs[:, 1] >= 24).sum().item()),
         "unique_rows": len(set(rows)),
@@ -82,10 +84,19 @@ def make_model_and_optimizer():
     return model, optimizer
 
 
-def run_counterfactual(skip_update: int | None, parent_model_state, parent_optimizer_state, validation):
+def run_counterfactual(
+    skip_update: int | None,
+    parent_model_state,
+    parent_optimizer_state,
+    parent_rng_state: torch.Tensor,
+    validation,
+):
     model, optimizer = make_model_and_optimizer()
     model.load_state_dict(parent_model_state)
     optimizer.load_state_dict(parent_optimizer_state)
+    # Model construction consumes RNG; restore the exact fork RNG state after
+    # constructing each branch so stochastic kernels/dropout share one stream.
+    torch.set_rng_state(parent_rng_state.clone())
     steps = []
     batches = []
     for update in WINDOW_UPDATES:
@@ -127,17 +138,17 @@ def run_experiment() -> dict:
     # Optimizer state contains tensors; deepcopy preserves exact AdamW moments.
     import copy
     parent_optimizer_state = copy.deepcopy(optimizer.state_dict())
+    parent_rng_state = torch.get_rng_state().clone()
     parent_model_sha256 = state_tree_sha256(parent_model_state)
     parent_optimizer_sha256 = state_tree_sha256(parent_optimizer_state)
+    parent_rng_sha256 = hashlib.sha256(bytes(parent_rng_state.tolist())).hexdigest()
 
     # Two no-skip branches establish an exact within-run reference on this host.
-    # This avoids falsely treating a different hosted CPU runner as bitwise identical
-    # to a historical workflow runner.
     branches = [
-        run_counterfactual(None, parent_model_state, parent_optimizer_state, validation),
-        run_counterfactual(None, parent_model_state, parent_optimizer_state, validation),
+        run_counterfactual(None, parent_model_state, parent_optimizer_state, parent_rng_state, validation),
+        run_counterfactual(None, parent_model_state, parent_optimizer_state, parent_rng_state, validation),
         *[
-            run_counterfactual(skip, parent_model_state, parent_optimizer_state, validation)
+            run_counterfactual(skip, parent_model_state, parent_optimizer_state, parent_rng_state, validation)
             for skip in WINDOW_UPDATES
         ],
     ]
@@ -149,7 +160,7 @@ def run_experiment() -> dict:
     )
     if not no_skip_repeat_exact:
         raise AssertionError(
-            "Two no-skip branches from the same update-253 state were not identical: "
+            "Two no-skip branches from the same update-253 model+optimizer+RNG state were not identical: "
             f"first=({baseline['model_state_sha256']}, {baseline['optimizer_state_sha256']}) "
             f"repeat=({no_skip_repeat['model_state_sha256']}, {no_skip_repeat['optimizer_state_sha256']})"
         )
@@ -169,6 +180,7 @@ def run_experiment() -> dict:
         "window_updates": WINDOW_UPDATES,
         "parent_state_sha256": parent_model_sha256,
         "parent_optimizer_state_sha256": parent_optimizer_sha256,
+        "parent_rng_state_sha256": parent_rng_sha256,
         "prefix_validation_history": prefix_history,
         "within_run_no_skip_repeat_exact": no_skip_repeat_exact,
         "baseline_reference": baseline,
@@ -191,7 +203,7 @@ def run_experiment() -> dict:
         },
         "claim_boundary": (
             "Synthetic single-operation arithmetic task. Each branch omits exactly one "
-            "of the same-seed training recipe updates 254-256 from the same model+optimizer "
+            "of the same-seed training recipe updates 254-256 from the same model+optimizer+RNG "
             "state at update 253; no-skip repeatability is checked within this run. "
             "This is a local counterfactual, not a direct replay of a historical runner."
         ),
