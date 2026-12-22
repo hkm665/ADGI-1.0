@@ -10,8 +10,8 @@ def payload(suffix="x"):
             "batch_sha256":"b0",
             "first_update": {
                 "loss_hex":"loss"+suffix,
-                "forward_tensor_sha256":{"embedding":"e0","layer_000":"l0"+suffix},
-                "gradient_parameter_sha256":{"layers.0.attention.q_proj.weight":"q"+suffix},
+                "forward_tensor_sha256":{"embedding":"e0","layer_000":"l0"+suffix},\n                "forward_tensor_numeric_summaries":{"embedding":{"min":0.0,"max":1.0,"mean":0.5,"rms":0.6,"l2":2.0,"nonfinite_count":0},"layer_000":{"min":-1.0,"max":1.0,"mean":0.0,"rms":0.5,"l2":3.0,"nonfinite_count":0}},
+                "gradient_parameter_sha256":{"layers.0.attention.q_proj.weight":"q"+suffix},\n                "gradient_parameter_numeric_summaries":{"layers.0.attention.q_proj.weight":{"min":-0.1,"max":0.1,"mean":0.0,"rms":0.02,"l2":0.4,"nonfinite_count":0}},
                 "gradient_preclip_sha256":"gpre"+suffix,
                 "gradient_norm_preclip_hex":"norm"+suffix,
                 "gradient_postclip_sha256":"gpost"+suffix,
@@ -84,6 +84,22 @@ class FirstUpdateForensicsTests(unittest.TestCase):
         self.assertEqual(
             result["pairwise"][0]["first_mismatch_stage_counts"],
             {"first_update.gradient_parameter_sha256.layers.0.attention.q_proj.weight":1},
+        )
+
+    def test_numeric_summary_deltas_are_reported_for_forward_and_gradients(self):
+        a, b = payload(), payload()
+        arow = a["per_seed"][0]["repeat_1"]["first_update"]
+        brow = b["per_seed"][0]["repeat_1"]["first_update"]
+        brow["forward_tensor_numeric_summaries"]["layer_000"]["max"] = 1.25
+        brow["gradient_parameter_numeric_summaries"]["layers.0.attention.q_proj.weight"]["rms"] = 0.03
+        result = compare_payloads({"A": a, "B": b})
+        numeric = result["pairwise"][0]["numeric_summary_deltas_by_seed"]["7"]
+        self.assertAlmostEqual(
+            numeric["forward"]["layer_000"]["deltas"]["max"], 0.25
+        )
+        self.assertAlmostEqual(
+            numeric["parameter_gradients"]["layers.0.attention.q_proj.weight"]["deltas"]["rms"],
+            0.01,
         )
 
     def test_rejects_seed_mismatch(self):

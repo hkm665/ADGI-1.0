@@ -31,6 +31,43 @@ def _ordered_forward_tensor_keys(keys):
         return (4, 0, key)
     return sorted(keys, key=order)
 
+def _summary_metric_deltas(left, right):
+    metrics = ("min", "max", "mean", "rms", "l2")
+    deltas = {}
+    for metric in metrics:
+        a, b = left.get(metric), right.get(metric)
+        if a is None or b is None:
+            deltas[metric] = None if a == b else "nonfinite-mismatch"
+        else:
+            deltas[metric] = abs(float(a) - float(b))
+    finite = [value for value in deltas.values() if isinstance(value, (int, float))]
+    deltas["max_abs_summary_metric_delta"] = max(finite) if finite else None
+    deltas["nonfinite_count_delta"] = int(left.get("nonfinite_count", 0)) - int(right.get("nonfinite_count", 0))
+    return deltas
+
+
+def _numeric_summary_comparison(a, b):
+    """Compare summary magnitudes for every recorded forward and parameter-gradient tensor."""
+    first = a["first_update"]
+    second = b["first_update"]
+    output = {"forward": {}, "parameter_gradients": {}}
+    for category, field in (
+        ("forward", "forward_tensor_numeric_summaries"),
+        ("parameter_gradients", "gradient_parameter_numeric_summaries"),
+    ):
+        left_map = first.get(field, {})
+        right_map = second.get(field, {})
+        for key in sorted(set(left_map) | set(right_map)):
+            if key not in left_map or key not in right_map:
+                output[category][key] = {"status": "missing-on-one-replica"}
+            else:
+                output[category][key] = {
+                    "status": "compared",
+                    "deltas": _summary_metric_deltas(left_map[key], right_map[key]),
+                }
+    return output
+
+
 def compare_payloads(payloads):
     names = sorted(payloads)
     if len(names) < 2:
@@ -54,7 +91,7 @@ def compare_payloads(payloads):
             for seed in expected:
                 a = rows[left][seed]["repeat_1"]
                 b = rows[right][seed]["repeat_1"]
-                stage = next((s for s in STAGES if _get(a, s) != _get(b, s)), None)
+                numeric_summary_deltas[str(seed)] = _numeric_summary_comparison(a, b)\n                stage = next((s for s in STAGES if _get(a, s) != _get(b, s)), None)
                 if stage is None:
                     forward_keys = set(a["first_update"].get("forward_tensor_sha256", {})) | set(b["first_update"].get("forward_tensor_sha256", {}))
                     for key in _ordered_forward_tensor_keys(forward_keys):

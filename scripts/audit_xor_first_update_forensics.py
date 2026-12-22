@@ -5,6 +5,35 @@ from pathlib import Path
 import torch
 from scripts import native_transformer_parent_update_ablation_multiseed as base
 
+def tensor_numeric_summary(tensor):
+    """Small deterministic numeric summary; hashes remain the exact-equality signal."""
+    value = tensor.detach().cpu().contiguous().to(dtype=torch.float64)
+    flat = value.reshape(-1)
+    finite = flat[torch.isfinite(flat)]
+    count = int(flat.numel())
+    finite_count = int(finite.numel())
+    if finite_count:
+        minimum = float(finite.min().item())
+        maximum = float(finite.max().item())
+        mean = float(finite.mean().item())
+        rms = float(torch.sqrt(torch.mean(finite * finite)).item())
+        l2 = float(torch.linalg.vector_norm(finite).item())
+    else:
+        minimum = maximum = mean = rms = l2 = None
+    return {
+        "shape": list(value.shape),
+        "dtype": str(tensor.dtype),
+        "numel": count,
+        "finite_count": finite_count,
+        "nonfinite_count": count - finite_count,
+        "min": minimum,
+        "max": maximum,
+        "mean": mean,
+        "rms": rms,
+        "l2": l2,
+    }
+
+
 def sha_tensor_tree(named_tensors):
     h = hashlib.sha256()
     for name, tensor in named_tensors:
@@ -31,7 +60,7 @@ def run_first_update(seed: int) -> dict:
         def hook(_module, _inputs, output):
             tensor = output[0] if isinstance(output, (tuple, list)) else output
             if isinstance(tensor, torch.Tensor):
-                forward_tensors[name] = sha_tensor_tree([(name, tensor)])
+                forward_tensors[name] = sha_tensor_tree([(name, tensor)])\n                forward_numeric_summaries[name] = tensor_numeric_summary(tensor)
         return hook
 
     handles.append(model.token_embedding.register_forward_hook(capture_tensor("embedding")))
@@ -76,9 +105,9 @@ def run_first_update(seed: int) -> dict:
         "initial": initial,
         "first_update": {
             "loss_hex": loss_value_hex,
-            "forward_tensor_sha256": forward_tensors,
+            "forward_tensor_sha256": forward_tensors,\n            "forward_tensor_numeric_summaries": forward_numeric_summaries,
             "gradient_preclip_sha256": gradient_preclip_sha256,
-            "gradient_parameter_sha256": gradient_parameter_sha256,
+            "gradient_parameter_sha256": gradient_parameter_sha256,\n            "gradient_parameter_numeric_summaries": gradient_parameter_numeric_summaries,
             "gradient_norm_preclip_hex": gradient_norm_hex,
             "gradient_postclip_sha256": gradient_postclip_sha256,
             "parameter_update_l2_hex": update_l2_hex,
@@ -107,7 +136,7 @@ def environment():
         "torch_interop_threads": torch.get_num_interop_threads(),
         "mkldnn_enabled": torch.backends.mkldnn.enabled,
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
-        "torch_build_config_sha256": hashlib.sha256(torch.__config__.show().encode()).hexdigest(),
+        "torch_build_config_sha256": hashlib.sha256(torch.__config__.show().encode()).hexdigest(),\n        "cpu_flags": next((line.split(":", 1)[1].strip().split() for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines() if line.lower().startswith("flags")), []),\n        "runtime_env": {key: os.environ.get(key) for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OPENBLAS_CORETYPE", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")},
     }
 
 def main(argv=None):
@@ -137,7 +166,7 @@ def main(argv=None):
             "within_runner_exact_all": all(row["within_runner_exact"] for row in rows),
         },
         "per_seed": rows,
-        "claim_boundary": "One-update diagnostic only. It localizes the first differing intermediate but does not attribute causality to CPU hardware or a particular kernel.",
+        "claim_boundary": "One-update diagnostic only. Hashes test exact equality; numeric summaries describe scale but are not elementwise error bounds and do not attribute causality to CPU hardware or a particular kernel.",
     }
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
