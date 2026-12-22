@@ -105,7 +105,7 @@ def sha256_file(path: Path) -> str:
 
 def load_parent(checkpoint_path: Path):
     payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-    config = NativeTransformerConfig(**{**payload["model_config"], "max_seq_len": 4})
+    config = NativeTransformerConfig(**payload["model_config"])
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     metadata = load_native_checkpoint(checkpoint_path, model, optimizer=optimizer, map_location="cpu")
