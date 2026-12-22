@@ -73,6 +73,50 @@ class TestCanonicalSvdFactor(unittest.TestCase):
         with self.assertRaises(ValueError):
             canonical_basis_from_projector(np.eye(2), 1)
 
+
+    def test_reports_robust_pivot_margins_for_source_repeated_subspace(self):
+        matrix = covariance("source")
+        u, singular_values, _ = np.linalg.svd(matrix)
+        projector = u[:, 1:4] @ u[:, 1:4].T
+        basis, diagnostics = canonical_basis_from_projector(
+            projector, rank=3, return_diagnostics=True
+        )
+        self.assertEqual(diagnostics["selected_axes"], [0, 1, 2])
+        self.assertGreater(
+            diagnostics["minimum_selected_pivot_residual_norm"], 0.7
+        )
+        self.assertGreater(
+            diagnostics["minimum_selected_threshold_margin"], 7e11
+        )
+        self.assertEqual(len(diagnostics["pivot_trace"]), 3)
+        np.testing.assert_allclose(basis.T @ basis, np.eye(3), atol=1e-12)
+
+    def test_reports_near_threshold_pivot_instead_of_hiding_it(self):
+        vector = np.array([2e-12, 1.0], dtype=np.float64)
+        vector /= np.linalg.norm(vector)
+        projector = np.outer(vector, vector)
+        _, diagnostics = canonical_basis_from_projector(
+            projector, rank=1, tolerance=1e-12, return_diagnostics=True
+        )
+        self.assertEqual(diagnostics["selected_axes"], [0])
+        self.assertAlmostEqual(
+            diagnostics["minimum_selected_threshold_margin"], 2.0, places=5
+        )
+        self.assertLess(
+            diagnostics["minimum_selected_pivot_residual_norm"], 3e-12
+        )
+
+    def test_skips_subthreshold_pivot_and_records_rejection(self):
+        vector = np.array([5e-13, 1.0], dtype=np.float64)
+        vector /= np.linalg.norm(vector)
+        projector = np.outer(vector, vector)
+        _, diagnostics = canonical_basis_from_projector(
+            projector, rank=1, tolerance=1e-12, return_diagnostics=True
+        )
+        self.assertEqual(diagnostics["selected_axes"], [1])
+        self.assertFalse(diagnostics["pivot_trace"][0]["selected"])
+        self.assertTrue(diagnostics["pivot_trace"][1]["selected"])
+
     def test_rejects_indefinite_symmetric_matrix(self):
         with self.assertRaises(ValueError):
             canonical_factor_from_svd(np.diag([2.0, -1.0]))

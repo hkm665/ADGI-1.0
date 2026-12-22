@@ -8,8 +8,12 @@ import numpy as np
 
 
 def canonical_basis_from_projector(
-    projector: np.ndarray, rank: int, *, tolerance: float = 1e-12
-) -> np.ndarray:
+    projector: np.ndarray,
+    rank: int,
+    *,
+    tolerance: float = 1e-12,
+    return_diagnostics: bool = False,
+) -> np.ndarray | tuple[np.ndarray, dict]:
     """Construct a deterministic coordinate-pivot basis from a subspace projector.
 
     The projector, unlike an individual orthonormal basis, is invariant to rotations
@@ -34,20 +38,38 @@ def canonical_basis_from_projector(
     if not np.isclose(float(np.trace(p)), rank, rtol=0.0, atol=100 * tolerance):
         raise ValueError("projector trace must agree with requested rank")
     basis: list[np.ndarray] = []
+    pivot_trace: list[dict] = []
+    selected_pivots: list[dict] = []
     for axis in range(p.shape[0]):
         vector = p[:, axis].copy()
+        projected_column_norm = float(np.linalg.norm(vector))
         # Two-pass modified Gram-Schmidt limits loss of orthogonality.
         for _ in range(2):
             for previous in basis:
                 vector -= previous * float(previous @ vector)
         norm = float(np.linalg.norm(vector))
-        if norm <= tolerance:
+        selected = norm > tolerance
+        relative_residual = (
+            norm / projected_column_norm if projected_column_norm > 0.0 else 0.0
+        )
+        pivot = {
+            "axis": axis,
+            "projected_column_norm": projected_column_norm,
+            "residual_norm_after_reorthogonalization": norm,
+            "relative_residual": relative_residual,
+            "threshold_margin": norm / tolerance,
+            "selected": selected,
+        }
+        pivot_trace.append(pivot)
+        if not selected:
             continue
         vector /= norm
-        nonzero = np.flatnonzero(np.abs(vector) > tolerance)
-        if nonzero.size and vector[nonzero[0]] < 0:
+        # The selected coordinate is the pivot. Use it for orientation rather
+        # than scanning earlier coordinates that may be near the tolerance.
+        if vector[axis] < 0.0:
             vector = -vector
         basis.append(vector)
+        selected_pivots.append(pivot)
         if len(basis) == rank:
             break
 
@@ -56,7 +78,26 @@ def canonical_basis_from_projector(
     result = np.column_stack(basis)
     if not np.allclose(result.T @ result, np.eye(rank), rtol=0.0, atol=1e-10):
         raise ArithmeticError("canonical basis failed orthonormality check")
-    return result
+    diagnostics = {
+        "pivot_tolerance": float(tolerance),
+        "selected_axes": [item["axis"] for item in selected_pivots],
+        "selected_pivot_residual_norms": [
+            item["residual_norm_after_reorthogonalization"]
+            for item in selected_pivots
+        ],
+        "minimum_selected_pivot_residual_norm": min(
+            item["residual_norm_after_reorthogonalization"]
+            for item in selected_pivots
+        ),
+        "minimum_selected_threshold_margin": min(
+            item["threshold_margin"] for item in selected_pivots
+        ),
+        "minimum_selected_relative_residual": min(
+            item["relative_residual"] for item in selected_pivots
+        ),
+        "pivot_trace": pivot_trace,
+    }
+    return (result, diagnostics) if return_diagnostics else result
 
 
 def canonical_factor_from_svd(
@@ -100,8 +141,11 @@ def canonical_factor_from_svd(
     for start, stop in groups:
         subspace = u[:, start:stop]
         projector = subspace @ subspace.T
-        basis = canonical_basis_from_projector(
-            projector, stop - start, tolerance=pivot_tolerance
+        basis, pivot_diagnostics = canonical_basis_from_projector(
+            projector,
+            stop - start,
+            tolerance=pivot_tolerance,
+            return_diagnostics=True,
         )
         representative = float(np.mean(singular_values[start:stop]))
         canonical_columns.append(basis)
@@ -114,6 +158,7 @@ def canonical_factor_from_svd(
             "singular_value_max": float(np.max(singular_values[start:stop])),
             "singular_value_spread": float(np.ptp(singular_values[start:stop])),
             "representative_singular_value": representative,
+            "pivot_diagnostics": pivot_diagnostics,
         })
 
     canonical_vectors = np.column_stack(canonical_columns)

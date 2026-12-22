@@ -1559,3 +1559,39 @@ The helper now additionally:
 - rejects symmetric matrices that are not positive definite before constructing a covariance factor.
 
 New tests reject a symmetric non-projector, a projector/rank mismatch, and an indefinite symmetric matrix. The existing exact-degeneracy reconstruction and near-degenerate non-merging tests remain. This is diagnostic API hardening only. Run #51026124877 (run 172) is pending for the updated sample-matrix comparison, expanded tests, and engineering smoke; previous run 165 remains the only complete cross-dispatch result. No formal coverage job has been run.
+
+
+## 64. Coordinate-pivot stability audit and diagnostic instrumentation
+
+Run #51026124877 (run 172) completed SUCCESS on commit `31856cf260cc801884fa15143a472efa42787a1d`. The artifact (`17533086982`, ZIP digest `8d55376008c899d0b1b963333d649263745ac8113f3ff34633cfbf6335fda014`) contains the full canonical factor/sample comparison, the three dispatch diagnostics, and the 30-row engineering smoke. The independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 unique rows / 6 cells / 5 replicates per cell. The formal coverage job was SKIPPED.
+
+### Observed pivot margins in the run-172 fixed matrices
+
+Recomputing the existing ascending-coordinate, two-pass modified-Gram-Schmidt pivot sequence from each saved SVD basis gives the following minimum accepted residual norms (pivot tolerance (10^{-12})):
+
+| Domain | Minimum accepted residual norm | Margin over pivot tolerance |
+|---|---:|---:|
+| source | 0.5 | (5.0\times10^{11}) |
+| moderate | 0.09057175076349393 | (9.0572\times10^{10}) |
+| severe | 0.015577347174048144 | (1.5577\times10^{10}) |
+
+For the source repeated rank-3 cluster, the selected residual norms are approximately (0.8660254, 0.8164966, 0.7071068). The minimum across all clusters/domains is the severe domain's final rank-1 cluster at approximately (1.56\times10^{-2}), still over ten billion times the absolute pivot threshold. The same values agree across default, forced Haswell, and forced SkylakeX up to last-bit roundoff. Thus the current six-cell covariance diagnostic does not expose a near-threshold coordinate pivot.
+
+### Code hardening
+
+The helper now optionally returns a pivot trace without changing its default return type. For every coordinate considered before the requested rank is reached, it records:
+- coordinate axis;
+- projected-column norm before reorthogonalization;
+- residual norm after two-pass reorthogonalization;
+- residual retention ratio;
+- threshold margin and selected/rejected status.
+
+Each SVD cluster metadata record now includes its selected axes and minimum accepted pivot diagnostics. The orientation convention is also tied directly to the selected pivot coordinate, rather than scanning earlier coordinates whose components may be close to the tolerance. Default factor construction and the frozen sampler are otherwise unchanged.
+
+New tests cover the source repeated subspace's large pivot margin, a deliberately near-threshold accepted pivot (margin 2), and a sub-threshold first coordinate that is rejected before a later stable pivot is selected. These are deterministic algebraic tests, not coverage tests.
+
+### Interpretation and next boundary
+
+The current observed matrices are comfortably away from the pivot threshold, so there is no evidence that the present cross-dispatch residuals are caused by weak coordinate pivots. This does not establish a universal lower bound for arbitrary projectors or high-dimensional subspaces. The diagnostic remains heuristic: a large pivot margin is evidence against threshold-triggered instability for that observed input, not a condition-number theorem. Near-degenerate singular-value cluster boundaries remain a separate source of subspace sensitivity and are not certified by this pivot audit.
+
+Candidate remains NOT ADOPTED; the frozen sampler is unchanged; formal 30,000-replicate coverage remains unauthorized and SKIPPED; McDiarmid remains the fallback. No merge, release, or deployment is performed.
