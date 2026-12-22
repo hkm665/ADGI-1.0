@@ -8,6 +8,7 @@ from scripts.native_transformer_trained_parent_growth_pilot import (
     MAX_PARENT_UPDATES,
     make_batch,
     make_config,
+    state_tree_sha256,
 )
 
 
@@ -36,6 +37,22 @@ class TrainedParentGrowthPilotTests(unittest.TestCase):
         second = make_batch(77, 16)
         self.assertTrue(torch.equal(first["input_ids"], second["input_ids"]))
         self.assertTrue(torch.equal(first["labels"], second["labels"]))
+
+    def test_state_tree_fingerprint_is_stable_and_sensitive_to_tensor_values(self):
+        first = {
+            "weights": torch.tensor([[1.0, 2.0], [3.0, 4.0]]),
+            "optimizer": {"step": torch.tensor(7.0), "count": 3},
+        }
+        reordered = {
+            "optimizer": {"count": 3, "step": torch.tensor(7.0)},
+            "weights": torch.tensor([[1.0, 2.0], [3.0, 4.0]]),
+        }
+        changed = {
+            "weights": torch.tensor([[1.0, 2.0], [3.0, 4.001]]),
+            "optimizer": {"step": torch.tensor(7.0), "count": 3},
+        }
+        self.assertEqual(state_tree_sha256(first), state_tree_sha256(reordered))
+        self.assertNotEqual(state_tree_sha256(first), state_tree_sha256(changed))
 
 
 if __name__ == "__main__":
