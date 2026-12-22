@@ -456,13 +456,29 @@ def load_native_checkpoint(
         )
         if expected_training_stage is not None and saved_training_stage != expected_training_stage:
             raise ValueError("checkpoint training_stage does not match requested stage")
-        effective_trainability = {
-            name: saved_parameter_flags[name] if name in saved_parameter_flags
-            else current_trainability[name]
-            for name in current_trainability
-        }
-        trainability_state_restored = not partial_legacy_trainability
-        trainability_state_partially_restored = partial_legacy_trainability
+        # Trainability is a training-resume contract, not an inference
+        # property. Without an optimizer or an explicit strict-resume request,
+        # preserve the caller's model policy rather than freezing an inference
+        # model according to the checkpoint's former training stage.
+        apply_trainability_state = (
+            optimizer is not None
+            or require_trainability_state
+            or expected_training_stage is not None
+        )
+        effective_trainability = (
+            {
+                name: saved_parameter_flags[name] if name in saved_parameter_flags
+                else current_trainability[name]
+                for name in current_trainability
+            }
+            if apply_trainability_state else current_trainability
+        )
+        trainability_state_restored = (
+            apply_trainability_state and not partial_legacy_trainability
+        )
+        trainability_state_partially_restored = (
+            apply_trainability_state and partial_legacy_trainability
+        )
     # Partial snapshots are valid for inference/evaluation, but must never be
     # mistaken for resumable training state. Reject before mutating model or
     # optimizer objects supplied by the caller.
