@@ -88,7 +88,8 @@ def run_seed(seed: int, output_dir: Path, max_updates: int) -> dict:
     started = time.perf_counter()
     model = build_model(make_config())
     optimizer = torch.optim.AdamW(
-        model.parameters(), lr=LEARNING_RATE, weight_decay=0.0
+        model.parameters(), lr=LEARNING_RATE, weight_decay=0.0,
+        foreach=False, fused=False,
     )
     validation = make_batch(seed + 900_000, VALIDATION_SIZE)
     history = []
@@ -187,6 +188,8 @@ def main(argv=None) -> int:
     # across CI runs. Use single-threaded CPU kernels and PyTorch deterministic
     # algorithms so seed-paired parent checkpoints are reproducible.
     torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.backends.mkldnn.enabled = False
     torch.use_deterministic_algorithms(True)
     started = time.perf_counter()
     output_path = Path(args.output)
@@ -229,7 +232,10 @@ def main(argv=None) -> int:
             "torch": torch.__version__,
             "threads": torch.get_num_threads(),
             "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+            "interop_threads": torch.get_num_interop_threads(),
             "mkldnn_enabled": bool(torch.backends.mkldnn.enabled),
+            "optimizer_foreach": False,
+            "optimizer_fused": False,
             "elapsed_seconds": time.perf_counter() - started,
         },
         "decision": (
