@@ -262,7 +262,9 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
         self.assertEqual(row["overlap_matched_indices"], [0, 2])
         self.assertEqual(row["spectral_cluster_indices"], [0, 2])
         self.assertEqual(row["spectral_cluster_rank"], 2)
+        self.assertEqual(row["selected_spectral_rank_sum"], 2)
         self.assertEqual(row["spectral_cluster_component_count"], 2)
+        self.assertEqual(row["selected_spectral_component_count"], 2)
         self.assertEqual(
             [component["indices"] for component in row["spectral_cluster_components"]],
             [[0], [2]],
