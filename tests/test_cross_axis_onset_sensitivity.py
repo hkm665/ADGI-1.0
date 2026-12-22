@@ -26,8 +26,8 @@ class CrossAxisOnsetSensitivityTests(unittest.TestCase):
             self.assertEqual(high, onset["first_violating_cross_coupling"])
 
     def test_no_violation_is_reported_as_grid_limited(self):
-        case = {"name": "weak", "direct_coupling": 0.0001, "left_gap": 1.0, "right_gap": 0.5}
-        result = run_cross_axis_onset_sensitivity(cases=(case,), cross_coupling_max=0.0005)
+        case = {"name": "weak_cross", "direct_coupling": 0.02, "left_gap": 1.0, "right_gap": 0.5}
+        result = run_cross_axis_onset_sensitivity(cases=(case,), cross_coupling_max=1e-9, grid_step=5e-10)
         for side in ("left", "right"):
             onset = result["records"][0][f"{side}_onset"]
             self.assertEqual(onset["status"], "NO_VIOLATION_WITHIN_GRID")
