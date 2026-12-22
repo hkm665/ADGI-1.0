@@ -568,3 +568,18 @@ Growth artifact：
 ## 本轮 CI 状态
 
 固定 256-update readiness pilot job 与 trained-parent growth pilot job均成功；Native Transformer workflow `50971777833` 成功。PR #287 head `aee0261` 的 64-update Stage A 与 function-preservation 长任务仍在运行，尚未形成最终整轮证据。以上数据仅为探索性 2-seed pilot，后续确认性实验至少需要 8 个固定预算 seed，并严格记录 FLOPs。
+
+## Follow-up: checkpoint compatibility and parent-pilot reproducibility gate (2026-12-22)
+
+The PR #288 validation exposed two issues that must be resolved before treating the trained-parent growth path as reliable:
+
+1. The fixed-step parent-readiness pilot produced materially different trajectories for seed 20261241 across two CI runs, despite matching script logic, configuration, seed, batch construction, and update count. The earlier artifact ended at 91.99% validation accuracy; the later artifact ended at 78.52% (best observed 81.05%). Seed 20261242 remained above threshold in both runs. This is evidence that the current CPU execution path is not sufficiently reproducible for seed-paired causal comparisons. The isolated follow-up branch sets one CPU thread and enables PyTorch deterministic algorithms; this is a proposed control, not yet validated by a repeat-run artifact.
+
+2. Native checkpoint lifecycle CI found that an older dense checkpoint's saved trainability map lacks exactly the LCSI parameters added to the target architecture. The strict equality check incorrectly rejected this supported legacy model expansion. The isolated follow-up now allows only the exact known LCSI extension set to be absent from the saved trainability map, preserves the caller's current policy for those new parameters, and reports `trainability_state_partially_restored=true`. Strict resume requests reject this partial restoration. Arbitrary missing or unexpected parameter names remain errors.
+
+Validation status at documentation time:
+- The PR #288 native checkpoint lifecycle step failed on the two legacy LCSI compatibility tests described above.
+- The PR #288 parent-readiness pilot failed because seed 20261241 missed the fixed-step 90% threshold.
+- The targeted compatibility correction and deterministic pilot controls are committed to the isolated branch `chatgpt/deterministic-parent-pilot-20261222`; they have not yet been run through CI.
+- The earlier successful parent-pilot artifact remains historical evidence only and must not override the later failed rerun.
+- No trained-parent growth comparison should be accepted until the parent readiness pilot passes reproducibly and the checkpoint lifecycle suite passes.
