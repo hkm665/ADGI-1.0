@@ -169,6 +169,8 @@ def run_branch(
                 parameter.requires_grad_(False)
         optimizer.add_param_group({"params": new_output_parameters})
 
+    initial_old_metrics = evaluate(model, old_validation)
+    initial_new_metrics = evaluate(model, new_validation)
     initial_logits_batch = train_batches[0]
     reference_model, _, _, _, _ = branch_from_checkpoint(
         checkpoint_path, insert_new_layer=False, block_rng_state=block_rng_state
@@ -231,6 +233,8 @@ def run_branch(
         "parent_checkpoint_global_step": int(parent_metadata["training_state"]["global_step"]),
         "optimizer_state_restored": bool(parent_metadata["optimizer_state_restored"]),
         "initial_logits_bitwise_equal": True,
+        "initial_old_task_validation": initial_old_metrics,
+        "initial_new_task_validation": initial_new_metrics,
         "old_task_validation": old_metrics,
         "new_task_validation": new_metrics,
         "parent_parameter_update_l2": parent_drift,
