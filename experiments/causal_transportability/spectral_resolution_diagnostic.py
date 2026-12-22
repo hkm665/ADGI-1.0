@@ -737,3 +737,95 @@ def _subspace_perturbation_record(
         "baseline_external_gap_left": float(left_gap),
         "baseline_external_gap_right": float(right_gap),
     }
+
+
+def run_perturbation_stability_sweep(
+    perturbation_gap_fractions: tuple[float, ...] = (
+        0.0, 0.05, 0.1, 0.2, 0.4, 0.6, 0.8
+    ),
+) -> dict:
+    """Controlled symmetric coupling sweep for a rank-2 isolated eigenspace.
+
+    The baseline spectrum is [1, 2, 2, 3]. The target eigenspace is spanned
+    by coordinates 1 and 2, with unit external gaps on both sides. Perturb
+    either external coordinate into the target block, or both independently.
+    This is a deterministic finite-dimensional sensitivity diagnostic.
+    """
+    if not perturbation_gap_fractions:
+        raise ValueError("at least one perturbation fraction is required")
+    if any(
+        not np.isfinite(value) or value < 0.0 or value >= 1.0
+        for value in perturbation_gap_fractions
+    ):
+        raise ValueError("perturbation fractions must be finite in [0, 1)")
+
+    baseline = np.diag([1.0, 2.0, 2.0, 3.0])
+    baseline_subspace = np.eye(4)[:, 1:3]
+    baseline_projector = baseline_subspace @ baseline_subspace.T
+    gap = 1.0
+    directions = ("lower_external_coupling", "upper_external_coupling", "two_sided_coupling")
+    records = []
+    for fraction in perturbation_gap_fractions:
+        epsilon = float(fraction * gap)
+        for direction in directions:
+            perturbation = np.zeros((4, 4), dtype=np.float64)
+            if direction in ("lower_external_coupling", "two_sided_coupling"):
+                perturbation[0, 1] = epsilon
+                perturbation[1, 0] = epsilon
+            if direction in ("upper_external_coupling", "two_sided_coupling"):
+                perturbation[2, 3] = epsilon
+                perturbation[3, 2] = epsilon
+            matrix = baseline + perturbation
+            row = _subspace_perturbation_record(
+                matrix,
+                baseline,
+                baseline_subspace,
+                baseline_projector,
+                pair_index=1,
+                dimension=4,
+                scale=1.0,
+                geometry="diagonal_controlled_coupling",
+                gap_ratio=(gap / epsilon if epsilon > 0.0 else None),
+                direction_name=direction,
+                reference_gap=gap,
+                requested_perturbation_norm=epsilon,
+                left_gap=gap,
+                right_gap=gap,
+            )
+            angle = float(row["overlap_matched_principal_angle_max_radians"])
+            bound_available = bool(epsilon < gap)
+            bound = (
+                min(1.0, epsilon / (gap - epsilon))
+                if bound_available else None
+            )
+            row.update({
+                "perturbation_gap_fraction": float(fraction),
+                "davis_kahan_bound_available": bound_available,
+                "davis_kahan_sine_bound": bound,
+                "observed_sine_max_principal_angle": float(np.sin(angle)),
+                "bound_nontrivial": bool(
+                    bound_available and bound is not None and bound < 1.0
+                ),
+                "observed_within_recorded_bound": (
+                    None if bound is None
+                    else bool(np.sin(angle) <= bound + 1e-12)
+                ),
+            })
+            records.append(row)
+
+    return {
+        "status": "NON_FORMAL_DETERMINISTIC_SENSITIVITY_DIAGNOSTIC",
+        "baseline_eigenvalues": [1.0, 2.0, 2.0, 3.0],
+        "target_rank": 2,
+        "baseline_external_gap": gap,
+        "perturbation_gap_fractions": list(perturbation_gap_fractions),
+        "directions": list(directions),
+        "record_count": len(records),
+        "records": records,
+        "interpretation": (
+            "Finite-matrix controlled sensitivity only. The recorded "
+            "Davis-Kahan-style envelope is reported for epsilon < gap; "
+            "it is nontrivial only when the clipped bound is below one. "
+            "This does not certify learned-model capacity or layer growth."
+        ),
+    }
