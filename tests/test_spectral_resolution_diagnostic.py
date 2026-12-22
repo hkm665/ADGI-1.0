@@ -7,6 +7,7 @@ from experiments.causal_transportability.spectral_resolution_diagnostic import (
     run_dimension_sweep,
     run_gap_boundary_sweep,
     run_subspace_coupling_sweep,
+    _subspace_perturbation_record,
 )
 
 
@@ -183,6 +184,26 @@ class TestSpectralResolutionDiagnostic(unittest.TestCase):
             row["projector_operator_distance"],
         )
         self.assertGreater(row["overlap_matched_external_spectral_separation"], 0.0)
+
+    def test_overlap_tracking_is_ambiguous_when_external_spectral_gap_closes(self):
+        baseline = np.diag([0.5, 1.0, 1.0, 1.1])
+        perturbed = np.diag([0.5, 1.0, 1.0, 1.0])
+        baseline_subspace = np.eye(4)[:, 1:3]
+        baseline_projector = baseline_subspace @ baseline_subspace.T
+        row = _subspace_perturbation_record(
+            perturbed, baseline, baseline_subspace, baseline_projector,
+            pair_index=1, dimension=4, scale=1.0, geometry="diagonal",
+            gap_ratio=None, direction_name="external_gap_closure",
+            reference_gap=0.1, requested_perturbation_norm=0.1,
+            left_gap=0.5, right_gap=0.1,
+        )
+        self.assertEqual(row["overlap_match_status"], "AMBIGUOUS_OVERLAP_MATCH")
+        self.assertIn(
+            "EXTERNAL_SEPARATION_BELOW_NUMERICAL_FLOOR",
+            row["overlap_match_ambiguity_reasons"],
+        )
+        self.assertFalse(row["matched_separation_resolved"])
+        self.assertEqual(row["overlap_matched_external_spectral_separation"], 0.0)
 
     def test_subspace_coupling_sweep_rejects_invalid_gap_ratio(self):
         with self.assertRaises(ValueError):
