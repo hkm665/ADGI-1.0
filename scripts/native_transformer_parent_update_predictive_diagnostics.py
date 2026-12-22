@@ -100,7 +100,11 @@ def attach_validation_effect(step: dict, before: dict, after: dict) -> dict:
     step["validation_after"] = after["aggregate"]
     step["validation_before_sha256"] = snapshot_fingerprint(before)
     step["validation_after_sha256"] = snapshot_fingerprint(after)
+    # Preserve pre-update per-example state as candidate predictive features.
+    # These are measured before applying the candidate update, unlike *_delta.
     for key in ("per_example_loss", "per_example_accuracy", "per_example_margin"):
+        step[f"{key}_before"] = list(before[key])
+        step[f"{key}_after"] = list(after[key])
         step[f"{key}_delta"] = [
             float(a - b) for a, b in zip(after[key], before[key])
         ]

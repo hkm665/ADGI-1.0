@@ -38,6 +38,12 @@ class PerExampleValidationDiagnosticsTests(unittest.TestCase):
             "per_example_margin": [0.2, -0.3],
         }
         step = attach_validation_effect({"update": 254, "skipped": True}, before, after)
+        self.assertEqual(step["per_example_loss_before"], [1.0, 2.0])
+        self.assertEqual(step["per_example_accuracy_before"], [1.0, 0.0])
+        self.assertEqual(step["per_example_margin_before"], [0.2, -0.3])
+        self.assertEqual(step["per_example_loss_after"], [1.0, 2.0])
+        self.assertEqual(step["per_example_accuracy_after"], [1.0, 0.0])
+        self.assertEqual(step["per_example_margin_after"], [0.2, -0.3])
         self.assertEqual(step["per_example_loss_delta"], [0.0, 0.0])
         self.assertEqual(step["per_example_accuracy_delta"], [0.0, 0.0])
         self.assertEqual(step["per_example_margin_delta"], [0.0, 0.0])
