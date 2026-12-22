@@ -1631,3 +1631,42 @@ The first validly parsed workflow run (#51056321771, run 176) reached the test s
 
 
 Run #51056528470 (run 177) reran the corrected test suite: 86 tests executed, 85 passed, and one remaining stale reference to `perturbation_gap_fraction` in the high-gap branch caused a KeyError. This was confined to the assertion's field name; the below-threshold, reconstruction-error, and internal-vs-subspace stability tests passed. The final stale reference has now been corrected to the emitted `perturbation_fraction_of_gap` key. No sweep artifact was generated in run 177 because the test gate stopped the workflow before diagnostic execution. A fresh CI run is required.
+
+
+## 66. Run 178: internal eigenvector instability versus pair-subspace stability
+
+Run #51056725234 (run 178) completed SUCCESS on commit `efa74b78571b0851ea19c9137dac0ca657daea7b`. Artifact `17546870212`, ZIP SHA256 `b725e3c0281bd2c95e3b7dea5f2f649f27623e863008230daa14ebc860c01a0c`.
+- 86 tests passed in 8.869 s;
+- default / forced Haswell / guarded forced SkylakeX diagnostics and canonical dispatch comparison passed;
+- 20-case near-degenerate sweep passed;
+- full-parent resource smoke passed;
+- 5 replicates × 6 cells engineering smoke passed;
+- independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED` for 30 unique rows / 6 cells;
+- formal coverage remained SKIPPED.
+
+The 20-case sweep produced six merged and fourteen split near-pairs. The nominal gap ratio 0.5 remained merged in all four perturbation cases. At ratio 0.9, zero and 0.1-gap perturbations merged, while 0.5 and 1.0-gap perturbations crossed to split. Ratios 1.1, 2, and 10 stayed split in all four cases. This demonstrates that classification close to the threshold is perturbation-direction sensitive; a nominal ratio alone does not determine the perturbed decision.
+
+Across the sweep:
+- maximum canonical factor reconstruction residual was (1.4043356859275858\times10^{-12});
+- maximum two-dimensional near-pair projector distance was (1.313338802660867\times10^{-11});
+- maximum individual eigenvector projector distance was (0.7783691209081375).
+
+The controlled example therefore separates internal and external gap effects: an individual eigenvector can rotate substantially (projector distance about 0.778) while its containing two-dimensional subspace moves only about (1.3\times10^{-11}). This is consistent with the distinction between stability of a chosen eigenvector inside a near-degenerate cluster and stability of the cluster's invariant subspace. The 20-case result is a finite-dimensional empirical diagnostic, not a universal Davis–Kahan guarantee.
+
+The mean-replacement approximation cost is visible rather than hidden: when a pair is merged, the factor reconstruction residual follows the two-value identity (|s_1-s_2|/\sqrt{2}), up to floating-point rounding. Thus cluster merging trades internal basis ambiguity for a measurable covariance reconstruction error.
+
+## 67. Relative cluster tolerance must be scale invariant
+
+A follow-up code audit found that the cluster condition used
+[
+|s_j-s_i|>\tau\max(1,|s_i|),
+]
+despite the public argument being named `cluster_relative_tolerance`. This introduces an absolute (\tau) floor whenever the singular value is below 1. As a result, multiplying an otherwise identical covariance by a small positive scalar can change the cluster partition, even though all relative spectral gaps are unchanged. This violates the intended meaning of a relative tolerance.
+
+The comparison now uses
+[
+|s_j-s_i|>\tau\max(|s_i|,\mathrm{tiny}_{64}),
+]
+which is invariant to common positive rescaling for positive-definite inputs while avoiding a zero denominator. The sensitivity artifact now includes three global scale factors ((10^{-8},1,10^8)) at a fixed relative gap of (10^{-5}), and reports both corrected partitions and the former unit-floor comparator. A regression test requires identical corrected partitions and explicitly confirms that the former rule was scale-dependent.
+
+This is a diagnostic helper contract correction, not an adoption decision. It does not alter the frozen sampler, does not establish a universally optimal tolerance, and does not authorize formal coverage. The updated helper and scale sweep require a fresh CI run before the correction is considered validated.

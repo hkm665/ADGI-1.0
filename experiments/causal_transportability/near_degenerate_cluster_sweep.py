@@ -45,8 +45,8 @@ def run_sweep(
 
     rng = np.random.default_rng(seed)
     q = _orthogonal_matrix(rng, 4)
-    # The near-degenerate pair is at eigenvalue 2. The helper's threshold is
-    # tau * max(1, |sigma_start|) = 2*tau for this pair.
+    # The near-degenerate pair is at eigenvalue 2. The relative threshold is
+    # tau * |sigma_start| = 2*tau for this pair.
     threshold_gap = 2.0 * cluster_relative_tolerance
     records = []
     for gap_ratio in gap_ratios:
@@ -121,6 +121,38 @@ def run_sweep(
                 ),
             })
 
+    scale_invariance_records = []
+    relative_gap = 1e-5
+    scale_factors = (1e-8, 1.0, 1e8)
+    base_gap = 2.0 * relative_gap
+    for scale in scale_factors:
+        scaled = scale * np.diag([
+            4.0, 2.0 + base_gap / 2.0, 2.0 - base_gap / 2.0, 1.0
+        ])
+        _, _, scaled_clusters = canonical_factor_from_svd(
+            scaled,
+            cluster_relative_tolerance=cluster_relative_tolerance,
+        )
+        _, legacy_values, _ = np.linalg.svd(scaled)
+        legacy_groups: list[tuple[int, int]] = []
+        legacy_start = 0
+        for stop in range(1, len(legacy_values) + 1):
+            if stop == len(legacy_values) or (
+                abs(float(legacy_values[stop] - legacy_values[legacy_start]))
+                > cluster_relative_tolerance
+                * max(1.0, abs(float(legacy_values[legacy_start])))
+            ):
+                legacy_groups.append((legacy_start, stop))
+                legacy_start = stop
+        scale_invariance_records.append({
+            "global_scale_factor": float(scale),
+            "near_pair_relative_gap": float(relative_gap),
+            "corrected_cluster_ranks": [item["rank"] for item in scaled_clusters],
+            "legacy_unit_floor_cluster_ranks": [
+                stop - start for start, stop in legacy_groups
+            ],
+        })
+
     return {
         "status": "NON_FORMAL_NEAR_DEGENERATE_CLUSTER_BOUNDARY_SWEEP",
         "seed": seed,
@@ -130,6 +162,7 @@ def run_sweep(
         "perturbation_gap_fractions": list(perturbation_gap_fractions),
         "record_count": len(records),
         "records": records,
+        "scale_invariance_records": scale_invariance_records,
         "interpretation_boundary": (
             "Deterministic numerical sensitivity diagnostic only. It measures the "
             "declared cluster rule, cluster-mean reconstruction error, and observed "
@@ -162,6 +195,14 @@ def main() -> None:
             row["near_pair_individual_eigenvector_projector_distance"]
             for row in result["records"]
         ),
+        "scale_invariance_cluster_ranks": [
+            row["corrected_cluster_ranks"]
+            for row in result["scale_invariance_records"]
+        ],
+        "legacy_scale_dependent_cluster_ranks": [
+            row["legacy_unit_floor_cluster_ranks"]
+            for row in result["scale_invariance_records"]
+        ],
     }, indent=2, sort_keys=True))
 
 

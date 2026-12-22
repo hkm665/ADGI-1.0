@@ -108,9 +108,10 @@ def canonical_factor_from_svd(
 ) -> tuple[np.ndarray, np.ndarray, list[dict]]:
     """Build a diagnostic factor using canonical bases for clustered SVD subspaces.
 
-    Singular values are clustered only within the declared relative tolerance.
-    A cluster is represented by its mean singular value; callers must inspect
-    cluster spreads and reconstruction error before interpreting the factor.
+    Singular values are clustered using a local relative gap, invariant to a
+    common positive rescaling of the matrix. A cluster is represented by its
+    mean singular value; callers must inspect cluster spreads and reconstruction
+    error before interpreting the factor.
     """
     a = np.asarray(matrix, dtype=np.float64)
     if a.ndim != 2 or a.shape[0] != a.shape[1] or a.shape[0] == 0:
@@ -130,7 +131,9 @@ def canonical_factor_from_svd(
     for stop in range(1, len(singular_values) + 1):
         if stop == len(singular_values) or (
             abs(float(singular_values[stop] - singular_values[start]))
-            > cluster_relative_tolerance * max(1.0, abs(float(singular_values[start])))
+            > cluster_relative_tolerance * max(
+                abs(float(singular_values[start])), np.finfo(np.float64).tiny
+            )
         ):
             groups.append((start, stop))
             start = stop

@@ -62,6 +62,17 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
         second = run_sweep(seed=20261222)
         self.assertEqual(first, second)
         self.assertEqual(first["record_count"], 20)
+        self.assertEqual(first["scale_invariance_records"], second["scale_invariance_records"])
+        corrected = [
+            row["corrected_cluster_ranks"]
+            for row in first["scale_invariance_records"]
+        ]
+        legacy = [
+            row["legacy_unit_floor_cluster_ranks"]
+            for row in first["scale_invariance_records"]
+        ]
+        self.assertEqual(corrected, [[1, 1, 1, 1]] * 3)
+        self.assertNotEqual(legacy[0], legacy[1])
         by_gap = {
             ratio: [
                 row for row in first["records"]
