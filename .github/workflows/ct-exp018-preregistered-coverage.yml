@@ -120,6 +120,34 @@ jobs:
       - name: Run cross-axis coupling stress sweep
         run: |
           python -c "import json; from pathlib import Path; from experiments.causal_transportability.cross_axis_coupling_sweep import run_cross_axis_coupling_sweep; p=Path('artifacts/ct_exp018/spectral_cross_axis_coupling_sweep.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_cross_axis_coupling_sweep(), indent=2, sort_keys=True) + chr(10))"
+      - name: Emit cross-axis coordinate-leakage summary
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("artifacts/ct_exp018/spectral_cross_axis_coupling_sweep.json").read_text())
+          summary = {
+              "status": result["status"],
+              "record_count": result["record_count"],
+              "naive_side_bound_violation_count": result["naive_side_bound_violation_count"],
+              "records": [
+                  {
+                      "cross_coupling": row["cross_coupling"],
+                      "left_coordinate_leakage": row["left_coordinate_leakage"],
+                      "right_coordinate_leakage": row["right_coordinate_leakage"],
+                      "left_naive_side_bound": row["left_naive_side_bound"],
+                      "right_naive_side_bound": row["right_naive_side_bound"],
+                      "left_coordinate_leakage_exceeds_naive_side_bound": row["left_coordinate_leakage_exceeds_naive_side_bound"],
+                      "right_coordinate_leakage_exceeds_naive_side_bound": row["right_coordinate_leakage_exceeds_naive_side_bound"],
+                      "perturbation_operator_norm": row["perturbation_operator_norm"],
+                      "global_min_gap_sine_bound": row["global_min_gap_sine_bound"],
+                      "maximum_observed_sine_within_global_bound": row["maximum_observed_sine_within_global_bound"],
+                  }
+                  for row in result["records"]
+              ],
+          }
+          print("CROSS_AXIS_COORDINATE_LEAKAGE_SUMMARY=" + json.dumps(summary, sort_keys=True))
+          PY
       - name: Run near-degenerate cluster-boundary sensitivity sweep
         run: python -m experiments.causal_transportability.near_degenerate_cluster_sweep --seed 20261222 --output artifacts/ct_exp018/near_degenerate_cluster_sweep.json
       - name: Run full-parent finite-population MMD resource smoke
