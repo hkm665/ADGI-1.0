@@ -10,8 +10,10 @@ class CrossAxisCouplingSweepTests(unittest.TestCase):
         result = run_cross_axis_coupling_sweep(cross_coupling_levels=(0.0,))
         row = result["records"][0]
         self.assertTrue(row["accepted_as_spd"])
-        self.assertFalse(row["left_naive_bound_violated"])
-        self.assertFalse(row["right_naive_bound_violated"])
+        self.assertFalse(row["left_coordinate_leakage_exceeds_naive_side_bound"])
+        self.assertFalse(row["right_coordinate_leakage_exceeds_naive_side_bound"])
+        self.assertAlmostEqual(row["left_coordinate_leakage"] ** 2, row["matched_projector_diagonal"][0], places=12)
+        self.assertAlmostEqual(row["right_coordinate_leakage"] ** 2, row["matched_projector_diagonal"][3], places=12)
         self.assertTrue(row["maximum_observed_sine_within_global_bound"])
 
     def test_cross_axis_terms_break_independent_side_envelopes(self):
@@ -20,8 +22,18 @@ class CrossAxisCouplingSweepTests(unittest.TestCase):
         )
         self.assertGreater(result["naive_side_bound_violation_count"], 0)
         row = result["records"][1]
-        self.assertTrue(row["left_naive_bound_violated"] or row["right_naive_bound_violated"])
+        self.assertTrue(row["left_coordinate_leakage_exceeds_naive_side_bound"] or row["right_coordinate_leakage_exceeds_naive_side_bound"])
         self.assertTrue(row["maximum_observed_sine_within_global_bound"])
+
+    def test_direction_labels_come_from_projector_coordinates_not_sorted_angles(self):
+        result = run_cross_axis_coupling_sweep(left_gap=1.0, right_gap=0.5, cross_coupling_levels=(0.1,))
+        row = result["records"][0]
+        diagonal = row["matched_projector_diagonal"]
+        self.assertAlmostEqual(row["left_coordinate_leakage"] ** 2, diagonal[0], places=12)
+        self.assertAlmostEqual(row["right_coordinate_leakage"] ** 2, diagonal[3], places=12)
+        self.assertEqual(len(row["observed_sines_sorted"]), 2)
+        self.assertNotIn("left_naive_bound_violated", row)
+        self.assertNotIn("right_naive_bound_violated", row)
 
     def test_cross_coupling_sweep_is_monotone_in_recorded_operator_norm(self):
         result = run_cross_axis_coupling_sweep()
