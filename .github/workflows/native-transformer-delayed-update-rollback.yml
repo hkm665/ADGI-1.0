@@ -21,6 +21,8 @@ permissions:
 jobs:
   delayed-rollback-counterfactual:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
