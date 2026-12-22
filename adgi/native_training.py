@@ -231,12 +231,39 @@ def save_native_checkpoint(
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
+    named_parameters = dict(model.named_parameters())
+    trainability_state = {
+        "schema": 1,
+        "parameter_requires_grad": {
+            name: bool(parameter.requires_grad)
+            for name, parameter in named_parameters.items()
+        },
+        "training_stage": state.get("training_stage"),
+        "freeze_policy": state.get("freeze_policy"),
+    }
+    if trainability_state["training_stage"] is not None and (
+        not isinstance(trainability_state["training_stage"], str)
+        or not trainability_state["training_stage"].strip()
+    ):
+        raise ValueError("training_state.training_stage must be a non-empty string")
+    if trainability_state["freeze_policy"] is not None and not isinstance(
+        trainability_state["freeze_policy"], Mapping
+    ):
+        raise ValueError("training_state.freeze_policy must be a mapping")
+    _safe_metadata(
+        {
+            "training_stage": trainability_state["training_stage"],
+            "freeze_policy": trainability_state["freeze_policy"],
+        },
+        "trainability_state",
+    )
     payload = {
         "schema": CHECKPOINT_SCHEMA,
         "model_config": model.config.to_dict(),
         "model_state": model.state_dict(),
         "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
         "training_state": state,
+        "trainability_state": trainability_state,
         "tokenizer_metadata": tokenizer,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
@@ -270,6 +297,8 @@ def load_native_checkpoint(
     expected_replay_config: Optional[Mapping[str, Any]] = None,
     replay_buffer: Any = None,
     require_replay_state: bool = False,
+    require_trainability_state: bool = False,
+    expected_training_stage: Optional[str] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -360,6 +389,58 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    if not isinstance(require_trainability_state, bool):
+        raise TypeError("require_trainability_state must be a boolean")
+    if expected_training_stage is not None and (
+        not isinstance(expected_training_stage, str) or not expected_training_stage.strip()
+    ):
+        raise ValueError("expected_training_stage must be a non-empty string")
+    saved_trainability = payload.get("trainability_state")
+    current_trainability = {
+        name: bool(parameter.requires_grad)
+        for name, parameter in model.named_parameters()
+    }
+    if saved_trainability is None:
+        if require_trainability_state:
+            raise ValueError("checkpoint is missing parameter trainability state")
+        effective_trainability = current_trainability
+        trainability_state_restored = False
+        saved_training_stage = None
+        saved_freeze_policy = None
+    else:
+        if not isinstance(saved_trainability, Mapping) or saved_trainability.get("schema") != 1:
+            raise ValueError("checkpoint trainability_state schema is invalid")
+        saved_parameter_flags = saved_trainability.get("parameter_requires_grad")
+        if not isinstance(saved_parameter_flags, Mapping):
+            raise ValueError("checkpoint parameter_requires_grad must be a mapping")
+        expected_parameter_names = set(current_trainability)
+        saved_parameter_names = set(saved_parameter_flags)
+        if saved_parameter_names != expected_parameter_names:
+            raise ValueError(
+                "checkpoint trainability parameter names do not match target model "
+                f"(missing={sorted(expected_parameter_names - saved_parameter_names)}, "
+                f"unexpected={sorted(saved_parameter_names - expected_parameter_names)})"
+            )
+        if any(type(value) is not bool for value in saved_parameter_flags.values()):
+            raise ValueError("checkpoint parameter_requires_grad values must be booleans")
+        saved_training_stage = saved_trainability.get("training_stage")
+        if saved_training_stage is not None and (
+            not isinstance(saved_training_stage, str) or not saved_training_stage.strip()
+        ):
+            raise ValueError("checkpoint training_stage must be a non-empty string")
+        saved_freeze_policy = saved_trainability.get("freeze_policy")
+        if saved_freeze_policy is not None and not isinstance(saved_freeze_policy, Mapping):
+            raise ValueError("checkpoint freeze_policy must be a mapping")
+        _safe_metadata(
+            {"training_stage": saved_training_stage, "freeze_policy": saved_freeze_policy},
+            "trainability_state",
+        )
+        if expected_training_stage is not None and saved_training_stage != expected_training_stage:
+            raise ValueError("checkpoint training_stage does not match requested stage")
+        effective_trainability = {
+            name: saved_parameter_flags[name] for name in current_trainability
+        }
+        trainability_state_restored = True
     # Partial snapshots are valid for inference/evaluation, but must never be
     # mistaken for resumable training state. Reject before mutating model or
     # optimizer objects supplied by the caller.
@@ -445,7 +526,7 @@ def load_native_checkpoint(
     if continual_state is not None and (require_ewc_state or expected_ewc_state is not None):
         target_parameters = {
             name: parameter for name, parameter in model.named_parameters()
-            if parameter.requires_grad
+            if effective_trainability[name]
         }
         if set(target_parameters) != set(continual_state["fisher"]):
             raise ValueError("EWC checkpoint parameter names do not match target model")
@@ -476,6 +557,8 @@ def load_native_checkpoint(
         optimizer_probe.load_state_dict(optimizer_state)
 
     model.load_state_dict(model_state, strict=True)
+    for name, parameter in model.named_parameters():
+        parameter.requires_grad_(effective_trainability[name])
     optimizer_state_restored = False
     if optimizer is not None and not legacy_lcsi_checkpoint:
         optimizer.load_state_dict(optimizer_state)
@@ -489,6 +572,9 @@ def load_native_checkpoint(
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
         "schema": payload["schema"],
         "optimizer_state_restored": optimizer_state_restored,
+        "trainability_state_restored": trainability_state_restored,
+        "training_stage": saved_training_stage,
+        "freeze_policy": saved_freeze_policy,
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
