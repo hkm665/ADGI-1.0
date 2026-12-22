@@ -72,7 +72,7 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
         self.assertTrue(all(row["near_pair_merged"] for row in by_gap[0.5]
                             if row["perturbation_fraction_of_gap"] == 0.0))
         self.assertTrue(all(not row["near_pair_merged"] for row in by_gap[10.0]
-                            if row["perturbation_gap_fraction"] == 0.0))
+                            if row["perturbation_fraction_of_gap"] == 0.0))
         for row in first["records"]:
             self.assertTrue(np.isfinite(row["canonical_reconstruction_frobenius"]))
             self.assertTrue(np.isfinite(row["near_pair_two_dimensional_projector_distance"]))
