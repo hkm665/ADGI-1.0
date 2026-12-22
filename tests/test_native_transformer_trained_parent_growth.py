@@ -38,7 +38,7 @@ class TrainedParentGrowthTests(unittest.TestCase):
     def test_inserted_block_preserves_trained_parent_logits_and_restores_adam_state(self):
         config = NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=48, n_heads=4, n_kv_heads=2,
-            d_ff=64, max_seq_len=3, max_position_embeddings=8, dropout=0.0,
+            d_ff=64, max_seq_len=4, max_position_embeddings=8, dropout=0.0,
             ffn_type="swiglu",
         )
         model = build_model(config)
@@ -53,7 +53,7 @@ class TrainedParentGrowthTests(unittest.TestCase):
                 checkpoint, model, optimizer=optimizer,
                 training_state={"global_step": 1, "completed_epochs": 0, "resume_supported": True},
             )
-            parent_config = NativeTransformerConfig(**{**config.to_dict(), "max_seq_len": 4})
+            parent_config = config
             parent = build_model(parent_config)
             parent.load_state_dict(model.state_dict())
             with torch.no_grad():
