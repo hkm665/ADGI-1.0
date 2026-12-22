@@ -115,6 +115,9 @@ jobs:
       - name: Run side-specific spectral-gap envelope comparison
         run: |
           python -c "import json; from pathlib import Path; from experiments.causal_transportability.side_specific_gap_envelope import run_side_specific_gap_envelope_sweep; p=Path('artifacts/ct_exp018/spectral_side_specific_gap_envelope.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_side_specific_gap_envelope_sweep(), indent=2, sort_keys=True) + chr(10))"
+      - name: Run cross-axis coupling stress sweep
+        run: |
+          python -c "import json; from pathlib import Path; from experiments.causal_transportability.cross_axis_coupling_sweep import run_cross_axis_coupling_sweep; p=Path('artifacts/ct_exp018/spectral_cross_axis_coupling_sweep.json'); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(run_cross_axis_coupling_sweep(), indent=2, sort_keys=True) + chr(10))"
       - name: Run near-degenerate cluster-boundary sensitivity sweep
         run: python -m experiments.causal_transportability.near_degenerate_cluster_sweep --seed 20261222 --output artifacts/ct_exp018/near_degenerate_cluster_sweep.json
       - name: Run full-parent finite-population MMD resource smoke
