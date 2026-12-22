@@ -68,6 +68,14 @@ class TestCanonicalSvdFactor(unittest.TestCase):
             canonical_basis_from_projector(np.array([[np.nan]]), 1)
         with self.assertRaises(ValueError):
             canonical_basis_from_projector(np.array([[1.0, 0.2], [0.0, 1.0]]), 1)
+        with self.assertRaises(ValueError):
+            canonical_basis_from_projector(np.diag([0.8, 0.2]), 1)
+        with self.assertRaises(ValueError):
+            canonical_basis_from_projector(np.eye(2), 1)
+
+    def test_rejects_indefinite_symmetric_matrix(self):
+        with self.assertRaises(ValueError):
+            canonical_factor_from_svd(np.diag([2.0, -1.0]))
 
 
 if __name__ == "__main__":
