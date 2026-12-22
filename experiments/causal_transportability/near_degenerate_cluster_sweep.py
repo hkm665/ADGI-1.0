@@ -153,6 +153,65 @@ def run_sweep(
             ],
         })
 
+    condition_number_records = []
+    condition_numbers = (1e4, 1e8, 1e12, 1e14, 1e16)
+    condition_scales = (1e-8, 1.0, 1e8)
+    for condition_number in condition_numbers:
+        low = 1.0 / condition_number
+        pair_gap = 0.9 * cluster_relative_tolerance * low
+        spectrum = np.array([
+            1.0, 0.1, 0.01, low + pair_gap / 2.0, low - pair_gap / 2.0
+        ])
+        for scale in condition_scales:
+            for geometry in ("diagonal", "rotated"):
+                diagonal = np.diag(spectrum * scale)
+                matrix = diagonal
+                # Use a deterministic 5x5 orthogonal matrix for the rotated
+                # conditioning diagnostic, separate from the 4x4 gap sweep.
+                if geometry == "rotated":
+                    rotation_rng = np.random.default_rng(seed + int(condition_number) + int(scale * 1e8))
+                    rotation = _orthogonal_matrix(rotation_rng, 5)
+                    matrix = rotation @ diagonal @ rotation.T
+                matrix = 0.5 * (matrix + matrix.T)
+                eigvals = np.linalg.eigvalsh(matrix)
+                record = {
+                    "nominal_condition_number": float(condition_number),
+                    "global_scale_factor": float(scale),
+                    "geometry": geometry,
+                    "minimum_computed_eigenvalue": float(eigvals[0]),
+                    "maximum_computed_eigenvalue": float(eigvals[-1]),
+                    "computed_eigenvalue_condition_number": (
+                        float(eigvals[-1] / eigvals[0]) if eigvals[0] > 0.0 else None
+                    ),
+                }
+                try:
+                    factor, _, clusters = canonical_factor_from_svd(
+                        matrix,
+                        cluster_relative_tolerance=cluster_relative_tolerance,
+                    )
+                    singular_values = np.linalg.svd(matrix, compute_uv=False)
+                    record.update({
+                        "accepted_as_spd": True,
+                        "cluster_ranks": [item["rank"] for item in clusters],
+                        "near_zero_pair_merged": clusters[-1]["rank"] == 2,
+                        "minimum_singular_value": float(singular_values[-1]),
+                        "relative_reconstruction_frobenius": float(
+                            np.linalg.norm(factor @ factor.T - matrix, ord="fro")
+                            / max(np.linalg.norm(matrix, ord="fro"), np.finfo(float).tiny)
+                        ),
+                        "error": None,
+                    })
+                except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                    record.update({
+                        "accepted_as_spd": False,
+                        "cluster_ranks": None,
+                        "near_zero_pair_merged": None,
+                        "minimum_singular_value": None,
+                        "relative_reconstruction_frobenius": None,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    })
+                condition_number_records.append(record)
+
     return {
         "status": "NON_FORMAL_NEAR_DEGENERATE_CLUSTER_BOUNDARY_SWEEP",
         "seed": seed,
@@ -163,6 +222,7 @@ def run_sweep(
         "record_count": len(records),
         "records": records,
         "scale_invariance_records": scale_invariance_records,
+        "condition_number_records": condition_number_records,
         "interpretation_boundary": (
             "Deterministic numerical sensitivity diagnostic only. It measures the "
             "declared cluster rule, cluster-mean reconstruction error, and observed "
@@ -203,6 +263,13 @@ def main() -> None:
             row["legacy_unit_floor_cluster_ranks"]
             for row in result["scale_invariance_records"]
         ],
+        "condition_number_acceptance_counts": {
+            geometry: sum(
+                row["accepted_as_spd"] for row in result["condition_number_records"]
+                if row["geometry"] == geometry
+            )
+            for geometry in ("diagonal", "rotated")
+        },
     }, indent=2, sort_keys=True))
 
 

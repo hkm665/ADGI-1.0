@@ -57,12 +57,35 @@ class TestNearDegenerateClusterSweep(unittest.TestCase):
         self.assertLess(pair_projector_delta, 1e-12)
         self.assertGreater(single_projector_delta, 0.5)
 
+    def test_near_zero_pair_partition_is_scale_invariant_at_high_condition(self):
+        tolerance = 1e-12
+        condition_number = 1e16
+        low = 1.0 / condition_number
+        pair_gap = 0.9 * tolerance * low
+        spectrum = np.array([
+            1.0, 0.1, 0.01, low + pair_gap / 2.0, low - pair_gap / 2.0
+        ])
+        for scale in (1e-8, 1.0, 1e8):
+            matrix = np.diag(scale * spectrum)
+            _, _, clusters = canonical_factor_from_svd(
+                matrix, cluster_relative_tolerance=tolerance
+            )
+            self.assertEqual([x["rank"] for x in clusters], [1, 1, 1, 2])
+
     def test_sweep_is_deterministic_and_reports_boundary_crossings(self):
         first = run_sweep(seed=20261222)
         second = run_sweep(seed=20261222)
         self.assertEqual(first, second)
         self.assertEqual(first["record_count"], 20)
         self.assertEqual(first["scale_invariance_records"], second["scale_invariance_records"])
+        self.assertEqual(first["condition_number_records"], second["condition_number_records"])
+        self.assertEqual(len(first["condition_number_records"]), 30)
+        diagonal_rows = [
+            row for row in first["condition_number_records"]
+            if row["geometry"] == "diagonal"
+        ]
+        self.assertTrue(all(row["accepted_as_spd"] for row in diagonal_rows))
+        self.assertTrue(all(row["near_zero_pair_merged"] for row in diagonal_rows))
         corrected = [
             row["corrected_cluster_ranks"]
             for row in first["scale_invariance_records"]
