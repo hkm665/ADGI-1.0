@@ -1,0 +1,91 @@
+"""Compare first-update numerical traces across XOR CI replicas."""
+from __future__ import annotations
+import argparse, json
+from pathlib import Path
+
+STAGES = [
+    "initial.model_sha256",
+    "initial.optimizer_sha256",
+    "initial.rng_sha256",
+    "batch_sha256",
+    "first_update.loss_hex",
+    "first_update.gradient_preclip_sha256",
+    "first_update.gradient_norm_preclip_hex",
+    "first_update.gradient_postclip_sha256",
+    "first_update.parameter_update_l2_hex",
+    "first_update.model_after_sha256",
+    "first_update.optimizer_after_sha256",
+]
+
+def _get(row, path):
+    value = row
+    for part in path.split("."):
+        value = value[part]
+    return value
+
+def compare_payloads(payloads):
+    names = sorted(payloads)
+    if len(names) < 2:
+        raise ValueError("at least two forensic replicas are required")
+    seed_sets = {n: sorted(int(x) for x in payloads[n]["seed_ids"]) for n in names}
+    expected = seed_sets[names[0]]
+    if any(seed_sets[n] != expected for n in names[1:]):
+        raise ValueError("all forensic replicas must use identical seed IDs")
+    rows = {}
+    for name in names:
+        rows[name] = {int(x["seed"]): x for x in payloads[name]["per_seed"]}
+        if sorted(rows[name]) != expected:
+            raise ValueError(f"{name}: seed IDs do not match per_seed rows")
+        if not payloads[name]["summary"]["within_runner_exact_all"]:
+            raise ValueError(f"{name}: within-runner repeatability failed")
+    pairs = []
+    for i, left in enumerate(names):
+        for right in names[i+1:]:
+            first_stage_counts = {}
+            mismatch_seed_count = 0
+            for seed in expected:
+                a = rows[left][seed]["repeat_1"]
+                b = rows[right][seed]["repeat_1"]
+                stage = next((s for s in STAGES if _get(a, s) != _get(b, s)), None)
+                if stage is not None:
+                    mismatch_seed_count += 1
+                    first_stage_counts[stage] = first_stage_counts.get(stage, 0) + 1
+            pairs.append({
+                "replica_a": left,
+                "replica_b": right,
+                "seed_count": len(expected),
+                "mismatch_seed_count": mismatch_seed_count,
+                "first_mismatch_stage_counts": first_stage_counts,
+                "all_first_updates_exact": mismatch_seed_count == 0,
+            })
+    return {
+        "experiment": "pairwise first-update XOR numerical forensics",
+        "seed_ids": expected,
+        "replica_count": len(names),
+        "replicas": {n: payloads[n]["environment"] for n in names},
+        "pairwise": pairs,
+        "summary": {
+            "pair_count": len(pairs),
+            "all_pairs_exact": all(x["all_first_updates_exact"] for x in pairs),
+        },
+        "claim_boundary": "The first unequal recorded stage localizes divergence in this instrumented run; it does not prove a specific CPU, library, or kernel caused it.",
+    }
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--replica-dir", required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args(argv)
+    payloads = {}
+    for path in sorted(Path(args.replica_dir).glob("adgi-xor-first-update-forensics-*/forensics_*.json")):
+        name = path.parent.name.removeprefix("adgi-xor-first-update-forensics-")
+        payloads[name] = json.loads(path.read_text(encoding="utf-8"))
+    result = compare_payloads(payloads)
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    print(json.dumps(result["summary"], sort_keys=True))
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
