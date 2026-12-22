@@ -304,7 +304,19 @@ def main() -> None:
     torch.set_num_threads(2)
     started = time.perf_counter()
     config = make_config()
-    rows = [run_seed(seed, config, total_updates) for seed in SEEDS]
+    rows = []
+    for index, seed in enumerate(SEEDS, start=1):
+        seed_started = time.perf_counter()
+        print(
+            f"[progress] starting seed {index}/{len(SEEDS)} (seed={seed}, total_updates={total_updates})",
+            flush=True,
+        )
+        rows.append(run_seed(seed, config, total_updates))
+        print(
+            f"[progress] completed seed {index}/{len(SEEDS)} (seed={seed}, "
+            f"elapsed_seconds={time.perf_counter() - seed_started:.1f})",
+            flush=True,
+        )
     aggregate = {}
     for schedule in STAGE_A_SCHEDULES:
         key = str(schedule)
