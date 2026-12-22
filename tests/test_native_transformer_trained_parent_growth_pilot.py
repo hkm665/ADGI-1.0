@@ -15,6 +15,7 @@ class TrainedParentGrowthPilotTests(unittest.TestCase):
         config = make_config()
         self.assertEqual(config.n_layers, 48)
         self.assertEqual(config.d_model, 32)
+        self.assertEqual(config.max_seq_len, 4)
         self.assertEqual(PARENT_ACCURACY_THRESHOLD, 0.90)
 
     def test_old_task_batch_has_one_scored_target_and_valid_modular_answer(self):
