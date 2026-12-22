@@ -1989,3 +1989,22 @@ Commits:
 - exact-gap-closure regression: `9ef6ab0890e31edb20d6b5c3dffcb3016b8ee9f3`.
 
 These changes are pending exact-head GitHub Actions validation. They do not modify production SVD canonicalization or the CT sampler.
+
+
+### 71.11 Adaptive spectral-cluster dimension diagnostic
+
+A rank-2 overlap match is not a sufficient representation when one or more external eigenvalues are repeated or numerically unresolved with the matched pair. The diagnostic now grows the smallest contiguous sorted-eigenvalue interval containing the overlap-matched indices. It expands left/right while the corresponding boundary gap is at or below the residual-aware spectral-resolution floor from §71.10.
+
+The record now includes:
+- `spectral_cluster_indices` and `spectral_cluster_rank`;
+- left/right external boundary gaps (null where the cluster touches a spectrum endpoint);
+- `spectral_cluster_status`: `ISOLATED_SPECTRAL_CLUSTER`, `UNRESOLVED_SPECTRAL_BOUNDARY`, or `UNRESOLVED_FULL_SPECTRUM`;
+- `ADAPTIVE_CLUSTER_EXPANSION_REQUIRED` when the selected rank-2 match must be enlarged, and `NO_RESOLVED_SPECTRAL_BOUNDARY` if the expansion consumes the full spectrum.
+
+A deterministic dimension-4 fixture starts with a baseline rank-2 target block and makes an adjacent external eigenvalue exactly degenerate with it. The diagnostic expands the cluster to rank 3, retains the separated left boundary, and reports an isolated rank-3 spectral cluster while keeping the original rank-2 overlap match marked ambiguous. This is the intended distinction: the rank-2 *tracking* is ambiguous, while a larger rank-3 *spectral cluster* can still be isolated.
+
+This is a numerical cluster-selection diagnostic, not a claim that the resulting rank is a latent physical dimension or that the threshold is a universal theorem. In particular, when the cluster consumes the full spectrum, the routine reports `UNRESOLVED_FULL_SPECTRUM` rather than inventing an external boundary.
+
+Implementation commit: `1f70a02d36128f7f63617c30b5445ab8f84f8645`.
+Regression test commit: `e476854f67fc36a719db1260f302bb150003f7b0`.
+Both are pending exact-head GitHub Actions validation. Production canonicalization and the CT sampler remain unchanged.
