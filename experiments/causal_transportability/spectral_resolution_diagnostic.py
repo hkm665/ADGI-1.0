@@ -483,11 +483,49 @@ def _subspace_perturbation_record(
     right_gap: float,
 ) -> dict:
     values, vectors = np.linalg.eigh(matrix)
-    subspace = vectors[:, pair_index:pair_index + 2]
-    singular_values = np.linalg.svd(baseline_subspace.T @ subspace, compute_uv=False)
-    singular_values = np.clip(singular_values, 0.0, 1.0)
-    angles = np.arccos(singular_values)
-    projector = subspace @ subspace.T
+
+    # Keep the original fixed-rank slice as an explicit diagnostic. When an
+    # eigenvalue crosses either external boundary, this slice can exchange
+    # eigenvectors even if the continuously tracked two-dimensional subspace
+    # remains close to its baseline orientation.
+    fixed_indices = (pair_index, pair_index + 1)
+    fixed_subspace = vectors[:, fixed_indices]
+    fixed_singular = np.linalg.svd(
+        baseline_subspace.T @ fixed_subspace, compute_uv=False
+    )
+    fixed_singular = np.clip(fixed_singular, 0.0, 1.0)
+    fixed_angles = np.arccos(fixed_singular)
+    fixed_projector = fixed_subspace @ fixed_subspace.T
+    fixed_left_gap = float(values[pair_index] - values[pair_index - 1])
+    fixed_right_gap = float(values[pair_index + 2] - values[pair_index + 1])
+
+    # Independently identify the rank-2 eigenspace with maximum total squared
+    # overlap with the baseline subspace. This is a tracking diagnostic, not
+    # a claim that the selected eigenvalues remain a contiguous spectral block.
+    matched_indices = (0, 1)
+    matched_score = -1.0
+    matched_singular = None
+    for first in range(dimension - 1):
+        for second in range(first + 1, dimension):
+            candidate = vectors[:, (first, second)]
+            candidate_singular = np.linalg.svd(
+                baseline_subspace.T @ candidate, compute_uv=False
+            )
+            candidate_singular = np.clip(candidate_singular, 0.0, 1.0)
+            score = float(np.sum(candidate_singular ** 2))
+            if score > matched_score:
+                matched_score = score
+                matched_indices = (first, second)
+                matched_singular = candidate_singular
+    matched_subspace = vectors[:, matched_indices]
+    matched_angles = np.arccos(matched_singular)
+    matched_projector = matched_subspace @ matched_subspace.T
+    excluded = [i for i in range(dimension) if i not in matched_indices]
+    matched_separation = min(
+        abs(float(values[i] - values[j]))
+        for i in matched_indices for j in excluded
+    )
+
     return {
         "dimension": dimension,
         "scale": float(scale),
@@ -499,11 +537,29 @@ def _subspace_perturbation_record(
         "reference_external_gap": float(reference_gap),
         "requested_perturbation_norm": float(requested_perturbation_norm),
         "actual_perturbation_norm": float(np.linalg.norm(matrix - baseline_matrix, ord=2)),
-        "principal_angle_max_radians": float(max(angles)),
-        "principal_angle_min_radians": float(min(angles)),
-        "minimum_singular_value_overlap": float(min(singular_values)),
-        "projector_operator_distance": float(np.linalg.norm(projector - baseline_projector, ord=2)),
-        "projector_frobenius_distance": float(np.linalg.norm(projector - baseline_projector, ord="fro")),
+        # Backward-compatible fields below are the fixed sorted-rank slice.
+        "principal_angle_max_radians": float(max(fixed_angles)),
+        "principal_angle_min_radians": float(min(fixed_angles)),
+        "minimum_singular_value_overlap": float(min(fixed_singular)),
+        "projector_operator_distance": float(np.linalg.norm(fixed_projector - baseline_projector, ord=2)),
+        "projector_frobenius_distance": float(np.linalg.norm(fixed_projector - baseline_projector, ord="fro")),
+        "fixed_rank_indices": list(fixed_indices),
+        "fixed_rank_eigenvalue_min": float(values[pair_index]),
+        "fixed_rank_eigenvalue_max": float(values[pair_index + 1]),
+        "fixed_rank_external_gap_left": fixed_left_gap,
+        "fixed_rank_external_gap_right": fixed_right_gap,
+        "overlap_matched_indices": list(matched_indices),
+        "overlap_matched_score": matched_score,
+        "overlap_matched_principal_angle_max_radians": float(max(matched_angles)),
+        "overlap_matched_principal_angle_min_radians": float(min(matched_angles)),
+        "overlap_matched_minimum_singular_value": float(min(matched_singular)),
+        "overlap_matched_projector_operator_distance": float(
+            np.linalg.norm(matched_projector - baseline_projector, ord=2)
+        ),
+        "overlap_matched_projector_frobenius_distance": float(
+            np.linalg.norm(matched_projector - baseline_projector, ord="fro")
+        ),
+        "overlap_matched_external_spectral_separation": float(matched_separation),
         "minimum_eigenvalue": float(min(values)),
         "accepted_as_spd": bool(min(values) > 0.0),
         "baseline_external_gap_left": float(left_gap),
