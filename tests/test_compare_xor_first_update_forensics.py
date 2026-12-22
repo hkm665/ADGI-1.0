@@ -11,6 +11,8 @@ def payload(suffix="x"):
             "first_update": {
                 "loss_hex":"loss"+suffix,
                 "forward_tensor_sha256":{"embedding":"e0","layer_000":"l0"+suffix},
+                "backward_tensor_sha256":{"embedding":"be0","layer_000":"bl0"+suffix},
+                "backward_tensor_numeric_summaries":{"embedding":{"min":0.0,"max":1.0,"mean":0.5,"rms":0.6,"l2":2.0,"nonfinite_count":0},"layer_000":{"min":-1.0,"max":1.0,"mean":0.0,"rms":0.5,"l2":3.0,"nonfinite_count":0}},
                 "forward_tensor_numeric_summaries":{"embedding":{"min":0.0,"max":1.0,"mean":0.5,"rms":0.6,"l2":2.0,"nonfinite_count":0},"layer_000":{"min":-1.0,"max":1.0,"mean":0.0,"rms":0.5,"l2":3.0,"nonfinite_count":0}},
                 "gradient_parameter_sha256":{"layers.0.attention.q_proj.weight":"q"+suffix},
                 "gradient_parameter_numeric_summaries":{"layers.0.attention.q_proj.weight":{"min":-0.1,"max":0.1,"mean":0.0,"rms":0.02,"l2":0.4,"nonfinite_count":0}},
@@ -76,6 +78,17 @@ class FirstUpdateForensicsTests(unittest.TestCase):
             {"first_update.forward_tensor_sha256.layer_002": 1},
         )
 
+    def test_localizes_backward_tensor_before_parameter_gradient(self):
+        a, b = payload("x"), payload("y")
+        for item in (a, b):
+            row = item["per_seed"][0]["repeat_1"]["first_update"]
+            row["loss_hex"] = "same"
+            row["gradient_preclip_sha256"] = "same"
+            row["forward_tensor_sha256"]["layer_000"] = "same"
+        result = compare_payloads({"A": a, "B": b})
+        self.assertEqual(result["pairwise"][0]["first_mismatch_stage_counts"],
+                         {"first_update.backward_tensor_sha256.layer_000": 1})
+
     def test_localizes_parameter_gradient(self):
         a, b = payload("x"), payload("y")
         for item in (a, b):
@@ -99,10 +112,12 @@ class FirstUpdateForensicsTests(unittest.TestCase):
         self.assertAlmostEqual(
             numeric["forward"]["layer_000"]["deltas"]["max"], 0.25
         )
+        brow["backward_tensor_numeric_summaries"]["layer_000"]["rms"] = 0.55
         self.assertAlmostEqual(
             numeric["parameter_gradients"]["layers.0.attention.q_proj.weight"]["deltas"]["rms"],
             0.01,
         )
+        self.assertAlmostEqual(numeric["backward"]["layer_000"]["deltas"]["rms"], 0.05)
 
     def test_rejects_seed_mismatch(self):
         a, b = payload(), payload()

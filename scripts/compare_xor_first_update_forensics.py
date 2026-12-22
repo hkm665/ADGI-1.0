@@ -50,9 +50,10 @@ def _numeric_summary_comparison(a, b):
     """Compare summary magnitudes for every recorded forward and parameter-gradient tensor."""
     first = a["first_update"]
     second = b["first_update"]
-    output = {"forward": {}, "parameter_gradients": {}}
+    output = {"forward": {}, "backward": {}, "parameter_gradients": {}}
     for category, field in (
         ("forward", "forward_tensor_numeric_summaries"),
+        ("backward", "backward_tensor_numeric_summaries"),
         ("parameter_gradients", "gradient_parameter_numeric_summaries"),
     ):
         left_map = first.get(field, {})
@@ -99,6 +100,12 @@ def compare_payloads(payloads):
                     for key in _ordered_forward_tensor_keys(forward_keys):
                         if a["first_update"].get("forward_tensor_sha256", {}).get(key) != b["first_update"].get("forward_tensor_sha256", {}).get(key):
                             stage = f"first_update.forward_tensor_sha256.{key}"
+                            break
+                if stage is None:
+                    backward_keys = set(a["first_update"].get("backward_tensor_sha256", {})) | set(b["first_update"].get("backward_tensor_sha256", {}))
+                    for key in _ordered_forward_tensor_keys(backward_keys):
+                        if a["first_update"].get("backward_tensor_sha256", {}).get(key) != b["first_update"].get("backward_tensor_sha256", {}).get(key):
+                            stage = f"first_update.backward_tensor_sha256.{key}"
                             break
                 if stage is None:
                     for key in sorted(set(a["first_update"].get("gradient_parameter_sha256", {})) |

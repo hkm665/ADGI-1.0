@@ -34,6 +34,20 @@ def tensor_numeric_summary(tensor):
     }
 
 
+def tensor_sample(tensor, sample_count=32):
+    """Fixed evenly spaced exact-value samples for diagnosing gradient drift."""
+    value = tensor.detach().cpu().contiguous().reshape(-1).to(dtype=torch.float64)
+    count = int(value.numel())
+    if count == 0:
+        return {"numel": 0, "indices": [], "values_hex": []}
+    if count <= sample_count:
+        indices = list(range(count))
+    else:
+        indices = sorted({(i * (count - 1)) // (sample_count - 1) for i in range(sample_count)})
+    return {"numel": count, "indices": indices,
+            "values_hex": [float(value[index].item()).hex() for index in indices]}
+
+
 def sha_tensor_tree(named_tensors):
     h = hashlib.sha256()
     for name, tensor in named_tensors:
@@ -55,6 +69,8 @@ def run_first_update(seed: int) -> dict:
     }
     forward_tensors = {}
     forward_numeric_summaries = {}
+    backward_tensors = {}
+    backward_numeric_summaries = {}
     handles = []
 
     def capture_tensor(name):
@@ -63,6 +79,12 @@ def run_first_update(seed: int) -> dict:
             if isinstance(tensor, torch.Tensor):
                 forward_tensors[name] = sha_tensor_tree([(name, tensor)])
                 forward_numeric_summaries[name] = tensor_numeric_summary(tensor)
+                if tensor.requires_grad:
+                    def capture_backward(gradient):
+                        backward_tensors[name] = sha_tensor_tree([(name, gradient)])
+                        backward_numeric_summaries[name] = tensor_numeric_summary(gradient)
+                        return gradient
+                    tensor.register_hook(capture_backward)
         return hook
 
     handles.append(model.token_embedding.register_forward_hook(capture_tensor("embedding")))
@@ -95,6 +117,11 @@ def run_first_update(seed: int) -> dict:
         for name, parameter in model.named_parameters()
         if parameter.grad is not None
     }
+    gradient_parameter_samples = {
+        name: tensor_sample(parameter.grad)
+        for name, parameter in model.named_parameters()
+        if parameter.grad is not None
+    }
     gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     gradient_norm_hex = float(gradient_norm.item()).hex()
     gradient_postclip_sha256 = sha_tensor_tree(
@@ -114,9 +141,12 @@ def run_first_update(seed: int) -> dict:
             "loss_hex": loss_value_hex,
             "forward_tensor_sha256": forward_tensors,
             "forward_tensor_numeric_summaries": forward_numeric_summaries,
+            "backward_tensor_sha256": backward_tensors,
+            "backward_tensor_numeric_summaries": backward_numeric_summaries,
             "gradient_preclip_sha256": gradient_preclip_sha256,
             "gradient_parameter_sha256": gradient_parameter_sha256,
             "gradient_parameter_numeric_summaries": gradient_parameter_numeric_summaries,
+            "gradient_parameter_samples": gradient_parameter_samples,
             "gradient_norm_preclip_hex": gradient_norm_hex,
             "gradient_postclip_sha256": gradient_postclip_sha256,
             "parameter_update_l2_hex": update_l2_hex,
@@ -146,6 +176,7 @@ def environment():
         "mkldnn_enabled": torch.backends.mkldnn.enabled,
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
         "torch_build_config_sha256": hashlib.sha256(torch.__config__.show().encode()).hexdigest(),
+        "torch_build_config": torch.__config__.show(),
         "cpu_flags": next((line.split(":", 1)[1].strip().split() for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines() if line.lower().startswith("flags")), []),
         "runtime_env": {key: os.environ.get(key) for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OPENBLAS_CORETYPE", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")},
     }
