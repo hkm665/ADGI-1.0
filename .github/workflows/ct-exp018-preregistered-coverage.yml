@@ -24,6 +24,7 @@ on:
       - 'experiments/causal_transportability/cross_axis_coupled_row_bound.py'
       - 'experiments/causal_transportability/cross_axis_graph_contraction_bound.py'
       - 'experiments/causal_transportability/contraction_boundary_sweep.py'
+      - 'experiments/causal_transportability/directional_contraction_sweep.py'
       - 'tests/test_spectral_resolution_diagnostic.py'
       - 'tests/test_asymmetric_gap_perturbation_sweep.py'
       - 'tests/test_cross_axis_coupling_sweep.py'
@@ -31,6 +32,7 @@ on:
       - 'tests/test_cross_axis_coupled_row_bound.py'
       - 'tests/test_cross_axis_graph_contraction_bound.py'
       - 'tests/test_contraction_boundary_sweep.py'
+      - 'tests/test_directional_contraction_sweep.py'
       - 'tests/test_near_degenerate_cluster_sweep.py'
       - 'experiments/causal_transportability/compare_canonical_dispatch_diagnostics.py'
       - 'tests/test_compare_canonical_dispatch_diagnostics.py'
@@ -67,8 +69,8 @@ jobs:
         run: python -m pip install --upgrade pip numpy scipy threadpoolctl
       - name: Compile dedicated runner and validator
         run: |
-          python -m py_compile experiments/causal_transportability/run_ct_exp018_coverage.py experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py experiments/causal_transportability/analytic_truth_audit.py experiments/causal_transportability/hilbert_empirical_bernstein.py experiments/causal_transportability/hilbert_eb_streaming_prototype.py experiments/causal_transportability/finite_population_martingale_audit.py experiments/causal_transportability/run_finite_parent_mmd_smoke.py experiments/causal_transportability/run_multivariate_normal_repro_diagnostic.py experiments/causal_transportability/canonical_svd_factor.py experiments/causal_transportability/compare_canonical_dispatch_diagnostics.py experiments/causal_transportability/near_degenerate_cluster_sweep.py experiments/causal_transportability/spectral_resolution_diagnostic.py experiments/causal_transportability/asymmetric_gap_perturbation_sweep.py experiments/causal_transportability/cross_axis_coupling_sweep.py experiments/causal_transportability/cross_axis_onset_sensitivity.py experiments/causal_transportability/cross_axis_coupled_row_bound.py experiments/causal_transportability/cross_axis_graph_contraction_bound.py experiments/causal_transportability/contraction_boundary_sweep.py
-          python -m unittest tests.test_canonical_svd_factor tests.test_near_degenerate_cluster_sweep tests.test_spectral_resolution_diagnostic tests.test_compare_canonical_dispatch_diagnostics tests.test_ct_exp018_coverage_runner tests.test_ct_exp018_analytic_truth_audit tests.test_hilbert_empirical_bernstein tests.test_finite_population_martingale_audit tests.test_asymmetric_gap_perturbation_sweep tests.test_cross_axis_coupling_sweep tests.test_cross_axis_onset_sensitivity tests.test_cross_axis_coupled_row_bound tests.test_cross_axis_graph_contraction_bound tests.test_contraction_boundary_sweep -v
+          python -m py_compile experiments/causal_transportability/run_ct_exp018_coverage.py experiments/causal_transportability/validate_ct_exp018_coverage_artifacts.py experiments/causal_transportability/analytic_truth_audit.py experiments/causal_transportability/hilbert_empirical_bernstein.py experiments/causal_transportability/hilbert_eb_streaming_prototype.py experiments/causal_transportability/finite_population_martingale_audit.py experiments/causal_transportability/run_finite_parent_mmd_smoke.py experiments/causal_transportability/run_multivariate_normal_repro_diagnostic.py experiments/causal_transportability/canonical_svd_factor.py experiments/causal_transportability/compare_canonical_dispatch_diagnostics.py experiments/causal_transportability/near_degenerate_cluster_sweep.py experiments/causal_transportability/spectral_resolution_diagnostic.py experiments/causal_transportability/asymmetric_gap_perturbation_sweep.py experiments/causal_transportability/cross_axis_coupling_sweep.py experiments/causal_transportability/cross_axis_onset_sensitivity.py experiments/causal_transportability/cross_axis_coupled_row_bound.py experiments/causal_transportability/cross_axis_graph_contraction_bound.py experiments/causal_transportability/contraction_boundary_sweep.py experiments/causal_transportability/directional_contraction_sweep.py
+          python -m unittest tests.test_canonical_svd_factor tests.test_near_degenerate_cluster_sweep tests.test_spectral_resolution_diagnostic tests.test_compare_canonical_dispatch_diagnostics tests.test_ct_exp018_coverage_runner tests.test_ct_exp018_analytic_truth_audit tests.test_hilbert_empirical_bernstein tests.test_finite_population_martingale_audit tests.test_asymmetric_gap_perturbation_sweep tests.test_cross_axis_coupling_sweep tests.test_cross_axis_onset_sensitivity tests.test_cross_axis_coupled_row_bound tests.test_cross_axis_graph_contraction_bound tests.test_contraction_boundary_sweep tests.test_directional_contraction_sweep -v
       - name: Run non-formal fixed-draw Gaussian factor diagnostic
         run: python -m experiments.causal_transportability.run_multivariate_normal_repro_diagnostic --seed 20261220 --n 512 --bandwidth 1.0 --output artifacts/ct_exp018/multivariate_normal_repro_diagnostic.json
       - name: Run fixed-draw diagnostic with forced OpenBLAS Haswell dispatch
@@ -216,6 +218,8 @@ jobs:
         run: python -m experiments.causal_transportability.cross_axis_graph_contraction_bound --output artifacts/ct_exp018/spectral_cross_axis_graph_contraction_bound.json
       - name: Run Banach contraction near-boundary diagnostic
         run: python -m experiments.causal_transportability.contraction_boundary_sweep --output artifacts/ct_exp018/spectral_contraction_boundary_sweep.json
+      - name: Run directional rank-one contraction row-bound sweep
+        run: python -m experiments.causal_transportability.directional_contraction_sweep --output artifacts/ct_exp018/spectral_directional_contraction_sweep.json
       - name: Run near-degenerate cluster-boundary sensitivity sweep
         run: python -m experiments.causal_transportability.near_degenerate_cluster_sweep --seed 20261222 --output artifacts/ct_exp018/near_degenerate_cluster_sweep.json
       - name: Run full-parent finite-population MMD resource smoke
