@@ -173,7 +173,7 @@ def environment():
         "cpu_count": os.cpu_count(),
         "torch_threads": torch.get_num_threads(),
         "torch_interop_threads": torch.get_num_interop_threads(),
-        "mkldnn_enabled": torch.backends.mkldnn.enabled,
+        "mkldnn_enabled": torch.backends.mkldnn.enabled,\n        "mkl_backend_available": bool(torch.backends.mkl.is_available()) if hasattr(torch.backends, "mkl") else False,\n        "mkl_backend_enabled": bool(torch.backends.mkl.is_enabled()) if hasattr(torch.backends, "mkl") and hasattr(torch.backends.mkl, "is_enabled") else None,
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
         "torch_build_config_sha256": hashlib.sha256(torch.__config__.show().encode()).hexdigest(),
         "torch_build_config": torch.__config__.show(),
