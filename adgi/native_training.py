@@ -116,6 +116,9 @@ def _validated_runtime_state(
             raise ValueError("checkpoint CUDA RNG device count does not match the current runtime")
         if required and not clean_cuda:
             raise ValueError("checkpoint lacks CUDA RNG state required by the current CUDA runtime")
+        for index, value in enumerate(clean_cuda):
+            probe = torch.Generator(device=f"cuda:{index}")
+            probe.set_state(value)
     return {
         "schema": "adgi-runtime-state-v1",
         "torch_cpu_rng": cpu_state.detach().cpu().clone(),
