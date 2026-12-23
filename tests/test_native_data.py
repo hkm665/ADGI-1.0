@@ -12,6 +12,7 @@ from adgi.native_data import (
     TextDocument,
     DeterministicEpochSampler,
     build_text_dataloaders,
+    build_stateful_text_dataloaders,
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
     corpus_fingerprint,
@@ -127,6 +128,79 @@ class NativeTextCorpusTests(unittest.TestCase):
                 self.assertTrue(torch.equal(expected, guarded_model.state_dict()[name]))
             self.assertEqual(guarded_optimizer.param_groups[0]["lr"], 0.25)
             self.assertEqual(guarded_optimizer.state, {})
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_loader_resume_matches_uninterrupted_alpha89_sampler_order(self):
+        import copy
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "stateful-resume.jsonl"
+            self.write_jsonl(path, [
+                {"id": f"stateful-{i}", "text": f"ADGI stateful training example {i}"}
+                for i in range(16)
+            ])
+            config = NativeTransformerConfig(
+                vocab_size=260, d_model=16, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=32, max_seq_len=12, dropout=0.0,
+            )
+            def source():
+                return build_stateful_text_dataloaders(
+                    path, batch_size=2, max_seq_len=12, seed=29,
+                    validation_fraction=0.25,
+                )
+
+            torch.manual_seed(404)
+            full_model = build_model(config)
+            split_model = build_model(config)
+            split_model.load_state_dict(copy.deepcopy(full_model.state_dict()))
+
+            full_source, full_validation, _ = source()
+            full_result = train_native_transformer(
+                full_model, None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=full_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=2, learning_rate=1e-3, seed=7),
+                validation_batches=full_validation,
+            )
+            self.assertEqual(full_result["completed_epochs"], 2)
+
+            checkpoint = Path(directory) / "stateful-checkpoint.pt"
+            first_source, first_validation, _ = source()
+            train_native_transformer(
+                split_model, None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=first_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                validation_batches=first_validation,
+                checkpoint_path=checkpoint,
+            )
+
+            resumed_model = build_model(config)
+            resumed_source, resumed_validation, _ = source()
+            resumed_result = train_native_transformer(
+                resumed_model, None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=resumed_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                validation_batches=resumed_validation,
+                checkpoint_path=checkpoint,
+                resume_from=checkpoint,
+            )
+            self.assertTrue(resumed_result["data_source_state_restored"])
+            self.assertTrue(resumed_result["data_source_preflight_performed"])
+            self.assertEqual(resumed_source.epoch, 2)
+            for name, expected in full_model.state_dict().items():
+                self.assertTrue(
+                    torch.equal(expected, resumed_model.state_dict()[name]),
+                    msg=f"stateful resume diverged from uninterrupted run: {name}",
+                )
 
     def test_jsonl_ingestion_preserves_leading_trailing_whitespace(self):
         with tempfile.TemporaryDirectory() as directory:
