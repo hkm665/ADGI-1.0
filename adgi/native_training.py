@@ -273,6 +273,65 @@ def _validated_replay_buffer_state(value: Optional[Mapping[str, Any]]) -> Option
     return candidate.state_dict()
 
 
+def _validated_data_source_state(value: Any) -> Optional[dict[str, Any]]:
+    """Validate a weights-only-safe, epoch-boundary data-source snapshot."""
+    if value is None:
+        return None
+    def validate(item: Any, path: str) -> None:
+        if item is None or isinstance(item, (str, bool, int)):
+            return
+        if isinstance(item, float):
+            if not math.isfinite(item):
+                raise ValueError(f"{path} contains a non-finite float")
+            return
+        if isinstance(item, torch.Tensor):
+            if item.layout != torch.strided:
+                raise TypeError(f"{path} tensors must use strided layout")
+            return
+        if isinstance(item, (list, tuple)):
+            for index, child in enumerate(item):
+                validate(child, f"{path}[{index}]")
+            return
+        if isinstance(item, Mapping):
+            for key, child in item.items():
+                if not isinstance(key, str):
+                    raise TypeError(f"{path} keys must be strings")
+                validate(child, f"{path}.{key}")
+            return
+        raise TypeError(f"{path} contains unsupported value type: {type(item).__name__}")
+    if not isinstance(value, Mapping):
+        raise TypeError("data_source_state must be a mapping")
+    state = dict(value)
+    validate(state, "data_source_state")
+    if state.get("schema") != "adgi-data-source-state-v1":
+        raise ValueError("data_source_state schema must be adgi-data-source-state-v1")
+    for key in ("source_fingerprint", "sampler_fingerprint"):
+        if not isinstance(state.get(key), str) or not state[key].strip():
+            raise ValueError(f"data_source_state.{key} must be a non-empty string")
+    for key in ("epoch", "cursor"):
+        if isinstance(state.get(key), bool) or not isinstance(state.get(key), int) or state[key] < 0:
+            raise ValueError(f"data_source_state.{key} must be a non-negative integer")
+    return state
+
+
+def _read_data_source_state(data_stateful: Any) -> Optional[dict[str, Any]]:
+    if data_stateful is None:
+        return None
+    if not callable(getattr(data_stateful, "state_dict", None)) or not callable(
+        getattr(data_stateful, "load_state_dict", None)
+    ):
+        raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
+    return _validated_data_source_state(data_stateful.state_dict())
+
+
+def _restore_data_source_state(data_stateful: Any, saved_state: Mapping[str, Any]) -> None:
+    current_state = _read_data_source_state(data_stateful)
+    for key in ("schema", "source_fingerprint", "sampler_fingerprint"):
+        if current_state.get(key) != saved_state.get(key):
+            raise ValueError(f"data source {key} does not match checkpoint")
+    data_stateful.load_state_dict(copy.deepcopy(dict(saved_state)))
+
+
 def _validated_multi_round_metadata(value: Optional[Mapping[str, Any]]) -> dict[str, Any]:
     """Normalize MRKE v1 identity; legacy training remains explicitly round-unaware."""
     if value is None:
@@ -326,6 +385,7 @@ def save_native_checkpoint(
     base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
+    data_source_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -343,6 +403,7 @@ def save_native_checkpoint(
         _safe_metadata(base_manifest, "base_fingerprint_manifest")
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
+    data_state = _validated_data_source_state(data_source_state)
     from .native_execution_profile import build_execution_profile
     first_parameter = next(iter(model.parameters()), None)
     execution_profile = build_execution_profile(
@@ -361,6 +422,7 @@ def save_native_checkpoint(
         "base_fingerprint_manifest": base_manifest,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "data_source_state": data_state,
         "runtime_state": runtime_state,
         "execution_profile": execution_profile,
     }
@@ -401,6 +463,10 @@ def load_native_checkpoint(
     require_matching_execution_profile: bool = False,
     expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     sampler_state_validator: Any = None,
+    require_data_source_state: bool = False,
+    expected_data_source_identity: Optional[Mapping[str, Any]] = None,
+    data_source_validator: Any = None,
+    require_data_source_preflight: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -443,6 +509,27 @@ def load_native_checkpoint(
     )
     if require_matching_execution_profile and execution_profile_compatibility["status"] != "match":
         raise ValueError("checkpoint execution profile does not match current runtime")
+    if not isinstance(require_data_source_state, bool) or not isinstance(require_data_source_preflight, bool):
+        raise TypeError("data-source strictness flags must be booleans")
+    if require_data_source_preflight and not require_data_source_state:
+        raise ValueError("require_data_source_preflight requires require_data_source_state=True")
+    if data_source_validator is not None and not callable(data_source_validator):
+        raise TypeError("data_source_validator must be callable")
+    if require_data_source_preflight and data_source_validator is None:
+        raise ValueError("strict data-source preflight requires validate_state_dict(state)")
+    data_source_state = _validated_data_source_state(payload.get("data_source_state"))
+    if require_data_source_state and data_source_state is None:
+        raise ValueError("checkpoint is missing data source state")
+    if expected_data_source_identity is not None:
+        if data_source_state is None or not isinstance(expected_data_source_identity, Mapping):
+            raise ValueError("checkpoint data source identity is missing or invalid")
+        for key in ("schema", "source_fingerprint", "sampler_fingerprint"):
+            if expected_data_source_identity.get(key) != data_source_state.get(key):
+                raise ValueError(f"checkpoint data source {key} does not match requested source")
+    data_source_preflight_performed = False
+    if data_source_state is not None and data_source_validator is not None:
+        data_source_validator(copy.deepcopy(data_source_state))
+        data_source_preflight_performed = True
     # Corpus/tokenizer identity is a pre-mutation gate.
     if expected_tokenizer_metadata is not None:
         if not isinstance(expected_tokenizer_metadata, Mapping):
@@ -1011,6 +1098,9 @@ def train_native_transformer(
     replay_seed: int = 0,
     multi_round_metadata: Optional[Mapping[str, Any]] = None,
     allow_multi_round_transition: bool = False,
+    data_stateful: Any = None,
+    require_data_source_state: bool = False,
+    require_data_source_preflight: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -1022,6 +1112,23 @@ def train_native_transformer(
     if bool(getattr(model.config, "activation_checkpointing", False)) != config.activation_checkpointing:
         raise ValueError("model activation_checkpointing must match NativeTrainingConfig")
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
+    if not isinstance(require_data_source_state, bool) or not isinstance(require_data_source_preflight, bool):
+        raise TypeError("data-source strictness flags must be booleans")
+    if require_data_source_preflight and not require_data_source_state:
+        raise ValueError("require_data_source_preflight requires require_data_source_state=True")
+    if data_stateful is not None and (
+        not callable(getattr(data_stateful, "state_dict", None))
+        or not callable(getattr(data_stateful, "load_state_dict", None))
+    ):
+        raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
+    if require_data_source_state and data_stateful is None:
+        raise ValueError("require_data_source_state requires a stateful data source")
+    data_source_validator = (
+        getattr(data_stateful, "validate_state_dict", None)
+        if data_stateful is not None else None
+    )
+    if require_data_source_preflight and not callable(data_source_validator):
+        raise ValueError("require_data_source_preflight requires data_stateful.validate_state_dict(state)")
     if not isinstance(allow_multi_round_transition, bool):
         raise TypeError("allow_multi_round_transition must be a boolean")
     if validated_multi_round.get("round_index", 1) > 1 and resume_from is None:
@@ -1079,6 +1186,13 @@ def train_native_transformer(
                 if not callable(candidate_loader):
                     raise TypeError("copied sampler does not implement load_state_dict(state)")
                 candidate_loader(copy.deepcopy(state))
+        current_data_source_state = _read_data_source_state(data_stateful)
+        expected_data_source_identity = (
+            {key: current_data_source_state[key] for key in (
+                "schema", "source_fingerprint", "sampler_fingerprint",
+            )}
+            if current_data_source_state is not None else None
+        )
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
             expected_sampler_config=expected_sampler_config,
@@ -1095,7 +1209,22 @@ def train_native_transformer(
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
             expected_tokenizer_metadata=tokenizer_metadata,
             sampler_state_validator=sampler_state_validator,
+            require_data_source_state=require_data_source_state,
+            expected_data_source_identity=expected_data_source_identity,
+            data_source_validator=data_source_validator,
+            require_data_source_preflight=require_data_source_preflight,
         )
+        data_state = restored["data_source_state"]
+        data_source_state_restored = False
+        if data_state is not None and data_stateful is not None:
+            restored_rng_snapshot = _capture_runtime_state() if restored["rng_state_restored"] else None
+            _restore_data_source_state(data_stateful, data_state)
+            if restored_rng_snapshot is not None:
+                _restore_runtime_state(restored_rng_snapshot)
+            data_source_state_restored = True
+        elif require_data_source_state:
+            raise ValueError("a stateful data source is required to restore checkpoint data state")
+        data_source_preflight_performed = restored["data_source_preflight_performed"]
         prior_state = restored["training_state"]
         saved_sampler_state = prior_state.get("sampler")
         if callable(sampler_load_state_dict):
@@ -1126,6 +1255,8 @@ def train_native_transformer(
         history = list(prior_state.get("history", []))
     else:
         torch.manual_seed(config.seed)
+        data_source_state_restored = False
+        data_source_preflight_performed = False
         start_epoch = 0
         global_step = 0
         history = []
@@ -1291,6 +1422,7 @@ def train_native_transformer(
                 base_fingerprint_manifest=base_fingerprint_manifest,
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
                 replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
+                data_source_state=_read_data_source_state(data_stateful),
             )
         if stop:
             break
@@ -1303,4 +1435,6 @@ def train_native_transformer(
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
         "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
+        "data_source_state_restored": data_source_state_restored,
+        "data_source_preflight_performed": data_source_preflight_performed,
     }
