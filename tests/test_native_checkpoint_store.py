@@ -16,9 +16,10 @@ from adgi.native_checkpoint_store import (
 
 
 class _StatefulProvider:
-    def __init__(self, *, cursor=0):
+    def __init__(self, *, cursor=0, fail_on_load=False):
         self.epoch = 2
         self.cursor = cursor
+        self.fail_on_load = fail_on_load
         self.source_fingerprint = "source-sha256"
         self.sampler_fingerprint = "sampler-sha256"
 
@@ -41,9 +42,14 @@ class _StatefulProvider:
         self.validate_state_dict(state)
         self.epoch = state["epoch"]
         self.cursor = state["cursor"]
+        if self.fail_on_load:
+            raise RuntimeError("injected candidate provider restore failure")
 
     def clone_for_restore(self):
-        return _StatefulProvider(cursor=self.cursor)
+        return _StatefulProvider(
+            cursor=self.cursor,
+            fail_on_load=self.fail_on_load,
+        )
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
@@ -169,6 +175,35 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
         self.assertEqual(candidate.data_stateful.cursor, 9)
         self.assertEqual(live_provider.cursor, 1)
         self.assertEqual(candidate.data_stateful.epoch, 2)
+
+    def test_provider_restore_failure_discards_candidate_without_mutating_live_state(self):
+        model = build_model(self.config())
+        provider_at_save = _StatefulProvider(cursor=9)
+        self.save(
+            model,
+            data_source_state=provider_at_save.state_dict(),
+        )
+        model_before = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+        }
+        live_provider = _StatefulProvider(cursor=1, fail_on_load=True)
+        rng_before = torch.random.get_rng_state().clone()
+
+        with self.assertRaisesRegex(RuntimeError, "injected candidate provider"):
+            restore_native_checkpoint_candidate(
+                self.store,
+                "native-training-session",
+                model,
+                data_stateful=live_provider,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+            )
+
+        self.assertEqual(live_provider.cursor, 1)
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
+        for name, value in model_before.items():
+            self.assertTrue(torch.equal(model.state_dict()[name], value))
 
 
 if __name__ == "__main__":
