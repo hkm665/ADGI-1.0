@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import struct
 from collections.abc import Mapping as MappingABC
@@ -132,7 +133,7 @@ def save_native_checkpoint_to_store(
             if torch is None:
                 raise RuntimeError("PyTorch is required to inspect native checkpoint state")
             # Inspect the checkpoint before TemporaryDirectory removes the file.
-            checkpoint_payload = torch.load(path, map_location="cpu", weights_only=True)
+            checkpoint_payload = torch.load(io.BytesIO(payload), map_location="cpu", weights_only=True)
         except Exception as exc:
             raise ValueError(
                 f"unable to inspect serialized native checkpoint state: {exc}"
