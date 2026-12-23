@@ -432,6 +432,8 @@ def load_native_checkpoint(
         or not callable(getattr(data_stateful, "load_state_dict", None))
     ):
         raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
+    if require_data_source_state and data_stateful is None:
+        raise ValueError("require_data_source_state requires a stateful data source")
     runtime_state = _validated_runtime_state(payload.get("runtime_state"))
     if require_rng_state and runtime_state is None:
         raise ValueError("checkpoint is missing runtime RNG state")
