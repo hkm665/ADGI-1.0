@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
-from .checkpoint_store import CheckpointStore
+from .checkpoint_store import CheckpointStore, StaleFence
 from .native_training import (
     CHECKPOINT_SCHEMA,
     _capture_runtime_state,
@@ -176,10 +176,16 @@ class NativeCheckpointStoreWriter:
     def close(self) -> None:
         if self._closed:
             return
-        self.store.release_lease(
-            self.session_id, self.owner, self.fencing_token,
-        )
-        self._closed = True
+        try:
+            self.store.release_lease(
+                self.session_id, self.owner, self.fencing_token,
+            )
+        except StaleFence:
+            # An expired/replaced lease is already unusable; do not mask the
+            # original training/commit error while unwinding the writer.
+            pass
+        finally:
+            self._closed = True
 
     def __enter__(self):
         return self
@@ -512,7 +518,6 @@ def resume_native_training_from_store(
                 **training_options,
             )
         result["data_stateful"] = snapshot.data_stateful
-        result["state_handle"] = handle
         result["checkpoint_store_head"] = writer.head
         return result
     finally:
