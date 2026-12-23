@@ -897,6 +897,7 @@ def train_native_transformer(
     replay_count: int = 0,
     replay_seed: int = 0,
     require_matching_execution_profile: bool = False,
+    require_rng_state: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -905,6 +906,8 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
+    if not isinstance(require_rng_state, bool):
+        raise TypeError("require_rng_state must be a boolean")
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
@@ -945,7 +948,7 @@ def train_native_transformer(
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
             require_matching_execution_profile=require_matching_execution_profile,
-            require_rng_state=False,
+            require_rng_state=require_rng_state,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
