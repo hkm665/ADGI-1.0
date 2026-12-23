@@ -104,7 +104,7 @@ def main(argv=None):
         "per_seed": rows,
         "claim_boundary": "Module hooks localize the first unequal captured module boundary only. They do not identify an exact internal tensor operation or prove CPU vendor/library causality."}
     out = Path(args.output); out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(payload["summary"], sort_keys=True))
     return 0 if payload["summary"]["within_runner_exact_all"] else 1
 
