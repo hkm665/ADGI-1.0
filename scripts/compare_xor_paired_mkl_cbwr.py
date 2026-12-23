@@ -9,7 +9,7 @@ MODES = ("default_before", "compatible", "default_after")
 ENV_MATCH_FIELDS = (
     "cpu_model", "platform", "python", "torch", "torch_build_config_sha256",
     "cpu_flags", "cpu_capability", "torch_threads", "torch_interop_threads",
-    "mkldnn_enabled", "deterministic_algorithms",
+    "mkldnn_enabled", "mkl_backend_available", "mkl_backend_enabled", "deterministic_algorithms",
 )
 
 def compare_host(payloads: dict) -> dict:
