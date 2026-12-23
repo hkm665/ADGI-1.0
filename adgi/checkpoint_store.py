@@ -65,6 +65,18 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+def _ensure_directory(path: Path) -> None:
+    """Create missing directory components and persist each parent entry."""
+    missing = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir()
+        _fsync_directory(directory.parent)
+
+
 class CheckpointStore:
     """File-backed immutable objects with SQLite-CAS session metadata.
 
@@ -85,8 +97,8 @@ class CheckpointStore:
         self.temporary = self.root / "tmp"
         self.database = self.root / "checkpoint-index.sqlite3"
         self.clock = clock
-        self.objects.mkdir(parents=True, exist_ok=True)
-        self.temporary.mkdir(parents=True, exist_ok=True)
+        _ensure_directory(self.objects)
+        _ensure_directory(self.temporary)
         self._initialize_database()
 
     def _connect(self) -> sqlite3.Connection:
@@ -147,10 +159,7 @@ class CheckpointStore:
             raise TypeError("checkpoint payload must be bytes")
         digest, size = _sha256(payload), len(payload)
         destination = self._object_path(digest)
-        parent_existed = destination.parent.exists()
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not parent_existed:
-            _fsync_directory(self.objects)
+        _ensure_directory(destination.parent)
 
         descriptor, temporary_name = tempfile.mkstemp(
             prefix="checkpoint-", suffix=".tmp", dir=self.temporary,
