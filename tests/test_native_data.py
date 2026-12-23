@@ -25,6 +25,59 @@ from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
 
 class NativeTextCorpusTests(unittest.TestCase):
+    def test_rights_approval_requires_explicit_scope_and_exact_corpus_fingerprint(self):
+        from adgi.native_pretrain import _load_approved_corpus_manifest
+
+        documents = [
+            TextDocument("a", "source A", "a.jsonl", license_status="cc_by_nc", license_ref="license-a"),
+            TextDocument("b", "source B", "b.jsonl", license_status="cc_by", license_ref="license-b"),
+        ]
+        approval = {
+            "schema": "adgi-corpus-rights-approval-v1",
+            "approval_status": "approved",
+            "training_rights_approved": True,
+            "approved_by": "independent-reviewer",
+            "approval_ref": "review-ticket-42",
+            "approved_at": "2026-12-23T12:00:00Z",
+            "jurisdictions": ["EU", "US"],
+            "permitted_uses": ["model_training"],
+            "corpus_fingerprint": corpus_fingerprint(documents),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rights.json"
+            path.write_text(json.dumps(approval), encoding="utf-8")
+            result = _load_approved_corpus_manifest(path, documents)
+            self.assertTrue(result["training_rights_approved"])
+            self.assertEqual(result["corpus_fingerprint"], corpus_fingerprint(documents))
+            self.assertEqual(result["jurisdictions"], ["EU", "US"])
+            self.assertEqual(len(result["approval_manifest_sha256"]), 64)
+
+            altered = dict(approval, corpus_fingerprint="0" * 64)
+            path.write_text(json.dumps(altered), encoding="utf-8")
+            with self.assertRaisesRegex(PermissionError, "fingerprint"):
+                _load_approved_corpus_manifest(path, documents)
+
+    def test_rights_approval_rejects_license_label_without_training_scope(self):
+        from adgi.native_pretrain import _load_approved_corpus_manifest
+
+        documents = [TextDocument("a", "source A", "a", license_status="cc_by", license_ref="license-a")]
+        approval = {
+            "schema": "adgi-corpus-rights-approval-v1",
+            "approval_status": "approved",
+            "training_rights_approved": True,
+            "approved_by": "reviewer",
+            "approval_ref": "review-1",
+            "approved_at": "2026-12-23T12:00:00Z",
+            "jurisdictions": ["EU"],
+            "permitted_uses": ["redistribution"],
+            "corpus_fingerprint": corpus_fingerprint(documents),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rights.json"
+            path.write_text(json.dumps(approval), encoding="utf-8")
+            with self.assertRaisesRegex(PermissionError, "model_training"):
+                _load_approved_corpus_manifest(path, documents)
+
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
