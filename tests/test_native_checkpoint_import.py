@@ -36,7 +36,7 @@ class NativeCheckpointImportTests(unittest.TestCase):
             head = store.get_head("legacy-import")
             self.assertEqual(head["payload"], original)
             self.assertTrue(result["byte_preserving"])
-            self.assertEqual(result["resume_readiness"], "incomplete_fields")
+            self.assertEqual(result["resume_field_status"], "incomplete_fields")
             self.assertIn("sampler_state", result["missing_resume_fields"])
             self.assertIn("data_source_state", result["missing_resume_fields"])
             self.assertEqual(head["generation"], 1)
