@@ -11,6 +11,7 @@ except ImportError:
 from adgi.native_data import (
     TextDocument,
     build_text_dataloaders,
+    build_stateful_text_dataloaders,
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
     corpus_fingerprint,
@@ -118,6 +119,128 @@ class NativeTextCorpusTests(unittest.TestCase):
             )
             self.assertGreater(result["global_step"], 0)
             self.assertTrue(result["history"][0]["validation"]["loss"] > 0)
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_text_loader_restores_next_epoch_shuffle_exactly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": ("ADGI 可恢复训练数据源。" * 12) + str(i)}
+                for i in range(10)
+            ]
+            self.write_jsonl(path, rows)
+            source, validation_loader, manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=29,
+            )
+            first_epoch = [
+                batch["input_ids"].clone()
+                for batch in source.iter_batches()
+            ]
+            self.assertTrue(first_epoch)
+            saved = source.state_dict()
+            self.assertEqual(saved["epoch"], 1)
+            self.assertEqual(saved["cursor"], 0)
+
+            candidate = source.clone_for_restore()
+            self.assertIsNot(candidate._loader, source._loader)
+            candidate.validate_state_dict(saved)
+            candidate.load_state_dict(saved)
+
+            uninterrupted_next_epoch = [
+                batch["input_ids"].clone()
+                for batch in source.iter_batches()
+            ]
+            resumed_next_epoch = [
+                batch["input_ids"].clone()
+                for batch in candidate.iter_batches()
+            ]
+            self.assertEqual(len(uninterrupted_next_epoch), len(resumed_next_epoch))
+            for expected, actual in zip(uninterrupted_next_epoch, resumed_next_epoch):
+                self.assertTrue(torch.equal(expected, actual))
+            self.assertEqual(source.state_dict()["epoch"], 2)
+            self.assertEqual(candidate.state_dict()["epoch"], 2)
+            self.assertEqual(manifest["document_count"], 10)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_text_provider_drives_native_checkpoint_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            checkpoint = Path(directory) / "native-resume.pt"
+            rows = [
+                {"id": f"doc-{i}", "text": ("ADGI 数据源状态恢复训练。" * 12) + str(i)}
+                for i in range(10)
+            ]
+            self.write_jsonl(path, rows)
+
+            first_source, first_validation, manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=37,
+            )
+            config = NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            )
+            first_model = build_model(config)
+            first = train_native_transformer(
+                first_model,
+                None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=first_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=37),
+                validation_batches=first_validation,
+                checkpoint_path=checkpoint,
+                tokenizer_metadata={"corpus": manifest},
+            )
+            self.assertFalse(first["data_source_state_restored"])
+            self.assertEqual(first_source.state_dict()["epoch"], 1)
+
+            resumed_source, resumed_validation, resumed_manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=37,
+            )
+            self.assertEqual(resumed_manifest, manifest)
+            resumed_model = build_model(config)
+            resumed = train_native_transformer(
+                resumed_model,
+                None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=resumed_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=37),
+                validation_batches=resumed_validation,
+                resume_from=checkpoint,
+                checkpoint_path=checkpoint,
+                tokenizer_metadata={"corpus": manifest},
+            )
+            self.assertTrue(resumed["data_source_state_restored"])
+            self.assertTrue(resumed["data_source_preflight_performed"])
+            self.assertEqual(resumed_source.state_dict()["epoch"], 2)
+            self.assertEqual(len(resumed["history"]), 2)
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_text_loader_rejects_mid_epoch_snapshot_and_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": ("ADGI 中断恢复边界。" * 12) + str(i)}
+                for i in range(10)
+            ]
+            self.write_jsonl(path, rows)
+            source, _, _ = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=31,
+            )
+            iterator = source.iter_batches()
+            next(iterator)
+            with self.assertRaisesRegex(RuntimeError, "epoch boundaries"):
+                source.state_dict()
+            iterator.close()
+            with self.assertRaisesRegex(RuntimeError, "incomplete DataLoader epoch"):
+                next(source.iter_batches())
+            with self.assertRaisesRegex(RuntimeError, "epoch boundary"):
+                source.clone_for_restore()
 
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")

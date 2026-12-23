@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -281,6 +282,133 @@ if torch is not None:
             "context_attention_mask": context_mask,
         }
 
+    class StatefulDataLoaderSource:
+        """Epoch-boundary resumable DataLoader with an independent clone factory.
+
+        The loader's CPU generator state is captured only after a complete epoch.
+        Mid-epoch snapshots are rejected deliberately: DataLoader worker/prefetch
+        replay is not claimed by this provider.
+        """
+
+        def __init__(
+            self,
+            loader,
+            *,
+            loader_factory,
+            source_fingerprint: str,
+            sampler_fingerprint: str,
+        ):
+            if not callable(loader_factory):
+                raise TypeError("loader_factory must be callable")
+            if not isinstance(source_fingerprint, str) or not source_fingerprint:
+                raise ValueError("source_fingerprint must be non-empty")
+            if not isinstance(sampler_fingerprint, str) or not sampler_fingerprint:
+                raise ValueError("sampler_fingerprint must be non-empty")
+            if not isinstance(getattr(loader, "generator", None), torch.Generator):
+                raise TypeError("stateful DataLoader requires an explicit torch.Generator")
+            self._loader = loader
+            self._loader_factory = loader_factory
+            self.source_fingerprint = source_fingerprint
+            self.sampler_fingerprint = sampler_fingerprint
+            self.epoch = 0
+            self.cursor = 0
+            self._active_iterator = False
+            self._lock = threading.RLock()
+
+        def iter_batches(self):
+            """Return a fresh iterator; cursor advances as batches are consumed."""
+            with self._lock:
+                if self._active_iterator:
+                    raise RuntimeError("a DataLoader epoch iterator is already active")
+                if self.cursor != 0:
+                    raise RuntimeError(
+                        "cannot restart an incomplete DataLoader epoch; discard this provider"
+                    )
+                self._active_iterator = True
+            completed = False
+            try:
+                for batch in self._loader:
+                    with self._lock:
+                        self.cursor += 1
+                    yield batch
+                completed = True
+            finally:
+                with self._lock:
+                    self._active_iterator = False
+                    if completed:
+                        self.epoch += 1
+                        self.cursor = 0
+
+        def state_dict(self):
+            """Capture only a completed epoch boundary, including shuffle RNG."""
+            with self._lock:
+                if self._active_iterator or self.cursor != 0:
+                    raise RuntimeError(
+                        "stateful DataLoader snapshots are supported only at epoch boundaries"
+                    )
+                return {
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": self.source_fingerprint,
+                    "sampler_fingerprint": self.sampler_fingerprint,
+                    "epoch": self.epoch,
+                    "cursor": 0,
+                    "loader_generator_state": self._loader.generator.get_state().clone(),
+                }
+
+        def validate_state_dict(self, state):
+            if not isinstance(state, dict):
+                raise TypeError("DataLoader state must be a mapping")
+            if state.get("schema") != "adgi-data-source-state-v1":
+                raise ValueError("unsupported DataLoader state schema")
+            if state.get("source_fingerprint") != self.source_fingerprint:
+                raise ValueError("DataLoader source fingerprint mismatch")
+            if state.get("sampler_fingerprint") != self.sampler_fingerprint:
+                raise ValueError("DataLoader sampler fingerprint mismatch")
+            for key in ("epoch", "cursor"):
+                value = state.get(key)
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ValueError(f"DataLoader {key} must be a non-negative integer")
+            if state["cursor"] != 0:
+                raise ValueError("DataLoader restore supports epoch-boundary cursor zero only")
+            generator_state = state.get("loader_generator_state")
+            if (
+                not isinstance(generator_state, torch.Tensor)
+                or generator_state.dtype != torch.uint8
+                or generator_state.ndim != 1
+            ):
+                raise TypeError("loader_generator_state must be a one-dimensional uint8 tensor")
+            # Validate the state on a detached temporary generator before touching
+            # the candidate loader's live generator.
+            probe = torch.Generator(device="cpu")
+            probe.set_state(generator_state.detach().cpu())
+            return True
+
+        def load_state_dict(self, state):
+            self.validate_state_dict(state)
+            with self._lock:
+                if self._active_iterator:
+                    raise RuntimeError("cannot restore DataLoader state during an active epoch")
+                self._loader.generator.set_state(
+                    state["loader_generator_state"].detach().cpu()
+                )
+                self.epoch = state["epoch"]
+                self.cursor = state["cursor"]
+
+        def clone_for_restore(self):
+            with self._lock:
+                if self._active_iterator or self.cursor != 0:
+                    raise RuntimeError("cannot clone a DataLoader provider away from an epoch boundary")
+            loader = self._loader_factory()
+            if loader is self._loader:
+                raise ValueError("loader_factory must return an independent DataLoader")
+            return StatefulDataLoaderSource(
+                loader,
+                loader_factory=self._loader_factory,
+                source_fingerprint=self.source_fingerprint,
+                sampler_fingerprint=self.sampler_fingerprint,
+            )
+
+
     def build_text_dataloaders(
         source: str | Path,
         *,
@@ -354,6 +482,67 @@ if torch is not None:
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
         }
         return train_loader, validation_loader, manifest
+
+    def build_stateful_text_dataloaders(
+        source: str | Path,
+        *,
+        batch_size: int,
+        max_seq_len: int,
+        validation_fraction: float = 0.1,
+        seed: int = 17,
+        tokenizer: ByteTokenizer | None = None,
+        include_cognitive_context: bool = False,
+        max_context_tokens: int = 0,
+    ):
+        """Build train/validation loaders with an epoch-boundary resumable train source."""
+        _require_torch()
+        options = {
+            "batch_size": batch_size,
+            "max_seq_len": max_seq_len,
+            "validation_fraction": validation_fraction,
+            "seed": seed,
+            "tokenizer": tokenizer,
+            "include_cognitive_context": include_cognitive_context,
+            "max_context_tokens": max_context_tokens,
+        }
+        train_loader, validation_loader, manifest = build_text_dataloaders(
+            source, **options
+        )
+        canonical = json.dumps(
+            manifest, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+        source_fingerprint = hashlib.sha256(canonical).hexdigest()
+        sampler_contract = {
+            "schema": "adgi-stateful-loader-sampler-v1",
+            "sampler": "torch.utils.data.RandomSampler",
+            "batch_size": batch_size,
+            "shuffle": True,
+            "drop_last": False,
+            "num_workers": 0,
+            "seed": seed,
+            "generator": "torch-cpu-generator-v1",
+            "torch_version": torch.__version__,
+        }
+        sampler_fingerprint = hashlib.sha256(
+            json.dumps(
+                sampler_contract, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+        ).hexdigest()
+
+        def loader_factory():
+            rebuilt, _, rebuilt_manifest = build_text_dataloaders(source, **options)
+            if rebuilt_manifest != manifest:
+                raise ValueError("text corpus or loader manifest changed since provider creation")
+            return rebuilt
+
+        train_source = StatefulDataLoaderSource(
+            train_loader,
+            loader_factory=loader_factory,
+            source_fingerprint=source_fingerprint,
+            sampler_fingerprint=sampler_fingerprint,
+        )
+        return train_source, validation_loader, manifest
+
 
     def build_knowledge_candidate_dataloaders(
         atoms, *, batch_size: int, max_seq_len: int,
@@ -490,6 +679,9 @@ else:
         _require_torch()
 
     def build_text_dataloaders(*args, **kwargs):
+        _require_torch()
+
+    def build_stateful_text_dataloaders(*args, **kwargs):
         _require_torch()
 
     def build_knowledge_candidate_dataloaders(*args, **kwargs):

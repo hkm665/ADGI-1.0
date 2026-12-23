@@ -21,7 +21,7 @@ jobs:
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
   native-transformer-cpu:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223')
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -163,3 +163,25 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_checkpoint_store.py' -v
       - name: Native checkpoint serializer and resume regression
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
+
+  native-stateful-dataloader-resume:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/stateful-dataloader-resume-20261223'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile ADGI stateful data source integration
+        run: python -m compileall -q adgi tests
+      - name: Native text corpus and stateful DataLoader contracts
+        run: python -m unittest discover -s tests -p 'test_native_data.py' -v
+      - name: Native checkpoint and trainer regression
+        run: python -m unittest discover -s tests -p 'test_native_training.py' -v
+      - name: Native pretraining CLI contract
+        run: python -m adgi.native_pretrain --help
+      - name: Native pretraining CLI stateful resume smoke
+        run: python -m unittest discover -s tests -p 'test_native_pretrain_cli.py' -v
