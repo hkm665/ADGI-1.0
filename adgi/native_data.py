@@ -521,6 +521,7 @@ if torch is not None:
             "num_workers": 0,
             "seed": seed,
             "generator": "torch-cpu-generator-v1",
+            "torch_version": torch.__version__,
         }
         sampler_fingerprint = hashlib.sha256(
             json.dumps(
