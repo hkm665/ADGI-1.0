@@ -221,9 +221,6 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_seq_len is None:
         args.max_seq_len = 768 if args.profile == "smoke" else 4096
-    random.seed(args.seed)
-    torch.manual_seed(args.seed)
-
     if args.checkpoint_store:
         if args.resume:
             raise ValueError("--resume and --checkpoint-store cannot be used together")
@@ -361,6 +358,11 @@ def main(argv=None) -> int:
         tokenizer_metadata["adgi_training_identity"] = _training_identity(
             args.profile, model_config, tokenizer_metadata, manifest
         )
+
+    # Seed only after corpus, provenance, tokenizer, and resume identity preflight.
+    # Rejected inputs must not mutate the caller process RNG streams.
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
 
     model = build_model(model_config)
     base_fingerprint_manifest = build_base_fingerprint_manifest(
