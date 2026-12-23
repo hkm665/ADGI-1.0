@@ -7,13 +7,17 @@ on:
     paths:
       - "knowledge/foundation/scenario_corpus/**"
       - "scripts/audit_foundation_scenario_corpus.py"
+      - "scripts/build_foundation_scenario_review_queue.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
+      - "tests/test_foundation_scenario_review_queue.py"
       - ".github/workflows/foundation-scenario-audit.yml"
   pull_request:
     paths:
       - "knowledge/foundation/scenario_corpus/**"
       - "scripts/audit_foundation_scenario_corpus.py"
+      - "scripts/build_foundation_scenario_review_queue.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
+      - "tests/test_foundation_scenario_review_queue.py"
       - ".github/workflows/foundation-scenario-audit.yml"
   workflow_dispatch:
 
@@ -34,7 +38,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run existing scenario-audit unit tests
-        run: python -m unittest discover -s tests -p 'test_foundation_scenario_corpus_audit.py' -v
+        run: python -m unittest discover -s tests -p 'test_foundation_scenario_corpus_*.py' -v
       - name: Produce auditable Batch 01 quality report
         run: |
           mkdir -p build/foundation-scenario-audit
@@ -74,10 +78,25 @@ jobs:
               "training_eligibility": report["training_eligibility"],
           }, ensure_ascii=False))
           PY
+      - name: Build pending-only expert review and verification queue
+        run: |
+          python scripts/build_foundation_scenario_review_queue.py \
+            knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \
+            --output build/foundation-scenario-audit/review-queue.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          queue = json.loads(Path("build/foundation-scenario-audit/review-queue.json").read_text(encoding="utf-8"))
+          assert queue["queue_record_count"] == 74
+          assert all(row["review"]["decision"] == "pending" for row in queue["records"])
+          assert all(row["independent_verification"]["status"] == "not_run" for row in queue["records"])
+          assert all(row["training_eligibility"] == "not_approved" for row in queue["records"])
+          print("74 review items generated; zero approvals or verification results inferred.")
+          PY
       - name: Upload immutable audit report
         uses: actions/upload-artifact@v4
         with:
           name: adgi-foundation-scenario-audit-${{ github.sha }}
-          path: build/foundation-scenario-audit/report.json
+          path: build/foundation-scenario-audit/
           if-no-files-found: error
           retention-days: 90
