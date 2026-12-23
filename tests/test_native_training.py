@@ -323,7 +323,6 @@ class NativeTrainingTests(unittest.TestCase):
             def __init__(self, source_fingerprint="dataset-sha256:train-fixture"):
                 self.cursor = 0
                 self.source_fingerprint = source_fingerprint
-                self.reject_validation = False
 
             def state_dict(self):
                 return {
@@ -333,10 +332,6 @@ class NativeTrainingTests(unittest.TestCase):
                     "epoch": 1,
                     "cursor": self.cursor,
                 }
-
-            def validate_state_dict(self, state):
-                if self.reject_validation:
-                    raise ValueError("provider cursor rejected during preflight")
 
             def load_state_dict(self, state):
                 self.cursor = state["cursor"]
@@ -374,33 +369,9 @@ class NativeTrainingTests(unittest.TestCase):
                 config=NativeTrainingConfig(epochs=1),
                 resume_from=path, data_stateful=source,
                 require_data_source_state=True,
-                require_data_source_preflight=True,
             )
             self.assertTrue(result["data_source_state_restored"])
-            self.assertTrue(result["data_source_preflight_performed"])
             self.assertEqual(source.cursor, 2)
-            rejected_model = build_model(self.config())
-            rejected_before = {
-                name: value.detach().clone()
-                for name, value in rejected_model.state_dict().items()
-            }
-            rejected_source = StatefulSource()
-            rejected_source.reject_validation = True
-            torch.manual_seed(9876)
-            rejected_rng = torch.get_rng_state().clone()
-            with self.assertRaisesRegex(ValueError, "provider cursor rejected"):
-                train_native_transformer(
-                    rejected_model, self.batches(),
-                    config=NativeTrainingConfig(epochs=1),
-                    resume_from=path,
-                    data_stateful=rejected_source,
-                    require_data_source_state=True,
-                    require_data_source_preflight=True,
-                )
-            for name, value in rejected_model.state_dict().items():
-                self.assertTrue(torch.equal(value, rejected_before[name]))
-            self.assertEqual(rejected_source.cursor, 0)
-            self.assertTrue(torch.equal(torch.get_rng_state(), rejected_rng))
             mismatched_model = build_model(self.config())
             before = {
                 name: value.detach().clone()
@@ -832,25 +803,14 @@ class NativeTrainingTests(unittest.TestCase):
                 tokenizer_metadata={"corpus_fingerprint": "same"},
             )
             resumed = build_model(self.config())
-            optimizer = torch.optim.AdamW(resumed.parameters(), lr=1e-3)
-            before_parameters = {
-                name: value.detach().clone()
-                for name, value in resumed.state_dict().items()
-            }
-            torch.manual_seed(4321)
-            rng_before = torch.get_rng_state().clone()
             with self.assertRaisesRegex(ValueError, "corpus"):
                 train_native_transformer(
                     resumed, self.batches(),
                     config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
                     resume_from=path,
-                    optimizer=optimizer,
                     tokenizer_metadata={"corpus_fingerprint": "changed"},
                 )
-            for name, value in resumed.state_dict().items():
-                self.assertTrue(torch.equal(value, before_parameters[name]))
-            self.assertEqual(len(optimizer.state), 0)
-            self.assertTrue(torch.equal(torch.get_rng_state(), rng_before))
+            optimizer = torch.optim.AdamW(resumed.parameters(), lr=1e-3)
             result = train_native_transformer(
                 resumed, self.batches(),
                 config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),

@@ -1,0 +1,433 @@
+"""Durable immutable checkpoint objects and fenced session commits.
+
+This module stores opaque checkpoint payload bytes. Model-specific deserialization and
+candidate-state restoration remain the responsibility of the training integration.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import sqlite3
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+
+MANIFEST_SCHEMA = "adgi-checkpoint-manifest-v2"
+
+
+class CheckpointStoreError(RuntimeError):
+    """Base error for checkpoint persistence and session coordination."""
+
+
+class LeaseConflict(CheckpointStoreError):
+    """A different owner currently holds an unexpired session lease."""
+
+
+class StaleFence(CheckpointStoreError):
+    """The owner or fencing token no longer identifies the active lease."""
+
+
+class ParentConflict(CheckpointStoreError):
+    """The requested parent/generation does not match the committed head."""
+
+
+class IdempotencyConflict(CheckpointStoreError):
+    """An idempotency key was reused for a different commit request."""
+
+
+def _canonical_json(value: Any) -> bytes:
+    try:
+        text = json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"value is not canonical-JSON serializable: {exc}") from exc
+    return text.encode("utf-8")
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _fsync_directory(path: Path) -> None:
+    """Persist directory entry updates on POSIX; tolerate platforms without O_DIRECTORY."""
+    if not hasattr(os, "O_DIRECTORY"):
+        return
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+class CheckpointStore:
+    """File-backed immutable objects with SQLite-CAS session metadata.
+
+    SQLite serializes metadata writers with BEGIN IMMEDIATE and FULL synchronous
+    durability. Object bytes are published first under their SHA-256 name; a failed
+    metadata transaction may leave an unreferenced object, never a false committed
+    head. Committed object paths are never overwritten.
+    """
+
+    def __init__(
+        self,
+        root: str | os.PathLike[str],
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.root = Path(root)
+        self.objects = self.root / "objects" / "sha256"
+        self.temporary = self.root / "tmp"
+        self.database = self.root / "checkpoint-index.sqlite3"
+        self.clock = clock
+        self.objects.mkdir(parents=True, exist_ok=True)
+        self.temporary.mkdir(parents=True, exist_ok=True)
+        self._initialize_database()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(
+            self.database, timeout=30.0, isolation_level=None,
+        )
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA busy_timeout=30000")
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA synchronous=FULL")
+        return connection
+
+    def _initialize_database(self) -> None:
+        with self._connect() as connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    session_id TEXT PRIMARY KEY,
+                    generation INTEGER NOT NULL,
+                    head_digest TEXT,
+                    lease_owner TEXT,
+                    lease_expires_at REAL NOT NULL,
+                    fencing_token INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS checkpoint_commits (
+                    session_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    generation INTEGER NOT NULL,
+                    parent_digest TEXT,
+                    object_digest TEXT NOT NULL,
+                    manifest_json TEXT NOT NULL,
+                    request_digest TEXT NOT NULL,
+                    committed_at REAL NOT NULL,
+                    PRIMARY KEY (session_id, idempotency_key),
+                    UNIQUE (session_id, generation),
+                    FOREIGN KEY (session_id) REFERENCES sessions(session_id)
+                );
+                """
+            )
+
+    def _object_path(self, digest: str) -> Path:
+        if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise ValueError("object digest must be a lowercase SHA-256 hex string")
+        return self.objects / digest[:2] / digest
+
+    def _publish_object(self, payload: bytes) -> tuple[str, int]:
+        if not isinstance(payload, bytes):
+            raise TypeError("checkpoint payload must be bytes")
+        digest, size = _sha256(payload), len(payload)
+        destination = self._object_path(digest)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix="checkpoint-", suffix=".tmp", dir=self.temporary,
+        )
+        temporary_path = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+
+            read_back = temporary_path.read_bytes()
+            if len(read_back) != size or _sha256(read_back) != digest:
+                raise CheckpointStoreError("temporary checkpoint read-back verification failed")
+
+            try:
+                # A hard link publishes the already-fsynced inode atomically and
+                # fails rather than replacing an existing content-addressed object.
+                os.link(temporary_path, destination)
+                os.chmod(destination, 0o444)
+                _fsync_directory(destination.parent)
+            except FileExistsError:
+                existing = destination.read_bytes()
+                if len(existing) != size or _sha256(existing) != digest:
+                    raise CheckpointStoreError("existing immutable object failed integrity verification")
+        finally:
+            try:
+                temporary_path.unlink()
+            except FileNotFoundError:
+                pass
+        return digest, size
+
+    def read_object(self, digest: str, *, expected_size: int | None = None) -> bytes:
+        path = self._object_path(digest)
+        try:
+            payload = path.read_bytes()
+        except FileNotFoundError as exc:
+            raise CheckpointStoreError("checkpoint object is missing") from exc
+        if expected_size is not None and len(payload) != expected_size:
+            raise CheckpointStoreError("checkpoint object size does not match manifest")
+        if _sha256(payload) != digest:
+            raise CheckpointStoreError("checkpoint object SHA-256 verification failed")
+        return payload
+
+    def acquire_lease(
+        self, session_id: str, owner: str, *, lease_seconds: float,
+    ) -> dict[str, Any]:
+        self._validate_identity(session_id, "session_id")
+        self._validate_identity(owner, "owner")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, (int, float)):
+            raise TypeError("lease_seconds must be a finite positive number")
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be a finite positive number")
+        now = float(self.clock())
+        expires = now + float(lease_seconds)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            if row is None:
+                token = 1
+                connection.execute(
+                    "INSERT INTO sessions VALUES (?, 0, NULL, ?, ?, ?)",
+                    (session_id, owner, expires, token),
+                )
+                generation, head = 0, None
+            elif row["lease_expires_at"] > now and row["lease_owner"] != owner:
+                raise LeaseConflict("session already has an unexpired lease")
+            elif row["lease_expires_at"] > now:
+                token = int(row["fencing_token"])
+                connection.execute(
+                    "UPDATE sessions SET lease_expires_at=? WHERE session_id=?",
+                    (expires, session_id),
+                )
+                generation, head = int(row["generation"]), row["head_digest"]
+            else:
+                token = int(row["fencing_token"]) + 1
+                connection.execute(
+                    """UPDATE sessions
+                       SET lease_owner=?, lease_expires_at=?, fencing_token=?
+                       WHERE session_id=?""",
+                    (owner, expires, token, session_id),
+                )
+                generation, head = int(row["generation"]), row["head_digest"]
+            connection.commit()
+            return {
+                "session_id": session_id, "owner": owner,
+                "fencing_token": token, "lease_expires_at": expires,
+                "generation": generation, "head_digest": head,
+            }
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def renew_lease(
+        self, session_id: str, owner: str, fencing_token: int, *,
+        lease_seconds: float,
+    ) -> float:
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, (int, float)):
+            raise TypeError("lease_seconds must be a finite positive number")
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be a finite positive number")
+        now = float(self.clock())
+        expires = now + float(lease_seconds)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            self._assert_active_lease(row, owner, fencing_token, now)
+            connection.execute(
+                "UPDATE sessions SET lease_expires_at=? WHERE session_id=?",
+                (expires, session_id),
+            )
+            connection.commit()
+            return expires
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def release_lease(self, session_id: str, owner: str, fencing_token: int) -> None:
+        now = float(self.clock())
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            self._assert_active_lease(row, owner, fencing_token, now)
+            connection.execute(
+                "UPDATE sessions SET lease_expires_at=? WHERE session_id=?",
+                (now, session_id),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def commit_checkpoint(
+        self,
+        session_id: str,
+        owner: str,
+        fencing_token: int,
+        *,
+        expected_generation: int,
+        expected_parent_digest: str | None,
+        idempotency_key: str,
+        payload: bytes,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self._validate_identity(session_id, "session_id")
+        self._validate_identity(owner, "owner")
+        self._validate_identity(idempotency_key, "idempotency_key")
+        if isinstance(expected_generation, bool) or not isinstance(expected_generation, int) or expected_generation < 0:
+            raise ValueError("expected_generation must be a non-negative integer")
+        if expected_parent_digest is not None:
+            self._object_path(expected_parent_digest)
+        if metadata is None:
+            metadata = {}
+        if not isinstance(metadata, Mapping):
+            raise TypeError("metadata must be a mapping")
+        # Reject unsupported values and non-finite numbers before object publication.
+        metadata_json = _canonical_json(dict(metadata)).decode("utf-8")
+        object_digest, object_size = self._publish_object(payload)
+        manifest = {
+            "schema": MANIFEST_SCHEMA,
+            "payload_sha256": object_digest,
+            "payload_size": object_size,
+            "metadata": json.loads(metadata_json),
+        }
+        manifest_json = _canonical_json(manifest).decode("utf-8")
+        request_digest = _sha256(_canonical_json({
+            "session_id": session_id,
+            "expected_generation": expected_generation,
+            "expected_parent_digest": expected_parent_digest,
+            "object_digest": object_digest,
+            "manifest": manifest,
+        }))
+        now = float(self.clock())
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            prior = connection.execute(
+                """SELECT * FROM checkpoint_commits
+                   WHERE session_id=? AND idempotency_key=?""",
+                (session_id, idempotency_key),
+            ).fetchone()
+            if prior is not None:
+                if prior["request_digest"] != request_digest:
+                    raise IdempotencyConflict("idempotency key was already used for a different commit")
+                connection.commit()
+                return self._commit_result(prior, replayed=True)
+
+            session = connection.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            self._assert_active_lease(session, owner, fencing_token, now)
+            if int(session["generation"]) != expected_generation:
+                raise ParentConflict("session generation changed; checkpoint commit rejected")
+            if session["head_digest"] != expected_parent_digest:
+                raise ParentConflict("session parent checkpoint changed; checkpoint commit rejected")
+
+            generation = expected_generation + 1
+            connection.execute(
+                """INSERT INTO checkpoint_commits
+                   (session_id, idempotency_key, generation, parent_digest,
+                    object_digest, manifest_json, request_digest, committed_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (session_id, idempotency_key, generation, expected_parent_digest,
+                 object_digest, manifest_json, request_digest, now),
+            )
+            connection.execute(
+                """UPDATE sessions SET generation=?, head_digest=?
+                   WHERE session_id=?""",
+                (generation, object_digest, session_id),
+            )
+            committed = connection.execute(
+                """SELECT * FROM checkpoint_commits
+                   WHERE session_id=? AND idempotency_key=?""",
+                (session_id, idempotency_key),
+            ).fetchone()
+            connection.commit()
+            return self._commit_result(committed, replayed=False)
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def get_head(self, session_id: str) -> dict[str, Any] | None:
+        connection = self._connect()
+        try:
+            session = connection.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            if session is None or session["head_digest"] is None:
+                return None
+            commit = connection.execute(
+                """SELECT * FROM checkpoint_commits
+                   WHERE session_id=? AND generation=?""",
+                (session_id, session["generation"]),
+            ).fetchone()
+            if commit is None:
+                raise CheckpointStoreError("session head has no matching commit record")
+            result = self._commit_result(commit, replayed=False)
+            manifest = result["manifest"]
+            result["payload"] = self.read_object(
+                result["object_digest"], expected_size=manifest["payload_size"],
+            )
+            return result
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _commit_result(row: sqlite3.Row, *, replayed: bool) -> dict[str, Any]:
+        return {
+            "session_id": row["session_id"],
+            "generation": int(row["generation"]),
+            "parent_digest": row["parent_digest"],
+            "object_digest": row["object_digest"],
+            "manifest": json.loads(row["manifest_json"]),
+            "idempotency_key": row["idempotency_key"],
+            "committed_at": float(row["committed_at"]),
+            "replayed": replayed,
+        }
+
+    @staticmethod
+    def _validate_identity(value: str, name: str) -> None:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} must be a non-empty string")
+
+    @staticmethod
+    def _assert_active_lease(
+        row: sqlite3.Row | None, owner: str, fencing_token: int, now: float,
+    ) -> None:
+        if row is None:
+            raise StaleFence("session does not exist or has no active lease")
+        if (
+            row["lease_owner"] != owner
+            or int(row["fencing_token"]) != fencing_token
+            or float(row["lease_expires_at"]) <= now
+        ):
+            raise StaleFence("session lease expired or fencing token is stale")
