@@ -8,7 +8,7 @@ import random
 import torch
 
 from .native_data import (
-    build_text_dataloaders,
+    build_stateful_text_dataloaders,
     load_text_documents,
     split_text_documents,
 )
@@ -103,7 +103,7 @@ def main(argv=None) -> int:
             samples,
             vocab_size=args.tokenizer_vocab_size,
         )
-    train_loader, validation_loader, manifest = build_text_dataloaders(
+    train_source, validation_loader, manifest = build_stateful_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
         max_seq_len=args.max_seq_len,
@@ -143,7 +143,11 @@ def main(argv=None) -> int:
     model = build_model(model_config)
     result = train_native_transformer(
         model,
-        train_loader,
+        None,
+        train_batch_factory=lambda provider: provider.iter_batches(),
+        data_stateful=train_source,
+        require_data_source_state=True,
+        require_data_source_preflight=True,
         config=NativeTrainingConfig(
             epochs=args.epochs,
             learning_rate=args.learning_rate,
@@ -165,6 +169,8 @@ def main(argv=None) -> int:
         "tokenizer": tokenizer.to_metadata(),
         "model_config": model_config.to_dict(),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
+        "data_source_state_restored": result["data_source_state_restored"],
+        "data_source_preflight_performed": result["data_source_preflight_performed"],
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
