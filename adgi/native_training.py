@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
+from .native_execution_profile import build_execution_profile, compare_execution_profiles
+
 try:
     import torch
 except ImportError as exc:
@@ -404,7 +406,6 @@ def save_native_checkpoint(
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
     data_state = _validated_data_source_state(data_source_state)
-    from .native_execution_profile import build_execution_profile
     first_parameter = next(iter(model.parameters()), None)
     execution_profile = build_execution_profile(
         first_parameter.device if first_parameter is not None else "cpu"
@@ -499,7 +500,6 @@ def load_native_checkpoint(
         saved_runtime_state = _validate_runtime_state(saved_runtime_state)
     elif require_rng_state:
         raise ValueError("checkpoint is missing runtime RNG state")
-    from .native_execution_profile import build_execution_profile, compare_execution_profiles
     first_parameter = next(iter(model.parameters()), None)
     current_execution_profile = build_execution_profile(
         first_parameter.device if first_parameter is not None else "cpu"
@@ -1458,6 +1458,7 @@ def train_native_transformer(
                 continual_learning_state=checkpoint_ewc_state,
                 replay_buffer_state=checkpoint_replay_state,
                 data_source_state=checkpoint_data_source_state,
+                base_fingerprint_manifest=base_fingerprint_manifest,
             )
         if stop:
             break
