@@ -1,7 +1,27 @@
 """Compare first differing named module boundary across XOR runner replicas."""
 from __future__ import annotations
-import argparse, json
+import argparse, json, math
 from pathlib import Path
+
+
+def _numeric_delta(left, right, field):
+    if field not in left or field not in right:
+        raise ValueError(f"missing required numeric diagnostic: {field}")
+    try:
+        a, b = float(left[field]), float(right[field])
+    except (TypeError, ValueError):
+        return {"comparable": False, "reason": "non_numeric",
+                "left_value": repr(left[field]), "right_value": repr(right[field])}
+    if not math.isfinite(a) or not math.isfinite(b):
+        return {"comparable": False, "reason": "non_finite",
+                "left_value": repr(a), "right_value": repr(b)}
+    absolute = abs(a - b)
+    scale = max(abs(a), abs(b))
+    relative = absolute / scale if scale else 0.0
+    return {"comparable": True, "left_value": a, "right_value": b,
+            "exact": a == b, "absolute_delta": absolute,
+            "relative_delta": relative}
+
 
 def compare_payloads(payloads):
     names = sorted(payloads)
@@ -20,6 +40,8 @@ def compare_payloads(payloads):
             counts, per_seed = {}, {}
             for seed in expected:
                 a, b = rows[left][seed]["repeat_1"], rows[right][seed]["repeat_1"]
+                gradient = _numeric_delta(a, b, "gradient_norm_pre_clip")
+                update = _numeric_delta(a, b, "parameter_update_l2")
                 if a["initial"] != b["initial"]:
                     stage = "initial_checkpoint_or_batch"
                 else:
@@ -34,17 +56,21 @@ def compare_payloads(payloads):
                             if x["output_sha256"] != y["output_sha256"]:
                                 stage = f"{x['module']}.output"; break
                     if stage is None and a["loss_hex"] != b["loss_hex"]: stage = "loss"
+                    if stage is None and not gradient.get("exact", False): stage = "gradient_norm_pre_clip"
+                    if stage is None and not update.get("exact", False): stage = "parameter_update_l2"
                     if stage is None and a["model_after_sha256"] != b["model_after_sha256"]: stage = "model_after_update"
                     if stage is None and a["optimizer_after_sha256"] != b["optimizer_after_sha256"]: stage = "optimizer_after_update"
                 if stage is not None: counts[stage] = counts.get(stage, 0) + 1
-                per_seed[str(seed)] = {"first_mismatch_stage": stage, "exact": stage is None}
+                per_seed[str(seed)] = {"first_mismatch_stage": stage, "exact": stage is None,
+                    "gradient_norm_pre_clip": gradient, "parameter_update_l2": update}
             pairs.append({"replica_a": left, "replica_b": right, "seed_count": len(expected),
                 "mismatch_seed_count": sum(not x["exact"] for x in per_seed.values()),
                 "first_mismatch_stage_counts": counts, "per_seed": per_seed})
     return {"experiment": "XOR module-boundary pairwise numerical forensics", "seed_ids": expected,
         "replica_count": len(names), "replicas": {n: payloads[n]["environment"] for n in names},
         "pairwise": pairs,
-        "claim_boundary": "The earliest mismatch is the first captured module boundary that differs; functional operations inside a module remain unresolved."}
+        "claim_boundary": "The earliest mismatch is the first captured module boundary or recorded scalar diagnostic that differs. Scalar deltas quantify gradient and update magnitudes; functional operations inside a module remain unresolved."}
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -55,9 +81,10 @@ def main(argv=None):
         payloads[name] = json.loads(path.read_text(encoding="utf-8"))
     result = compare_payloads(payloads)
     out = Path(args.output); out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
     print(json.dumps({"replica_count": result["replica_count"], "pair_count": len(result["pairwise"]),
         "mismatch_counts": [p["first_mismatch_stage_counts"] for p in result["pairwise"]]}, sort_keys=True))
     return 0
+
 
 if __name__ == "__main__": raise SystemExit(main())
