@@ -60,18 +60,21 @@ def _stable_checkpoint_state_digest(value: Any) -> str:
 
     def update(item: Any) -> None:
         if torch is not None and isinstance(item, torch.Tensor):
-            tensor = item.detach().cpu().contiguous()
+            # clone() forces an exact-size storage even when the input is
+            # already contiguous but is a view into a larger backing allocation.
+            tensor = item.detach().to(device="cpu").clone(
+                memory_format=torch.contiguous_format
+            )
             if tensor.layout != torch.strided:
                 raise TypeError("checkpoint state digest supports dense strided tensors only")
             digest.update(b"T")
             update(str(tensor.dtype))
             update(tuple(tensor.shape))
             digest.update(struct.pack(">Q", tensor.numel() * tensor.element_size()))
-            # Hash only the logical tensor bytes. untyped_storage() may include
-            # unused prefix/suffix bytes when a contiguous view has a non-zero
-            # storage offset or oversized backing allocation.
-            logical_bytes = tensor.reshape(-1).view(torch.uint8).numpy().tobytes()
-            digest.update(logical_bytes)
+            # The clone above gives this tensor an exact-size storage. Read
+            # storage bytes directly so hashing works without NumPy, including
+            # bfloat16 and empty tensors.
+            digest.update(bytes(tensor.untyped_storage()))
         elif item is None:
             digest.update(b"N")
         elif isinstance(item, bool):
