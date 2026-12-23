@@ -649,6 +649,96 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(result["global_step"], 4)
             self.assertEqual(result["history"][-1]["epoch"], 2)
 
+
+    def test_corpus_identity_preflight_rejects_before_model_optimizer_or_rng_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "corpus-preflight.pt"
+            source = build_model(self.config())
+            train_native_transformer(
+                source, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
+                checkpoint_path=checkpoint,
+                tokenizer_metadata={"corpus_fingerprint": "approved-corpus"},
+            )
+            target = build_model(self.config())
+            with torch.no_grad():
+                for parameter in target.parameters():
+                    parameter.add_(0.25)
+            before = {
+                name: value.detach().clone()
+                for name, value in target.state_dict().items()
+            }
+            optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            torch.manual_seed(445566)
+            rng_before = torch.get_rng_state().clone()
+            with self.assertRaisesRegex(ValueError, "corpus"):
+                train_native_transformer(
+                    target, self.batches(),
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+                    resume_from=checkpoint,
+                    optimizer=optimizer,
+                    tokenizer_metadata={"corpus_fingerprint": "different-corpus"},
+                )
+            for name, value in target.state_dict().items():
+                self.assertTrue(torch.equal(value, before[name]))
+            self.assertEqual(len(optimizer.state), 0)
+            self.assertTrue(torch.equal(torch.get_rng_state(), rng_before))
+
+    def test_sampler_state_is_preflighted_on_a_copy_before_model_mutation(self):
+        class Sampler:
+            def __init__(self, reject=False):
+                self.epoch = 0
+                self.reject = reject
+
+            def state_dict(self):
+                return {"schema": "test-sampler-v1", "seed": 41, "epoch": self.epoch}
+
+            def set_epoch(self, epoch):
+                self.epoch = epoch
+
+            def load_state_dict(self, state):
+                if self.reject:
+                    raise ValueError("sampler state rejected during preflight")
+                if state.get("schema") != "test-sampler-v1" or state.get("seed") != 41:
+                    raise ValueError("sampler identity mismatch")
+                self.epoch = state["epoch"]
+
+        class Batches(list):
+            def __init__(self, values, sampler):
+                super().__init__(values)
+                self.sampler = sampler
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "sampler-preflight.pt"
+            source = build_model(self.config())
+            train_native_transformer(
+                source, Batches(self.batches(), Sampler()),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=5),
+                checkpoint_path=checkpoint,
+            )
+            target = build_model(self.config())
+            with torch.no_grad():
+                for parameter in target.parameters():
+                    parameter.add_(0.125)
+            before = {
+                name: value.detach().clone()
+                for name, value in target.state_dict().items()
+            }
+            optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            torch.manual_seed(778899)
+            rng_before = torch.get_rng_state().clone()
+            with self.assertRaisesRegex(ValueError, "sampler state rejected"):
+                train_native_transformer(
+                    target, Batches(self.batches(), Sampler(reject=True)),
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                    resume_from=checkpoint,
+                    optimizer=optimizer,
+                )
+            for name, value in target.state_dict().items():
+                self.assertTrue(torch.equal(value, before[name]))
+            self.assertEqual(len(optimizer.state), 0)
+            self.assertTrue(torch.equal(torch.get_rng_state(), rng_before))
+
     def test_non_finite_training_metadata_is_rejected(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
