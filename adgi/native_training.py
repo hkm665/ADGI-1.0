@@ -1176,8 +1176,8 @@ def train_native_transformer(
         )
         if epoch_train_batches is None or not hasattr(epoch_train_batches, "__iter__"):
             raise TypeError("train_batch_factory must return an iterable for each epoch")
-        if config.epochs > 1 and iter(epoch_train_batches) is epoch_train_batches:
-            raise TypeError("train_batch_factory must return a fresh re-iterable source for each epoch")
+        # A factory is invoked once per epoch, so a one-shot iterator is valid:
+        # freshness is guaranteed by the per-epoch factory call itself.
         for is_replay_batch, batch in chain(
             ((False, item) for item in epoch_train_batches),
             ((True, item) for item in replay_batches),

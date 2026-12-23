@@ -1521,10 +1521,10 @@ class NativeTrainingTests(unittest.TestCase):
             observed.append(provider.cursor)
             start = provider.cursor
             provider.cursor += 2
-            return [
-                {"input_ids": torch.tensor([[1, 10 + start, 11 + start, 12 + start]])},
-                {"input_ids": torch.tensor([[1, 10 + start, 11 + start, 12 + start]])},
-            ]
+            return (
+                {"input_ids": torch.tensor([[1, 10 + start, 11 + start, 12 + start]])}
+                for _ in range(2)
+            )
 
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "provider-factory.pt"
@@ -1538,11 +1538,11 @@ class NativeTrainingTests(unittest.TestCase):
                 data_stateful=first_provider,
                 require_data_source_state=True,
                 require_data_source_preflight=True,
-                config=NativeTrainingConfig(epochs=1, seed=91),
+                config=NativeTrainingConfig(epochs=2, seed=91),
                 checkpoint_path=checkpoint,
             )
-            self.assertEqual(first_observed, [0])
-            self.assertEqual(first_provider.cursor, 2)
+            self.assertEqual(first_observed, [0, 2])
+            self.assertEqual(first_provider.cursor, 4)
 
             resumed_provider = Provider()
             resumed_observed = []
@@ -1560,8 +1560,8 @@ class NativeTrainingTests(unittest.TestCase):
             )
             self.assertTrue(result["data_source_state_restored"])
             self.assertTrue(result["data_source_preflight_performed"])
-            self.assertEqual(resumed_observed, [2])
-            self.assertEqual(resumed_provider.cursor, 4)
+            self.assertEqual(resumed_observed, [4])
+            self.assertEqual(resumed_provider.cursor, 6)
             self.assertEqual(result["history"][-1]["current_batch_count"], 2)
 
 if __name__ == "__main__":
