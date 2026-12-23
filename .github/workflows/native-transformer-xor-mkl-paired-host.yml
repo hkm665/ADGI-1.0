@@ -1,0 +1,100 @@
+name: ADGI XOR Paired Same-Host MKL Conditional Reproducibility
+on:
+  push:
+    branches:
+      - chatgpt/xor-mkl-paired-host-20261223
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replica:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - replica: A
+          - replica: B
+          - replica: C
+          - replica: D
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and test forensic tools
+        run: |
+          python -m py_compile \
+            scripts/audit_xor_first_update_forensics.py \
+            scripts/compare_xor_first_update_forensics.py \
+            scripts/validate_xor_mkl_paired_forensics.py \
+            tests/test_compare_xor_first_update_forensics.py \
+            tests/test_validate_xor_mkl_paired_forensics.py
+          python -m unittest \
+            tests.test_compare_xor_first_update_forensics \
+            tests.test_validate_xor_mkl_paired_forensics -v
+      - name: Capture default mode on this runner
+        shell: bash
+        run: |
+          env -u MKL_CBWR python scripts/audit_xor_first_update_forensics.py \
+            --output artifacts/forensics_${{ matrix.replica }}-default.json \
+            --seeds 20261329 20261330 20261331 20261332 20261333 20261334 20261335 20261336 \
+            20261337 20261338 20261339 20261340 20261341 20261342 20261343 20261344
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-first-update-forensics-${{ matrix.replica }}-default
+          path: artifacts/forensics_${{ matrix.replica }}-default.json
+          if-no-files-found: error
+      - name: Capture MKL compatible mode on the same runner
+        shell: bash
+        run: |
+          MKL_CBWR=COMPATIBLE python scripts/audit_xor_first_update_forensics.py \
+            --output artifacts/forensics_${{ matrix.replica }}-compatible.json \
+            --seeds 20261329 20261330 20261331 20261332 20261333 20261334 20261335 20261336 \
+            20261337 20261338 20261339 20261340 20261341 20261342 20261343 20261344
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-first-update-forensics-${{ matrix.replica }}-compatible
+          path: artifacts/forensics_${{ matrix.replica }}-compatible.json
+          if-no-files-found: error
+  compare:
+    needs: replica
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download paired first-update forensic artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: adgi-xor-first-update-forensics-*
+          path: artifacts/replicas
+          merge-multiple: false
+      - name: Compare all paired mode and host combinations
+        run: |
+          python scripts/compare_xor_first_update_forensics.py \
+            --replica-dir artifacts/replicas \
+            --output artifacts/paired_first_update_comparison.json
+      - name: Fail closed unless each mode pair shares host and parent fingerprints
+        run: |
+          python scripts/validate_xor_mkl_paired_forensics.py \
+            --replica-dir artifacts/replicas \
+            --output artifacts/paired_mkl_validation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-mkl-paired-host-comparison
+          path: artifacts/paired_first_update_comparison.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-mkl-paired-host-validation
+          path: artifacts/paired_mkl_validation.json
+          if-no-files-found: error
