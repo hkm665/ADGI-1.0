@@ -619,6 +619,16 @@ def resume_native_training_from_store(
             require_data_source_state=True,
             require_data_source_preflight=True,
         )
+        target_multi_round = training_options.get("multi_round_metadata")
+        if target_multi_round is not None:
+            # The parent→child MRKE lineage was already validated against the
+            # original immutable store object digest above. Rebase the temporary
+            # bootstrap checkpoint to the authorized child identity so the local
+            # resume path does not compare against the bootstrap file's new digest.
+            candidate.training_state = {
+                **dict(candidate.training_state),
+                "multi_round": target_multi_round,
+            }
         handle = NativeTrainingStateHandle()
         snapshot = activate_native_checkpoint_candidate(handle, candidate)
 
@@ -630,6 +640,7 @@ def resume_native_training_from_store(
                 optimizer=snapshot.optimizer,
                 training_state=snapshot.training_state,
                 tokenizer_metadata=snapshot.tokenizer_metadata,
+                base_fingerprint_manifest=training_options.get("base_fingerprint_manifest"),
                 continual_learning_state=snapshot.continual_learning_state,
                 replay_buffer_state=(
                     snapshot.replay_buffer.state_dict()
