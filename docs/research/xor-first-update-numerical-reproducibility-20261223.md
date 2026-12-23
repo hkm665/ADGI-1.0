@@ -114,3 +114,19 @@ Do not combine this old trajectory result with the current-head exact first-upda
 Replace the current eight-independent-job treatment matrix with four paired runner jobs. Inside each single job, launch two fresh Python processes sequentially on the same allocated host and same checked-out tree: one with `MKL_CBWR` unset and one with `MKL_CBWR=COMPATIBLE`. Both processes must receive the identical frozen seeds, parent state, input batches, optimizer/RNG initialization and software environment. Record host identity/CPU model/flags, PyTorch build configuration, whether MKL is actually present in the build, loaded numerical backends where observable, environment variables, and per-stage fingerprints. Compare the two arms within each job first, then compare paired deltas across hosts. Keep the CPU assignment observational; do not claim a CPU-family causal effect unless allocation or host selection is independently controlled.
 
 The paired workflow must also include a mode-order reversal or repeated A/B/A sequence to detect state/order effects, and must fail closed if the two arms do not prove identical parent/input/RNG fingerprints. Until that controlled run completes, no MKL intervention is selected.
+
+
+## 9. Paired same-host MKL contrast and comparator ordering correction
+
+The exploratory eight-job matrix above cannot estimate a mode effect because default and compatible jobs were not paired on the same host. A follow-up workflow has now been added to the PR branch:
+
+- Workflow: `.github/workflows/native-transformer-xor-mkl-cbwr-paired.yml`
+- Comparator: `scripts/compare_xor_paired_mkl_cbwr.py`
+- Tests: `tests/test_compare_xor_paired_mkl_cbwr.py`
+- Workflow design: four independently allocated host jobs; each job launches three fresh Python processes sequentially on that same host in `default → MKL_CBWR=COMPATIBLE → default` order, using the identical 16 frozen XOR seeds.
+- The paired comparator checks the CPU model, platform, Python/PyTorch versions, PyTorch build-config fingerprint, CPU flags/capability, thread settings, MKLDNN and deterministic settings remain fixed across the three processes. It verifies the expected environment-variable mode and fails closed if initial model, optimizer, RNG or batch fingerprints differ.
+- The first and final default runs act as an order/state control. The four host-level default-to-compatible deltas are reported separately rather than pooled as if the hosts were identical.
+
+A separate comparator-order defect was found while reviewing the earlier matrix: the previous implementation checked loss before forward activations. Since loss is downstream of the forward pass, that could mislabel a seed whose forward tensor and loss both differed. The comparator and regression tests have been corrected so the earliest-stage order is now: initial model/optimizer/RNG and batch identity; forward tensors in execution order; loss; backward tensors; per-parameter gradients; clipping and optimizer/update fingerprints. Historical artifacts retain the old comparator's stage labels and must be reprocessed or rerun under the corrected comparator before fine-grained stage counts are treated as definitive.
+
+The paired workflow, comparator and tests are committed at HEAD `55dae3f6343bb383deb5e8d88e1719f483dd6640`. The branch head and PR were verified, but no Actions run for this exact commit had appeared at the time this note was written. Therefore this is an implemented experiment protocol, not an executed or validated result. No MKL intervention is selected, and PR #314 remains Draft/Open/unmerged.
