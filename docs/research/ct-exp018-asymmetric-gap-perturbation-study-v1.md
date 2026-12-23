@@ -342,3 +342,34 @@ This is a directional stress test over a rank-one, nonnegative coupling subfamil
 - `formal-coverage-study`: **SKIPPED**. No 30,000-replicate formal coverage experiment was run.
 
 The result supports numerical consistency of the two row-wise bounds over the tested nonnegative rank-one directional family only. It does not establish sharpness, necessity, or validity for arbitrary signed/full-rank coupling matrices.
+
+
+
+## §71.25 — Run #239 cloud result: full-parent MMD resource smoke and artifact validation
+
+GitHub Actions Run `51315936499` (#239) completed `SUCCESS` on exact HEAD `af49a9909e322cab537650e95924fc06102837be`:
+- `engineering-smoke`: SUCCESS; the dedicated CT test command completed **134 tests passed** in 14.261 seconds.
+- All 31 engineering-smoke steps completed, including the full-parent finite-population MMD resource smoke, five-replicate-per-cell smoke, independent validator, and artifact upload.
+- `formal-coverage-study`: **SKIPPED**. No formal 30,000-replicate coverage run was started.
+- Artifact ID: `17654812822`; 22 files; 691,711 bytes; ZIP SHA256 `66ced8ded1b11bceca6c171c500f1747268196755a24257760ceedb8bdcb9b78`.
+
+### Full-parent finite-population MMD resource diagnostic
+
+The non-formal resource smoke emitted 12 full-parent records, 12 sample-size records, and 60 asymmetric-imbalance sensitivity records (seed `20261220`, per-domain subsample 512):
+- Full-parent scenarios used parent sizes 2,400/2,400 (moderate) and 700/2,400 (severe small-source), with 512 selected observations per domain. The corresponding Gram storage estimates were 131.84 MiB and 60.50 MiB.
+- Full-parent runs took approximately 0.93–1.68 seconds per record; observed process peak RSS across the 12 records was 357.10–402.84 MiB.
+- In the moderate scenario, full-parent population-MMD upper bounds were about 0.1864–0.1867, while the subsample-based upper bounds in comparable records were about 0.6677–0.6887.
+- In the severe-small-source scenario, full-parent upper bounds were about 0.3131–0.3159, while comparable subsample-based upper bounds were about 0.8065–0.8279.
+- The separate sample-size grid covered per-domain parent sizes 1,024, 1,536, 2,048, and 2,816. Its observed peak RSS was 502.66 MiB.
+
+These paired values show that, in these frozen synthetic cases, using the full finite parent materially tightens the reported population-MMD upper bound relative to the 512-per-domain subsample calculation. This is a deterministic engineering/resource comparison, not a coverage theorem, not evidence of causal-effect invariance, and not a production adoption decision.
+
+### Severe imbalance / cap-hit diagnostic
+
+The 60-record asymmetric nested-source-prefix sweep used source sizes 512, 700, 1,024, and 1,536 against a target size of 2,816, with three c2 values and five seed offsets. Peak RSS reached 740.30 MiB. The source cap was hit in 55/60 records; the target cap was hit in 20/60 records. This is a material warning: the current cap mechanism is frequently active under this severe imbalance construction, especially on the source side. The observed outputs must not be interpreted as evidence that the cap is rarely binding or that its finite-sample behavior is validated. A follow-up should isolate cap calibration and cap-hit sensitivity before any candidate adoption.
+
+### Engineering smoke remains non-formal
+
+The CT smoke runner emitted 30 raw rows across 6 cells × 5 replicates. The independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`, with 30 unique keys and independently recomputed seed mapping, interval-endpoint/truth coverage flags, and summary. All six cells showed 5/5 observed hits, but the Bonferroni one-sided exact Clopper–Pearson lower bound was only `0.38385194963737745`; this is below the registered cell floors (0.965 for MMD and 0.94 for target ATE). No cell passed its gate and the candidate all-cell gate remained null. This smoke is explicitly `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`.
+
+The artifact and exact-head workflow result are retained for reproducibility. The result supports only the stated deterministic synthetic/resource diagnostics; it does not establish formal coverage, causal transportability, or candidate adoption.
