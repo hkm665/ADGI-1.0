@@ -5,6 +5,7 @@ import copy
 import hashlib
 import math
 import os
+import random
 import tempfile
 from itertools import chain, islice
 from dataclasses import asdict, dataclass
@@ -20,6 +21,62 @@ else:
     _TORCH_IMPORT_ERROR = None
 
 CHECKPOINT_SCHEMA = "adgi-native-transformer-checkpoint-v1"
+
+
+def _capture_runtime_state() -> dict[str, Any]:
+    """Capture Python and Torch RNG state for deterministic epoch-boundary resume."""
+    _require_torch()
+    return {
+        "schema": "adgi-runtime-rng-v1",
+        "python_random_state": random.getstate(),
+        "torch_cpu_rng_state": torch.get_rng_state().clone(),
+        "torch_cuda_rng_states": (
+            [item.clone() for item in torch.cuda.get_rng_state_all()]
+            if torch.cuda.is_available() else []
+        ),
+    }
+
+
+def _validate_runtime_state(value: Any) -> dict[str, Any]:
+    if not isinstance(value, Mapping) or value.get("schema") != "adgi-runtime-rng-v1":
+        raise ValueError("checkpoint runtime RNG state is missing or malformed")
+    python_state = value.get("python_random_state")
+    cpu_state = value.get("torch_cpu_rng_state")
+    cuda_states = value.get("torch_cuda_rng_states", [])
+    if not isinstance(python_state, (tuple, list)):
+        raise ValueError("checkpoint Python RNG state is malformed")
+    if not isinstance(cpu_state, torch.Tensor) or cpu_state.dtype != torch.uint8 or cpu_state.ndim != 1:
+        raise ValueError("checkpoint CPU RNG state is malformed")
+    if not isinstance(cuda_states, list) or any(
+        not isinstance(item, torch.Tensor) or item.dtype != torch.uint8 or item.ndim != 1
+        for item in cuda_states
+    ):
+        raise ValueError("checkpoint CUDA RNG state is malformed")
+    try:
+        probe = random.Random()
+        probe.setstate(tuple(python_state))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("checkpoint Python RNG state is invalid") from exc
+    return {
+        "schema": "adgi-runtime-rng-v1",
+        "python_random_state": tuple(python_state),
+        "torch_cpu_rng_state": cpu_state.detach().clone(),
+        "torch_cuda_rng_states": [item.detach().clone() for item in cuda_states],
+    }
+
+
+def _restore_runtime_state(value: Mapping[str, Any]) -> None:
+    state = _validate_runtime_state(value)
+    if state["torch_cuda_rng_states"] and (
+        not torch.cuda.is_available()
+        or len(state["torch_cuda_rng_states"]) != torch.cuda.device_count()
+    ):
+        raise ValueError("checkpoint CUDA RNG state does not match available devices")
+    random.setstate(state["python_random_state"])
+    torch.set_rng_state(state["torch_cpu_rng_state"].cpu())
+    if state["torch_cuda_rng_states"]:
+        torch.cuda.set_rng_state_all(state["torch_cuda_rng_states"])
+
 
 
 @dataclass(frozen=True)
@@ -286,6 +343,12 @@ def save_native_checkpoint(
         _safe_metadata(base_manifest, "base_fingerprint_manifest")
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
+    from .native_execution_profile import build_execution_profile
+    first_parameter = next(iter(model.parameters()), None)
+    execution_profile = build_execution_profile(
+        first_parameter.device if first_parameter is not None else "cpu"
+    )
+    runtime_state = _capture_runtime_state()
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     payload = {
@@ -298,6 +361,8 @@ def save_native_checkpoint(
         "base_fingerprint_manifest": base_manifest,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "runtime_state": runtime_state,
+        "execution_profile": execution_profile,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -332,6 +397,8 @@ def load_native_checkpoint(
     expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
     allow_multi_round_transition: bool = False,
     expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
+    require_rng_state: bool = False,
+    require_matching_execution_profile: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -357,6 +424,23 @@ def load_native_checkpoint(
             raise ValueError("checkpoint changed while loading its parent identity")
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
+    if not isinstance(require_rng_state, bool) or not isinstance(require_matching_execution_profile, bool):
+        raise TypeError("checkpoint RNG/profile strictness flags must be booleans")
+    saved_runtime_state = payload.get("runtime_state")
+    if saved_runtime_state is not None:
+        saved_runtime_state = _validate_runtime_state(saved_runtime_state)
+    elif require_rng_state:
+        raise ValueError("checkpoint is missing runtime RNG state")
+    from .native_execution_profile import build_execution_profile, compare_execution_profiles
+    first_parameter = next(iter(model.parameters()), None)
+    current_execution_profile = build_execution_profile(
+        first_parameter.device if first_parameter is not None else "cpu"
+    )
+    execution_profile_compatibility = compare_execution_profiles(
+        payload.get("execution_profile"), current_execution_profile
+    )
+    if require_matching_execution_profile and execution_profile_compatibility["status"] != "match":
+        raise ValueError("checkpoint execution profile does not match current runtime")
     expected_config = model.config.to_dict()
     saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
@@ -646,7 +730,19 @@ def load_native_checkpoint(
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "runtime_state": saved_runtime_state,
+        "rng_state_restored": False,
+        "execution_profile_compatibility": execution_profile_compatibility,
     }
+    if saved_runtime_state is not None:
+        previous_runtime_state = _capture_runtime_state()
+        try:
+            _restore_runtime_state(saved_runtime_state)
+        except Exception:
+            _restore_runtime_state(previous_runtime_state)
+            raise
+        result["rng_state_restored"] = True
+    return result
 
 
 def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
