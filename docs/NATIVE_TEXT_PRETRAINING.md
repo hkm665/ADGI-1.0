@@ -10,17 +10,33 @@ This is the text-data path for the existing native decoder-only Transformer. New
 - At least two unique normalized-content groups are required. Exact duplicates and case/whitespace-only variants are assigned to the same partition. This prevents a direct duplicate crossing train/validation, but near-duplicate and source-lineage leakage still require corpus-level deduplication.
 - Only use text you have the right to process. The manifest stores a corpus fingerprint and counts, not raw source text.
 
-## Run
+## Run profiles
+
+The CLI defaults to `--profile smoke` (4 layers, reduced dimensions). This default exists for short engineering checks only; it is not the ADGI 48-layer baseline and must never be reported as a canonical pretraining run.
+
+For the canonical architecture, select the profile explicitly:
 
 ```bash
 python -m adgi.native_pretrain \
-  --data ./corpus \
-  --output ./artifacts/adgi-native.pt \
+  --data ./approved-corpus.jsonl \
+  --output ./artifacts/adgi-48l.pt \
+  --profile adgi_48l \
   --epochs 3 \
   --batch-size 8 \
-  --max-seq-len 256 \
-  --device cpu
+  --device cuda \
+  --require-provenance
 ```
+
+This is a command template, not a claim that the supplied corpus or GPU capacity has been approved or benchmarked. Validate the actual corpus, sequence length, batch size, memory headroom, and hardware before starting a long run. The profile fixes the 48-layer architecture; sequence length defaults to 4096 unless explicitly overridden.
+
+A deliberately small CPU smoke check must say so explicitly in its run record:
+
+```bash
+python -m adgi.native_pretrain --data ./smoke-corpus.jsonl --output ./artifacts/smoke.pt --profile smoke --device cpu
+```
+
+`--require-provenance` checks that each document has a non-unknown `license_status` and a non-empty `license_ref`. It is a metadata-completeness check, **not** a legal rights decision: it does not determine whether terms permit model training, commercial use, redistribution, or derivative works. Do not treat it as approval to train. A separate documented rights review and an approved corpus manifest are required before production pretraining; non-commercial or otherwise restricted sources must not be silently admitted.
+
 
 Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. A checkpoint with runtime state restores model and optimizer state plus Python, Torch CPU, and (when present) CUDA RNG streams. Legacy checkpoints without runtime RNG state remain loadable in permissive local-resume mode, but they do not provide RNG-exact continuation. The CLI performs corpus/provenance, tokenizer, and resume-identity checks before it seeds the process RNG or builds the model.
 
