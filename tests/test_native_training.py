@@ -1491,5 +1491,78 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(all(torch.equal(value, target.state_dict()[name])
                                 for name, value in before.items()))
 
+    def test_resume_batch_factory_uses_restored_data_provider_cursor(self):
+        class Provider:
+            def __init__(self):
+                self.cursor = 0
+                self.source_fingerprint = "factory-source-v1"
+                self.sampler_fingerprint = "factory-sampler-v1"
+
+            def state_dict(self):
+                return {
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": self.source_fingerprint,
+                    "sampler_fingerprint": self.sampler_fingerprint,
+                    "epoch": 0,
+                    "cursor": self.cursor,
+                }
+
+            def validate_state_dict(self, state):
+                if state["source_fingerprint"] != self.source_fingerprint:
+                    raise ValueError("source fingerprint mismatch")
+                if state["sampler_fingerprint"] != self.sampler_fingerprint:
+                    raise ValueError("sampler fingerprint mismatch")
+
+            def load_state_dict(self, state):
+                self.validate_state_dict(state)
+                self.cursor = state["cursor"]
+
+        def factory(provider, observed):
+            observed.append(provider.cursor)
+            start = provider.cursor
+            provider.cursor += 2
+            return [
+                {"input_ids": torch.tensor([[1, 10 + start, 11 + start, 12 + start]])},
+                {"input_ids": torch.tensor([[1, 10 + start, 11 + start, 12 + start]])},
+            ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "provider-factory.pt"
+            first_provider = Provider()
+            first_observed = []
+            first_model = build_model(self.config())
+            train_native_transformer(
+                first_model,
+                None,
+                train_batch_factory=lambda provider: factory(provider, first_observed),
+                data_stateful=first_provider,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, seed=91),
+                checkpoint_path=checkpoint,
+            )
+            self.assertEqual(first_observed, [0])
+            self.assertEqual(first_provider.cursor, 2)
+
+            resumed_provider = Provider()
+            resumed_observed = []
+            resumed_model = build_model(self.config())
+            result = train_native_transformer(
+                resumed_model,
+                None,
+                train_batch_factory=lambda provider: factory(provider, resumed_observed),
+                data_stateful=resumed_provider,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, seed=91),
+                resume_from=checkpoint,
+                checkpoint_path=checkpoint,
+            )
+            self.assertTrue(result["data_source_state_restored"])
+            self.assertTrue(result["data_source_preflight_performed"])
+            self.assertEqual(resumed_observed, [2])
+            self.assertEqual(resumed_provider.cursor, 4)
+            self.assertEqual(result["history"][-1]["current_batch_count"], 2)
+
 if __name__ == "__main__":
     unittest.main()
