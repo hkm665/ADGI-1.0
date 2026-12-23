@@ -998,6 +998,10 @@ def train_native_transformer(
     validation_batches: Optional[Iterable[Mapping[str, Any]]] = None,
     optimizer: Any = None,
     checkpoint_path: Optional[str | os.PathLike[str]] = None,
+    checkpoint_store: Any = None,
+    checkpoint_store_session_id: Optional[str] = None,
+    checkpoint_store_lease: Optional[Mapping[str, Any]] = None,
+    checkpoint_store_lease_seconds: float = 300.0,
     resume_from: Optional[str | os.PathLike[str]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     device: Any = None,
@@ -1025,6 +1029,31 @@ def train_native_transformer(
         raise TypeError("require_data_source_state must be a boolean")
     if not isinstance(require_data_source_preflight, bool):
         raise TypeError("require_data_source_preflight must be a boolean")
+    if checkpoint_store is not None:
+        if not callable(getattr(checkpoint_store, "get_head", None)) or not callable(
+            getattr(checkpoint_store, "get_commit", None)
+        ) or not callable(getattr(checkpoint_store, "renew_lease", None)):
+            raise TypeError("checkpoint_store must implement get_head/get_commit/renew_lease")
+        if not isinstance(checkpoint_store_session_id, str) or not checkpoint_store_session_id.strip():
+            raise ValueError("checkpoint_store_session_id must be non-empty")
+        if not isinstance(checkpoint_store_lease, Mapping):
+            raise TypeError("checkpoint_store_lease must contain owner and fencing_token")
+        if not isinstance(checkpoint_store_lease.get("owner"), str) or not checkpoint_store_lease["owner"]:
+            raise ValueError("checkpoint_store_lease.owner must be non-empty")
+        fence = checkpoint_store_lease.get("fencing_token")
+        if isinstance(fence, bool) or not isinstance(fence, int) or fence <= 0:
+            raise ValueError("checkpoint_store_lease.fencing_token must be a positive integer")
+        if (
+            isinstance(checkpoint_store_lease_seconds, bool)
+            or not isinstance(checkpoint_store_lease_seconds, (int, float))
+            or not math.isfinite(float(checkpoint_store_lease_seconds))
+            or checkpoint_store_lease_seconds <= 0
+        ):
+            raise ValueError("checkpoint_store_lease_seconds must be finite and positive")
+    elif any(value is not None for value in (
+        checkpoint_store_session_id, checkpoint_store_lease
+    )):
+        raise ValueError("checkpoint store session/lease requires checkpoint_store")
     if require_data_source_preflight and not require_data_source_state:
         raise ValueError("require_data_source_preflight requires require_data_source_state=True")
     if data_stateful is not None and (
@@ -1143,6 +1172,7 @@ def train_native_transformer(
         start_epoch = 0
         global_step = 0
         history = []
+    checkpoint_commits = []
     if config.epochs + start_epoch <= start_epoch:
         raise ValueError("no training epochs requested")
     if train_batch_factory is None and config.epochs > 1 and iter(train_batches) is train_batches:
@@ -1257,32 +1287,67 @@ def train_native_transformer(
             )
             model.train()
         history.append(record)
-        if checkpoint_path is not None:
-            save_native_checkpoint(
-                checkpoint_path,
-                model,
-                optimizer=optimizer,
-                training_state={
-                    "completed_epochs": epoch_index + 1,
-                    "global_step": global_step,
-                    "history": history,
-                    "training_config": asdict(config),
-                    "continual_learning": {
-                        "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
-                        "strength": float(ewc_strength),
-                        "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
-                    },
-                    "replay": {
-                        "samples_per_epoch": replay_count,
-                        "seed": replay_seed,
-                        "epoch_cursor": epoch_index + 1,
-                    },
+        if checkpoint_path is not None or checkpoint_store is not None:
+            checkpoint_training_state = {
+                "completed_epochs": epoch_index + 1,
+                "global_step": global_step,
+                "history": history,
+                "training_config": asdict(config),
+                "continual_learning": {
+                    "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
+                    "strength": float(ewc_strength),
+                    "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
                 },
-                tokenizer_metadata=tokenizer_metadata,
-                continual_learning_state=ewc_state if ewc_strength > 0 else None,
-                replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
-                data_source_state=_read_data_source_state(data_stateful),
-            )
+                "replay": {
+                    "samples_per_epoch": replay_count,
+                    "seed": replay_seed,
+                    "epoch_cursor": epoch_index + 1,
+                },
+            }
+            checkpoint_state = {
+                "tokenizer_metadata": tokenizer_metadata,
+                "continual_learning_state": ewc_state if ewc_strength > 0 else None,
+                "replay_buffer_state": replay_buffer.state_dict() if replay_buffer is not None else None,
+                "data_source_state": _read_data_source_state(data_stateful),
+            }
+            if checkpoint_path is not None:
+                save_native_checkpoint(
+                    checkpoint_path,
+                    model,
+                    optimizer=optimizer,
+                    training_state=checkpoint_training_state,
+                    **checkpoint_state,
+                )
+            if checkpoint_store is not None:
+                from .native_checkpoint_store import save_native_checkpoint_to_store
+                idempotency_key = f"native-epoch-{epoch_index + 1}"
+                prior_commit = checkpoint_store.get_commit(
+                    checkpoint_store_session_id, idempotency_key
+                )
+                if prior_commit is None:
+                    checkpoint_store.renew_lease(
+                        checkpoint_store_session_id,
+                        checkpoint_store_lease["owner"],
+                        checkpoint_store_lease["fencing_token"],
+                        lease_seconds=float(checkpoint_store_lease_seconds),
+                    )
+                head = checkpoint_store.get_head(checkpoint_store_session_id)
+                expected_generation = int(head["generation"]) if head is not None else 0
+                expected_parent_digest = head["object_digest"] if head is not None else None
+                committed = save_native_checkpoint_to_store(
+                    checkpoint_store,
+                    checkpoint_store_session_id,
+                    checkpoint_store_lease["owner"],
+                    checkpoint_store_lease["fencing_token"],
+                    expected_generation=expected_generation,
+                    expected_parent_digest=expected_parent_digest,
+                    idempotency_key=idempotency_key,
+                    model=model,
+                    optimizer=optimizer,
+                    training_state=checkpoint_training_state,
+                    **checkpoint_state,
+                )
+                checkpoint_commits.append(committed)
         if stop:
             break
     return {
@@ -1292,7 +1357,8 @@ def train_native_transformer(
         "model": model,
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
-        "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
+        "checkpoint_may_be_stale": bool(stop and (checkpoint_path is not None or checkpoint_store is not None)),
+        "checkpoint_commits": checkpoint_commits,
         "execution_profile_compatibility": execution_profile_compatibility,
         "rng_state_restored": rng_state_restored,
         "data_source_state_restored": data_source_state_restored,
