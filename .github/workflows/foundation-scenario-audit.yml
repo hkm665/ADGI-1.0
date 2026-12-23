@@ -1,6 +1,14 @@
 name: ADGI Foundation Scenario Corpus Audit
 
 on:
+  push:
+    branches:
+      - "chatgpt/alpha90-integration-20261223"
+    paths:
+      - "knowledge/foundation/scenario_corpus/**"
+      - "scripts/audit_foundation_scenario_corpus.py"
+      - "tests/test_foundation_scenario_corpus_audit.py"
+      - ".github/workflows/foundation-scenario-audit.yml"
   pull_request:
     paths:
       - "knowledge/foundation/scenario_corpus/**"
@@ -42,7 +50,6 @@ jobs:
           source = Path("knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json")
           report_path = Path("build/foundation-scenario-audit/report.json")
           report = json.loads(report_path.read_text(encoding="utf-8"))
-          dataset = json.loads(source.read_text(encoding="utf-8"))
           assert report["record_count"] == 74, report["record_count"]
           assert report["unique_id_count"] == 74, report["unique_id_count"]
           assert report["status"] != "failed", report["issues"]
