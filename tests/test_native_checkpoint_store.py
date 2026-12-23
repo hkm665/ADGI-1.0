@@ -10,6 +10,7 @@ except ImportError:
 from adgi.checkpoint_store import CheckpointStore
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_checkpoint_store import (
+    _stable_checkpoint_state_digest,
     restore_native_checkpoint_candidate,
     save_native_checkpoint_to_store,
 )
@@ -54,6 +55,22 @@ class _StatefulProvider:
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
+    def test_state_digest_uses_logical_tensor_bytes_not_backing_storage(self):
+        backing = torch.arange(10, dtype=torch.float32)
+        sliced_view = backing[2:6]
+        standalone = torch.tensor([2.0, 3.0, 4.0, 5.0], dtype=torch.float32)
+        self.assertTrue(sliced_view.is_contiguous())
+        self.assertEqual(
+            _stable_checkpoint_state_digest({"weight": sliced_view}),
+            _stable_checkpoint_state_digest({"weight": standalone}),
+        )
+
+    def test_state_digest_supports_bfloat16_and_empty_tensors(self):
+        values = torch.tensor([1.0, -2.0], dtype=torch.bfloat16)
+        empty = torch.empty((0, 3), dtype=torch.float32)
+        digest = _stable_checkpoint_state_digest({"values": values, "empty": empty})
+        self.assertEqual(len(digest), 64)
+
     def config(self, **overrides):
         values = dict(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
