@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -174,6 +175,32 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             self.assertTrue(resumed_report["data_source_state_restored"])
             self.assertTrue(resumed_report["data_source_preflight_performed"])
             self.assertEqual(len(resumed_report["history"]), 2)
+
+
+    def test_preflight_rejection_does_not_mutate_process_rng(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "unapproved.jsonl"
+            rows = [
+                {"id": f"unapproved-{index}", "text": "Unreviewed source data. " * 8}
+                for index in range(10)
+            ]
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            args = [
+                "--data", str(corpus),
+                "--output", str(root / "should-not-exist.pt"),
+                "--require-provenance",
+                "--profile", "smoke",
+            ]
+            python_rng_before = random.getstate()
+            torch_rng_before = torch.get_rng_state().clone()
+            with self.assertRaises(PermissionError):
+                main(args)
+            self.assertEqual(random.getstate(), python_rng_before)
+            self.assertTrue(torch.equal(torch.get_rng_state(), torch_rng_before))
 
 
 if __name__ == "__main__":
