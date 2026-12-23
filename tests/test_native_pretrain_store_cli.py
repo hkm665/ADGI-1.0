@@ -186,7 +186,7 @@ class NativePretrainCliResumeTests(unittest.TestCase):
                 for index in range(10)
             ]
             corpus.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             args = [
