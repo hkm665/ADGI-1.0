@@ -361,6 +361,8 @@ def main(argv=None) -> int:
 
     # Seed only after corpus, provenance, tokenizer, and resume identity preflight.
     # Rejected inputs must not mutate the caller process RNG streams.
+    # All corpus/license/identity preflight gates have passed. Only now mutate
+    # process RNG state for deterministic model initialization and training.
     random.seed(args.seed)
     torch.manual_seed(args.seed)
 
