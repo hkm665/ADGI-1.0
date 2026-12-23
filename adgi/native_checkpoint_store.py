@@ -67,7 +67,11 @@ def _stable_checkpoint_state_digest(value: Any) -> str:
             update(str(tensor.dtype))
             update(tuple(tensor.shape))
             digest.update(struct.pack(">Q", tensor.numel() * tensor.element_size()))
-            digest.update(bytes(tensor.untyped_storage()))
+            # Hash only the logical tensor bytes. untyped_storage() may include
+            # unused prefix/suffix bytes when a contiguous view has a non-zero
+            # storage offset or oversized backing allocation.
+            logical_bytes = tensor.reshape(-1).view(torch.uint8).numpy().tobytes()
+            digest.update(logical_bytes)
         elif item is None:
             digest.update(b"N")
         elif isinstance(item, bool):
@@ -129,12 +133,15 @@ def save_native_checkpoint_to_store(
             **checkpoint_state,
         )
         payload = path.read_bytes()
+        try:
+            if torch is None:
+                raise RuntimeError("PyTorch is required to inspect a native checkpoint")
+            checkpoint_payload = torch.load(path, map_location="cpu", weights_only=True)
+        except Exception as exc:
+            raise ValueError(
+                f"unable to inspect serialized native checkpoint state: {exc}"
+            ) from exc
 
-    try:
-        import torch
-        checkpoint_payload = torch.load(path, map_location="cpu", weights_only=True)
-    except Exception as exc:
-        raise ValueError(f"unable to inspect serialized native checkpoint state: {exc}") from exc
     metadata = {
         "native_checkpoint_schema": CHECKPOINT_SCHEMA,
         "model_config": model.config.to_dict(),
