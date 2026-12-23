@@ -324,7 +324,13 @@ class NativeTrainingTests(unittest.TestCase):
                 self.cursor = 0
 
             def state_dict(self):
-                return {"cursor": self.cursor}
+                return {
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": "dataset-sha256:train-fixture",
+                    "sampler_fingerprint": "sequential-v1:seed-0",
+                    "epoch": 1,
+                    "cursor": self.cursor,
+                }
 
             def load_state_dict(self, state):
                 self.cursor = state["cursor"]
@@ -342,7 +348,13 @@ class NativeTrainingTests(unittest.TestCase):
                     "continual_learning": {"method": "disabled", "strength": 0.0},
                     "training_config": {"cognitive_state_mode": "pooled"},
                 },
-                data_source_state={"cursor": 2},
+                data_source_state={
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": "dataset-sha256:train-fixture",
+                    "sampler_fingerprint": "sequential-v1:seed-0",
+                    "epoch": 1,
+                    "cursor": 2,
+                },
             )
             with self.assertRaisesRegex(ValueError, "requires a stateful data source"):
                 train_native_transformer(
