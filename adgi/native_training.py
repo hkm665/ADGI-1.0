@@ -422,6 +422,9 @@ def load_native_checkpoint(
     require_rng_state: bool = False,
     require_data_source_state: bool = False,
     expected_data_source_identity: Optional[Mapping[str, Any]] = None,
+    expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    data_source_validator: Any = None,
+    require_data_source_preflight: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -449,6 +452,20 @@ def load_native_checkpoint(
         raise ValueError("checkpoint is missing runtime RNG state")
     if not isinstance(require_data_source_state, bool):
         raise TypeError("require_data_source_state must be a boolean")
+    if not isinstance(require_data_source_preflight, bool):
+        raise TypeError("require_data_source_preflight must be a boolean")
+    if expected_tokenizer_metadata is not None:
+        if not isinstance(expected_tokenizer_metadata, Mapping):
+            raise TypeError("expected_tokenizer_metadata must be a mapping")
+        saved_tokenizer_metadata = payload.get("tokenizer_metadata", {})
+        if not isinstance(saved_tokenizer_metadata, Mapping):
+            raise ValueError("checkpoint tokenizer_metadata must be a mapping")
+        if dict(saved_tokenizer_metadata) != dict(expected_tokenizer_metadata):
+            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
+    if data_source_validator is not None and not callable(data_source_validator):
+        raise TypeError("data_source_validator must be callable")
+    if require_data_source_preflight and data_source_validator is None:
+        raise ValueError("strict data-source preflight requires validate_state_dict(state)")
     data_source_state = _validated_data_source_state(payload.get("data_source_state"))
     if require_data_source_state and data_source_state is None:
         raise ValueError("checkpoint is missing data source state")
@@ -460,6 +477,12 @@ def load_native_checkpoint(
         for key in ("schema", "source_fingerprint", "sampler_fingerprint"):
             if expected_data_source_identity.get(key) != data_source_state.get(key):
                 raise ValueError(f"checkpoint data source {key} does not match requested source")
+    data_source_preflight_performed = False
+    if data_source_state is not None and data_source_validator is not None:
+        # Provider validation is a pure, pre-mutation contract. Give it a detached
+        # snapshot so an accidental edit cannot alter the checkpoint payload.
+        data_source_validator(copy.deepcopy(data_source_state))
+        data_source_preflight_performed = True
     expected_config = model.config.to_dict()
     saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
@@ -787,6 +810,7 @@ def load_native_checkpoint(
         "execution_profile_compatibility": execution_profile_compatibility,
         "rng_state_restored": rng_state_restored,
         "data_source_state": data_source_state,
+        "data_source_preflight_performed": data_source_preflight_performed,
     }
 
 
@@ -982,6 +1006,7 @@ def train_native_transformer(
     require_rng_state: bool = False,
     data_stateful: Any = None,
     require_data_source_state: bool = False,
+    require_data_source_preflight: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -994,6 +1019,8 @@ def train_native_transformer(
         raise TypeError("require_rng_state must be a boolean")
     if not isinstance(require_data_source_state, bool):
         raise TypeError("require_data_source_state must be a boolean")
+    if not isinstance(require_data_source_preflight, bool):
+        raise TypeError("require_data_source_preflight must be a boolean")
     if data_stateful is not None and (
         not callable(getattr(data_stateful, "state_dict", None))
         or not callable(getattr(data_stateful, "load_state_dict", None))
@@ -1001,6 +1028,14 @@ def train_native_transformer(
         raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
     if require_data_source_state and data_stateful is None:
         raise ValueError("require_data_source_state requires a stateful data source")
+    data_source_validator = (
+        getattr(data_stateful, "validate_state_dict", None)
+        if data_stateful is not None else None
+    )
+    if require_data_source_preflight and not callable(data_source_validator):
+        raise ValueError(
+            "require_data_source_preflight requires data_stateful.validate_state_dict(state)"
+        )
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
@@ -1051,13 +1086,15 @@ def train_native_transformer(
             require_rng_state=require_rng_state,
             require_data_source_state=require_data_source_state,
             expected_data_source_identity=expected_data_source_identity,
+            expected_tokenizer_metadata=tokenizer_metadata,
+            data_source_validator=data_source_validator,
+            require_data_source_preflight=require_data_source_preflight,
         )
-        if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
-            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         execution_profile_compatibility = restored["execution_profile_compatibility"]
         rng_state_restored = restored["rng_state_restored"]
         data_state = restored["data_source_state"]
         data_source_state_restored = False
+        data_source_preflight_performed = restored["data_source_preflight_performed"]
         if data_state is not None and data_stateful is not None:
             restored_rng_snapshot = _capture_runtime_state() if rng_state_restored else None
             _restore_data_source_state(data_stateful, data_state)
@@ -1089,6 +1126,7 @@ def train_native_transformer(
         torch.manual_seed(config.seed)
         rng_state_restored = False
         data_source_state_restored = False
+        data_source_preflight_performed = False
         start_epoch = 0
         global_step = 0
         history = []
@@ -1237,4 +1275,5 @@ def train_native_transformer(
         "execution_profile_compatibility": execution_profile_compatibility,
         "rng_state_restored": rng_state_restored,
         "data_source_state_restored": data_source_state_restored,
+        "data_source_preflight_performed": data_source_preflight_performed,
     }
