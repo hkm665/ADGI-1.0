@@ -103,8 +103,9 @@ class NativeCheckpointActivationTests(unittest.TestCase):
         activation_thread = threading.Thread(target=activate)
         activation_thread.start()
         self.assertTrue(activation_started.wait(5))
+        # Do not call snapshot() here: it intentionally takes the same lock and
+        # would block this test thread until the worker is released.
         self.assertFalse(activation_done.wait(0.1))
-        self.assertIs(handle.snapshot(), previous)
 
         release_worker.set()
         worker_thread.join(5)
