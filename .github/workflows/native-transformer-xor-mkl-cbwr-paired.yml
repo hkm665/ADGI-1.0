@@ -30,7 +30,7 @@ jobs:
           scripts/compare_xor_first_update_forensics.py
           scripts/compare_xor_paired_mkl_cbwr.py
           tests/test_compare_xor_paired_mkl_cbwr.py
-      - name: Test paired comparator
+      - name: Test paired comparator and backend diagnostics contract
         run: python -m unittest tests.test_compare_xor_paired_mkl_cbwr -v
       - name: Run default-compatible-default on one allocated host
         shell: bash
