@@ -1,4 +1,0 @@
-[
-  {"id": "obs_1", "state": {"x": 0}, "value": 2, "source": "example_measurement_1"},
-  {"id": "obs_2", "state": {"x": 2}, "value": 6, "source": "example_measurement_2"}
-]

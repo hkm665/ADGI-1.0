@@ -1,9 +1,0 @@
-{
-  "status": "executed",
-  "operator": "平方和",
-  "arguments": [
-    3,
-    4
-  ],
-  "result": 25
-}

@@ -1,9 +1,0 @@
-{
-  "description": "Small manually segmented diagnostic holdout. Never consumed by train_raw_chinese.",
-  "cases": [
-    {"id": "h1", "text": "机器学习需要理解语言", "tokens": ["机器学习", "需要", "理解", "语言"]},
-    {"id": "h2", "text": "深度学习能够发现规律", "tokens": ["深度学习", "能够", "发现", "规律"]},
-    {"id": "h3", "text": "自然语言可以处理数据", "tokens": ["自然语言", "可以", "处理", "数据"]},
-    {"id": "h4", "text": "模型需要分析数据", "tokens": ["模型", "需要", "分析", "数据"]}
-  ]
-}

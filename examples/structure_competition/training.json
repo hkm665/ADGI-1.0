@@ -1,6 +1,0 @@
-[
-  {"id": "tr_1", "state": {"x": "0"}, "value": "0", "source": "synthetic_training"},
-  {"id": "tr_2", "state": {"x": "1"}, "value": "1", "source": "synthetic_training"},
-  {"id": "tr_3", "state": {"x": "2"}, "value": "4", "source": "synthetic_training"},
-  {"id": "tr_4", "state": {"x": "3"}, "value": "6", "source": "synthetic_training"}
-]
