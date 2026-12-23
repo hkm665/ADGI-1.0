@@ -22,7 +22,9 @@ python -m adgi.native_pretrain \
   --device cpu
 ```
 
-Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. Resume restores model and optimizer state. It is not a bitwise-exact replay guarantee: data-loader shuffle/RNG state is not yet checkpointed.
+Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. A checkpoint with runtime state restores model and optimizer state plus Python, Torch CPU, and (when present) CUDA RNG streams. Legacy checkpoints without runtime RNG state remain loadable in permissive local-resume mode, but they do not provide RNG-exact continuation. The CLI performs corpus/provenance, tokenizer, and resume-identity checks before it seeds the process RNG or builds the model.
+
+For durable, lease-fenced checkpoint storage and session-based resume, supply `--checkpoint-store`, `--session-id`, and `--lease-owner`. The first run creates a store-backed session; a later run with the same store and session resumes its committed head. Store resume is strict: it requires checkpoint RNG state, matching execution profile, and the saved epoch-boundary data-source state to validate against the current source. A changed corpus or incompatible sampler/runtime identity is rejected rather than silently continued. The store commits completed epochs; it does not promise mid-epoch replay.
 
 ## Data semantics
 
@@ -32,9 +34,10 @@ Documents are split before tokenizer training using a deterministic seed. The BP
 
 - Byte-level UTF-8 remains the lossless base alphabet; BPE merges frequent byte sequences to reduce Chinese sequence length. Tokenizer training is sample-bounded and deterministic.
 - The small end-to-end test proves that data reaches the model and updates weights; it does not establish useful language capability.
-- There is no distributed training, mixed precision, packed cross-document sequence training, corpus deduplication, or exact RNG-state resume yet.
+- The current stateful loader supports epoch-boundary snapshots only. It rejects mid-epoch restore; it does not claim exact replay of in-flight workers or prefetched batches.
+- There is no distributed training, mixed precision, or packed cross-document sequence training. Duplicate grouping is limited to the documented normalized-content rules; near-duplicate and source-lineage deduplication remain corpus-level responsibilities.
+- RNG restoration is conditional on checkpoint contents in permissive local resume. Durable store resume requires RNG state and a compatible execution profile. This is not a cross-hardware bitwise-reproducibility guarantee.
 - Evaluate on a held-out, human-authored language benchmark before making any claim about comprehension.
-
 
 ## Cognitive-context training
 
@@ -45,7 +48,6 @@ Enable this path with `--use-cognitive-context --max-context-tokens 256`. The co
 The corpus fingerprint includes context channel, text, source reference, and trust label. Resuming a checkpoint against changed text or context is rejected by the existing corpus identity check. The manifest records channel counts and corpus fingerprint, not source content.
 
 This is supervised conditioning on supplied context, not a proof of memory retrieval, factual verification, or independent reasoning. A `verified` label remains provenance metadata; ingestion does not verify its source.
-
 
 ## Semantic instruction fine-tuning
 
