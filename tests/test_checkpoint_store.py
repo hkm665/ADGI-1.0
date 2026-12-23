@@ -72,6 +72,25 @@ class CheckpointStoreTests(unittest.TestCase):
         with self.assertRaises(IdempotencyConflict):
             self.commit(lease, payload=b"different-checkpoint")
 
+    def test_idempotent_retry_returns_original_after_lease_expiry(self):
+        lease = self.lease(seconds=5)
+        first = self.commit(lease)
+        self.now[0] += 10
+        retry = self.commit(lease)
+        self.assertTrue(retry["replayed"])
+        self.assertEqual(retry["object_digest"], first["object_digest"])
+        self.assertEqual(self.store.get_head("training-session-1")["generation"], 1)
+
+    def test_committed_head_survives_store_reopen(self):
+        lease = self.lease()
+        first = self.commit(lease)
+        reopened = CheckpointStore(
+            self.temporary.name, clock=lambda: self.now[0],
+        )
+        restored = reopened.get_head("training-session-1")
+        self.assertEqual(restored["object_digest"], first["object_digest"])
+        self.assertEqual(restored["payload"], b"checkpoint-one")
+
     def test_active_lease_excludes_other_owner(self):
         self.lease()
         with self.assertRaises(LeaseConflict):
