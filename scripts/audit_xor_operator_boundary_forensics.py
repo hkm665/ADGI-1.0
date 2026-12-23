@@ -67,10 +67,20 @@ def capture_seed(seed):
         loss = model(**batch)["loss"]
         loss_hex = float(loss.detach().item()).hex()
         loss.backward()
+        gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        before = [parameter.detach().clone() for parameter in model.parameters()]
+        optimizer.step()
+        squared_update = sum(
+            (parameter.detach() - previous).float().pow(2).sum()
+            for parameter, previous in zip(model.parameters(), before)
+        )
+        update_l2 = float(torch.sqrt(squared_update).item())
     finally:
         for handle in handles:
             handle.remove()
-    return {"seed": seed, "initial": initial, "loss_hex": loss_hex, "module_trace": trace,
+    return {"seed": seed, "initial": initial, "loss_hex": loss_hex,
+        "gradient_norm_pre_clip": float(gradient_norm.item()),
+        "parameter_update_l2": update_l2, "module_trace": trace,
         "model_after_sha256": base.state_tree_sha256(model.state_dict()),
         "optimizer_after_sha256": base.state_tree_sha256(optimizer.state_dict())}
 
