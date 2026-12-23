@@ -427,13 +427,6 @@ def load_native_checkpoint(
         raise TypeError("require_rng_state must be a boolean")
     if not isinstance(require_data_source_state, bool):
         raise TypeError("require_data_source_state must be a boolean")
-    if data_stateful is not None and (
-        not callable(getattr(data_stateful, "state_dict", None))
-        or not callable(getattr(data_stateful, "load_state_dict", None))
-    ):
-        raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
-    if require_data_source_state and data_stateful is None:
-        raise ValueError("require_data_source_state requires a stateful data source")
     runtime_state = _validated_runtime_state(payload.get("runtime_state"))
     if require_rng_state and runtime_state is None:
         raise ValueError("checkpoint is missing runtime RNG state")
@@ -974,6 +967,15 @@ def train_native_transformer(
     config.validate()
     if not isinstance(require_rng_state, bool):
         raise TypeError("require_rng_state must be a boolean")
+    if not isinstance(require_data_source_state, bool):
+        raise TypeError("require_data_source_state must be a boolean")
+    if data_stateful is not None and (
+        not callable(getattr(data_stateful, "state_dict", None))
+        or not callable(getattr(data_stateful, "load_state_dict", None))
+    ):
+        raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
+    if require_data_source_state and data_stateful is None:
+        raise ValueError("require_data_source_state requires a stateful data source")
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
