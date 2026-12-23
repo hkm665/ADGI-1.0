@@ -421,6 +421,7 @@ def load_native_checkpoint(
     require_matching_execution_profile: bool = False,
     require_rng_state: bool = False,
     require_data_source_state: bool = False,
+    expected_data_source_identity: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -451,6 +452,14 @@ def load_native_checkpoint(
     data_source_state = _validated_data_source_state(payload.get("data_source_state"))
     if require_data_source_state and data_source_state is None:
         raise ValueError("checkpoint is missing data source state")
+    if expected_data_source_identity is not None:
+        if data_source_state is None:
+            raise ValueError("checkpoint is missing data source state")
+        if not isinstance(expected_data_source_identity, Mapping):
+            raise TypeError("expected_data_source_identity must be a mapping")
+        for key in ("schema", "source_fingerprint", "sampler_fingerprint"):
+            if expected_data_source_identity.get(key) != data_source_state.get(key):
+                raise ValueError(f"checkpoint data source {key} does not match requested source")
     expected_config = model.config.to_dict()
     saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
@@ -1021,6 +1030,13 @@ def train_native_transformer(
         )
     execution_profile_compatibility = None
     if resume_from is not None:
+        current_data_source_state = _read_data_source_state(data_stateful)
+        expected_data_source_identity = (
+            {key: current_data_source_state[key] for key in (
+                "schema", "source_fingerprint", "sampler_fingerprint",
+            )}
+            if current_data_source_state is not None else None
+        )
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
@@ -1034,6 +1050,7 @@ def train_native_transformer(
             require_matching_execution_profile=require_matching_execution_profile,
             require_rng_state=require_rng_state,
             require_data_source_state=require_data_source_state,
+            expected_data_source_identity=expected_data_source_identity,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
