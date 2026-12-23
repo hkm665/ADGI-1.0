@@ -87,7 +87,7 @@ def capture_seed(seed):
         native_transformer.F.scaled_dot_product_attention=original_sdpa
         for handle in handles: handle.remove()
     return {"seed":seed,"initial":initial,"loss_hex":loss_hex,"trace":trace,
-            "gradient_sha256":base.state_tree_sha256({n:p.grad for n,p in model.named_parameters() if p.grad is not None})}
+            "trace_order":list(trace),"gradient_sha256":base.state_tree_sha256({n:p.grad for n,p in model.named_parameters() if p.grad is not None})}
 
 def environment():
     cpu=Path("/proc/cpuinfo").read_text(errors="replace").splitlines()

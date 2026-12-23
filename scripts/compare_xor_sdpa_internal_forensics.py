@@ -22,13 +22,18 @@ def compare_payloads(payloads):
                 if a["initial"]!=b["initial"]:
                     stage="initial_checkpoint_or_batch"
                 else:
-                    keys=sorted(set(a["trace"])|set(b["trace"]))
+                    order_a=a.get("trace_order",list(a["trace"]))
+                    order_b=b.get("trace_order",list(b["trace"]))
                     stage=None
-                    for key in keys:
-                        av=a["trace"].get(key,{}).get("sha256")
-                        bv=b["trace"].get(key,{}).get("sha256")
-                        if av!=bv:
-                            stage=key; break
+                    limit=max(len(order_a),len(order_b))
+                    for index in range(limit):
+                        if index>=len(order_a) or index>=len(order_b) or order_a[index]!=order_b[index]:
+                            stage=f"trace_order.{index}"
+                            break
+                        key=order_a[index]
+                        if a["trace"].get(key,{}).get("sha256")!=b["trace"].get(key,{}).get("sha256"):
+                            stage=key
+                            break
                     if stage is None and a["loss_hex"]!=b["loss_hex"]: stage="loss"
                     if stage is None and a["gradient_sha256"]!=b["gradient_sha256"]: stage="all_parameter_gradients"
                 if stage is not None: counts[stage]=counts.get(stage,0)+1
@@ -39,7 +44,7 @@ def compare_payloads(payloads):
     return {"experiment":"XOR RoPE/SDPA internal tensor pairwise comparison","seed_ids":expected,
       "replica_count":len(names),"replicas":{n:payloads[n]["environment"] for n in names},
       "pairwise":pairs,"summary":{"pair_count":len(pairs),"all_pairs_exact":all(not p["mismatch_seed_count"] for p in pairs)},
-      "claim_boundary":"First unequal recorded tensor only; internal fused-kernel arithmetic and causal attribution remain unresolved."}
+      "claim_boundary":"First unequal tensor in the recorded execution order only; internal fused-kernel arithmetic and causal attribution remain unresolved."}
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
