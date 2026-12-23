@@ -9,7 +9,7 @@ import random
 import torch
 
 from .native_data import (
-    build_text_dataloaders,
+    build_stateful_text_dataloaders,
     load_text_documents,
     split_text_documents,
     round_source_corpus_fingerprint,
@@ -257,7 +257,7 @@ def main(argv=None) -> int:
             samples,
             vocab_size=args.tokenizer_vocab_size,
         )
-    train_loader, validation_loader, manifest = build_text_dataloaders(
+    train_source, validation_loader, manifest = build_stateful_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
         max_seq_len=args.max_seq_len,
@@ -303,7 +303,11 @@ def main(argv=None) -> int:
     )
     result = train_native_transformer(
         model,
-        train_loader,
+        None,
+        train_batch_factory=lambda provider: provider.iter_batches(),
+        data_stateful=train_source,
+        require_data_source_state=True,
+        require_data_source_preflight=True,
         config=NativeTrainingConfig(
             epochs=args.epochs,
             learning_rate=args.learning_rate,
@@ -333,6 +337,8 @@ def main(argv=None) -> int:
         "multi_round": result.get("multi_round", {"round_aware": False}),
         "run_classification": "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke" else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l" else "CANONICAL_48L_PROFILE"),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
+        "data_source_state_restored": result.get("data_source_state_restored", False),
+        "data_source_preflight_performed": result.get("data_source_preflight_performed", False),
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
