@@ -38,7 +38,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run existing scenario-audit unit tests
-        run: python -m unittest discover -s tests -p 'test_foundation_scenario_corpus_*.py' -v
+        run: python -m unittest discover -s tests -p 'test_foundation_scenario_*.py' -v
       - name: Produce auditable Batch 01 quality report
         run: |
           mkdir -p build/foundation-scenario-audit
