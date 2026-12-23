@@ -141,7 +141,7 @@ def main() -> None:
     result = build_cognitive_task_proposals(json.loads(source))
     result["source_sha256"] = hashlib.sha256(source).hexdigest()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "proposal_record_count": result["proposal_record_count"],
         "source_sha256": result["source_sha256"],
