@@ -100,7 +100,8 @@ class CheckpointStore:
         return connection
 
     def _initialize_database(self) -> None:
-        with self._connect() as connection:
+        connection = self._connect()
+        try:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.executescript(
                 """
@@ -127,6 +128,8 @@ class CheckpointStore:
                 );
                 """
             )
+        finally:
+            connection.close()
 
     def _object_path(self, digest: str) -> Path:
         if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
@@ -403,12 +406,23 @@ class CheckpointStore:
 
     @staticmethod
     def _commit_result(row: sqlite3.Row, *, replayed: bool) -> dict[str, Any]:
+        manifest = json.loads(row["manifest_json"])
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("schema") != MANIFEST_SCHEMA
+            or manifest.get("payload_sha256") != row["object_digest"]
+            or isinstance(manifest.get("payload_size"), bool)
+            or not isinstance(manifest.get("payload_size"), int)
+            or manifest["payload_size"] < 0
+            or not isinstance(manifest.get("metadata"), dict)
+        ):
+            raise CheckpointStoreError("committed checkpoint manifest is invalid")
         return {
             "session_id": row["session_id"],
             "generation": int(row["generation"]),
             "parent_digest": row["parent_digest"],
             "object_digest": row["object_digest"],
-            "manifest": json.loads(row["manifest_json"]),
+            "manifest": manifest,
             "idempotency_key": row["idempotency_key"],
             "committed_at": float(row["committed_at"]),
             "replayed": replayed,
