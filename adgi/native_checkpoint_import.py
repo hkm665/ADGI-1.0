@@ -104,7 +104,7 @@ def import_native_checkpoint_file_to_store(
             "source_file_sha256": source_sha256,
             "source_size_bytes": len(raw_bytes),
             "byte_preserving": True,
-            "resume_readiness": "complete_fields_present" if not missing else "incomplete_fields",
+            "resume_field_status": "field_presence_complete" if not missing else "incomplete_fields",
             "missing_resume_fields": missing,
             "capabilities": capabilities,
         },
