@@ -70,7 +70,8 @@ def _stable_checkpoint_state_digest(value: Any) -> str:
             # Hash only the logical tensor bytes. untyped_storage() may include
             # unused prefix/suffix bytes when a contiguous view has a non-zero
             # storage offset or oversized backing allocation.
-            logical_bytes = tensor.reshape(-1).view(torch.uint8).numpy().tobytes()
+            logical_tensor = tensor.clone(memory_format=torch.contiguous_format)
+            logical_bytes = bytes(logical_tensor.untyped_storage())
             digest.update(logical_bytes)
         elif item is None:
             digest.update(b"N")
