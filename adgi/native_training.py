@@ -232,6 +232,9 @@ def save_native_checkpoint(
     tokenizer = dict(tokenizer_metadata or {})
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
+    profile = dict(execution_profile) if execution_profile is not None else build_execution_profile(next(model.parameters()).device)
+    compare_execution_profiles(profile, profile)
+    _safe_metadata(profile, "execution_profile")
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     named_parameters = dict(model.named_parameters())
@@ -270,7 +273,7 @@ def save_native_checkpoint(
         "tokenizer_metadata": tokenizer,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
-        "execution_profile": dict(execution_profile) if execution_profile is not None else build_execution_profile(next(model.parameters()).device),
+        "execution_profile": profile,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
