@@ -6,6 +6,10 @@ optimizer, replay buffer, data provider and RNG stream are not activated here.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
+import struct
+from collections.abc import Mapping as MappingABC
 from contextlib import contextmanager
 import tempfile
 import threading
@@ -14,6 +18,12 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .checkpoint_store import CheckpointStore, StaleFence
+try:
+    import torch
+except ImportError:  # pragma: no cover - optional dependency
+    torch = None
+
+
 from .native_training import (
     CHECKPOINT_SCHEMA,
     _capture_runtime_state,
@@ -39,6 +49,56 @@ class NativeCheckpointCandidate:
     runtime_state: Mapping[str, Any] | None
     store_head: Mapping[str, Any]
     continual_learning_state: Mapping[str, Any] | None = None
+
+
+def _stable_checkpoint_state_digest(value: Any) -> str:
+    """Hash logical checkpoint values, independent of torch.save container bytes."""
+    digest = hashlib.sha256()
+
+    def update(item: Any) -> None:
+        if torch is not None and isinstance(item, torch.Tensor):
+            tensor = item.detach().to(device="cpu").clone(
+                memory_format=torch.contiguous_format
+            )
+            if tensor.layout != torch.strided:
+                raise TypeError("checkpoint state digest supports dense strided tensors only")
+            digest.update(b"T")
+            update(str(tensor.dtype))
+            update(tuple(tensor.shape))
+            digest.update(struct.pack(">Q", tensor.numel() * tensor.element_size()))
+            digest.update(bytes(tensor.untyped_storage()))
+        elif item is None:
+            digest.update(b"N")
+        elif isinstance(item, bool):
+            digest.update(b"B1" if item else b"B0")
+        elif isinstance(item, int):
+            encoded = str(item).encode("ascii")
+            digest.update(b"I" + struct.pack(">Q", len(encoded)) + encoded)
+        elif isinstance(item, float):
+            if not (float("-inf") < item < float("inf")):
+                raise ValueError("checkpoint state digest rejects non-finite floats")
+            digest.update(b"F" + struct.pack(">d", item))
+        elif isinstance(item, str):
+            encoded = item.encode("utf-8")
+            digest.update(b"S" + struct.pack(">Q", len(encoded)) + encoded)
+        elif isinstance(item, bytes):
+            digest.update(b"Y" + struct.pack(">Q", len(item)) + item)
+        elif isinstance(item, MappingABC):
+            digest.update(b"M" + struct.pack(">Q", len(item)))
+            for key in sorted(item, key=lambda entry: (type(entry).__name__, repr(entry))):
+                update(key)
+                update(item[key])
+        elif isinstance(item, (list, tuple)):
+            digest.update((b"L" if isinstance(item, list) else b"Q") + struct.pack(">Q", len(item)))
+            for entry in item:
+                update(entry)
+        else:
+            raise TypeError(
+                f"unsupported checkpoint state value for stable digest: {type(item).__name__}"
+            )
+
+    update(value)
+    return digest.hexdigest()
 
 
 def save_native_checkpoint_to_store(
@@ -69,11 +129,27 @@ def save_native_checkpoint_to_store(
         )
         payload = path.read_bytes()
 
+    try:
+        if torch is None:
+            raise RuntimeError("PyTorch is required to inspect native checkpoint state")
+        checkpoint_payload = torch.load(path, map_location="cpu", weights_only=True)
+    except Exception as exc:
+        raise ValueError(f"unable to inspect serialized native checkpoint state: {exc}") from exc
     metadata = {
         "native_checkpoint_schema": CHECKPOINT_SCHEMA,
         "model_config": model.config.to_dict(),
         "tokenizer_metadata": dict(tokenizer_metadata or {}),
+        "checkpoint_state_sha256": _stable_checkpoint_state_digest(checkpoint_payload),
     }
+    prior = store.get_commit(session_id, idempotency_key)
+    if prior is not None:
+        if prior["manifest"]["metadata"] != metadata:
+            from .checkpoint_store import IdempotencyConflict
+            raise IdempotencyConflict(
+                "idempotency key was already committed with different native checkpoint state"
+            )
+        prior["replayed"] = True
+        return prior
     return store.commit_checkpoint(
         session_id,
         owner,
