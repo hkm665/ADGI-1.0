@@ -6,6 +6,7 @@ optimizer, replay buffer, data provider and RNG stream are not activated here.
 from __future__ import annotations
 
 import copy
+import ctypes
 import hashlib
 import json
 import struct
@@ -52,21 +53,31 @@ class NativeCheckpointCandidate:
 
 
 def _stable_checkpoint_state_digest(value: Any) -> str:
-    """Hash logical checkpoint values, independent of torch.save container bytes."""
+    """Hash logical checkpoint values using bounded temporary tensor buffers."""
     digest = hashlib.sha256()
+    tensor_chunk_bytes = 1024 * 1024
 
     def update(item: Any) -> None:
         if torch is not None and isinstance(item, torch.Tensor):
-            tensor = item.detach().to(device="cpu").clone(
-                memory_format=torch.contiguous_format
-            )
+            tensor = item.detach().to(device="cpu")
             if tensor.layout != torch.strided:
                 raise TypeError("checkpoint state digest supports dense strided tensors only")
+            if not tensor.is_contiguous():
+                tensor = tensor.contiguous()
             digest.update(b"T")
             update(str(tensor.dtype))
             update(tuple(tensor.shape))
-            digest.update(struct.pack(">Q", tensor.numel() * tensor.element_size()))
-            digest.update(bytes(tensor.untyped_storage()))
+            byte_count = tensor.numel() * tensor.element_size()
+            digest.update(struct.pack(">Q", byte_count))
+            # Hash directly from the CPU tensor's logical data pointer in bounded
+            # chunks. For contiguous CPU tensors this avoids a full-size clone and
+            # avoids materializing bytes(tensor.untyped_storage()) in memory.
+            pointer = tensor.data_ptr()
+            offset = 0
+            while offset < byte_count:
+                count = min(tensor_chunk_bytes, byte_count - offset)
+                digest.update(ctypes.string_at(pointer + offset, count))
+                offset += count
         elif item is None:
             digest.update(b"N")
         elif isinstance(item, bool):
