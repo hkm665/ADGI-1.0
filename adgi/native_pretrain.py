@@ -4,10 +4,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 
 import torch
 
+from .checkpoint_store import CheckpointStore
+from .native_checkpoint_store import (
+    NativeCheckpointStoreWriter,
+    resume_native_training_from_store,
+)
 from .native_data import (
     build_stateful_text_dataloaders,
     load_text_documents,
@@ -31,6 +37,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
     parser.add_argument("--output", required=True, help="checkpoint destination")
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
+    parser.add_argument("--checkpoint-store", help="durable checkpoint object-store directory")
+    parser.add_argument("--session-id", help="checkpoint-store training session ID")
+    parser.add_argument("--lease-owner", help="unique checkpoint writer identity")
+    parser.add_argument("--lease-seconds", type=float, default=3600.0)
     parser.add_argument("--round-manifest", help="JSON MRKE round identity manifest")
     parser.add_argument("--allow-multi-round-transition", action="store_true", help="explicitly authorize loading the exact parent-round checkpoint")
     parser.add_argument("--epochs", type=int, default=1)
@@ -213,29 +223,71 @@ def main(argv=None) -> int:
         args.max_seq_len = 768 if args.profile == "smoke" else 4096
     random.seed(args.seed)
     torch.manual_seed(args.seed)
+
+    if args.checkpoint_store:
+        if args.resume:
+            raise ValueError("--resume and --checkpoint-store cannot be used together")
+        if not args.session_id:
+            raise ValueError("--checkpoint-store requires --session-id")
+        if args.lease_seconds <= 0:
+            raise ValueError("--lease-seconds must be positive")
+        store = CheckpointStore(args.checkpoint_store)
+        store_head = store.get_head_metadata(args.session_id)
+        lease_owner = args.lease_owner or f"native-pretrain:{os.getpid()}"
+    else:
+        if args.session_id or args.lease_owner:
+            raise ValueError("--session-id/--lease-owner require --checkpoint-store")
+        store = None
+        store_head = None
+        lease_owner = None
+
     documents = load_text_documents(args.data)
     round_metadata = _load_round_manifest(args.round_manifest)
     if args.allow_multi_round_transition and (
         round_metadata is None or round_metadata.get("round_index", 1) <= 1
     ):
         raise ValueError("--allow-multi-round-transition requires a later-round manifest")
-    if round_metadata is not None and round_metadata["round_index"] > 1 and not args.resume:
-        raise ValueError("later MRKE rounds require --resume with the declared parent checkpoint")
+    if round_metadata is not None and round_metadata["round_index"] > 1 and not (
+        args.resume or store_head is not None
+    ):
+        raise ValueError("later MRKE rounds require resuming from the declared parent checkpoint")
     if round_metadata is not None and not args.use_cognitive_context:
         raise ValueError("--round-manifest requires --use-cognitive-context")
     _validate_round_context(documents, round_metadata)
     if args.require_provenance:
-        missing = [doc.document_id for doc in documents if doc.license_status == "unknown" or not doc.license_ref]
+        missing = [
+            doc.document_id for doc in documents
+            if doc.license_status == "unknown" or not doc.license_ref
+        ]
         if missing:
             preview = ", ".join(missing[:10])
-            raise PermissionError(f"training corpus is missing license evidence for {len(missing)} document(s): {preview}")
+            raise PermissionError(
+                f"training corpus is missing license evidence for {len(missing)} document(s): {preview}"
+            )
     train_documents, _ = split_text_documents(
         documents,
         validation_fraction=args.validation_fraction,
         seed=args.seed,
     )
+
     resume_payload = None
-    if args.resume:
+    saved_metadata = None
+    if store_head is not None:
+        store_metadata = store_head["manifest"]["metadata"]
+        saved_metadata = store_metadata.get("tokenizer_metadata")
+        model_config_data = store_metadata.get("model_config")
+        if not isinstance(saved_metadata, dict) or not isinstance(model_config_data, dict):
+            raise ValueError("checkpoint-store head is missing tokenizer/model metadata")
+        tokenizer_name = saved_metadata.get("tokenizer")
+        if tokenizer_name == ByteBPETokenizer.tokenizer_id:
+            tokenizer = ByteBPETokenizer.from_metadata(saved_metadata)
+        elif saved_metadata.get("kind") == "byte-utf8-v1":
+            tokenizer = ByteTokenizer()
+        else:
+            raise ValueError("checkpoint-store head has unsupported tokenizer metadata")
+        model_config = NativeTransformerConfig(**model_config_data)
+        tokenizer_metadata = dict(saved_metadata)
+    elif args.resume:
         resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
         if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
             raise ValueError("resume checkpoint has an unsupported schema")
@@ -247,6 +299,8 @@ def main(argv=None) -> int:
             tokenizer = ByteTokenizer()
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
+        model_config = NativeTransformerConfig(**resume_payload["model_config"])
+        tokenizer_metadata = dict(saved_metadata)
     else:
         samples = _build_tokenizer_corpus(
             train_documents,
@@ -257,6 +311,9 @@ def main(argv=None) -> int:
             samples,
             vocab_size=args.tokenizer_vocab_size,
         )
+        model_config = None
+        tokenizer_metadata = None
+
     train_source, validation_loader, manifest = build_stateful_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
@@ -268,26 +325,33 @@ def main(argv=None) -> int:
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,
     )
-    if resume_payload is not None:
-        tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
+
+    if store_head is not None or resume_payload is not None:
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
-        model_config = NativeTransformerConfig(**resume_payload["model_config"])
         if bool(args.activation_checkpointing) != model_config.activation_checkpointing:
-            raise ValueError("resume activation-checkpointing setting does not match checkpoint; pass --activation-checkpointing to resume an enabled run")
+            raise ValueError(
+                "resume activation-checkpointing setting does not match checkpoint; "
+                "pass --activation-checkpointing to resume an enabled run"
+            )
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
-        expected_seq_len = args.max_seq_len or (768 if args.profile == "smoke" else 4096)
-        expected_seq_len += args.max_context_tokens if args.use_cognitive_context else 0
+        expected_seq_len = args.max_seq_len + (
+            args.max_context_tokens if args.use_cognitive_context else 0
+        )
         if model_config.max_seq_len != expected_seq_len:
             raise ValueError("resume sequence/context configuration does not match checkpoint")
         saved_identity = saved_metadata.get("adgi_training_identity")
         if not isinstance(saved_identity, dict):
-            raise ValueError("resume checkpoint is missing ADGI training identity; legacy checkpoint cannot be promoted")
-        expected_identity = _training_identity(args.profile, model_config, saved_metadata, manifest)
+            raise ValueError(
+                "resume checkpoint is missing ADGI training identity; "
+                "legacy checkpoint cannot be promoted"
+            )
+        expected_identity = _training_identity(
+            args.profile, model_config, saved_metadata, manifest
+        )
         if saved_identity != expected_identity:
             raise ValueError("resume profile/model/tokenizer/data/objective identity does not match checkpoint")
-        tokenizer_metadata = dict(saved_metadata)
     else:
         model_config = _build_model_config(args, vocab_size=tokenizer.vocab_size)
         tokenizer_metadata = {
@@ -297,37 +361,95 @@ def main(argv=None) -> int:
         tokenizer_metadata["adgi_training_identity"] = _training_identity(
             args.profile, model_config, tokenizer_metadata, manifest
         )
+
     model = build_model(model_config)
     base_fingerprint_manifest = build_base_fingerprint_manifest(
         model_config, model=model, tokenizer_metadata=tokenizer_metadata,
     )
-    result = train_native_transformer(
-        model,
-        None,
-        train_batch_factory=lambda provider: provider.iter_batches(),
-        data_stateful=train_source,
-        require_data_source_state=True,
-        require_data_source_preflight=True,
-        config=NativeTrainingConfig(
-            epochs=args.epochs,
-            learning_rate=args.learning_rate,
-            max_steps=args.max_steps,
-            seed=args.seed,
-            activation_checkpointing=args.activation_checkpointing,
-        ),
-        validation_batches=validation_loader,
-        checkpoint_path=args.output,
-        resume_from=args.resume,
-        tokenizer_metadata=tokenizer_metadata,
-        base_fingerprint_manifest=base_fingerprint_manifest,
-        device=args.device,
-        multi_round_metadata=round_metadata,
-        allow_multi_round_transition=args.allow_multi_round_transition,
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
+        activation_checkpointing=args.activation_checkpointing,
     )
+    batch_factory = lambda provider: provider.iter_batches()
+
+    if store is not None and store_head is not None:
+        result = resume_native_training_from_store(
+            store,
+            args.session_id,
+            model,
+            owner=lease_owner,
+            data_stateful=train_source,
+            train_batch_factory=batch_factory,
+            config=training_config,
+            tokenizer_metadata=tokenizer_metadata,
+            validation_batches=validation_loader,
+            device=args.device,
+            lease_seconds=args.lease_seconds,
+            checkpoint_path=args.output,
+            base_fingerprint_manifest=base_fingerprint_manifest,
+            multi_round_metadata=round_metadata,
+            allow_multi_round_transition=args.allow_multi_round_transition,
+        )
+        model = result["model"]
+        store_head_report = result["checkpoint_store_head"]
+    elif store is not None:
+        writer = NativeCheckpointStoreWriter(
+            store, args.session_id, lease_owner, lease_seconds=args.lease_seconds,
+        )
+        try:
+            result = train_native_transformer(
+                model,
+                None,
+                train_batch_factory=batch_factory,
+                data_stateful=train_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=training_config,
+                validation_batches=validation_loader,
+                checkpoint_path=args.output,
+                checkpoint_callback=writer,
+                tokenizer_metadata=tokenizer_metadata,
+                base_fingerprint_manifest=base_fingerprint_manifest,
+                device=args.device,
+                multi_round_metadata=round_metadata,
+                allow_multi_round_transition=args.allow_multi_round_transition,
+            )
+            store_head_report = writer.head
+        finally:
+            writer.close()
+    else:
+        result = train_native_transformer(
+            model,
+            None,
+            train_batch_factory=batch_factory,
+            data_stateful=train_source,
+            require_data_source_state=True,
+            require_data_source_preflight=True,
+            config=training_config,
+            validation_batches=validation_loader,
+            checkpoint_path=args.output,
+            resume_from=args.resume,
+            tokenizer_metadata=tokenizer_metadata,
+            base_fingerprint_manifest=base_fingerprint_manifest,
+            device=args.device,
+            multi_round_metadata=round_metadata,
+            allow_multi_round_transition=args.allow_multi_round_transition,
+        )
+        store_head_report = None
+
     report = {
-        "status": "training_completed",
+        "status": (
+            "training_interrupted"
+            if result["stopped_at_max_steps"] else "training_completed"
+        ),
         "checkpoint": args.output,
         "global_step": result["global_step"],
+        "completed_epochs": result["completed_epochs"],
+        "stopped_at_max_steps": result["stopped_at_max_steps"],
+        "checkpoint_may_be_stale": result["checkpoint_may_be_stale"],
         "history": result["history"],
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
@@ -335,12 +457,23 @@ def main(argv=None) -> int:
         "profile_id": args.profile,
         "training_identity": tokenizer_metadata.get("adgi_training_identity"),
         "multi_round": result.get("multi_round", {"round_aware": False}),
-        "run_classification": "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke" else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l" else "CANONICAL_48L_PROFILE"),
+        "run_classification": (
+            "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke"
+            else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l"
+                  else "CANONICAL_48L_PROFILE")
+        ),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         "data_source_state_restored": result.get("data_source_state_restored", False),
         "data_source_preflight_performed": result.get("data_source_preflight_performed", False),
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
+    if store is not None:
+        report["checkpoint_store"] = {
+            "path": args.checkpoint_store,
+            "session_id": args.session_id,
+            "generation": store_head_report["generation"],
+            "object_digest": store_head_report["object_digest"],
+        }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
 
