@@ -49,6 +49,8 @@ class NativeCheckpointActivationTests(unittest.TestCase):
         activated = activate_native_checkpoint_candidate(handle, candidate)
 
         self.assertIs(handle.snapshot(), activated)
+        with handle.training_snapshot() as worker_snapshot:
+            self.assertIs(worker_snapshot, activated)
         self.assertIs(activated.model, candidate.model)
         self.assertIs(activated.optimizer, candidate.optimizer)
         self.assertIs(activated.replay_buffer, candidate.replay_buffer)
