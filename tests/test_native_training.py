@@ -320,13 +320,14 @@ class NativeTrainingTests(unittest.TestCase):
 
     def test_train_requires_stateful_data_source_before_resume(self):
         class StatefulSource:
-            def __init__(self):
+            def __init__(self, source_fingerprint="dataset-sha256:train-fixture"):
                 self.cursor = 0
+                self.source_fingerprint = source_fingerprint
 
             def state_dict(self):
                 return {
                     "schema": "adgi-data-source-state-v1",
-                    "source_fingerprint": "dataset-sha256:train-fixture",
+                    "source_fingerprint": self.source_fingerprint,
                     "sampler_fingerprint": "sequential-v1:seed-0",
                     "epoch": 1,
                     "cursor": self.cursor,
@@ -371,6 +372,21 @@ class NativeTrainingTests(unittest.TestCase):
             )
             self.assertTrue(result["data_source_state_restored"])
             self.assertEqual(source.cursor, 2)
+            mismatched_model = build_model(self.config())
+            before = {
+                name: value.detach().clone()
+                for name, value in mismatched_model.state_dict().items()
+            }
+            with self.assertRaisesRegex(ValueError, "source_fingerprint does not match"):
+                train_native_transformer(
+                    mismatched_model, self.batches(),
+                    config=NativeTrainingConfig(epochs=1),
+                    resume_from=path,
+                    data_stateful=StatefulSource("dataset-sha256:wrong"),
+                    require_data_source_state=True,
+                )
+            for name, value in mismatched_model.state_dict().items():
+                self.assertTrue(torch.equal(value, before[name]))
 
     def test_checkpoint_round_trip_restores_model_and_optimizer(self):
         model = build_model(self.config())
