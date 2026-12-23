@@ -1,5 +1,7 @@
 import tempfile
+import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -19,6 +21,37 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeCheckpointStoreTrainerTests(unittest.TestCase):
+    def test_writer_renews_lease_during_long_epoch_and_releases_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = CheckpointStore(Path(directory) / "checkpoint-store")
+            renewed = threading.Event()
+            real_renew = store.renew_lease
+
+            def observe_renew(*args, **kwargs):
+                result = real_renew(*args, **kwargs)
+                renewed.set()
+                return result
+
+            with mock.patch.object(store, "renew_lease", side_effect=observe_renew):
+                writer = NativeCheckpointStoreWriter(
+                    store, "heartbeat-session", "heartbeat-writer",
+                    lease_seconds=0.3,
+                )
+                self.assertTrue(
+                    renewed.wait(2.0),
+                    "background lease heartbeat did not renew during the epoch",
+                )
+                writer.close()
+
+            next_lease = store.acquire_lease(
+                "heartbeat-session", "next-writer", lease_seconds=10,
+            )
+            self.assertGreater(next_lease["fencing_token"], 1)
+            store.release_lease(
+                "heartbeat-session", "next-writer", next_lease["fencing_token"],
+            )
+
+
     def test_writer_acknowledges_lost_response_after_lease_release(self):
         with tempfile.TemporaryDirectory() as directory:
             store = CheckpointStore(Path(directory) / "checkpoint-store")
