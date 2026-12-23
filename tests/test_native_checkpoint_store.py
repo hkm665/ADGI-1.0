@@ -98,6 +98,28 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
             _stable_checkpoint_state_digest({"weight": standalone}),
         )
 
+    def test_state_digest_hashes_large_tensors_in_bounded_chunks(self):
+        import adgi.native_checkpoint_store as checkpoint_module
+
+        tensor = torch.arange(600_000, dtype=torch.float32)
+        original = checkpoint_module.ctypes.string_at
+        requested_sizes = []
+
+        def tracked_string_at(pointer, size):
+            requested_sizes.append(size)
+            return original(pointer, size)
+
+        checkpoint_module.ctypes.string_at = tracked_string_at
+        try:
+            digest = _stable_checkpoint_state_digest({"large": tensor})
+        finally:
+            checkpoint_module.ctypes.string_at = original
+
+        self.assertEqual(len(digest), 64)
+        self.assertGreater(len(requested_sizes), 1)
+        self.assertLessEqual(max(requested_sizes), 1024 * 1024)
+        self.assertEqual(sum(requested_sizes), tensor.numel() * tensor.element_size())
+
     def test_state_digest_supports_bfloat16_and_empty_tensors(self):
         values = torch.tensor([1.0, -2.0], dtype=torch.bfloat16)
         empty = torch.empty((0, 3), dtype=torch.float32)
