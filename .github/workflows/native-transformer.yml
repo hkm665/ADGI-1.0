@@ -35,7 +35,7 @@ jobs:
           /tmp/adgi-wheel-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.90'; assert m.version('adgi') == '1.0a90'; assert callable(adgi.run_workflow)"
           python -m venv /tmp/adgi-sdist-venv
           /tmp/adgi-sdist-venv/bin/python -m pip install --no-deps dist/*.tar.gz
-          /tmp/adgi-sdist-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.89'; assert m.version('adgi') == '1.0a89'"
+          /tmp/adgi-sdist-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.90'; assert m.version('adgi') == '1.0a90'"
       - name: Transformer architecture numerical tests
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
       - name: Canonical 48-layer profile forward and backward contract
