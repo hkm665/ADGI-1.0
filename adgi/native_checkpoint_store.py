@@ -204,6 +204,29 @@ class NativeCheckpointStoreWriter:
         self.parent_digest = lease["head_digest"]
         self._closed = False
         self.last_commit = None
+        self._lease_error: Exception | None = None
+        self._heartbeat_stop = threading.Event()
+        self._heartbeat_interval = max(0.001, float(lease_seconds) / 3.0)
+        self._heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop,
+            name=f"adgi-checkpoint-lease-{session_id}",
+            daemon=True,
+        )
+        self._heartbeat_thread.start()
+
+    def _heartbeat_loop(self) -> None:
+        while not self._heartbeat_stop.wait(self._heartbeat_interval):
+            try:
+                self.store.renew_lease(
+                    self.session_id,
+                    self.owner,
+                    self.fencing_token,
+                    lease_seconds=self.lease_seconds,
+                )
+            except Exception as exc:
+                self._lease_error = exc
+                self._heartbeat_stop.set()
+                return
 
     @property
     def head(self) -> dict[str, Any]:
@@ -246,6 +269,8 @@ class NativeCheckpointStoreWriter:
         # acknowledging an identical already-committed epoch.
         prior = self.store.get_commit(self.session_id, idempotency_key)
         if prior is None:
+            if self._lease_error is not None:
+                raise StaleFence("checkpoint writer lease heartbeat failed") from self._lease_error
             try:
                 self.store.renew_lease(
                     self.session_id,
@@ -283,6 +308,9 @@ class NativeCheckpointStoreWriter:
     def close(self) -> None:
         if self._closed:
             return
+        self._heartbeat_stop.set()
+        if threading.current_thread() is not self._heartbeat_thread:
+            self._heartbeat_thread.join()
         try:
             self.store.release_lease(
                 self.session_id, self.owner, self.fencing_token,
