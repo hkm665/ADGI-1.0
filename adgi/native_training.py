@@ -135,6 +135,32 @@ def _restore_runtime_state(state: Mapping[str, Any]) -> None:
     random.setstate(clean["python_random_state"])
 
 
+def _capture_sampler_checkpoint_state(train_batches: Any) -> Optional[dict[str, Any]]:
+    sampler = getattr(train_batches, "sampler", None)
+    state_dict = getattr(sampler, "state_dict", None)
+    if not callable(state_dict):
+        return None
+    state = state_dict()
+    if not isinstance(state, Mapping):
+        raise TypeError("deterministic sampler state_dict() must return a mapping")
+    dataset = getattr(train_batches, "dataset", None)
+    try:
+        dataset_size = len(dataset) if dataset is not None else None
+    except TypeError:
+        dataset_size = None
+    state = dict(state)
+    state["loader_contract"] = {
+        "schema": "adgi-native-loader-contract-v1",
+        "batch_size": getattr(train_batches, "batch_size", None),
+        "dataset_size": dataset_size,
+        "drop_last": bool(getattr(train_batches, "drop_last", False)),
+        "num_workers": int(getattr(train_batches, "num_workers", 0)),
+        "pin_memory": bool(getattr(train_batches, "pin_memory", False)),
+        "torch_version": str(torch.__version__),
+    }
+    return state
+
+
 def _safe_metadata(value: Any, path: str = "metadata") -> None:
     if value is None or isinstance(value, (str, bool, int)):
         return
@@ -1046,10 +1072,10 @@ def train_native_transformer(
     if resume_from is not None:
         expected_sampler_config = None
         if callable(sampler_state_dict):
-            current_sampler_state = sampler_state_dict()
+            current_sampler_state = _capture_sampler_checkpoint_state(train_batches)
             expected_sampler_config = {
-                "schema": current_sampler_state.get("schema"),
-                "seed": current_sampler_state.get("seed"),
+                key: value for key, value in current_sampler_state.items()
+                if key != "epoch"
             }
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
@@ -1251,7 +1277,7 @@ def train_native_transformer(
                     "strength": float(ewc_strength),
                     "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
                 },
-                "sampler": sampler_state_dict() if callable(sampler_state_dict) else None,
+                "sampler": _capture_sampler_checkpoint_state(train_batches),
                 "replay": {
                     "samples_per_epoch": replay_count,
                     "seed": replay_seed,
