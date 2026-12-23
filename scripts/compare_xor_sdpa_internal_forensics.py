@@ -55,7 +55,7 @@ def main(argv=None):
         payloads[name]=json.loads(path.read_text(encoding="utf-8"))
     result=compare_payloads(payloads)
     out=Path(args.output); out.parent.mkdir(parents=True,exist_ok=True)
-    out.write_text(json.dumps(result,indent=2,sort_keys=True)+"\\n",encoding="utf-8")
+    out.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print("SDPA_FORENSIC_SUMMARY="+json.dumps(result["summary"],sort_keys=True))
     for pair in result["pairwise"]:
         print("SDPA_PAIRWISE="+json.dumps({"a":pair["replica_a"],"b":pair["replica_b"],
