@@ -813,6 +813,7 @@ def load_native_checkpoint(
         "rng_state_restored": rng_state_restored,
         "data_source_state": data_source_state,
         "data_source_preflight_performed": data_source_preflight_performed,
+        "runtime_state": runtime_state,
     }
 
 
