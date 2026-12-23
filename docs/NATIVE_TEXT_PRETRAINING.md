@@ -24,7 +24,9 @@ python -m adgi.native_pretrain \
   --epochs 3 \
   --batch-size 8 \
   --device cuda \
-  --require-provenance
+  --require-provenance \\
+  --require-rights-approval \\
+  --approved-corpus-manifest ./corpus-rights-approval.json
 ```
 
 This is a command template, not a claim that the supplied corpus or GPU capacity has been approved or benchmarked. Validate the actual corpus, sequence length, batch size, memory headroom, and hardware before starting a long run. The profile fixes the 48-layer architecture; sequence length defaults to 4096 unless explicitly overridden.
@@ -35,7 +37,7 @@ A deliberately small CPU smoke check must say so explicitly in its run record:
 python -m adgi.native_pretrain --data ./smoke-corpus.jsonl --output ./artifacts/smoke.pt --profile smoke --device cpu
 ```
 
-`--require-provenance` checks that each document has a non-unknown `license_status` and a non-empty `license_ref`. It is a metadata-completeness check, **not** a legal rights decision: it does not determine whether terms permit model training, commercial use, redistribution, or derivative works. Do not treat it as approval to train. A separate documented rights review and an approved corpus manifest are required before production pretraining; non-commercial or otherwise restricted sources must not be silently admitted.
+`--require-provenance` checks that each document has a non-unknown `license_status` and a non-empty `license_ref`. It is a metadata-completeness check, **not** a legal rights decision. For a strict training run, also pass `--require-rights-approval --approved-corpus-manifest ./corpus-rights-approval.json`. The manifest must use schema `adgi-corpus-rights-approval-v1` and explicitly record `approval_status: approved`, `training_rights_approved: true`, the exact loaded `corpus_fingerprint`, `approved_by`, `approval_ref`, timezone-qualified `approved_at`, non-empty `jurisdictions`, and `permitted_uses` containing `model_training`. The approval digest and corpus fingerprint are embedded in the training corpus manifest/checkpoint identity. License labels such as `cc_by` or `cc_by_nc` are never interpreted by code as permission; the named reviewer is responsible for a documented rights decision covering the actual terms and intended use. The gate is an auditable workflow control, not a substitute for legal review or independent verification of the reviewer.
 
 
 Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. A checkpoint with runtime state restores model and optimizer state plus Python, Torch CPU, and (when present) CUDA RNG streams. Legacy checkpoints without runtime RNG state remain loadable in permissive local-resume mode, but they do not provide RNG-exact continuation. The CLI performs corpus/provenance, tokenizer, and resume-identity checks before it seeds the process RNG or builds the model.
