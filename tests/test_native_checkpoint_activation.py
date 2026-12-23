@@ -28,6 +28,7 @@ class NativeCheckpointActivationTests(unittest.TestCase):
             tokenizer_metadata={"fingerprint": "tok-v1"},
             runtime_state=runtime_state,
             store_head={"generation": 3},
+            continual_learning_state={"schema": "adgi-ewc-state-v1"},
         )
 
     def test_activation_swaps_one_complete_bundle_and_restores_checkpoint_rng(self):
@@ -39,6 +40,7 @@ class NativeCheckpointActivationTests(unittest.TestCase):
             training_state={"global_step": 2},
             tokenizer_metadata={},
             store_head={"generation": 2},
+            continual_learning_state=None,
         )
         torch.manual_seed(1234)
         saved_rng = _capture_runtime_state()
@@ -57,6 +59,9 @@ class NativeCheckpointActivationTests(unittest.TestCase):
         self.assertIs(activated.replay_buffer, candidate.replay_buffer)
         self.assertEqual(activated.training_state["global_step"], 8)
         self.assertEqual(activated.store_head["generation"], 3)
+        self.assertEqual(
+            activated.continual_learning_state["schema"], "adgi-ewc-state-v1"
+        )
         self.assertTrue(torch.equal(torch.random.get_rng_state(), expected_rng))
 
     def test_activation_waits_until_worker_safe_boundary_exits(self):
@@ -68,6 +73,7 @@ class NativeCheckpointActivationTests(unittest.TestCase):
             training_state={"global_step": 2},
             tokenizer_metadata={},
             store_head={"generation": 2},
+            continual_learning_state=None,
         )
         saved_rng = _capture_runtime_state()
         candidate = self.make_candidate(saved_rng)
@@ -125,6 +131,7 @@ class NativeCheckpointActivationTests(unittest.TestCase):
             training_state={"global_step": 2},
             tokenizer_metadata={},
             store_head={"generation": 2},
+            continual_learning_state=None,
         )
         saved_rng = _capture_runtime_state()
         candidate = self.make_candidate(saved_rng)

@@ -95,7 +95,15 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
             name: value.detach().clone()
             for name, value in model.state_dict().items()
         }
-        committed = self.save(model, optimizer=optimizer)
+        ewc_state = {
+            "schema": "adgi-ewc-state-v1",
+            "fisher": {"fixture.weight": torch.ones(2, 2)},
+            "anchor": {"fixture.weight": torch.zeros(2, 2)},
+            "anchor_batch_count": 1,
+        }
+        committed = self.save(
+            model, optimizer=optimizer, continual_learning_state=ewc_state,
+        )
         self.assertEqual(committed["generation"], 1)
 
         with torch.no_grad():
@@ -130,6 +138,13 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
         }
         self.assertSetEqual(candidate_parameter_ids, optimizer_parameter_ids)
         self.assertEqual(candidate.training_state["completed_epochs"], 2)
+        self.assertEqual(
+            candidate.continual_learning_state["schema"], "adgi-ewc-state-v1"
+        )
+        self.assertTrue(torch.equal(
+            candidate.continual_learning_state["fisher"]["fixture.weight"],
+            torch.ones(2, 2),
+        ))
         self.assertEqual(candidate.store_head["generation"], 1)
         self.assertIsNotNone(candidate.runtime_state)
 

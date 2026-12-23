@@ -37,6 +37,7 @@ class NativeCheckpointCandidate:
     tokenizer_metadata: Mapping[str, Any]
     runtime_state: Mapping[str, Any] | None
     store_head: Mapping[str, Any]
+    continual_learning_state: Mapping[str, Any] | None = None
 
 
 def save_native_checkpoint_to_store(
@@ -185,6 +186,7 @@ def restore_native_checkpoint_candidate(
             tokenizer_metadata=restored["tokenizer_metadata"],
             runtime_state=restored.get("runtime_state"),
             store_head={key: value for key, value in head.items() if key != "payload"},
+            continual_learning_state=restored.get("continual_learning_state"),
         )
     finally:
         # Candidate validation must not advance the live process RNG stream.
@@ -208,6 +210,7 @@ class NativeTrainingStateSnapshot:
     training_state: Mapping[str, Any]
     tokenizer_metadata: Mapping[str, Any]
     store_head: Mapping[str, Any]
+    continual_learning_state: Mapping[str, Any] | None = None
 
 
 class NativeTrainingStateHandle:
@@ -248,6 +251,10 @@ class NativeTrainingStateHandle:
             raise TypeError("candidate tokenizer_metadata must be a mapping")
         if not isinstance(candidate.store_head, Mapping):
             raise TypeError("candidate store_head must be a mapping")
+        if candidate.continual_learning_state is not None and not isinstance(
+            candidate.continual_learning_state, Mapping
+        ):
+            raise TypeError("candidate continual_learning_state must be a mapping or None")
 
         replacement = NativeTrainingStateSnapshot(
             model=candidate.model,
@@ -257,6 +264,7 @@ class NativeTrainingStateHandle:
             training_state=candidate.training_state,
             tokenizer_metadata=candidate.tokenizer_metadata,
             store_head=candidate.store_head,
+            continual_learning_state=candidate.continual_learning_state,
         )
         with self._lock:
             previous = self._active
