@@ -1105,6 +1105,7 @@ def train_native_transformer(
     data_stateful: Any = None,
     require_data_source_state: bool = False,
     require_data_source_preflight: bool = False,
+    require_rng_state: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -1120,6 +1121,10 @@ def train_native_transformer(
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
     if not isinstance(require_data_source_state, bool) or not isinstance(require_data_source_preflight, bool):
         raise TypeError("data-source strictness flags must be booleans")
+    if not isinstance(require_rng_state, bool):
+        raise TypeError("require_rng_state must be a boolean")
+    if require_rng_state and resume_from is None:
+        raise ValueError("require_rng_state requires resume_from")
     if require_data_source_preflight and not require_data_source_state:
         raise ValueError("require_data_source_preflight requires require_data_source_state=True")
     if data_stateful is not None and (
@@ -1222,6 +1227,7 @@ def train_native_transformer(
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
             expected_tokenizer_metadata=tokenizer_metadata,
             sampler_state_validator=sampler_state_validator,
+            require_rng_state=require_rng_state,
             require_data_source_state=require_data_source_state,
             expected_data_source_identity=expected_data_source_identity,
             data_source_validator=data_source_validator,
