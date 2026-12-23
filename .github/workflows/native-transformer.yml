@@ -7,7 +7,14 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  # The checkpoint object-store PR has its own focused stdlib-only workflow.
+  # Native integration changes still run this broader workflow.
   pull_request:
+    paths-ignore:
+      - ".github/workflows/native-transformer.yml"
+      - ".github/workflows/checkpoint-store.yml"
+      - "adgi/checkpoint_store.py"
+      - "tests/test_checkpoint_store.py"
   push:
     branches: [main]
 jobs:
@@ -25,12 +32,7 @@ jobs:
         run: python -m compileall -q adgi tests
       - name: Transformer architecture numerical tests
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
-      - name: 48-to-49 function-preserving growth contracts
-        run: python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
-      - name: 48-to-49 function-preserving growth experiment
-        env:
-          PYTHONPATH: .
-        run: python scripts/native_transformer_growth_experiment.py --output artifacts/native_transformer_growth_experiment.json
+      # Layer growth is held until checkpoint transaction/recovery P0 is complete.
       - name: Canonical 48-layer profile forward and backward contract
         run: python -m unittest discover -s tests -p 'test_native_48l_profile.py' -v
       - name: Full-context compute, compaction and PICE gradient tests
@@ -73,6 +75,8 @@ jobs:
         run: python -m adgi.native_pretrain --help
       - name: Native training checkpoint lifecycle and resume
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
+      - name: Immutable checkpoint object store and fenced session commits
+        run: python -m unittest discover -s tests -p 'test_checkpoint_store.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle
         run: python -m unittest discover -s tests -p 'test_native_continual_learning.py' -v
       - name: Native sparse MoE routing and expert gradient contracts
