@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class VersionConsistencyTests(unittest.TestCase):
-    def test_public_version_surfaces_match_alpha89(self):
+    def test_public_version_surfaces_match_alpha90(self):
         version_file = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        self.assertEqual(canonical_version, "1.0-alpha.89")
+        self.assertEqual(canonical_version, "1.0-alpha.90")
         self.assertEqual(__version__, canonical_version)
         self.assertEqual(version_file, canonical_version)
 
