@@ -140,6 +140,59 @@ class FirstUpdateForensicsTests(unittest.TestCase):
         self.assertEqual(item["status"], "sampled-values-differ")
         self.assertEqual(item["first_differences"][0]["index"], 2)
 
+    def test_localizes_first_per_parameter_optimizer_update_difference(self):
+        a, b = payload(), payload()
+        left = a["per_seed"][0]["repeat_1"]["first_update"]
+        right = b["per_seed"][0]["repeat_1"]["first_update"]
+        for field in ("loss_hex", "forward_tensor_sha256", "backward_tensor_sha256",
+                      "gradient_parameter_sha256", "gradient_preclip_sha256",
+                      "gradient_norm_preclip_hex", "gradient_postclip_sha256"):
+            right[field] = left[field]
+        left["parameter_update_by_parameter"] = {
+            "layers.0.attention.q_proj.weight": {
+                "before_sha256": "before", "after_sha256": "after-A",
+                "delta_sha256": "delta-A"
+            }
+        }
+        right["parameter_update_by_parameter"] = {
+            "layers.0.attention.q_proj.weight": {
+                "before_sha256": "before", "after_sha256": "after-B",
+                "delta_sha256": "delta-B"
+            }
+        }
+        left["optimizer_state_by_parameter"] = right["optimizer_state_by_parameter"] = {}
+        right["parameter_update_l2_hex"] = left["parameter_update_l2_hex"]
+        result = compare_payloads({"A": a, "B": b})
+        self.assertEqual(
+            result["pairwise"][0]["first_mismatch_stage_counts"],
+            {"first_update.parameter_update_by_parameter.layers.0.attention.q_proj.weight.delta_sha256": 1},
+        )
+
+    def test_localizes_optimizer_moment_difference_after_equal_parameter_delta(self):
+        a, b = payload(), payload()
+        left = a["per_seed"][0]["repeat_1"]["first_update"]
+        right = b["per_seed"][0]["repeat_1"]["first_update"]
+        for field in ("loss_hex", "forward_tensor_sha256", "backward_tensor_sha256",
+                      "gradient_parameter_sha256", "gradient_preclip_sha256",
+                      "gradient_norm_preclip_hex", "gradient_postclip_sha256",
+                      "parameter_update_l2_hex", "model_after_sha256", "optimizer_after_sha256"):
+            right[field] = left[field]
+        update = {"before_sha256": "before", "after_sha256": "after", "delta_sha256": "delta"}
+        left["parameter_update_by_parameter"] = right["parameter_update_by_parameter"] = {
+            "layers.0.weight": update
+        }
+        left["optimizer_state_by_parameter"] = {
+            "layers.0.weight": {"exp_avg": {"sha256": "moment-A"}}
+        }
+        right["optimizer_state_by_parameter"] = {
+            "layers.0.weight": {"exp_avg": {"sha256": "moment-B"}}
+        }
+        result = compare_payloads({"A": a, "B": b})
+        self.assertEqual(
+            result["pairwise"][0]["first_mismatch_stage_counts"],
+            {"first_update.optimizer_state_by_parameter.layers.0.weight.exp_avg": 1},
+        )
+
     def test_rejects_seed_mismatch(self):
         a, b = payload(), payload()
         b["seed_ids"] = [8]
