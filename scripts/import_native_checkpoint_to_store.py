@@ -3,6 +3,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+from pathlib import Path
+
+# Direct ``python scripts/...`` execution places scripts/, not the project root,
+# on sys.path. Keep the CLI usable from a clean source checkout without requiring
+# an editable install; installed-package invocation continues to work unchanged.
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from adgi.checkpoint_store import CheckpointStore
 from adgi.native_checkpoint_import import import_native_checkpoint_file_to_store
