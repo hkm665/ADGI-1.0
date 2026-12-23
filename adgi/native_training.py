@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
+from .native_execution_profile import build_execution_profile, compare_execution_profiles
+
 try:
     import torch
 except ImportError as exc:
@@ -222,6 +224,7 @@ def save_native_checkpoint(
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
+    execution_profile: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -267,6 +270,7 @@ def save_native_checkpoint(
         "tokenizer_metadata": tokenizer,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "execution_profile": dict(execution_profile) if execution_profile is not None else build_execution_profile(next(model.parameters()).device),
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -299,12 +303,25 @@ def load_native_checkpoint(
     require_replay_state: bool = False,
     require_trainability_state: bool = False,
     expected_training_stage: Optional[str] = None,
+    require_matching_execution_profile: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
     payload = torch.load(path, map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
+    if not isinstance(require_matching_execution_profile, bool):
+        raise TypeError("require_matching_execution_profile must be a boolean")
+    current_execution_profile = build_execution_profile(next(model.parameters()).device)
+    execution_profile_compatibility = compare_execution_profiles(
+        payload.get("execution_profile"), current_execution_profile
+    )
+    if require_matching_execution_profile and execution_profile_compatibility["status"] != "match":
+        raise ValueError(
+            "checkpoint execution profile does not match current runtime "
+            f"(status={execution_profile_compatibility['status']}, "
+            f"fields={execution_profile_compatibility['differing_fields']})"
+        )
     expected_config = model.config.to_dict()
     saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
@@ -626,6 +643,7 @@ def load_native_checkpoint(
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "execution_profile_compatibility": execution_profile_compatibility,
     }
 
 
@@ -817,6 +835,7 @@ def train_native_transformer(
     replay_buffer: Any = None,
     replay_count: int = 0,
     replay_seed: int = 0,
+    require_matching_execution_profile: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -852,6 +871,7 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
+    execution_profile_compatibility = None
     if resume_from is not None:
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
@@ -863,9 +883,11 @@ def train_native_transformer(
             expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
+            require_matching_execution_profile=require_matching_execution_profile,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
+        execution_profile_compatibility = restored["execution_profile_compatibility"]
         prior_state = restored["training_state"]
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
@@ -1031,4 +1053,5 @@ def train_native_transformer(
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
         "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
+        "execution_profile_compatibility": execution_profile_compatibility,
     }
