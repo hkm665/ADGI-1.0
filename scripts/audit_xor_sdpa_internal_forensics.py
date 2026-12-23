@@ -115,7 +115,7 @@ def main(argv=None):
       "per_seed":rows,
       "claim_boundary":"Captures named RoPE and scaled-dot-product-attention inputs/outputs plus embedding-output gradients. It localizes the first unequal recorded tensor only; it does not prove a specific CPU, library, ISA, or kernel cause."}
     out=Path(args.output); out.parent.mkdir(parents=True,exist_ok=True)
-    out.write_text(json.dumps(payload,indent=2,sort_keys=True)+"\\n",encoding="utf-8")
+    out.write_text(json.dumps(payload,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print(json.dumps(payload["summary"],sort_keys=True))
     return 0 if payload["summary"]["within_runner_exact_all"] else 1
 if __name__=="__main__": raise SystemExit(main())
