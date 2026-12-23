@@ -74,7 +74,7 @@ def main():
     arms={}
     for name,mode in MODES: arms[name]=run_arm(name,mode,root/f"{name}.json",args.seeds)
     result=compare_arms(arms,args.seeds)
-    (root/"paired_mkl_comparison.json").write_text(json.dumps(result,indent=2,sort_keys=True)+"\\n",encoding="utf-8")
+    (root/"paired_mkl_comparison.json").write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print("PAIRED_MKL_SUMMARY="+json.dumps(result["summary"],sort_keys=True))
     return 0
 if __name__=="__main__": raise SystemExit(main())
