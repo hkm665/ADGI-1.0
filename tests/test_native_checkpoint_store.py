@@ -1,0 +1,155 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    import torch
+except ImportError:
+    torch = None
+
+from adgi.checkpoint_store import CheckpointStore
+from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_checkpoint_store import (
+    restore_native_checkpoint_candidate,
+    save_native_checkpoint_to_store,
+)
+
+
+class _StatefulProvider:
+    def __init__(self, *, cursor=0):
+        self.epoch = 2
+        self.cursor = cursor
+        self.source_fingerprint = "source-sha256"
+        self.sampler_fingerprint = "sampler-sha256"
+
+    def state_dict(self):
+        return {
+            "schema": "adgi-data-source-state-v1",
+            "source_fingerprint": self.source_fingerprint,
+            "sampler_fingerprint": self.sampler_fingerprint,
+            "epoch": self.epoch,
+            "cursor": self.cursor,
+        }
+
+    def validate_state_dict(self, state):
+        if state["source_fingerprint"] != self.source_fingerprint:
+            raise ValueError("source fingerprint mismatch")
+        if state["sampler_fingerprint"] != self.sampler_fingerprint:
+            raise ValueError("sampler fingerprint mismatch")
+
+    def load_state_dict(self, state):
+        self.validate_state_dict(state)
+        self.epoch = state["epoch"]
+        self.cursor = state["cursor"]
+
+    def clone_for_restore(self):
+        return _StatefulProvider(cursor=self.cursor)
+
+
+@unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
+    def config(self, **overrides):
+        values = dict(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        )
+        values.update(overrides)
+        return NativeTransformerConfig(**values)
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.store = CheckpointStore(self.temporary.name)
+        self.lease = self.store.acquire_lease(
+            "native-training-session", "worker-a", lease_seconds=300,
+        )
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def save(self, model, **kwargs):
+        return save_native_checkpoint_to_store(
+            self.store,
+            "native-training-session",
+            self.lease["owner"],
+            self.lease["fencing_token"],
+            expected_generation=0,
+            expected_parent_digest=None,
+            idempotency_key="native-checkpoint-1",
+            model=model,
+            training_state={"completed_epochs": 2, "global_step": 17},
+            tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "tok-v1"},
+            **kwargs,
+        )
+
+    def test_roundtrip_prepares_isolated_candidate_and_preserves_live_model_and_rng(self):
+        torch.manual_seed(701)
+        model = build_model(self.config())
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        saved = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+        }
+        committed = self.save(model, optimizer=optimizer)
+        self.assertEqual(committed["generation"], 1)
+
+        with torch.no_grad():
+            for parameter in model.parameters():
+                parameter.add_(0.5)
+        live_after_mutation = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+        }
+        rng_before_restore = torch.random.get_rng_state().clone()
+
+        candidate = restore_native_checkpoint_candidate(
+            self.store,
+            "native-training-session",
+            model,
+            optimizer=optimizer,
+            require_rng_state=True,
+        )
+
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before_restore))
+        for name, value in saved.items():
+            self.assertTrue(torch.equal(candidate.model.state_dict()[name], value))
+        for name, value in live_after_mutation.items():
+            self.assertTrue(torch.equal(model.state_dict()[name], value))
+        self.assertIsNot(candidate.model, model)
+        self.assertIsNot(candidate.optimizer, optimizer)
+        candidate_parameter_ids = {id(p) for p in candidate.model.parameters()}
+        optimizer_parameter_ids = {
+            id(p)
+            for group in candidate.optimizer.param_groups
+            for p in group["params"]
+        }
+        self.assertSetEqual(candidate_parameter_ids, optimizer_parameter_ids)
+        self.assertEqual(candidate.training_state["completed_epochs"], 2)
+        self.assertEqual(candidate.store_head["generation"], 1)
+        self.assertIsNotNone(candidate.runtime_state)
+
+    def test_stateful_provider_restores_only_into_independent_candidate(self):
+        model = build_model(self.config())
+        provider_at_save = _StatefulProvider(cursor=9)
+        self.save(
+            model,
+            data_source_state=provider_at_save.state_dict(),
+        )
+
+        live_provider = _StatefulProvider(cursor=1)
+        candidate = restore_native_checkpoint_candidate(
+            self.store,
+            "native-training-session",
+            model,
+            data_stateful=live_provider,
+            require_data_source_state=True,
+            require_data_source_preflight=True,
+        )
+
+        self.assertIsNot(candidate.data_stateful, live_provider)
+        self.assertEqual(candidate.data_stateful.cursor, 9)
+        self.assertEqual(live_provider.cursor, 1)
+        self.assertEqual(candidate.data_stateful.epoch, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

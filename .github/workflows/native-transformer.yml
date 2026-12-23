@@ -75,6 +75,8 @@ jobs:
         run: python -m adgi.native_pretrain --help
       - name: Native training checkpoint lifecycle and resume
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
+      - name: Native checkpoint store candidate restore integration
+        run: python -m unittest discover -s tests -p 'test_native_checkpoint_store.py' -v
       - name: Immutable checkpoint object store and fenced session commits
         run: python -m unittest discover -s tests -p 'test_checkpoint_store.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle
