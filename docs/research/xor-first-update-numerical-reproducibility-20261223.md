@@ -134,22 +134,17 @@ The paired workflow, comparator and tests are committed at HEAD `55dae3f6343bb38
 
 ## 9. Paired same-host MKL environment contrast (implementation added; cloud run pending)
 
-The independent-job eight-cell matrix in §6 cannot estimate the effect of `MKL_CBWR`, because treatment and host allocation were not paired. A replacement workflow has now been added:
+The independent-job eight-cell matrix in §6 cannot estimate the effect of `MKL_CBWR`, because treatment and host allocation were not paired. The repository already contains a stronger same-host design, which is now the selected experiment:
 
-- Workflow: **ADGI XOR Paired Same-Host MKL Environment Contrast**
-- Runner: one GitHub-hosted job per replica; each job executes all treatment processes sequentially on its single allocated host.
+- Workflow: **ADGI XOR Paired MKL Same-Host Reproducibility**
+- Workflow file: `.github/workflows/native-transformer-xor-mkl-cbwr-paired.yml`
+- Comparator: `scripts/compare_xor_paired_mkl_cbwr.py`
+- Tests: `tests/test_compare_xor_paired_mkl_cbwr.py`
+- Four independent host jobs; each job runs default → `MKL_CBWR=COMPATIBLE` → default-after sequentially on one allocated host.
 - Frozen seed batch: 20261329–20261344.
-- Sequence: default A1, `MKL_CBWR=COMPATIBLE` B1, default A2, compatible B2, default A3, compatible B3. This includes repeated A/B/A and B/A/B contrasts and checks order/repeat effects.
-- Each arm is a fresh Python process, but uses the same checked-out source, fixed seeds and deterministic setup.
-- The wrapper fails closed unless all six arms have identical initial model, optimizer, RNG and batch fingerprints for every seed.
-- It compares within-mode repeatability and paired treatment differences at the full first-update fingerprint level.
-- The forensic environment record now includes PyTorch's MKL backend availability, in addition to the build configuration and runtime environment.
+- The comparator checks within-run repeatability, stable host/software configuration, correct mode environment values, and identical parent/model/optimizer/RNG/input fingerprints. It compares default repeatability with each same-host treatment contrast and emits first-mismatch stages plus numeric summary deltas.
+- The first-update environment record has also been extended to report PyTorch MKL backend availability, alongside build configuration and runtime variables.
 
-Implementation:
-- `scripts/audit_xor_paired_mkl_environment.py`
-- `tests/test_audit_xor_paired_mkl_environment.py`
-- `.github/workflows/native-transformer-xor-paired-mkl-environment.yml`
+This is the appropriate paired experiment; a second redundant workflow was briefly prototyped and removed before use to avoid duplicate compute and competing result paths. The selected workflow was triggered by the current branch push and its run is queued. No result is available yet.
 
-The tests cover exact agreement, detectable treatment differences, and fail-closed initial-state mismatch. The new workflow is wired to run those tests before the paired experiment.
-
-The implementation has been committed to this Draft PR branch. Its exact-HEAD cloud run is queued; no experimental result is available yet. Even if the paired arms differ, attribution to MKL is allowed only if the PyTorch build/backend diagnostics establish that the relevant execution path actually uses MKL. A set environment variable alone is not evidence of kernel use. No production training or rollback policy is changed.
+Interpretation remains conditional: `MKL_CBWR` being set does not prove that the relevant PyTorch CPU operators use MKL. The recorded backend/build diagnostics must be examined before attributing any effect to MKL. This experiment does not establish CPU-vendor causality or production determinism, and no production training or rollback policy is changed.
