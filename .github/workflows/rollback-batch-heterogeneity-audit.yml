@@ -4,6 +4,7 @@ on:
     branches:
       - chatgpt/audit-rollback-batch-heterogeneity-20261222
   pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   actions: read

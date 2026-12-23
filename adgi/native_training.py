@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
+from .native_execution_profile import build_execution_profile, compare_execution_profiles
+
 try:
     import torch
 except ImportError as exc:
@@ -213,6 +215,112 @@ def _validated_replay_buffer_state(value: Optional[Mapping[str, Any]]) -> Option
     return candidate.state_dict()
 
 
+def _capture_runtime_state() -> dict[str, Any]:
+    """Capture framework RNG state needed to resume the next training operation."""
+    _require_torch()
+    cuda_states = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []
+    return {
+        "schema": "adgi-runtime-state-v1",
+        "torch_cpu_rng_state": torch.get_rng_state().clone(),
+        "torch_cuda_rng_states": [state.clone() for state in cuda_states],
+    }
+
+
+def _validated_runtime_state(value: Any) -> Optional[dict[str, Any]]:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or value.get("schema") != "adgi-runtime-state-v1":
+        raise ValueError("checkpoint runtime_state schema is invalid")
+    cpu_state = value.get("torch_cpu_rng_state")
+    cuda_states = value.get("torch_cuda_rng_states")
+    if not isinstance(cpu_state, torch.Tensor) or cpu_state.dtype != torch.uint8 or cpu_state.ndim != 1:
+        raise ValueError("checkpoint CPU RNG state must be a one-dimensional uint8 tensor")
+    if not isinstance(cuda_states, list) or any(
+        not isinstance(state, torch.Tensor) or state.dtype != torch.uint8 or state.ndim != 1
+        for state in cuda_states
+    ):
+        raise ValueError("checkpoint CUDA RNG states must be a list of one-dimensional uint8 tensors")
+    return {
+        "schema": "adgi-runtime-state-v1",
+        "torch_cpu_rng_state": cpu_state.detach().cpu().clone(),
+        "torch_cuda_rng_states": [state.detach().cpu().clone() for state in cuda_states],
+    }
+
+
+def _restore_runtime_state(value: Mapping[str, Any]) -> None:
+    validated = _validated_runtime_state(value)
+    if validated is None:
+        raise ValueError("checkpoint runtime state is missing")
+    if validated["torch_cuda_rng_states"] and not torch.cuda.is_available():
+        raise ValueError("checkpoint contains CUDA RNG state but CUDA is unavailable")
+    if validated["torch_cuda_rng_states"] and len(validated["torch_cuda_rng_states"]) != torch.cuda.device_count():
+        raise ValueError("checkpoint CUDA RNG device count does not match current runtime")
+    torch.set_rng_state(validated["torch_cpu_rng_state"])
+    if validated["torch_cuda_rng_states"]:
+        torch.cuda.set_rng_state_all(validated["torch_cuda_rng_states"])
+
+
+def _validated_data_source_state(value: Any) -> Optional[dict[str, Any]]:
+    """Validate a weights-only-serializable state snapshot from a stateful data source."""
+    if value is None:
+        return None
+
+    def validate(item: Any, path: str) -> None:
+        if item is None or isinstance(item, (str, bool, int)):
+            return
+        if isinstance(item, float):
+            if not math.isfinite(item):
+                raise ValueError(f"{path} contains a non-finite float")
+            return
+        if isinstance(item, torch.Tensor):
+            if item.layout != torch.strided:
+                raise TypeError(f"{path} tensors must use strided layout")
+            return
+        if isinstance(item, (list, tuple)):
+            for index, child in enumerate(item):
+                validate(child, f"{path}[{index}]")
+            return
+        if isinstance(item, Mapping):
+            for key, child in item.items():
+                if not isinstance(key, str):
+                    raise TypeError(f"{path} keys must be strings")
+                validate(child, f"{path}.{key}")
+            return
+        raise TypeError(f"{path} contains unsupported value type: {type(item).__name__}")
+
+    if not isinstance(value, Mapping):
+        raise TypeError("data_source_state must be a mapping")
+    state = dict(value)
+    validate(state, "data_source_state")
+    if state.get("schema") != "adgi-data-source-state-v1":
+        raise ValueError("data_source_state schema must be adgi-data-source-state-v1")
+    for key in ("source_fingerprint", "sampler_fingerprint"):
+        if not isinstance(state.get(key), str) or not state[key].strip():
+            raise ValueError(f"data_source_state.{key} must be a non-empty string")
+    for key in ("epoch", "cursor"):
+        if isinstance(state.get(key), bool) or not isinstance(state.get(key), int) or state[key] < 0:
+            raise ValueError(f"data_source_state.{key} must be a non-negative integer")
+    return state
+
+
+def _read_data_source_state(data_stateful: Any) -> Optional[dict[str, Any]]:
+    if data_stateful is None:
+        return None
+    if not callable(getattr(data_stateful, "state_dict", None)) or not callable(
+        getattr(data_stateful, "load_state_dict", None)
+    ):
+        raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
+    return _validated_data_source_state(data_stateful.state_dict())
+
+
+def _restore_data_source_state(data_stateful: Any, saved_state: Mapping[str, Any]) -> None:
+    current_state = _read_data_source_state(data_stateful)
+    for key in ("schema", "source_fingerprint", "sampler_fingerprint"):
+        if current_state.get(key) != saved_state.get(key):
+            raise ValueError(f"data source {key} does not match checkpoint")
+    data_stateful.load_state_dict(saved_state)
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -222,6 +330,9 @@ def save_native_checkpoint(
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
+    execution_profile: Optional[Mapping[str, Any]] = None,
+    runtime_state: Optional[Mapping[str, Any]] = None,
+    data_source_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -229,6 +340,11 @@ def save_native_checkpoint(
     tokenizer = dict(tokenizer_metadata or {})
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
+    profile = dict(execution_profile) if execution_profile is not None else build_execution_profile(next(model.parameters()).device)
+    runtime = _validated_runtime_state(runtime_state) if runtime_state is not None else _capture_runtime_state()
+    data_state = _validated_data_source_state(data_source_state)
+    compare_execution_profiles(profile, profile)
+    _safe_metadata(profile, "execution_profile")
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     named_parameters = dict(model.named_parameters())
@@ -267,6 +383,9 @@ def save_native_checkpoint(
         "tokenizer_metadata": tokenizer,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "execution_profile": profile,
+        "runtime_state": runtime,
+        "data_source_state": data_state,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -299,12 +418,48 @@ def load_native_checkpoint(
     require_replay_state: bool = False,
     require_trainability_state: bool = False,
     expected_training_stage: Optional[str] = None,
+    require_matching_execution_profile: bool = False,
+    require_rng_state: bool = False,
+    require_data_source_state: bool = False,
+    expected_data_source_identity: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
     payload = torch.load(path, map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
+    if not isinstance(require_matching_execution_profile, bool):
+        raise TypeError("require_matching_execution_profile must be a boolean")
+    current_execution_profile = build_execution_profile(next(model.parameters()).device)
+    execution_profile_compatibility = compare_execution_profiles(
+        payload.get("execution_profile"), current_execution_profile
+    )
+    if require_matching_execution_profile and execution_profile_compatibility["status"] != "match":
+        raise ValueError(
+            "checkpoint execution profile does not match current runtime "
+            f"(status={execution_profile_compatibility['status']}, "
+            f"fields={execution_profile_compatibility['differing_fields']})"
+        )
+    if not isinstance(require_rng_state, bool):
+        raise TypeError("require_rng_state must be a boolean")
+    if not isinstance(require_data_source_state, bool):
+        raise TypeError("require_data_source_state must be a boolean")
+    runtime_state = _validated_runtime_state(payload.get("runtime_state"))
+    if require_rng_state and runtime_state is None:
+        raise ValueError("checkpoint is missing runtime RNG state")
+    if not isinstance(require_data_source_state, bool):
+        raise TypeError("require_data_source_state must be a boolean")
+    data_source_state = _validated_data_source_state(payload.get("data_source_state"))
+    if require_data_source_state and data_source_state is None:
+        raise ValueError("checkpoint is missing data source state")
+    if expected_data_source_identity is not None:
+        if data_source_state is None:
+            raise ValueError("checkpoint is missing data source state")
+        if not isinstance(expected_data_source_identity, Mapping):
+            raise TypeError("expected_data_source_identity must be a mapping")
+        for key in ("schema", "source_fingerprint", "sampler_fingerprint"):
+            if expected_data_source_identity.get(key) != data_source_state.get(key):
+                raise ValueError(f"checkpoint data source {key} does not match requested source")
     expected_config = model.config.to_dict()
     saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
@@ -610,6 +765,9 @@ def load_native_checkpoint(
     if optimizer is not None and not legacy_lcsi_checkpoint:
         optimizer.load_state_dict(optimizer_state)
         optimizer_state_restored = True
+    rng_state_restored = runtime_state is not None
+    if runtime_state is not None:
+        _restore_runtime_state(runtime_state)
     if replay_state is not None and replay_buffer is not None:
         replay_buffer.load_state_dict(replay_state)
     # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
@@ -626,6 +784,9 @@ def load_native_checkpoint(
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "execution_profile_compatibility": execution_profile_compatibility,
+        "rng_state_restored": rng_state_restored,
+        "data_source_state": data_source_state,
     }
 
 
@@ -817,6 +978,10 @@ def train_native_transformer(
     replay_buffer: Any = None,
     replay_count: int = 0,
     replay_seed: int = 0,
+    require_matching_execution_profile: bool = False,
+    require_rng_state: bool = False,
+    data_stateful: Any = None,
+    require_data_source_state: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -825,6 +990,17 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
+    if not isinstance(require_rng_state, bool):
+        raise TypeError("require_rng_state must be a boolean")
+    if not isinstance(require_data_source_state, bool):
+        raise TypeError("require_data_source_state must be a boolean")
+    if data_stateful is not None and (
+        not callable(getattr(data_stateful, "state_dict", None))
+        or not callable(getattr(data_stateful, "load_state_dict", None))
+    ):
+        raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
+    if require_data_source_state and data_stateful is None:
+        raise ValueError("require_data_source_state requires a stateful data source")
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
@@ -852,7 +1028,15 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
+    execution_profile_compatibility = None
     if resume_from is not None:
+        current_data_source_state = _read_data_source_state(data_stateful)
+        expected_data_source_identity = (
+            {key: current_data_source_state[key] for key in (
+                "schema", "source_fingerprint", "sampler_fingerprint",
+            )}
+            if current_data_source_state is not None else None
+        )
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
@@ -863,9 +1047,25 @@ def train_native_transformer(
             expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
+            require_matching_execution_profile=require_matching_execution_profile,
+            require_rng_state=require_rng_state,
+            require_data_source_state=require_data_source_state,
+            expected_data_source_identity=expected_data_source_identity,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
+        execution_profile_compatibility = restored["execution_profile_compatibility"]
+        rng_state_restored = restored["rng_state_restored"]
+        data_state = restored["data_source_state"]
+        data_source_state_restored = False
+        if data_state is not None and data_stateful is not None:
+            restored_rng_snapshot = _capture_runtime_state() if rng_state_restored else None
+            _restore_data_source_state(data_stateful, data_state)
+            if restored_rng_snapshot is not None:
+                _restore_runtime_state(restored_rng_snapshot)
+            data_source_state_restored = True
+        elif require_data_source_state:
+            raise ValueError("a stateful data source is required to restore checkpoint data state")
         prior_state = restored["training_state"]
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
@@ -887,6 +1087,8 @@ def train_native_transformer(
         history = list(prior_state.get("history", []))
     else:
         torch.manual_seed(config.seed)
+        rng_state_restored = False
+        data_source_state_restored = False
         start_epoch = 0
         global_step = 0
         history = []
@@ -1020,6 +1222,7 @@ def train_native_transformer(
                 tokenizer_metadata=tokenizer_metadata,
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
                 replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
+                data_source_state=_read_data_source_state(data_stateful),
             )
         if stop:
             break
@@ -1031,4 +1234,7 @@ def train_native_transformer(
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
         "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
+        "execution_profile_compatibility": execution_profile_compatibility,
+        "rng_state_restored": rng_state_restored,
+        "data_source_state_restored": data_source_state_restored,
     }
