@@ -116,6 +116,10 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_execution_profile.py' -v
       - name: Durable checkpoint store candidate restore and isolation
         run: python -m unittest discover -s tests -p 'test_native_checkpoint_store.py' -v
+      - name: Native checkpoint candidate atomic activation
+        run: python -m unittest discover -s tests -p 'test_native_checkpoint_activation.py' -v
+      - name: Native checkpoint writer lease heartbeat and fencing
+        run: python -m unittest discover -s tests -p 'test_native_checkpoint_training.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle
         run: python -m unittest discover -s tests -p 'test_native_continual_learning.py' -v
       - name: Frozen forgetting sentinels and NO-TRAIN adjudication
