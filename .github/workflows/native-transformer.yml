@@ -7,7 +7,14 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  # The checkpoint object-store PR has its own focused stdlib-only workflow.
+  # Native integration changes still run this broader workflow.
   pull_request:
+    paths-ignore:
+      - ".github/workflows/native-transformer.yml"
+      - ".github/workflows/checkpoint-store.yml"
+      - "adgi/checkpoint_store.py"
+      - "tests/test_checkpoint_store.py"
   push:
     branches: [main]
 jobs:
