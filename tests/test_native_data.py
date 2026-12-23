@@ -238,7 +238,7 @@ class NativeTextCorpusTests(unittest.TestCase):
                 source.state_dict()
             iterator.close()
             with self.assertRaisesRegex(RuntimeError, "incomplete DataLoader epoch"):
-                source.iter_batches()
+                next(source.iter_batches())
             with self.assertRaisesRegex(RuntimeError, "epoch boundary"):
                 source.clone_for_restore()
 
