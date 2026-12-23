@@ -261,3 +261,31 @@ This contraction radius is an alternative, sharper global graph-norm control for
 - Formal 30,000-replicate coverage job: `SKIPPED`.
 
 The first attempt (Run #229) failed two projector-comparison assertions because the graph basis was emitted in target-first order while the matrix used left-external / target / right-external coordinate order. The implementation was corrected to reorder the graph basis into the matrix's original coordinate order. The corrected exact-HEAD run above passed all 129 tests. The failure and correction are both retained in Issue #1.
+
+
+## §71.23 — Near-boundary behavior of the Banach contraction condition
+
+### Question
+
+Section §71.22 gives a sufficient strict condition \(q=\|C\|_2/g_{\min}<1/2\). The current sweep covered moderate values but did not resolve how its certified radius and contraction factor behave close to the boundary. This deterministic follow-up approaches the boundary from below without treating the boundary itself as admissible.
+
+### Design
+
+- Keep the §71.22 symmetric block family, with \(g_L=1\), \(g_R=g_{\min}=0.5\).
+- Use a single nonzero coupling entry in the right external row, with magnitude \(0.5q\), so the realized operator-norm ratio is the requested \(q\).
+- Evaluate \(q\in\{0.10,0.25,0.40,0.45,0.49,0.499,0.4999\}\).
+- For each point record the theorem radius \(r\), contraction constant \(2qr\), right row-wise leakage bound, observed matched-eigenspace coordinate leakage, fixed-point iterations/residual, and graph/projector disagreement.
+- The diagnostic rejects \(q\ge1/2\); it does not attempt to extend the theorem outside its strict domain.
+
+### Interpretation
+
+The formula predicts \(r\to1\) and \(2qr\to1\) as \(q\uparrow1/2\). Thus the theorem remains valid arbitrarily close to the boundary but its uniform contraction guarantee degenerates: the certified radius grows and the worst-case contraction factor approaches one. The row-wise bound can consequently become loose. This is a property of the sufficient proof bound, not evidence that the actual invariant subspace becomes singular at \(q=1/2\).
+
+The finite sweep is only a deterministic 4×4 block-family diagnostic. It cannot establish that \(q<1/2\) is necessary, characterize behavior for arbitrary matrices at or beyond the boundary, or justify relaxing fail-closed behavior.
+
+### Implementation and cloud verification target
+
+- Runner: `experiments/causal_transportability/contraction_boundary_sweep.py`.
+- Tests: `tests/test_contraction_boundary_sweep.py`.
+- Workflow artifact: `artifacts/ct_exp018/spectral_contraction_boundary_sweep.json`.
+- Expected status: non-formal deterministic diagnostic; the formal 30,000-replicate job remains separate and skipped unless explicitly authorized.

@@ -212,6 +212,8 @@ jobs:
           python -m experiments.causal_transportability.cross_axis_coupled_row_bound --output artifacts/ct_exp018/spectral_cross_axis_coupled_row_bound.json
       - name: Run Banach contraction cross-axis graph bound sweep
         run: python -m experiments.causal_transportability.cross_axis_graph_contraction_bound --output artifacts/ct_exp018/spectral_cross_axis_graph_contraction_bound.json
+      - name: Run Banach contraction near-boundary diagnostic
+        run: python -m experiments.causal_transportability.contraction_boundary_sweep --output artifacts/ct_exp018/spectral_contraction_boundary_sweep.json
       - name: Run near-degenerate cluster-boundary sensitivity sweep
         run: python -m experiments.causal_transportability.near_degenerate_cluster_sweep --seed 20261222 --output artifacts/ct_exp018/near_degenerate_cluster_sweep.json
       - name: Run full-parent finite-population MMD resource smoke
