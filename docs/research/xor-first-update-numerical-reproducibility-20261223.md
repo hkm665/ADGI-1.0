@@ -130,3 +130,26 @@ The exploratory eight-job matrix above cannot estimate a mode effect because def
 A separate comparator-order defect was found while reviewing the earlier matrix: the previous implementation checked loss before forward activations. Since loss is downstream of the forward pass, that could mislabel a seed whose forward tensor and loss both differed. The comparator and regression tests have been corrected so the earliest-stage order is now: initial model/optimizer/RNG and batch identity; forward tensors in execution order; loss; backward tensors; per-parameter gradients; clipping and optimizer/update fingerprints. Historical artifacts retain the old comparator's stage labels and must be reprocessed or rerun under the corrected comparator before fine-grained stage counts are treated as definitive.
 
 The paired workflow, comparator and tests are committed at HEAD `55dae3f6343bb383deb5e8d88e1719f483dd6640`. The branch head and PR were verified, but no Actions run for this exact commit had appeared at the time this note was written. Therefore this is an implemented experiment protocol, not an executed or validated result. No MKL intervention is selected, and PR #314 remains Draft/Open/unmerged.
+
+
+## 9. Paired same-host MKL environment contrast (implementation added; cloud run pending)
+
+The independent-job eight-cell matrix in §6 cannot estimate the effect of `MKL_CBWR`, because treatment and host allocation were not paired. A replacement workflow has now been added:
+
+- Workflow: **ADGI XOR Paired Same-Host MKL Environment Contrast**
+- Runner: one GitHub-hosted job per replica; each job executes all treatment processes sequentially on its single allocated host.
+- Frozen seed batch: 20261329–20261344.
+- Sequence: default A1, `MKL_CBWR=COMPATIBLE` B1, default A2, compatible B2, default A3, compatible B3. This includes repeated A/B/A and B/A/B contrasts and checks order/repeat effects.
+- Each arm is a fresh Python process, but uses the same checked-out source, fixed seeds and deterministic setup.
+- The wrapper fails closed unless all six arms have identical initial model, optimizer, RNG and batch fingerprints for every seed.
+- It compares within-mode repeatability and paired treatment differences at the full first-update fingerprint level.
+- The forensic environment record now includes PyTorch's MKL backend availability, in addition to the build configuration and runtime environment.
+
+Implementation:
+- `scripts/audit_xor_paired_mkl_environment.py`
+- `tests/test_audit_xor_paired_mkl_environment.py`
+- `.github/workflows/native-transformer-xor-paired-mkl-environment.yml`
+
+The tests cover exact agreement, detectable treatment differences, and fail-closed initial-state mismatch. The new workflow is wired to run those tests before the paired experiment.
+
+The implementation has been committed to this Draft PR branch. Its exact-HEAD cloud run is queued; no experimental result is available yet. Even if the paired arms differ, attribution to MKL is allowed only if the PyTorch build/backend diagnostics establish that the relevant execution path actually uses MKL. A set environment variable alone is not evidence of kernel use. No production training or rollback policy is changed.
