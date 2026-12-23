@@ -1,3 +1,4 @@
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -276,6 +277,50 @@ class NativeTrainingTests(unittest.TestCase):
                 load_native_checkpoint(path, target, optimizer=optimizer)
         for name, value in target.state_dict().items():
             self.assertTrue(torch.equal(value, before[name]))
+
+    def test_checkpoint_restores_torch_and_python_rng_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "runtime-state.pt"
+            model = build_model(self.config())
+            optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+            torch.manual_seed(101)
+            random.seed(202)
+            expected_torch_rng = torch.get_rng_state().clone()
+            expected_python_rng = random.getstate()
+            save_native_checkpoint(checkpoint, model, optimizer=optimizer)
+
+            torch.manual_seed(999)
+            random.seed(888)
+            target = build_model(self.config())
+            target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            restored = load_native_checkpoint(
+                checkpoint, target, optimizer=target_optimizer, require_rng_state=True,
+            )
+            self.assertTrue(restored["rng_state_restored"])
+            self.assertTrue(torch.equal(torch.get_rng_state(), expected_torch_rng))
+            self.assertEqual(random.getstate(), expected_python_rng)
+
+    def test_strict_rng_resume_rejects_legacy_checkpoint_before_model_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "legacy-runtime-state.pt"
+            source = build_model(self.config())
+            save_native_checkpoint(checkpoint, source)
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            payload.pop("runtime_state", None)
+            torch.save(payload, checkpoint)
+
+            target = build_model(self.config())
+            before = {
+                name: value.detach().clone()
+                for name, value in target.state_dict().items()
+            }
+            rng_before = torch.get_rng_state().clone()
+            with self.assertRaisesRegex(ValueError, "missing runtime RNG state"):
+                load_native_checkpoint(checkpoint, target, require_rng_state=True)
+            self.assertTrue(torch.equal(torch.get_rng_state(), rng_before))
+            for name, value in before.items():
+                self.assertTrue(torch.equal(target.state_dict()[name], value))
+
 
     def test_checkpoint_round_trip_restores_model_and_optimizer(self):
         model = build_model(self.config())
