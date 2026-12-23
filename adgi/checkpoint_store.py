@@ -460,6 +460,32 @@ class CheckpointStore:
         finally:
             connection.close()
 
+    def get_head_metadata(self, session_id: str) -> dict[str, Any] | None:
+        """Return the committed head manifest without loading checkpoint bytes.
+
+        Callers that need to inspect tokenizer/model metadata can do so without
+        materializing a potentially multi-gigabyte payload. Use get_head() or
+        read_object() before restoring so payload integrity is verified.
+        """
+        self._validate_identity(session_id, "session_id")
+        connection = self._connect()
+        try:
+            session = connection.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            if session is None or session["head_digest"] is None:
+                return None
+            commit = connection.execute(
+                """SELECT * FROM checkpoint_commits
+                   WHERE session_id=? AND generation=?""",
+                (session_id, session["generation"]),
+            ).fetchone()
+            if commit is None:
+                raise CheckpointStoreError("session head has no matching commit record")
+            return self._commit_result(commit, replayed=False)
+        finally:
+            connection.close()
+
     def get_head(self, session_id: str) -> dict[str, Any] | None:
         connection = self._connect()
         try:

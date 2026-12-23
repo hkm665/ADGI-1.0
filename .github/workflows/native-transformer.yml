@@ -203,6 +203,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_pretrain_cli.py' -v
       - name: Native store-backed trainer and checkpoint regressions
         run: python -m unittest discover -s tests -p 'test_native_checkpoint_training.py' -v && python -m unittest discover -s tests -p 'test_native_checkpoint_store.py' -v
+      - name: Checkpoint store manifest metadata contract
+        run: python -m unittest discover -s tests -p 'test_checkpoint_store.py' -v
       - name: Native data and training regressions
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v && python -m unittest discover -s tests -p 'test_native_training.py' -v
   native-checkpoint-store-trainer:

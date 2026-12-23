@@ -91,7 +91,7 @@ def main(argv=None) -> int:
         if not args.session_id:
             raise ValueError("--checkpoint-store requires --session-id")
         store = CheckpointStore(args.checkpoint_store)
-        store_head = store.get_head(args.session_id)
+        store_head = store.get_head_metadata(args.session_id)
         lease_owner = args.lease_owner or f"native-pretrain:{os.getpid()}"
     else:
         if args.session_id or args.lease_owner:
