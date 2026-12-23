@@ -127,6 +127,26 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
         self.assertEqual(candidate.store_head["generation"], 1)
         self.assertIsNotNone(candidate.runtime_state)
 
+    def test_incompatible_candidate_rejection_leaves_live_model_and_rng_unchanged(self):
+        saved_model = build_model(self.config())
+        self.save(saved_model)
+
+        live_model = build_model(self.config(d_model=64))
+        live_before = {
+            name: value.detach().clone()
+            for name, value in live_model.state_dict().items()
+        }
+        rng_before = torch.random.get_rng_state().clone()
+        with self.assertRaises(ValueError):
+            restore_native_checkpoint_candidate(
+                self.store,
+                "native-training-session",
+                live_model,
+            )
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
+        for name, value in live_before.items():
+            self.assertTrue(torch.equal(live_model.state_dict()[name], value))
+
     def test_stateful_provider_restores_only_into_independent_candidate(self):
         model = build_model(self.config())
         provider_at_save = _StatefulProvider(cursor=9)
