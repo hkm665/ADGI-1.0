@@ -7,6 +7,7 @@ not a coverage study or an adoption decision.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -90,26 +91,18 @@ def run_cap_sensitivity(
         if len(source) != max(source_size_grid) or len(target) != target_size:
             raise RuntimeError("generated parent sizes do not match requested sizes")
 
+        target_membership = np.arange(len(target), dtype=np.int64)
+        target_membership_hash = hashlib.sha256(target_membership.tobytes()).hexdigest()
         for order_index in range(order_replicates):
             order_seed = seed + offset + 91_000_000 + order_index * 10_007
-            order_rng = np.random.default_rng(order_seed)
-            source_order = (
-                np.arange(len(source))
-                if order_index == 0
-                else order_rng.permutation(len(source))
-            )
+            target_order_rng = np.random.default_rng(order_seed)
             target_order = (
-                np.arange(len(target))
+                target_membership.copy()
                 if order_index == 0
-                else order_rng.permutation(len(target))
+                else target_order_rng.permutation(target_membership)
             )
-            ordered_source = source[source_order]
             ordered_target = target[target_order]
             full_target_gram = rbf_gram(ordered_target, bandwidth=1.0)
-            full_source_gram = rbf_gram(ordered_source, bandwidth=1.0)
-            full_cross_gram = rbf_gram(
-                ordered_source, ordered_target, bandwidth=1.0
-            )
 
             target_cache = {}
             for c1 in c1_grid:
@@ -121,8 +114,22 @@ def run_cap_sensitivity(
                     target_cache[(c1, c2)] = _cap_summary(target_result, c1)
 
             for n_source in source_size_grid:
-                kss = full_source_gram[:n_source, :n_source]
-                kst = full_cross_gram[:n_source, :]
+                # Fix membership before randomizing order within that subset.
+                source_membership = np.arange(n_source, dtype=np.int64)
+                source_membership_hash = hashlib.sha256(source_membership.tobytes()).hexdigest()
+                source_order_rng = np.random.default_rng(
+                    np.random.SeedSequence([seed, offset, 92_000_000, n_source, order_index])
+                )
+                source_order = (
+                    source_membership.copy()
+                    if order_index == 0
+                    else source_order_rng.permutation(source_membership)
+                )
+                ordered_source = source[source_order]
+                kss = rbf_gram(ordered_source, bandwidth=1.0)
+                kst = rbf_gram(ordered_source, ordered_target, bandwidth=1.0)
+                source_order_hash = hashlib.sha256(source_order.tobytes()).hexdigest()
+                target_order_hash = hashlib.sha256(target_order.tobytes()).hexdigest()
                 for c1 in c1_grid:
                     for c2 in c2_grid:
                         result = hilbert_empirical_bernstein_mmd(
@@ -134,7 +141,11 @@ def run_cap_sensitivity(
                             "data_seed": data_seed,
                             "order_index": order_index,
                             "order_seed": order_seed,
-                            "order_policy": "identity" if order_index == 0 else "independent_random_permutation",
+                            "order_policy": "identity" if order_index == 0 else "within_fixed_membership_random_permutation",
+                            "source_membership_sha256": source_membership_hash,
+                            "target_membership_sha256": target_membership_hash,
+                            "source_order_sha256": source_order_hash,
+                            "target_order_sha256": target_order_hash,
                             "n_source": n_source,
                             "n_target": target_size,
                             "c1": c1,
@@ -161,6 +172,9 @@ def run_cap_sensitivity(
         "records": records,
         "limitations": [
             "Synthetic severe-small-source Gaussian DGP only.",
+            "For each source size, sample membership is fixed before within-subset order permutation.",
+            "Target membership is fixed across orders; only target observation order changes.",
+            "Membership and order hashes permit paired-order identity checks.",
             "Observation permutations are generated independently of feature values.",
             "Cap-hit frequency and run length are diagnostics, not coverage guarantees.",
             "No candidate adoption or production change follows from this experiment.",
