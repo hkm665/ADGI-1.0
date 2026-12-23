@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import random
+from datetime import datetime
 
 import torch
 
@@ -16,6 +17,7 @@ from .native_checkpoint_store import (
 )
 from .native_data import (
     build_stateful_text_dataloaders,
+    corpus_fingerprint,
     load_text_documents,
     split_text_documents,
     round_source_corpus_fingerprint,
@@ -63,8 +65,68 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
+    parser.add_argument("--approved-corpus-manifest", help="reviewed JSON rights-approval manifest bound to the exact corpus fingerprint")
+    parser.add_argument("--require-rights-approval", action="store_true", help="fail closed unless an explicit training-rights approval manifest matches this corpus")
     parser.add_argument("--device", default="cpu")
     return parser
+
+
+def _load_approved_corpus_manifest(path, documents):
+    """Validate an explicit human rights-review record bound to this exact corpus.
+
+    License labels are evidence references only; this function never infers training
+    permission from CC/public-domain/status strings.
+    """
+    if not path:
+        raise PermissionError("--require-rights-approval requires --approved-corpus-manifest")
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            approval = json.load(stream)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PermissionError(f"cannot read approved corpus rights manifest: {exc}") from exc
+    if not isinstance(approval, dict):
+        raise PermissionError("approved corpus rights manifest must be a JSON object")
+    required_text = ("approved_by", "approval_ref", "corpus_fingerprint")
+    for field in required_text:
+        if not isinstance(approval.get(field), str) or not approval[field].strip():
+            raise PermissionError(f"approved corpus rights manifest requires non-empty {field}")
+    if approval.get("schema") != "adgi-corpus-rights-approval-v1":
+        raise PermissionError("unsupported approved corpus rights manifest schema")
+    if approval.get("approval_status") != "approved" or approval.get("training_rights_approved") is not True:
+        raise PermissionError("corpus rights manifest does not explicitly approve model training")
+    if approval["corpus_fingerprint"] != corpus_fingerprint(documents):
+        raise PermissionError("approved corpus rights manifest fingerprint does not match the loaded corpus")
+    uses = approval.get("permitted_uses")
+    if (not isinstance(uses, list) or any(not isinstance(item, str) for item in uses)
+            or "model_training" not in uses):
+        raise PermissionError("approved corpus rights manifest must explicitly include permitted_uses=model_training")
+    jurisdictions = approval.get("jurisdictions")
+    if (not isinstance(jurisdictions, list) or not jurisdictions
+            or any(not isinstance(item, str) or not item.strip() for item in jurisdictions)):
+        raise PermissionError("approved corpus rights manifest requires explicit jurisdictions")
+    approved_at = approval.get("approved_at")
+    if not isinstance(approved_at, str) or not approved_at.strip():
+        raise PermissionError("approved corpus rights manifest requires approved_at")
+    try:
+        parsed = datetime.fromisoformat(approved_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise PermissionError("approved_at must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise PermissionError("approved_at must include a timezone")
+    # Persist only the approval record and its digest; source text remains outside the checkpoint manifest.
+    canonical = json.dumps(approval, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {
+        "schema": approval["schema"],
+        "approval_status": approval["approval_status"],
+        "training_rights_approved": True,
+        "approved_by": approval["approved_by"].strip(),
+        "approval_ref": approval["approval_ref"].strip(),
+        "approved_at": approved_at,
+        "jurisdictions": sorted(set(item.strip() for item in jurisdictions)),
+        "permitted_uses": sorted(set(uses)),
+        "corpus_fingerprint": approval["corpus_fingerprint"],
+        "approval_manifest_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+    }
 
 
 def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
@@ -251,6 +313,15 @@ def main(argv=None) -> int:
     if round_metadata is not None and not args.use_cognitive_context:
         raise ValueError("--round-manifest requires --use-cognitive-context")
     _validate_round_context(documents, round_metadata)
+    if args.require_rights_approval and not args.require_provenance:
+        raise PermissionError("--require-rights-approval also requires --require-provenance")
+    rights_approval = (
+        _load_approved_corpus_manifest(args.approved_corpus_manifest, documents)
+        if args.require_rights_approval else None
+    )
+    if args.approved_corpus_manifest and rights_approval is None:
+        # Supplying an approval manifest is meaningful only when strict validation is enabled.
+        raise ValueError("--approved-corpus-manifest requires --require-rights-approval")
     if args.require_provenance:
         missing = [
             doc.document_id for doc in documents
@@ -322,6 +393,8 @@ def main(argv=None) -> int:
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,
     )
+    if rights_approval is not None:
+        manifest["rights_approval"] = rights_approval
 
     if store_head is not None or resume_payload is not None:
         if tokenizer_metadata.get("corpus") != manifest:
