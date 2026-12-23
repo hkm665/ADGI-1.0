@@ -277,6 +277,88 @@ class NativeTrainingTests(unittest.TestCase):
         for name, value in target.state_dict().items():
             self.assertTrue(torch.equal(value, before[name]))
 
+    def test_checkpoint_round_trip_preserves_stateful_data_source_cursor(self):
+        model = build_model(self.config())
+        target = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data-source.pt"
+            save_native_checkpoint(
+                path, model,
+                data_source_state={
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": "dataset-sha256:abc123",
+                    "sampler_fingerprint": "sampler-v1:seed-17",
+                    "epoch": 3,
+                    "cursor": 128,
+                    "generator_state": torch.tensor([1, 2, 3], dtype=torch.uint8),
+                },
+            )
+            restored = load_native_checkpoint(path, target)
+            state = restored["data_source_state"]
+            self.assertEqual(state["source_fingerprint"], "dataset-sha256:abc123")
+            self.assertEqual(state["sampler_fingerprint"], "sampler-v1:seed-17")
+            self.assertEqual(state["epoch"], 3)
+            self.assertEqual(state["cursor"], 128)
+            self.assertTrue(torch.equal(
+                state["generator_state"], torch.tensor([1, 2, 3], dtype=torch.uint8)
+            ))
+
+    def test_required_data_source_state_is_rejected_before_model_mutation(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        with torch.no_grad():
+            for parameter in target.parameters():
+                parameter.add_(0.25)
+        before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "without-data-source.pt"
+            save_native_checkpoint(path, source)
+            with self.assertRaisesRegex(ValueError, "missing data source state"):
+                load_native_checkpoint(path, target, require_data_source_state=True)
+        for name, value in target.state_dict().items():
+            self.assertTrue(torch.equal(value, before[name]))
+
+    def test_train_requires_stateful_data_source_before_resume(self):
+        class StatefulSource:
+            def __init__(self):
+                self.cursor = 0
+
+            def state_dict(self):
+                return {"cursor": self.cursor}
+
+            def load_state_dict(self, state):
+                self.cursor = state["cursor"]
+
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "train-data-source.pt"
+            save_native_checkpoint(
+                path, model,
+                training_state={
+                    "completed_epochs": 1,
+                    "global_step": 0,
+                    "history": [],
+                    "continual_learning": {"method": "disabled", "strength": 0.0},
+                    "training_config": {"cognitive_state_mode": "pooled"},
+                },
+                data_source_state={"cursor": 2},
+            )
+            with self.assertRaisesRegex(ValueError, "requires a stateful data source"):
+                train_native_transformer(
+                    build_model(self.config()), self.batches(),
+                    config=NativeTrainingConfig(epochs=1),
+                    resume_from=path, require_data_source_state=True,
+                )
+            source = StatefulSource()
+            result = train_native_transformer(
+                build_model(self.config()), self.batches(),
+                config=NativeTrainingConfig(epochs=1),
+                resume_from=path, data_stateful=source,
+                require_data_source_state=True,
+            )
+            self.assertTrue(result["data_source_state_restored"])
+            self.assertEqual(source.cursor, 2)
+
     def test_checkpoint_round_trip_restores_model_and_optimizer(self):
         model = build_model(self.config())
         optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
