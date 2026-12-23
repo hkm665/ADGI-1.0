@@ -314,13 +314,14 @@ class CheckpointStore:
             raise ValueError("expected_generation must be a non-negative integer")
         if expected_parent_digest is not None:
             self._object_path(expected_parent_digest)
+        if not isinstance(payload, bytes):
+            raise TypeError("checkpoint payload must be bytes")
         if metadata is None:
             metadata = {}
         if not isinstance(metadata, Mapping):
             raise TypeError("metadata must be a mapping")
-        # Reject unsupported values and non-finite numbers before object publication.
         metadata_json = _canonical_json(dict(metadata)).decode("utf-8")
-        object_digest, object_size = self._publish_object(payload)
+        object_digest, object_size = _sha256(payload), len(payload)
         manifest = {
             "schema": MANIFEST_SCHEMA,
             "payload_sha256": object_digest,
@@ -335,6 +336,45 @@ class CheckpointStore:
             "object_digest": object_digest,
             "manifest": manifest,
         }))
+
+        # Cheap preflight avoids publishing bytes for an already-stale writer.
+        # The same checks are repeated after fsync/publication to close the race
+        # where a lease expires or another writer advances the head meanwhile.
+        now = float(self.clock())
+        preflight = self._connect()
+        try:
+            preflight.execute("BEGIN IMMEDIATE")
+            prior = preflight.execute(
+                """SELECT * FROM checkpoint_commits
+                   WHERE session_id=? AND idempotency_key=?""",
+                (session_id, idempotency_key),
+            ).fetchone()
+            if prior is not None:
+                if prior["request_digest"] != request_digest:
+                    raise IdempotencyConflict("idempotency key was already used for a different commit")
+                preflight.commit()
+                return self._commit_result(prior, replayed=True)
+            session = preflight.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            self._assert_active_lease(session, owner, fencing_token, now)
+            if int(session["generation"]) != expected_generation:
+                raise ParentConflict("session generation changed; checkpoint commit rejected")
+            if session["head_digest"] != expected_parent_digest:
+                raise ParentConflict("session parent checkpoint changed; checkpoint commit rejected")
+            preflight.commit()
+        except Exception:
+            preflight.rollback()
+            raise
+        finally:
+            preflight.close()
+
+        # Publish immutable bytes before the metadata transaction. If the second
+        # fence/CAS check fails, this can leave only an unreferenced immutable object.
+        published_digest, published_size = self._publish_object(payload)
+        if published_digest != object_digest or published_size != object_size:
+            raise CheckpointStoreError("published checkpoint object differs from preflight digest")
+
         now = float(self.clock())
         connection = self._connect()
         try:
