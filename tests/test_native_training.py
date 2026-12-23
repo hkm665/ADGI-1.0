@@ -332,8 +332,9 @@ class NativeTrainingTests(unittest.TestCase):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "train-data-source.pt"
+            optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
             save_native_checkpoint(
-                path, model,
+                path, model, optimizer=optimizer,
                 training_state={
                     "completed_epochs": 1,
                     "global_step": 0,
