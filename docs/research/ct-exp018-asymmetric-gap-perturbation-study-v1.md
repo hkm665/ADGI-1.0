@@ -373,3 +373,38 @@ The 60-record asymmetric nested-source-prefix sweep used source sizes 512, 700, 
 The CT smoke runner emitted 30 raw rows across 6 cells × 5 replicates. The independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`, with 30 unique keys and independently recomputed seed mapping, interval-endpoint/truth coverage flags, and summary. All six cells showed 5/5 observed hits, but the Bonferroni one-sided exact Clopper–Pearson lower bound was only `0.38385194963737745`; this is below the registered cell floors (0.965 for MMD and 0.94 for target ATE). No cell passed its gate and the candidate all-cell gate remained null. This smoke is explicitly `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`.
 
 The artifact and exact-head workflow result are retained for reproducibility. The result supports only the stated deterministic synthetic/resource diagnostics; it does not establish formal coverage, causal transportability, or candidate adoption.
+
+
+## §71.26 — Run #242 cloud result: predictable-weight cap and observation-order sensitivity
+
+GitHub Actions Run `51320665175` (#242) completed `SUCCESS` on exact HEAD `0e6694b53ccd0594d107db11dc020b959e5c5ff1`:
+- `engineering-smoke`: SUCCESS; the dedicated CT unittest command completed **137 tests passed** in 10.009 seconds (`OK`). This includes the new cap-sensitivity tests.
+- The workflow compiled the dedicated runners, executed the cap/order diagnostic, emitted the five-replicate engineering smoke, independently validated its raw artifact, and uploaded the artifact.
+- `formal-coverage-study`: **SKIPPED**. No formal 30,000-replicate coverage experiment was run.
+- Artifact ID: `17656098769`; 23 files; 770,416 bytes; ZIP SHA256 `72207b014f8de2d942a7b5bf8369acc3e210c2fa1aca55ef87fc536ad2d020cb`.
+- Cap diagnostic: `artifacts/ct_exp018/cap_sensitivity.json`; 64 records, 2 data-seed offsets × 2 observation orders × 4 source sizes × 2 c1 values × 2 c2 values. The runner labels the result `ENGINEERING_CAP_SENSITIVITY_NOT_COVERAGE_EVIDENCE`.
+
+### Cap-hit sensitivity
+
+Pooled over both seeds, both observation orders, and both c2 values:
+
+| Source n | c1 | Mean source cap-hit fraction | Maximum consecutive cap-hit run | Mean source radius | Mean MMD upper |
+|---:|---:|---:|---:|---:|---:|
+| 512 | 0.5 | 1.000000 | 512 | 0.164394 | 0.329764 |
+| 512 | 0.8 | 0.000977 | 1 | 0.181150 | 0.346624 |
+| 700 | 0.5 | 0.912143 | 662 | 0.142782 | 0.302652 |
+| 700 | 0.8 | 0.000714 | 1 | 0.144782 | 0.304689 |
+| 1,024 | 0.5 | 0.001465 | 2 | 0.112618 | 0.270652 |
+| 1,024 | 0.8 | 0.000488 | 1 | 0.112780 | 0.270849 |
+| 1,536 | 0.5 | 0.000326 | 1 | 0.087975 | 0.244166 |
+| 1,536 | 0.8 | 0.000326 | 1 | 0.088093 | 0.244309 |
+
+Increasing c1 from 0.5 to 0.8 nearly removes persistent source-side cap hits in the two smallest source populations, but it also increases the mean source radius and MMD upper in those rows. This is a trade-off, not evidence that the larger cap is statistically preferable. No c1/c2 change is adopted.
+
+### Observation-order sensitivity
+
+Identity order was compared with an independently generated random permutation, not a feature-sorted order. Across paired records, cap-hit fractions and maximum run lengths were unchanged in most strata; the largest visible cap-hit difference was in n=700, c1=0.5, where mean absolute paired fraction difference was about 0.00857 and maximum-run difference at most 12 observations. Mean absolute source-radius differences were at most 0.00059 across the tested strata. These two-seed synthetic results suggest order is a smaller driver than source size/c1 in this design; they do not establish order invariance generally.
+
+### Engineering smoke and scope
+
+The separate five-replicate-per-cell smoke emitted 30 raw rows across 6 cells × 5 replicates. The independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`; this remains `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`, with no formal candidate all-cell gate. The cap sweep is a deterministic engineering sensitivity diagnostic on the frozen synthetic severe-small-source Gaussian DGP. It does not validate finite-sample coverage, establish causal transportability, justify changing production fallback/cap parameters, or authorize candidate adoption.
