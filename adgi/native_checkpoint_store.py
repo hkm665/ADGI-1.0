@@ -28,6 +28,7 @@ except ImportError:  # pragma: no cover - optional dependency
 from .native_training import (
     CHECKPOINT_SCHEMA,
     _capture_runtime_state,
+    _capture_sampler_checkpoint_state,
     _restore_runtime_state,
     load_native_checkpoint,
     save_native_checkpoint,
@@ -360,10 +361,10 @@ def restore_native_checkpoint_candidate(
     sampler_load_state_dict = getattr(sampler, "load_state_dict", None)
     if not callable(sampler_state_dict) or not callable(sampler_load_state_dict):
         raise TypeError("candidate DataLoader must expose deterministic sampler state_dict/load_state_dict")
-    sampler_state = sampler_state_dict()
+    sampler_state = _capture_sampler_checkpoint_state(candidate_train_batches)
     expected_sampler_config = {
-        "schema": sampler_state.get("schema"),
-        "seed": sampler_state.get("seed"),
+        key: value for key, value in sampler_state.items()
+        if key != "epoch"
     }
     with tempfile.TemporaryDirectory(prefix="adgi-native-restore-") as directory:
         path = Path(directory) / "native-checkpoint.pt"
