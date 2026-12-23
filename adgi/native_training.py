@@ -399,6 +399,7 @@ def load_native_checkpoint(
     expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
     require_rng_state: bool = False,
     require_matching_execution_profile: bool = False,
+    expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -441,6 +442,15 @@ def load_native_checkpoint(
     )
     if require_matching_execution_profile and execution_profile_compatibility["status"] != "match":
         raise ValueError("checkpoint execution profile does not match current runtime")
+    # Corpus/tokenizer identity is a pre-mutation gate.
+    if expected_tokenizer_metadata is not None:
+        if not isinstance(expected_tokenizer_metadata, Mapping):
+            raise TypeError("expected_tokenizer_metadata must be a mapping")
+        saved_tokenizer_metadata = payload.get("tokenizer_metadata", {})
+        if not isinstance(saved_tokenizer_metadata, Mapping):
+            raise ValueError("checkpoint tokenizer metadata must be a mapping")
+        if dict(saved_tokenizer_metadata) != dict(expected_tokenizer_metadata):
+            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
     expected_config = model.config.to_dict()
     saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
@@ -721,7 +731,7 @@ def load_native_checkpoint(
         replay_buffer.load_state_dict(replay_state)
     # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
     # optimizer state cannot be mapped safely; keep the caller's fresh optimizer.
-    return {
+    result = {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
         "base_fingerprint_manifest": saved_base_manifest,
@@ -1061,9 +1071,8 @@ def train_native_transformer(
             expected_multi_round_metadata=multi_round_metadata,
             allow_multi_round_transition=allow_multi_round_transition,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
+            expected_tokenizer_metadata=tokenizer_metadata,
         )
-        if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
-            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
         saved_sampler_state = prior_state.get("sampler")
         if callable(sampler_load_state_dict):
