@@ -125,7 +125,7 @@ def import_native_checkpoint_file_to_store(
             "source_file_sha256": source_sha256,
             "checkpoint_state_sha256": state_digest,
             "byte_preserving": True,
-            "resume_readiness": metadata["import"]["resume_readiness"],
+            "resume_field_status": metadata["import"]["resume_field_status"],
             "missing_resume_fields": missing,
             "capabilities": capabilities,
         }
