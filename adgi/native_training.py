@@ -292,6 +292,14 @@ def _validated_data_source_state(value: Any) -> Optional[dict[str, Any]]:
         raise TypeError("data_source_state must be a mapping")
     state = dict(value)
     validate(state, "data_source_state")
+    if state.get("schema") != "adgi-data-source-state-v1":
+        raise ValueError("data_source_state schema must be adgi-data-source-state-v1")
+    for key in ("source_fingerprint", "sampler_fingerprint"):
+        if not isinstance(state.get(key), str) or not state[key].strip():
+            raise ValueError(f"data_source_state.{key} must be a non-empty string")
+    for key in ("epoch", "cursor"):
+        if isinstance(state.get(key), bool) or not isinstance(state.get(key), int) or state[key] < 0:
+            raise ValueError(f"data_source_state.{key} must be a non-negative integer")
     return state
 
 
@@ -303,6 +311,14 @@ def _read_data_source_state(data_stateful: Any) -> Optional[dict[str, Any]]:
     ):
         raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
     return _validated_data_source_state(data_stateful.state_dict())
+
+
+def _restore_data_source_state(data_stateful: Any, saved_state: Mapping[str, Any]) -> None:
+    current_state = _read_data_source_state(data_stateful)
+    for key in ("schema", "source_fingerprint", "sampler_fingerprint"):
+        if current_state.get(key) != saved_state.get(key):
+            raise ValueError(f"data source {key} does not match checkpoint")
+    data_stateful.load_state_dict(saved_state)
 
 
 def save_native_checkpoint(
@@ -1026,7 +1042,7 @@ def train_native_transformer(
         data_state = restored["data_source_state"]
         data_source_state_restored = False
         if data_state is not None and data_stateful is not None:
-            data_stateful.load_state_dict(data_state)
+            _restore_data_source_state(data_stateful, data_state)
             data_source_state_restored = True
         elif require_data_source_state:
             raise ValueError("a stateful data source is required to restore checkpoint data state")
