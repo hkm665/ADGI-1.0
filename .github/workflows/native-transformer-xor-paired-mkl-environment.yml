@@ -29,8 +29,9 @@ jobs:
           scripts/audit_xor_first_update_forensics.py
           scripts/audit_xor_paired_mkl_environment.py
           scripts/compare_xor_first_update_forensics.py
+          tests/test_audit_xor_paired_mkl_environment.py
       - name: Test first-update comparator
-        run: python -m unittest tests.test_compare_xor_first_update_forensics -v
+        run: python -m unittest tests.test_compare_xor_first_update_forensics tests.test_audit_xor_paired_mkl_environment -v
       - name: Run same-host A/B/A and B/A/B paired contrast
         run: >-
           python scripts/audit_xor_paired_mkl_environment.py
