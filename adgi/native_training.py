@@ -443,8 +443,6 @@ def load_native_checkpoint(
             f"(status={execution_profile_compatibility['status']}, "
             f"fields={execution_profile_compatibility['differing_fields']})"
         )
-    if checkpoint_callback is not None and not callable(checkpoint_callback):
-        raise TypeError("checkpoint_callback must be callable")
     if not isinstance(require_rng_state, bool):
         raise TypeError("require_rng_state must be a boolean")
     if not isinstance(require_data_source_state, bool):
@@ -1022,6 +1020,8 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
+    if checkpoint_callback is not None and not callable(checkpoint_callback):
+        raise TypeError("checkpoint_callback must be callable")
     if not isinstance(require_rng_state, bool):
         raise TypeError("require_rng_state must be a boolean")
     if not isinstance(require_data_source_state, bool):
@@ -1311,7 +1311,7 @@ def train_native_transformer(
         "model": model,
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
-        "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
+        "checkpoint_may_be_stale": bool(stop and (checkpoint_path is not None or checkpoint_callback is not None)),
         "execution_profile_compatibility": execution_profile_compatibility,
         "rng_state_restored": rng_state_restored,
         "data_source_state_restored": data_source_state_restored,
