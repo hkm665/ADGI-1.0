@@ -303,3 +303,29 @@ The finite sweep is only a deterministic 4×4 block-family diagnostic. It cannot
 - `formal-coverage-study`: **SKIPPED**. No 30,000-replicate study was run or inferred from this smoke.
 
 Interpretation is restricted to the deterministic 4×4 symmetric block family stated above. The observed approach to q=1/2 agrees with the theorem's conservative bound degeneration; it neither proves necessity of q<1/2 nor establishes behavior for arbitrary matrices at or beyond the boundary.
+
+
+## §71.24 — Directional allocation stress test for the contraction row bounds
+
+### Question
+
+The §71.23 near-boundary sweep approaches q=1/2 using a single nonzero coupling entry in the right external row. That is a useful scalar boundary diagnostic, but it does not test how the two row-wise leakage bounds behave when the same operator-norm coupling is redistributed across both external rows and both target coordinates.
+
+### Design
+
+- Retain the §71.22 symmetric 4×4 block family and fixed gaps gL=1, gR=gmin=0.5.
+- Construct nonnegative rank-one coupling blocks C=(gmin*q) u v^T, where u=(cos(theta), sin(theta)) and v=(cos(phi), sin(phi)) are unit vectors.
+- Sweep q in {0.10, 0.25, 0.40, 0.49, 0.4999}; independently sweep theta and phi over {0, pi/8, pi/4, 3pi/8, pi/2}, yielding 125 deterministic configurations.
+- Record realized operator-norm ratio, both row norms, both certified row bounds, both observed coordinate leakages, fixed-point residual/iterations, and projector disagreement.
+- Keep the strict q<1/2 domain; reject boundary/out-of-domain q and invalid angle grids.
+
+### Interpretation boundary
+
+This is a directional stress test over a rank-one, nonnegative coupling subfamily, not a proof for arbitrary signed or full-rank C. It tests whether the existing row-wise bounds remain numerically consistent under redistribution of coupling mass; it does not establish sharpness, necessity, or generality beyond the stated finite-dimensional family. Formal 30,000-replicate coverage remains separate and skipped.
+
+### Implementation
+
+- Runner: `experiments/causal_transportability/directional_contraction_sweep.py`.
+- Tests: `tests/test_directional_contraction_sweep.py`.
+- Workflow artifact: `artifacts/ct_exp018/spectral_directional_contraction_sweep.json`.
+- CI compiles and tests the dedicated runner and emits the deterministic artifact in the engineering-smoke job.
