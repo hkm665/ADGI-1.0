@@ -98,6 +98,29 @@ def _sampled_gradient_differences(a, b):
     return output
 
 
+def _first_parameter_update_mismatch(a, b):
+    """Return the earliest named parameter/Adam-state mismatch after clipping."""
+    first = a["first_update"]
+    second = b["first_update"]
+    left = first.get("parameter_update_by_parameter", {})
+    right = second.get("parameter_update_by_parameter", {})
+    for name in sorted(set(left) | set(right)):
+        if name not in left or name not in right:
+            return f"first_update.parameter_update_by_parameter.{name}.missing"
+        for field in ("delta_sha256", "after_sha256", "before_sha256"):
+            if left[name].get(field) != right[name].get(field):
+                return f"first_update.parameter_update_by_parameter.{name}.{field}"
+    left_state = first.get("optimizer_state_by_parameter", {})
+    right_state = second.get("optimizer_state_by_parameter", {})
+    for name in sorted(set(left_state) | set(right_state)):
+        if name not in left_state or name not in right_state:
+            return f"first_update.optimizer_state_by_parameter.{name}.missing"
+        for slot in sorted(set(left_state[name]) | set(right_state[name])):
+            if left_state[name].get(slot) != right_state[name].get(slot):
+                return f"first_update.optimizer_state_by_parameter.{name}.{slot}"
+    return None
+
+
 def compare_payloads(payloads):
     names = sorted(payloads)
     if len(names) < 2:
@@ -155,6 +178,8 @@ def compare_payloads(payloads):
                         if _get(a, path) != _get(b, path):
                             stage = path
                             break
+                if stage is None:
+                    stage = _first_parameter_update_mismatch(a, b)
                 if stage is None:
                     for path in (
                         "first_update.gradient_preclip_sha256",
