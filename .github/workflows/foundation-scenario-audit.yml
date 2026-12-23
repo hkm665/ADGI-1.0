@@ -18,8 +18,10 @@ on:
       - "knowledge/foundation/scenario_corpus/**"
       - "scripts/audit_foundation_scenario_corpus.py"
       - "scripts/build_foundation_scenario_review_queue.py"
+      - "scripts/build_foundation_cognitive_task_proposals.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
       - "tests/test_foundation_scenario_review_queue.py"
+      - "tests/test_foundation_cognitive_task_proposals.py"
       - ".github/workflows/foundation-scenario-audit.yml"
   workflow_dispatch:
 
@@ -97,7 +99,7 @@ jobs:
           PY
       - name: Build pending-only cognitive task proposal matrix
         run: |
-          python -m unittest tests.test_foundation_cognitive_task_proposals -v
+          python -m unittest discover -s tests -p 'test_foundation_cognitive_task_proposals.py' -v
           python scripts/build_foundation_cognitive_task_proposals.py \\
             knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \\
             --output build/foundation-scenario-audit/cognitive-task-proposals.json
