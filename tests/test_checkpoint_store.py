@@ -67,6 +67,16 @@ class CheckpointStoreTests(unittest.TestCase):
         self.assertEqual(retry["generation"], 1)
         self.assertEqual(self.store.get_head("training-session-1")["generation"], 1)
 
+    def test_get_commit_returns_idempotency_record_without_loading_payload(self):
+        lease = self.lease()
+        committed = self.commit(lease, key="lookup-commit")
+        found = self.store.get_commit("training-session-1", "lookup-commit")
+        self.assertIsNotNone(found)
+        self.assertEqual(found["object_digest"], committed["object_digest"])
+        self.assertEqual(found["generation"], 1)
+        self.assertTrue(found["replayed"])
+        self.assertIsNone(self.store.get_commit("training-session-1", "missing-key"))
+
     def test_idempotency_key_cannot_be_reused_for_different_payload(self):
         lease = self.lease()
         self.commit(lease)

@@ -148,6 +148,27 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
         self.assertEqual(candidate.store_head["generation"], 1)
         self.assertIsNotNone(candidate.runtime_state)
 
+    def test_native_checkpoint_store_retry_recognizes_same_epoch_after_lease_expiry(self):
+        model = build_model(self.config())
+        first = self.save(model)
+        self.store.release_lease(
+            self.lease["session_id"], self.lease["owner"], self.lease["fencing_token"]
+        )
+        retried = self.save(model)
+        self.assertEqual(retried["generation"], first["generation"])
+        self.assertEqual(retried["object_digest"], first["object_digest"])
+        self.assertTrue(retried["replayed"])
+        self.assertEqual(self.store.get_head("native-training-session")["generation"], 1)
+
+    def test_native_checkpoint_store_retry_rejects_changed_logical_state(self):
+        model = build_model(self.config())
+        self.save(model)
+        with torch.no_grad():
+            model.token_embedding.weight[0, 0].add_(1.0)
+        from adgi.checkpoint_store import IdempotencyConflict
+        with self.assertRaises(IdempotencyConflict):
+            self.save(model)
+
     def test_incompatible_candidate_rejection_leaves_live_model_and_rng_unchanged(self):
         saved_model = build_model(self.config())
         self.save(saved_model)

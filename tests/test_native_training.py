@@ -8,6 +8,7 @@ except ImportError:
     torch = None
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.checkpoint_store import CheckpointStore
 from adgi.native_training import (
     NativeTrainingConfig,
     evaluate_native_transformer,
@@ -812,6 +813,40 @@ class NativeTrainingTests(unittest.TestCase):
             optimizer = torch.optim.AdamW(resumed.parameters(), lr=1e-3)
             state = load_native_checkpoint(path, resumed, optimizer=optimizer)
             self.assertEqual(state["training_state"]["completed_epochs"], 2)
+
+    def test_native_trainer_commits_each_completed_epoch_to_fenced_store(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            store = CheckpointStore(directory)
+            lease = store.acquire_lease(
+                "trainer-session", "trainer-worker", lease_seconds=300,
+            )
+            result = train_native_transformer(
+                model,
+                self.batches(),
+                config=NativeTrainingConfig(epochs=2, learning_rate=1e-3, seed=13),
+                checkpoint_store=store,
+                checkpoint_store_session_id="trainer-session",
+                checkpoint_store_lease=lease,
+                tokenizer_metadata={"tokenizer_fingerprint": "native-test-tokenizer"},
+            )
+            self.assertEqual(len(result["checkpoint_commits"]), 2)
+            self.assertEqual(
+                [item["generation"] for item in result["checkpoint_commits"]], [1, 2]
+            )
+            head = store.get_head("trainer-session")
+            self.assertEqual(head["generation"], 2)
+            restored = build_model(self.config())
+            from adgi.native_checkpoint_store import restore_native_checkpoint_candidate
+            candidate = restore_native_checkpoint_candidate(
+                store,
+                "trainer-session",
+                restored,
+                require_rng_state=True,
+                expected_tokenizer_metadata={"tokenizer_fingerprint": "native-test-tokenizer"},
+            )
+            self.assertEqual(candidate.training_state["completed_epochs"], 2)
+            self.assertEqual(candidate.training_state["global_step"], 4)
 
     def test_evaluation_restores_training_mode_and_rejects_empty_data(self):
         model = build_model(self.config()).train()
