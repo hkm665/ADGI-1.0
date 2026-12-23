@@ -320,6 +320,10 @@ if torch is not None:
             with self._lock:
                 if self._active_iterator:
                     raise RuntimeError("a DataLoader epoch iterator is already active")
+                if self.cursor != 0:
+                    raise RuntimeError(
+                        "cannot restart an incomplete DataLoader epoch; discard this provider"
+                    )
                 self._active_iterator = True
             completed = False
             try:
@@ -391,6 +395,9 @@ if torch is not None:
                 self.cursor = state["cursor"]
 
         def clone_for_restore(self):
+            with self._lock:
+                if self._active_iterator or self.cursor != 0:
+                    raise RuntimeError("cannot clone a DataLoader provider away from an epoch boundary")
             loader = self._loader_factory()
             if loader is self._loader:
                 raise ValueError("loader_factory must return an independent DataLoader")
