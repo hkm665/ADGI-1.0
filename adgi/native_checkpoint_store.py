@@ -6,7 +6,9 @@ optimizer, replay buffer, data provider and RNG stream are not activated here.
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -35,6 +37,7 @@ class NativeCheckpointCandidate:
     tokenizer_metadata: Mapping[str, Any]
     runtime_state: Mapping[str, Any] | None
     store_head: Mapping[str, Any]
+    continual_learning_state: Mapping[str, Any] | None = None
 
 
 def save_native_checkpoint_to_store(
@@ -183,6 +186,7 @@ def restore_native_checkpoint_candidate(
             tokenizer_metadata=restored["tokenizer_metadata"],
             runtime_state=restored.get("runtime_state"),
             store_head={key: value for key, value in head.items() if key != "payload"},
+            continual_learning_state=restored.get("continual_learning_state"),
         )
     finally:
         # Candidate validation must not advance the live process RNG stream.
@@ -193,3 +197,95 @@ def activate_native_checkpoint_candidate_rng(candidate: NativeCheckpointCandidat
     """Activate the saved RNG stream after the caller has swapped in candidate state."""
     if candidate.runtime_state is not None:
         _restore_runtime_state(candidate.runtime_state)
+
+
+@dataclass(frozen=True)
+class NativeTrainingStateSnapshot:
+    """One indivisible set of references consumed by a native training worker."""
+
+    model: Any
+    optimizer: Any
+    replay_buffer: Any
+    data_stateful: Any
+    training_state: Mapping[str, Any]
+    tokenizer_metadata: Mapping[str, Any]
+    store_head: Mapping[str, Any]
+    continual_learning_state: Mapping[str, Any] | None = None
+
+
+class NativeTrainingStateHandle:
+    """Atomically publish a complete candidate training state at a safe boundary.
+
+    Workers should use training_snapshot() for a complete step or other safe
+    boundary unit. The context holds the same lock as activation, so activation
+    waits for active readers to leave before changing the bundle and global RNG.
+    If RNG activation fails, both the previous bundle and previous RNG are restored.
+    """
+
+    def __init__(self, initial: NativeTrainingStateSnapshot | None = None):
+        self._lock = threading.RLock()
+        self._active = initial
+
+    def snapshot(self) -> NativeTrainingStateSnapshot:
+        with self._lock:
+            if self._active is None:
+                raise RuntimeError("no native training state has been activated")
+            return self._active
+
+    @contextmanager
+    def training_snapshot(self):
+        """Hold activation off while a worker consumes one coherent state bundle."""
+        with self._lock:
+            if self._active is None:
+                raise RuntimeError("no native training state has been activated")
+            yield self._active
+
+    def activate(self, candidate: NativeCheckpointCandidate) -> NativeTrainingStateSnapshot:
+        if not isinstance(candidate, NativeCheckpointCandidate):
+            raise TypeError("candidate must be a NativeCheckpointCandidate")
+        if candidate.model is None:
+            raise ValueError("candidate model is required")
+        if not isinstance(candidate.training_state, Mapping):
+            raise TypeError("candidate training_state must be a mapping")
+        if not isinstance(candidate.tokenizer_metadata, Mapping):
+            raise TypeError("candidate tokenizer_metadata must be a mapping")
+        if not isinstance(candidate.store_head, Mapping):
+            raise TypeError("candidate store_head must be a mapping")
+        if candidate.continual_learning_state is not None and not isinstance(
+            candidate.continual_learning_state, Mapping
+        ):
+            raise TypeError("candidate continual_learning_state must be a mapping or None")
+
+        replacement = NativeTrainingStateSnapshot(
+            model=candidate.model,
+            optimizer=candidate.optimizer,
+            replay_buffer=candidate.replay_buffer,
+            data_stateful=candidate.data_stateful,
+            training_state=candidate.training_state,
+            tokenizer_metadata=candidate.tokenizer_metadata,
+            store_head=candidate.store_head,
+            continual_learning_state=candidate.continual_learning_state,
+        )
+        with self._lock:
+            previous = self._active
+            previous_rng = _capture_runtime_state() if candidate.runtime_state is not None else None
+            self._active = replacement
+            try:
+                if candidate.runtime_state is not None:
+                    _restore_runtime_state(candidate.runtime_state)
+            except BaseException:
+                self._active = previous
+                if previous_rng is not None:
+                    _restore_runtime_state(previous_rng)
+                raise
+            return replacement
+
+
+def activate_native_checkpoint_candidate(
+    handle: NativeTrainingStateHandle,
+    candidate: NativeCheckpointCandidate,
+) -> NativeTrainingStateSnapshot:
+    """Atomically publish candidate references and activate their saved RNG state."""
+    if not isinstance(handle, NativeTrainingStateHandle):
+        raise TypeError("handle must be a NativeTrainingStateHandle")
+    return handle.activate(candidate)
