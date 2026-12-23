@@ -6,6 +6,7 @@ optimizer, replay buffer, data provider and RNG stream are not activated here.
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -212,9 +213,9 @@ class NativeTrainingStateSnapshot:
 class NativeTrainingStateHandle:
     """Atomically publish a complete candidate training state at a safe boundary.
 
-    Workers should obtain one snapshot and use that same snapshot for a complete
-    training step/epoch-boundary unit. Activation swaps one bundle reference while
-    holding the handle lock; saved RNG activation is part of the same transaction.
+    Workers should use training_snapshot() for a complete step or other safe
+    boundary unit. The context holds the same lock as activation, so activation
+    waits for active readers to leave before changing the bundle and global RNG.
     If RNG activation fails, both the previous bundle and previous RNG are restored.
     """
 
@@ -227,6 +228,14 @@ class NativeTrainingStateHandle:
             if self._active is None:
                 raise RuntimeError("no native training state has been activated")
             return self._active
+
+    @contextmanager
+    def training_snapshot(self):
+        """Hold activation off while a worker consumes one coherent state bundle."""
+        with self._lock:
+            if self._active is None:
+                raise RuntimeError("no native training state has been activated")
+            yield self._active
 
     def activate(self, candidate: NativeCheckpointCandidate) -> NativeTrainingStateSnapshot:
         if not isinstance(candidate, NativeCheckpointCandidate):
