@@ -289,3 +289,17 @@ The finite sweep is only a deterministic 4×4 block-family diagnostic. It cannot
 - Tests: `tests/test_contraction_boundary_sweep.py`.
 - Workflow artifact: `artifacts/ct_exp018/spectral_contraction_boundary_sweep.json`.
 - Expected status: non-formal deterministic diagnostic; the formal 30,000-replicate job remains separate and skipped unless explicitly authorized.
+
+
+### Run #235 cloud result — §71.23 near-boundary diagnostic accepted
+
+- Exact tested HEAD: `210b696d14e4c8d3e3efb1e4bb385781fb06895e`; workflow run `51249619432` (#235), `engineering-smoke=SUCCESS`.
+- Complete unittest suite: **132 tests passed** in 13.917 seconds. The dedicated §71.23 boundary tests ran in this suite; the job also completed the explicit runner compilation and all existing CT engineering smoke steps.
+- Boundary artifact: `artifacts/ct_exp018/spectral_contraction_boundary_sweep.json`; 7 records for q = 0.10, 0.25, 0.40, 0.45, 0.49, 0.499, 0.4999. `all_bounds_hold=true`; radius and contraction constant are both monotone non-decreasing.
+- At q=0.4999: radius = 0.9801970394328884; contraction constant = 0.9800010000250018; fixed-point iterations = 36; residual = 2.55351295663786e-15; observed right leakage = 0.3826372332903279; certified right row bound = 0.9801970394328885; projector disagreement = 3.214189994021607e-15.
+- Across the seven records, maximum graph-projector versus overlap-matched eigenspace-projector operator-norm disagreement = 3.214189994021607e-15.
+- Engineering smoke raw data: 30 rows, 6 cells × 5 replicates; independent validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`, recomputing coverage flags, seed mapping, and summary from raw rows. This is explicitly `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; candidate all-cell coverage gate remains null.
+- Artifact ID: `17632517878`; ZIP SHA256: `7b05d030f3c8629ff18a024e5d4fae641b4581179c8e7e8957e20f619999dbac` (685,011 bytes).
+- `formal-coverage-study`: **SKIPPED**. No 30,000-replicate study was run or inferred from this smoke.
+
+Interpretation is restricted to the deterministic 4×4 symmetric block family stated above. The observed approach to q=1/2 agrees with the theorem's conservative bound degeneration; it neither proves necessity of q<1/2 nor establishes behavior for arbitrary matrices at or beyond the boundary.
