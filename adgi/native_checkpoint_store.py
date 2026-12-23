@@ -128,13 +128,15 @@ def save_native_checkpoint_to_store(
             **checkpoint_state,
         )
         payload = path.read_bytes()
-
-    try:
-        if torch is None:
-            raise RuntimeError("PyTorch is required to inspect native checkpoint state")
-        checkpoint_payload = torch.load(path, map_location="cpu", weights_only=True)
-    except Exception as exc:
-        raise ValueError(f"unable to inspect serialized native checkpoint state: {exc}") from exc
+        try:
+            if torch is None:
+                raise RuntimeError("PyTorch is required to inspect native checkpoint state")
+            # Inspect the checkpoint before TemporaryDirectory removes the file.
+            checkpoint_payload = torch.load(path, map_location="cpu", weights_only=True)
+        except Exception as exc:
+            raise ValueError(
+                f"unable to inspect serialized native checkpoint state: {exc}"
+            ) from exc
     metadata = {
         "native_checkpoint_schema": CHECKPOINT_SCHEMA,
         "model_config": model.config.to_dict(),
