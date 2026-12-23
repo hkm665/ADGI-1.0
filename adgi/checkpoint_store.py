@@ -482,6 +482,8 @@ class CheckpointStore:
             ).fetchone()
             if commit is None:
                 raise CheckpointStoreError("session head has no matching commit record")
+            if commit["object_digest"] != session["head_digest"]:
+                raise CheckpointStoreError("session head digest does not match commit record")
             return self._commit_result(commit, replayed=False)
         finally:
             connection.close()
@@ -501,6 +503,8 @@ class CheckpointStore:
             ).fetchone()
             if commit is None:
                 raise CheckpointStoreError("session head has no matching commit record")
+            if commit["object_digest"] != session["head_digest"]:
+                raise CheckpointStoreError("session head digest does not match commit record")
             result = self._commit_result(commit, replayed=False)
             manifest = result["manifest"]
             result["payload"] = self.read_object(

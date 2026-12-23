@@ -6,6 +6,7 @@ from pathlib import Path
 
 from adgi.checkpoint_store import (
     CheckpointStore,
+    CheckpointStoreError,
     IdempotencyConflict,
     LeaseConflict,
     ParentConflict,
@@ -67,6 +68,24 @@ class CheckpointStoreTests(unittest.TestCase):
         self.assertEqual(retry["object_digest"], first["object_digest"])
         self.assertEqual(retry["generation"], 1)
         self.assertEqual(self.store.get_head("training-session-1")["generation"], 1)
+
+    def test_head_read_rejects_session_digest_mismatch(self):
+        lease = self.lease()
+        self.commit(lease, key="head-digest-mismatch")
+        connection = self.store._connect()
+        try:
+            connection.execute(
+                "UPDATE sessions SET head_digest=? WHERE session_id=?",
+                ("0" * 64, "training-session-1"),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        with self.assertRaisesRegex(CheckpointStoreError, "head digest"):
+            self.store.get_head_metadata("training-session-1")
+        with self.assertRaisesRegex(CheckpointStoreError, "head digest"):
+            self.store.get_head("training-session-1")
+
 
     def test_get_head_metadata_does_not_load_checkpoint_payload(self):
         lease = self.lease()
