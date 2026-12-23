@@ -65,3 +65,52 @@ Workflow **ADGI XOR Same-Seed Reproducibility Audit**, Run `51203138584`, was st
 2. Do not attribute the effect to CPU vendor, MKL, oneDNN, compiler, host region, or cloud provider until a controlled contrast isolates that variable.
 3. Do not enable automatic rollback or change the training readiness gate based on these results.
 4. Keep PR #314 Draft/Open/unmerged. Continue with the MKL-compatible contrast and exact per-update trajectory comparison before choosing the next intervention.
+
+
+## 5. Current-head first-update replication (2026-12-23)
+
+- Workflow: **ADGI XOR First-Update Numerical Forensics**
+- Run: `51205999550`
+- Exact tested HEAD: `515bd6ef9afd6e3ba01f24bf821152bf527c7649`
+- All four replica jobs and the comparison job succeeded.
+- Comparison artifact: `17611380181`
+- Replica artifacts: A `17610875380`, B `17611161652`, C `17609607575`, D `17610815466`.
+
+The comparator reports `all_pairs_exact=true`: all 6 pairwise comparisons match exactly for all 16 seeds, including first-update forward tensors, loss, backward tensors, gradients and update fingerprints recorded by this instrumented runner. The four recorded CPUs were AMD EPYC 9V74 (A), AMD EPYC 9V45 (B), AMD EPYC 9V74 (C), and AMD EPYC 9V74 (D). All report Python 3.12.16, PyTorch 2.16.0+cpu, AVX512, one intra-op/inter-op thread, deterministic algorithms enabled, MKLDNN disabled, and build-config SHA256 `51a7e19a49d7124f8fbdb065c07e1d4feed0626cd3d3c4f82a663e64b74f2e52`.
+
+This is positive exactness evidence for the four recorded AMD runner instances and this exact HEAD/seed batch. It does not establish Intel/AMD parity, cross-cloud reproducibility, or exactness for later updates.
+
+## 6. Completed MKL_CBWR matrix: result and design limitation
+
+- Workflow: **ADGI XOR MKL Conditional Numerical Reproducibility**
+- Run: `51205999579`
+- Exact tested HEAD: `515bd6ef9afd6e3ba01f24bf821152bf527c7649`
+- All eight replica jobs and the comparison job succeeded.
+- Comparison artifact: `17611477344`
+- The artifact contains 28 pairwise comparisons over the same 16 seed IDs.
+- Pairwise summary: 3/28 comparisons exact; 25/28 comparisons mismatched. Every mismatching pair differed for all 16 seeds. First mismatch stages vary between first-layer forward tensors, embedding backward tensors, loss, and in a small number of cases post-update fingerprints.
+
+**This run does not provide a valid controlled estimate of the effect of `MKL_CBWR=COMPATIBLE`.** The eight matrix cells ran as eight independently allocated GitHub-hosted jobs, not as default/compatible arms on the same host. The actual CPU assignments were not paired by replica label: compatible jobs ran on Intel Xeon Platinum 8573C, Intel Xeon 6973P-C, AMD EPYC 7763, and AMD EPYC 9V74; default jobs ran on AMD EPYC 7763, AMD EPYC 9V74, AMD EPYC 9V45, and AMD EPYC 7763. Thus, for example, `A-compatible` and `A-default` are different CPU models and cannot be treated as a within-host contrast. The environment variable being set also does not by itself prove the PyTorch CPU kernels in this wheel use MKL or that this setting changes the relevant kernels.
+
+Accordingly:
+1. Do not claim that MKL compatibility mode improves, worsens, or has no effect on reproducibility from this matrix.
+2. Do not attribute any mismatch to Intel, AMD, MKL, or CPU dispatch based on the replica labels.
+3. Treat this workflow as a heterogeneous exploratory matrix only; its artifact remains useful for identifying observed first-mismatch stages, not for estimating a treatment effect.
+
+## 7. Earlier per-update trajectory result (different HEAD; do not conflate)
+
+- Workflow: **ADGI XOR Same-Seed Reproducibility Audit**
+- Run: `51203138584`
+- Tested HEAD: `8af1e23f69ce2d6e7cfed210f8cd55101dcc418b` (not the current HEAD).
+- Four replica jobs and comparison job completed successfully.
+- Multi-replica artifact: `17611136096`; trajectory/first-update forensic comparison artifact: `17611490976`.
+
+The multi-replica comparison found only A–D exact; the other five pairs differed for all 16 seeds, with earliest recorded divergence at update 1. The accompanying first-update comparator localized A–B and B–D differences to the embedding backward tensor for all 16 seeds; A–C, B–C and C–D first differed in layer_000 forward tensors for 15 seeds and loss for one seed. All four runners were inferred as Azure from platform strings, so no cross-cloud comparison occurred. This is evidence for that older HEAD and those particular allocated runners only.
+
+Do not combine this old trajectory result with the current-head exact first-update result as if they were one matched experiment: they differ in tested commit and runner allocation. The current-head same-seed trajectory repeat audit is still running (Run `51205999510`); only replica B had completed at the time of this update.
+
+## 8. Required next controlled experiment
+
+Replace the current eight-independent-job treatment matrix with four paired runner jobs. Inside each single job, launch two fresh Python processes sequentially on the same allocated host and same checked-out tree: one with `MKL_CBWR` unset and one with `MKL_CBWR=COMPATIBLE`. Both processes must receive the identical frozen seeds, parent state, input batches, optimizer/RNG initialization and software environment. Record host identity/CPU model/flags, PyTorch build configuration, whether MKL is actually present in the build, loaded numerical backends where observable, environment variables, and per-stage fingerprints. Compare the two arms within each job first, then compare paired deltas across hosts. Keep the CPU assignment observational; do not claim a CPU-family causal effect unless allocation or host selection is independently controlled.
+
+The paired workflow must also include a mode-order reversal or repeated A/B/A sequence to detect state/order effects, and must fail closed if the two arms do not prove identical parent/input/RNG fingerprints. Until that controlled run completes, no MKL intervention is selected.
