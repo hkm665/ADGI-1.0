@@ -2,6 +2,9 @@ import contextlib
 import io
 import json
 import random
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -201,6 +204,84 @@ class NativePretrainCliResumeTests(unittest.TestCase):
                 main(args)
             self.assertEqual(random.getstate(), python_rng_before)
             self.assertTrue(torch.equal(torch.get_rng_state(), torch_rng_before))
+
+
+    def test_checkpoint_store_resume_survives_real_process_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "corpus.jsonl"
+            store_path = root / "checkpoint-store"
+            checkpoint = root / "native-pretrain.pt"
+            rows = [
+                {
+                    "id": f"process-document-{index}",
+                    "text": ("ADGI process restart must restore committed training state. " * 8)
+                    + f"record {index}",
+                }
+                for index in range(10)
+            ]
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            common = [
+                "--data", str(corpus),
+                "--output", str(checkpoint),
+                "--epochs", "1",
+                "--batch-size", "2",
+                "--max-seq-len", "16",
+                "--validation-fraction", "0.2",
+                "--seed", "71",
+                "--learning-rate", "0.001",
+                "--d-model", "32",
+                "--layers", "1",
+                "--heads", "4",
+                "--kv-heads", "2",
+                "--d-ff", "64",
+                "--tokenizer-vocab-size", "280",
+                "--tokenizer-sample-bytes", "50000",
+                "--device", "cpu",
+                "--checkpoint-store", str(store_path),
+                "--session-id", "process-restart-session",
+            ]
+            repo_root = Path(__file__).resolve().parents[1]
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(repo_root) + os.pathsep + env.get("PYTHONPATH", "")
+            command = [
+                sys.executable,
+                "-c",
+                "from adgi.native_pretrain import main; raise SystemExit(main())",
+            ]
+
+            first = subprocess.run(
+                command + common + ["--lease-owner", "process-writer-1"],
+                cwd=repo_root,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(first.returncode, 0, msg=first.stderr)
+            first_report = json.loads(first.stdout)
+            self.assertEqual(first_report["checkpoint_store"]["generation"], 1)
+            self.assertFalse(first_report["data_source_state_restored"])
+
+            # The first interpreter has exited. A new OS process must reopen
+            # the same store, restore its state and commit the next generation.
+            resumed = subprocess.run(
+                command + common + ["--lease-owner", "process-writer-2"],
+                cwd=repo_root,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(resumed.returncode, 0, msg=resumed.stderr)
+            resumed_report = json.loads(resumed.stdout)
+            self.assertEqual(resumed_report["checkpoint_store"]["generation"], 2)
+            self.assertTrue(resumed_report["data_source_state_restored"])
+            self.assertTrue(resumed_report["data_source_preflight_performed"])
+            self.assertEqual(len(resumed_report["history"]), 2)
 
 
 if __name__ == "__main__":
