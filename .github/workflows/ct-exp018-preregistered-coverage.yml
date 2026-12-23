@@ -224,6 +224,8 @@ jobs:
         run: python -m experiments.causal_transportability.near_degenerate_cluster_sweep --seed 20261222 --output artifacts/ct_exp018/near_degenerate_cluster_sweep.json
       - name: Run full-parent finite-population MMD resource smoke
         run: python -m experiments.causal_transportability.run_finite_parent_mmd_smoke --seed 20261220 --subsample 512 --output artifacts/ct_exp018/finite_parent_mmd_smoke.json
+      - name: Run predictable-weight cap and order sensitivity diagnostic
+        run: python -m experiments.causal_transportability.run_cap_sensitivity --seed 20261220 --output artifacts/ct_exp018/cap_sensitivity.json
       - name: Run five-replicate-per-cell engineering smoke
         run: |
           mkdir -p artifacts/ct_exp018
