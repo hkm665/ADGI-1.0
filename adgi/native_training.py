@@ -443,6 +443,8 @@ def load_native_checkpoint(
             f"(status={execution_profile_compatibility['status']}, "
             f"fields={execution_profile_compatibility['differing_fields']})"
         )
+    if checkpoint_callback is not None and not callable(checkpoint_callback):
+        raise TypeError("checkpoint_callback must be callable")
     if not isinstance(require_rng_state, bool):
         raise TypeError("require_rng_state must be a boolean")
     if not isinstance(require_data_source_state, bool):
@@ -998,6 +1000,7 @@ def train_native_transformer(
     validation_batches: Optional[Iterable[Mapping[str, Any]]] = None,
     optimizer: Any = None,
     checkpoint_path: Optional[str | os.PathLike[str]] = None,
+    checkpoint_callback: Optional[Any] = None,
     resume_from: Optional[str | os.PathLike[str]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     device: Any = None,
@@ -1257,31 +1260,47 @@ def train_native_transformer(
             )
             model.train()
         history.append(record)
+        checkpoint_training_state = {
+            "completed_epochs": epoch_index + 1,
+            "global_step": global_step,
+            "history": history,
+            "training_config": asdict(config),
+            "continual_learning": {
+                "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
+                "strength": float(ewc_strength),
+                "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
+            },
+            "replay": {
+                "samples_per_epoch": replay_count,
+                "seed": replay_seed,
+                "epoch_cursor": epoch_index + 1,
+            },
+        }
+        checkpoint_replay_state = (
+            replay_buffer.state_dict() if replay_buffer is not None else None
+        )
+        checkpoint_data_source_state = _read_data_source_state(data_stateful)
+        checkpoint_ewc_state = ewc_state if ewc_strength > 0 else None
         if checkpoint_path is not None:
             save_native_checkpoint(
                 checkpoint_path,
                 model,
                 optimizer=optimizer,
-                training_state={
-                    "completed_epochs": epoch_index + 1,
-                    "global_step": global_step,
-                    "history": history,
-                    "training_config": asdict(config),
-                    "continual_learning": {
-                        "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
-                        "strength": float(ewc_strength),
-                        "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
-                    },
-                    "replay": {
-                        "samples_per_epoch": replay_count,
-                        "seed": replay_seed,
-                        "epoch_cursor": epoch_index + 1,
-                    },
-                },
+                training_state=checkpoint_training_state,
                 tokenizer_metadata=tokenizer_metadata,
-                continual_learning_state=ewc_state if ewc_strength > 0 else None,
-                replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
-                data_source_state=_read_data_source_state(data_stateful),
+                continual_learning_state=checkpoint_ewc_state,
+                replay_buffer_state=checkpoint_replay_state,
+                data_source_state=checkpoint_data_source_state,
+            )
+        if checkpoint_callback is not None:
+            checkpoint_callback(
+                model=model,
+                optimizer=optimizer,
+                training_state=checkpoint_training_state,
+                tokenizer_metadata=tokenizer_metadata,
+                continual_learning_state=checkpoint_ewc_state,
+                replay_buffer_state=checkpoint_replay_state,
+                data_source_state=checkpoint_data_source_state,
             )
         if stop:
             break
