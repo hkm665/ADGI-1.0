@@ -163,6 +163,64 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(manifest["document_count"], 10)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_text_provider_drives_native_checkpoint_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            checkpoint = Path(directory) / "native-resume.pt"
+            rows = [
+                {"id": f"doc-{i}", "text": ("ADGI 数据源状态恢复训练。" * 12) + str(i)}
+                for i in range(10)
+            ]
+            self.write_jsonl(path, rows)
+
+            first_source, first_validation, manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=37,
+            )
+            config = NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            )
+            first_model = build_model(config)
+            first = train_native_transformer(
+                first_model,
+                None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=first_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=37),
+                validation_batches=first_validation,
+                checkpoint_path=checkpoint,
+                tokenizer_metadata={"corpus": manifest},
+            )
+            self.assertFalse(first["data_source_state_restored"])
+            self.assertEqual(first_source.state_dict()["epoch"], 1)
+
+            resumed_source, resumed_validation, resumed_manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=37,
+            )
+            self.assertEqual(resumed_manifest, manifest)
+            resumed_model = build_model(config)
+            resumed = train_native_transformer(
+                resumed_model,
+                None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=resumed_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=37),
+                validation_batches=resumed_validation,
+                resume_from=checkpoint,
+                checkpoint_path=checkpoint,
+                tokenizer_metadata={"corpus": manifest},
+            )
+            self.assertTrue(resumed["data_source_state_restored"])
+            self.assertTrue(resumed["data_source_preflight_performed"])
+            self.assertEqual(resumed_source.state_dict()["epoch"], 2)
+            self.assertEqual(len(resumed["history"]), 2)
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_stateful_text_loader_rejects_mid_epoch_snapshot_and_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "corpus.jsonl"
