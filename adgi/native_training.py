@@ -5,6 +5,7 @@ import copy
 import hashlib
 import math
 import os
+import random
 import tempfile
 from itertools import chain, islice
 from dataclasses import asdict, dataclass
@@ -56,6 +57,79 @@ class NativeTrainingConfig:
 def _require_torch() -> None:
     if torch is None:
         raise RuntimeError("PyTorch is required for ADGI native training") from _TORCH_IMPORT_ERROR
+
+
+def _capture_runtime_state() -> dict[str, Any]:
+    """Capture stochastic runtime state needed for exact epoch-boundary continuation."""
+    _require_torch()
+    return {
+        "schema": "adgi-runtime-state-v1",
+        "torch_cpu_rng": torch.get_rng_state().clone(),
+        "torch_cuda_rng": (
+            [state.clone() for state in torch.cuda.get_rng_state_all()]
+            if torch.cuda.is_available() else []
+        ),
+        "python_random_state": random.getstate(),
+    }
+
+
+def _validated_runtime_state(
+    state: Any,
+    *,
+    required: bool = False,
+) -> Optional[dict[str, Any]]:
+    if state is None:
+        if required:
+            raise ValueError("checkpoint is missing runtime RNG state required for exact resume")
+        return None
+    if not isinstance(state, Mapping) or state.get("schema") != "adgi-runtime-state-v1":
+        raise ValueError("unsupported checkpoint runtime-state schema")
+    cpu_state = state.get("torch_cpu_rng")
+    if (
+        not isinstance(cpu_state, torch.Tensor)
+        or cpu_state.dtype != torch.uint8
+        or cpu_state.ndim != 1
+    ):
+        raise TypeError("runtime torch_cpu_rng must be a one-dimensional uint8 tensor")
+    cpu_probe = torch.Generator(device="cpu")
+    cpu_probe.set_state(cpu_state.detach().cpu())
+    cuda_states = state.get("torch_cuda_rng", [])
+    if not isinstance(cuda_states, list):
+        raise TypeError("runtime torch_cuda_rng must be a list")
+    clean_cuda = []
+    for index, value in enumerate(cuda_states):
+        if (
+            not isinstance(value, torch.Tensor)
+            or value.dtype != torch.uint8
+            or value.ndim != 1
+        ):
+            raise TypeError(f"runtime CUDA RNG state {index} must be a one-dimensional uint8 tensor")
+        clean_cuda.append(value.detach().cpu().clone())
+    python_state = state.get("python_random_state")
+    if not isinstance(python_state, tuple):
+        raise TypeError("runtime python_random_state must be a tuple")
+    python_probe = random.Random()
+    python_probe.setstate(python_state)
+    if torch.cuda.is_available():
+        device_count = torch.cuda.device_count()
+        if clean_cuda and len(clean_cuda) != device_count:
+            raise ValueError("checkpoint CUDA RNG device count does not match the current runtime")
+        if required and not clean_cuda:
+            raise ValueError("checkpoint lacks CUDA RNG state required by the current CUDA runtime")
+    return {
+        "schema": "adgi-runtime-state-v1",
+        "torch_cpu_rng": cpu_state.detach().cpu().clone(),
+        "torch_cuda_rng": clean_cuda,
+        "python_random_state": python_state,
+    }
+
+
+def _restore_runtime_state(state: Mapping[str, Any]) -> None:
+    clean = _validated_runtime_state(state, required=True)
+    torch.set_rng_state(clean["torch_cpu_rng"])
+    if torch.cuda.is_available() and clean["torch_cuda_rng"]:
+        torch.cuda.set_rng_state_all(clean["torch_cuda_rng"])
+    random.setstate(clean["python_random_state"])
 
 
 def _safe_metadata(value: Any, path: str = "metadata") -> None:
@@ -269,6 +343,7 @@ def save_native_checkpoint(
     base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
+    runtime_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -286,6 +361,9 @@ def save_native_checkpoint(
         _safe_metadata(base_manifest, "base_fingerprint_manifest")
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
+    runtime = _validated_runtime_state(
+        runtime_state if runtime_state is not None else _capture_runtime_state()
+    )
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     payload = {
@@ -298,6 +376,7 @@ def save_native_checkpoint(
         "base_fingerprint_manifest": base_manifest,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "runtime_state": runtime,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -332,11 +411,15 @@ def load_native_checkpoint(
     expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
     allow_multi_round_transition: bool = False,
     expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
+    require_rng_state: bool = False,
+    restore_rng_state: bool = True,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
     if not isinstance(allow_multi_round_transition, bool):
         raise TypeError("allow_multi_round_transition must be a boolean")
+    if not isinstance(require_rng_state, bool) or not isinstance(restore_rng_state, bool):
+        raise TypeError("require_rng_state and restore_rng_state must be booleans")
     with open(path, "rb") as checkpoint_handle:
         before = os.fstat(checkpoint_handle.fileno())
         checkpoint_digest = hashlib.sha256()
@@ -619,6 +702,9 @@ def load_native_checkpoint(
                 raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
             if not torch.equal(expected_clean["anchor"][key], continual_state["anchor"][key]):
                 raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+    runtime_state = _validated_runtime_state(
+        payload.get("runtime_state"), required=require_rng_state,
+    )
     # Preflight optimizer restoration before mutating the model or caller-owned
     # optimizer. A malformed/mismatched optimizer payload must fail atomically.
     optimizer_state = payload.get("optimizer_state")
@@ -635,6 +721,8 @@ def load_native_checkpoint(
         optimizer_state_restored = True
     if replay_state is not None and replay_buffer is not None:
         replay_buffer.load_state_dict(replay_state)
+    if runtime_state is not None and restore_rng_state:
+        _restore_runtime_state(runtime_state)
     # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
     # optimizer state cannot be mapped safely; keep the caller's fresh optimizer.
     return {
@@ -646,6 +734,8 @@ def load_native_checkpoint(
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "runtime_state": runtime_state,
+        "rng_state_restored": bool(runtime_state is not None and restore_rng_state),
     }
 
 
