@@ -1,0 +1,69 @@
+name: ADGI XOR RoPE and SDPA Internal Numerical Forensics
+on:
+  push:
+    branches:
+      - chatgpt/xor-seed-reproducibility-audit-20261222
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replica:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - replica: A
+          - replica: B
+          - replica: C
+          - replica: D
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and test internal comparator
+        run: |
+          python -m py_compile scripts/audit_xor_sdpa_internal_forensics.py scripts/compare_xor_sdpa_internal_forensics.py tests/test_compare_xor_sdpa_internal_forensics.py
+          python -m unittest tests.test_compare_xor_sdpa_internal_forensics -v
+      - name: Capture internal tensor traces
+        run: |
+          python scripts/audit_xor_sdpa_internal_forensics.py \
+            --output artifacts/sdpa_${{ matrix.replica }}.json \
+            --seeds 20261349 20261350 20261351 20261352
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-sdpa-internal-${{ matrix.replica }}
+          path: artifacts/sdpa_${{ matrix.replica }}.json
+          if-no-files-found: error
+  compare:
+    needs: replica
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download replica traces
+        uses: actions/download-artifact@v4
+        with:
+          pattern: adgi-xor-sdpa-internal-*
+          path: artifacts/replicas
+          merge-multiple: false
+      - name: Compare internal tensors
+        run: |
+          python scripts/compare_xor_sdpa_internal_forensics.py \
+            --replica-dir artifacts/replicas \
+            --output artifacts/sdpa_internal_comparison.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-sdpa-internal-comparison
+          path: artifacts/sdpa_internal_comparison.json
+          if-no-files-found: error

@@ -1,0 +1,53 @@
+name: ADGI XOR First-Update Forensics Reanalysis
+on:
+  push:
+    branches:
+      - chatgpt/xor-seed-reproducibility-audit-20261222
+    paths:
+      - .github/workflows/native-transformer-xor-first-update-reanalysis.yml
+permissions:
+  actions: read
+  contents: read
+jobs:
+  reanalyze:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download frozen source-run forensic artifacts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 51089070784
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          pattern: adgi-xor-first-update-forensics-*
+          path: artifacts/source_replicas
+          merge-multiple: false
+      - name: Compile comparator and run comparator tests
+        run: |
+          python -m py_compile scripts/compare_xor_first_update_forensics.py tests/test_compare_xor_first_update_forensics.py
+          python -m unittest tests.test_compare_xor_first_update_forensics -v
+      - name: Recompute pairwise first-divergence stages from frozen artifacts
+        run: |
+          python scripts/compare_xor_first_update_forensics.py \
+            --replica-dir artifacts/source_replicas \
+            --output artifacts/first_update_forensics_reanalysis.json
+      - name: Emit detailed pairwise stage and environment findings
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("artifacts/first_update_forensics_reanalysis.json").read_text())
+          print("REANALYSIS_SUMMARY=" + json.dumps(result["summary"], sort_keys=True))
+          print("REPLICA_ENVIRONMENTS=" + json.dumps(result["replicas"], sort_keys=True))
+          for pair in result["pairwise"]:
+              print("PAIRWISE_FIRST_MISMATCH=" + json.dumps(pair, sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-first-update-forensics-reanalysis-51089070784
+          path: artifacts/first_update_forensics_reanalysis.json
+          if-no-files-found: error
