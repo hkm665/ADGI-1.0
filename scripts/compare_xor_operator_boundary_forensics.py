@@ -55,7 +55,7 @@ def main(argv=None):
         payloads[name] = json.loads(path.read_text(encoding="utf-8"))
     result = compare_payloads(payloads)
     out = Path(args.output); out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({"replica_count": result["replica_count"], "pair_count": len(result["pairwise"]),
         "mismatch_counts": [p["first_mismatch_stage_counts"] for p in result["pairwise"]]}, sort_keys=True))
     return 0
