@@ -120,6 +120,26 @@ class CheckpointStoreTests(unittest.TestCase):
         self.assertEqual(head["generation"], 1)
         self.assertEqual(head["object_digest"], first["object_digest"])
 
+    def test_lease_expiring_after_object_fsync_cannot_advance_committed_head(self):
+        lease = self.lease(seconds=5)
+        publish = self.store._publish_object
+
+        def publish_then_expire(payload):
+            result = publish(payload)
+            self.now[0] += 6
+            return result
+
+        self.store._publish_object = publish_then_expire
+        with self.assertRaises(StaleFence):
+            self.commit(lease, key="expires-during-publish")
+        self.assertIsNone(self.store.get_head("training-session-1"))
+        self.assertEqual(
+            self.store.read_object(
+                hashlib.sha256(b"checkpoint-one").hexdigest()
+            ),
+            b"checkpoint-one",
+        )
+
     def test_corrupt_or_truncated_object_is_rejected_on_read(self):
         lease = self.lease()
         result = self.commit(lease)
