@@ -115,12 +115,16 @@ jobs:
       - name: Native checkpoint execution-profile and RNG lifecycle
         run: python -m unittest discover -s tests -p 'test_native_execution_profile.py' -v
       - name: Durable checkpoint store candidate restore and isolation
+        if: always()
         run: python -m unittest discover -s tests -p 'test_native_checkpoint_store.py' -v
       - name: Native checkpoint candidate atomic activation
+        if: always()
         run: python -m unittest discover -s tests -p 'test_native_checkpoint_activation.py' -v
       - name: Native checkpoint writer lease heartbeat and fencing
+        if: always()
         run: python -m unittest discover -s tests -p 'test_native_checkpoint_training.py' -v
       - name: Native pretraining checkpoint-store and process-resume CLI
+        if: always()
         run: python -m unittest discover -s tests -p 'test_native_pretrain_store_cli.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle
         run: python -m unittest discover -s tests -p 'test_native_continual_learning.py' -v
