@@ -147,7 +147,10 @@ class CheckpointStore:
             raise TypeError("checkpoint payload must be bytes")
         digest, size = _sha256(payload), len(payload)
         destination = self._object_path(digest)
+        parent_existed = destination.parent.exists()
         destination.parent.mkdir(parents=True, exist_ok=True)
+        if not parent_existed:
+            _fsync_directory(self.objects)
 
         descriptor, temporary_name = tempfile.mkstemp(
             prefix="checkpoint-", suffix=".tmp", dir=self.temporary,
@@ -164,10 +167,17 @@ class CheckpointStore:
                 raise CheckpointStoreError("temporary checkpoint read-back verification failed")
 
             try:
+                # Persist the immutable mode before atomically linking the inode
+                # into its content-addressed location.
+                os.chmod(temporary_path, 0o444)
+                immutable_fd = os.open(temporary_path, os.O_RDONLY)
+                try:
+                    os.fsync(immutable_fd)
+                finally:
+                    os.close(immutable_fd)
                 # A hard link publishes the already-fsynced inode atomically and
                 # fails rather than replacing an existing content-addressed object.
                 os.link(temporary_path, destination)
-                os.chmod(destination, 0o444)
                 _fsync_directory(destination.parent)
             except FileExistsError:
                 existing = destination.read_bytes()
