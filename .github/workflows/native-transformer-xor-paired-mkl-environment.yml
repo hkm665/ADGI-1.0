@@ -1,0 +1,44 @@
+name: ADGI XOR Paired Same-Host MKL Environment Contrast
+on:
+  push:
+    branches:
+      - chatgpt/xor-seed-reproducibility-audit-20261222
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired-host:
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [A, B, C, D]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile paired runner and forensic comparator
+        run: >-
+          python -m py_compile
+          scripts/audit_xor_first_update_forensics.py
+          scripts/audit_xor_paired_mkl_environment.py
+          scripts/compare_xor_first_update_forensics.py
+      - name: Test first-update comparator
+        run: python -m unittest tests.test_compare_xor_first_update_forensics -v
+      - name: Run same-host A/B/A and B/A/B paired contrast
+        run: >-
+          python scripts/audit_xor_paired_mkl_environment.py
+          --output artifacts/paired-${{ matrix.replica }}
+          --seeds 20261329 20261330 20261331 20261332 20261333 20261334 20261335 20261336
+          20261337 20261338 20261339 20261340 20261341 20261342 20261343 20261344
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-paired-mkl-${{ matrix.replica }}
+          path: artifacts/paired-${{ matrix.replica }}
+          if-no-files-found: error
