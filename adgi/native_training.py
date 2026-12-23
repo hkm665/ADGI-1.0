@@ -837,6 +837,8 @@ def load_native_checkpoint(
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "data_source_state": data_source_state,
+        "data_source_preflight_performed": data_source_preflight_performed,
         "runtime_state": saved_runtime_state,
         "rng_state_restored": False,
         "execution_profile_compatibility": execution_profile_compatibility,
