@@ -19,6 +19,7 @@ from .native_training import (
     _capture_runtime_state,
     _read_data_source_state,
     _restore_data_source_state,
+    train_native_transformer,
     _restore_runtime_state,
     load_native_checkpoint,
     save_native_checkpoint,
@@ -83,6 +84,108 @@ def save_native_checkpoint_to_store(
         payload=payload,
         metadata=metadata,
     )
+
+
+class NativeCheckpointStoreWriter:
+    """Commit completed trainer epochs through a fenced checkpoint-store lease."""
+
+    def __init__(
+        self,
+        store: CheckpointStore,
+        session_id: str,
+        owner: str,
+        *,
+        lease_seconds: float = 3600,
+    ):
+        self.store = store
+        self.session_id = session_id
+        self.owner = owner
+        self.lease_seconds = lease_seconds
+        lease = store.acquire_lease(
+            session_id, owner, lease_seconds=lease_seconds,
+        )
+        self.fencing_token = lease["fencing_token"]
+        self.generation = lease["generation"]
+        self.parent_digest = lease["head_digest"]
+        self._closed = False
+        self.last_commit = None
+
+    @property
+    def head(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "generation": self.generation,
+            "object_digest": self.parent_digest,
+            "fencing_token": self.fencing_token,
+        }
+
+    def __call__(
+        self,
+        *,
+        model: Any,
+        optimizer: Any,
+        training_state: Mapping[str, Any],
+        tokenizer_metadata: Mapping[str, Any] | None = None,
+        continual_learning_state: Mapping[str, Any] | None = None,
+        replay_buffer_state: Mapping[str, Any] | None = None,
+        data_source_state: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if self._closed:
+            raise RuntimeError("checkpoint store writer is closed")
+        completed_epochs = training_state.get("completed_epochs")
+        global_step = training_state.get("global_step")
+        if (
+            isinstance(completed_epochs, bool)
+            or not isinstance(completed_epochs, int)
+            or completed_epochs <= 0
+            or isinstance(global_step, bool)
+            or not isinstance(global_step, int)
+            or global_step < 0
+        ):
+            raise ValueError("store checkpoint callback requires valid completed_epochs/global_step")
+        self.store.renew_lease(
+            self.session_id,
+            self.owner,
+            self.fencing_token,
+            lease_seconds=self.lease_seconds,
+        )
+        idempotency_key = (
+            f"native-epoch:{completed_epochs}:global-step:{global_step}"
+        )
+        committed = save_native_checkpoint_to_store(
+            self.store,
+            self.session_id,
+            self.owner,
+            self.fencing_token,
+            expected_generation=self.generation,
+            expected_parent_digest=self.parent_digest,
+            idempotency_key=idempotency_key,
+            model=model,
+            optimizer=optimizer,
+            training_state=training_state,
+            tokenizer_metadata=tokenizer_metadata,
+            continual_learning_state=continual_learning_state,
+            replay_buffer_state=replay_buffer_state,
+            data_source_state=data_source_state,
+        )
+        self.generation = committed["generation"]
+        self.parent_digest = committed["object_digest"]
+        self.last_commit = committed
+        return committed
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self.store.release_lease(
+            self.session_id, self.owner, self.fencing_token,
+        )
+        self._closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
 
 
 def restore_native_checkpoint_candidate(
@@ -289,3 +392,128 @@ def activate_native_checkpoint_candidate(
     if not isinstance(handle, NativeTrainingStateHandle):
         raise TypeError("handle must be a NativeTrainingStateHandle")
     return handle.activate(candidate)
+
+
+def resume_native_training_from_store(
+    store: CheckpointStore,
+    session_id: str,
+    model: Any,
+    *,
+    owner: str,
+    data_stateful: Any,
+    train_batch_factory: Any,
+    config: Any,
+    tokenizer_metadata: Mapping[str, Any],
+    optimizer: Any = None,
+    replay_buffer: Any = None,
+    validation_batches: Any = None,
+    device: Any = None,
+    lease_seconds: float = 3600,
+    **training_options: Any,
+) -> dict[str, Any]:
+    """Restore an immutable store checkpoint in isolation, activate it, and train.
+
+    The caller's model/optimizer/provider remain untouched. Training runs on
+    candidate copies and commits each completed epoch through a fenced writer.
+    The supplied data provider must implement clone_for_restore() and the
+    train_batch_factory must build batches from the provider passed to it.
+    """
+    if not callable(train_batch_factory):
+        raise TypeError("train_batch_factory must be callable")
+    if not isinstance(tokenizer_metadata, Mapping):
+        raise TypeError("tokenizer_metadata must be a mapping")
+    forbidden = {"resume_from", "checkpoint_callback", "require_rng_state",
+                 "require_data_source_state", "require_data_source_preflight"}
+    overlap = forbidden.intersection(training_options)
+    if overlap:
+        raise TypeError(f"training_options contains managed arguments: {sorted(overlap)}")
+
+    from .native_training import _require_torch
+    _require_torch()
+    import torch
+
+    if optimizer is None:
+        optimizer = torch.optim.AdamW(
+            model.parameters(),
+            lr=config.learning_rate,
+            weight_decay=config.weight_decay,
+        )
+    restore_device = device if device is not None else next(model.parameters()).device
+    ewc_strength = training_options.get("ewc_strength", 0.0)
+    ewc_state = training_options.get("ewc_state")
+    replay_count = training_options.get("replay_count", 0)
+    replay_seed = training_options.get("replay_seed", 0)
+    require_matching_profile = training_options.get(
+        "require_matching_execution_profile", False
+    )
+
+    writer = NativeCheckpointStoreWriter(
+        store, session_id, owner, lease_seconds=lease_seconds,
+    )
+    try:
+        candidate = restore_native_checkpoint_candidate(
+            store,
+            session_id,
+            model,
+            optimizer=optimizer,
+            replay_buffer=replay_buffer,
+            data_stateful=data_stateful,
+            map_location=restore_device,
+            expected_tokenizer_metadata=tokenizer_metadata,
+            expected_ewc_state=ewc_state if ewc_strength > 0 else None,
+            require_ewc_state=ewc_strength > 0,
+            expected_ewc_strength=ewc_strength,
+            expected_cognitive_state_mode=config.cognitive_state_mode,
+            allow_legacy_pooled_mode=(config.cognitive_state_mode == "pooled"),
+            expected_replay_config={
+                "samples_per_epoch": replay_count,
+                "seed": replay_seed,
+            },
+            require_replay_state=replay_count > 0,
+            require_matching_execution_profile=require_matching_profile,
+            require_rng_state=True,
+            require_data_source_state=True,
+            require_data_source_preflight=True,
+        )
+        handle = NativeTrainingStateHandle()
+        snapshot = activate_native_checkpoint_candidate(handle, candidate)
+
+        with tempfile.TemporaryDirectory(prefix="adgi-store-resume-") as directory:
+            bootstrap_path = Path(directory) / "candidate-bootstrap.pt"
+            save_native_checkpoint(
+                bootstrap_path,
+                snapshot.model,
+                optimizer=snapshot.optimizer,
+                training_state=snapshot.training_state,
+                tokenizer_metadata=snapshot.tokenizer_metadata,
+                continual_learning_state=snapshot.continual_learning_state,
+                replay_buffer_state=(
+                    snapshot.replay_buffer.state_dict()
+                    if snapshot.replay_buffer is not None else None
+                ),
+                data_source_state=_read_data_source_state(snapshot.data_stateful),
+            )
+            result = train_native_transformer(
+                snapshot.model,
+                None,
+                train_batch_factory=train_batch_factory,
+                config=config,
+                validation_batches=validation_batches,
+                optimizer=snapshot.optimizer,
+                checkpoint_callback=writer,
+                resume_from=bootstrap_path,
+                tokenizer_metadata=snapshot.tokenizer_metadata,
+                device=device,
+                replay_buffer=snapshot.replay_buffer,
+                data_stateful=snapshot.data_stateful,
+                require_rng_state=True,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                **training_options,
+            )
+        result["data_stateful"] = snapshot.data_stateful
+        result["state_handle"] = handle
+        result["checkpoint_store_head"] = writer.head
+        return result
+    finally:
+        writer.close()
