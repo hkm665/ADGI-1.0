@@ -1,6 +1,7 @@
 """Document-level text ingestion and causal next-token batches for ADGI."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
