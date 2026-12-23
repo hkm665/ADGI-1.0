@@ -1059,7 +1059,10 @@ def train_native_transformer(
         data_state = restored["data_source_state"]
         data_source_state_restored = False
         if data_state is not None and data_stateful is not None:
+            restored_rng_snapshot = _capture_runtime_state() if rng_state_restored else None
             _restore_data_source_state(data_stateful, data_state)
+            if restored_rng_snapshot is not None:
+                _restore_runtime_state(restored_rng_snapshot)
             data_source_state_restored = True
         elif require_data_source_state:
             raise ValueError("a stateful data source is required to restore checkpoint data state")
