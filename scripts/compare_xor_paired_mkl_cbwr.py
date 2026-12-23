@@ -40,6 +40,11 @@ def compare_host(payloads: dict) -> dict:
     before_compatible = pairs[("compatible", "default_before")]
     compatible_after = pairs[("compatible", "default_after")]
     before_after = pairs[("default_after", "default_before")]
+    for label, item in pairs.items():
+        unsafe = [stage for stage in item["first_mismatch_stage_counts"]
+                  if stage.startswith("initial.") or stage == "batch_sha256"]
+        if unsafe:
+            raise ValueError(f"{label}: parent/optimizer/RNG/input fingerprints differ: {unsafe}")
     return {
         "environment": envs["default_before"],
         "default_repeat": {
@@ -59,7 +64,7 @@ def compare_host(payloads: dict) -> dict:
             "exact": compatible_after["all_first_updates_exact"],
             "numeric_summary_deltas_by_seed": compatible_after["numeric_summary_deltas_by_seed"],
         },
-        "parent_input_rng_checks": "PASS if comparator found no initial.* or batch_sha256 mismatch",
+        "parent_input_rng_checks": "PASS",
         "pairwise_first_mismatch_stages": {
             f"{a}__{b}": item["first_mismatch_stage_counts"]
             for (a, b), item in pairs.items()
