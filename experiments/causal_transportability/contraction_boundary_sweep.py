@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 from experiments.causal_transportability.cross_axis_graph_contraction_bound import (
@@ -19,8 +20,8 @@ DEFAULT_Q_VALUES = (0.10, 0.25, 0.40, 0.45, 0.49, 0.499, 0.4999)
 
 
 def run_contraction_boundary_sweep(q_values: tuple[float, ...] = DEFAULT_Q_VALUES) -> dict:
-    if not q_values or any(q < 0.0 or q >= 1.0 or not __import__("math").isfinite(q) for q in q_values):
-        raise ValueError("q_values must be non-empty, finite, and in [0, 1)")
+    if not q_values or any(q < 0.0 or q >= 0.5 or not math.isfinite(q) for q in q_values):
+        raise ValueError("q_values must be non-empty, finite, and in [0, 1/2)")
     rows = []
     for q in q_values:
         result = run_cross_axis_graph_contraction_sweep(
