@@ -21,7 +21,7 @@ jobs:
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
   native-transformer-cpu:
-    if: github.event_name != 'pull_request' || !contains(fromJSON('["chatgpt/native-checkpoint-store-integration-20261223","chatgpt/native-checkpoint-activation-20261223"]'), github.event.pull_request.head.ref)
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
