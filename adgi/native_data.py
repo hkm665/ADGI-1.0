@@ -785,6 +785,7 @@ if torch is not None:
         sampler_contract = {
             "schema": DeterministicEpochSampler.SCHEMA,
             "seed": seed,
+            "torch_version": torch.__version__,
             "batch_size": batch_size,
             "max_seq_len": max_seq_len,
             "packing": packing,
