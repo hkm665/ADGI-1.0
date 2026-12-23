@@ -143,15 +143,27 @@ class NativeCheckpointStoreWriter:
             or global_step < 0
         ):
             raise ValueError("store checkpoint callback requires valid completed_epochs/global_step")
-        self.store.renew_lease(
-            self.session_id,
-            self.owner,
-            self.fencing_token,
-            lease_seconds=self.lease_seconds,
-        )
         idempotency_key = (
             f"native-epoch:{completed_epochs}:global-step:{global_step}"
         )
+        # A previous commit may have succeeded even if its response was lost.
+        # Check the ledger before renewing: an expired lease must not prevent
+        # acknowledging an identical already-committed epoch.
+        prior = self.store.get_commit(self.session_id, idempotency_key)
+        if prior is None:
+            try:
+                self.store.renew_lease(
+                    self.session_id,
+                    self.owner,
+                    self.fencing_token,
+                    lease_seconds=self.lease_seconds,
+                )
+            except StaleFence:
+                # Close the race where the commit landed between the first
+                # lookup and lease renewal. Only replay if the ledger confirms it.
+                prior = self.store.get_commit(self.session_id, idempotency_key)
+                if prior is None:
+                    raise
         committed = save_native_checkpoint_to_store(
             self.store,
             self.session_id,
