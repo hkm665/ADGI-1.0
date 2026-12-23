@@ -102,6 +102,11 @@ class CheckpointStore:
     def _initialize_database(self) -> None:
         connection = self._connect()
         try:
+            schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if schema_version not in (0, 1):
+                raise CheckpointStoreError(
+                    f"unsupported checkpoint index schema version: {schema_version}"
+                )
             connection.execute("PRAGMA journal_mode=WAL")
             connection.executescript(
                 """
@@ -128,6 +133,7 @@ class CheckpointStore:
                 );
                 """
             )
+            connection.execute("PRAGMA user_version=1")
         finally:
             connection.close()
 
