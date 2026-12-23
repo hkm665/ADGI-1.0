@@ -97,6 +97,14 @@ class CheckpointStoreTests(unittest.TestCase):
         with self.assertRaises(LeaseConflict):
             self.lease(owner="worker-b")
 
+    def test_active_lease_cannot_be_reacquired_with_same_owner_and_fence(self):
+        first = self.lease(owner="worker-a")
+        with self.assertRaises(LeaseConflict):
+            self.lease(owner="worker-a", seconds=60)
+        # The original fencing identity remains the only valid lease.
+        result = self.commit(first, key="original-owner-commit")
+        self.assertEqual(result["generation"], 1)
+
     def test_expired_lease_increments_fence_and_rejects_stale_writer(self):
         first = self.lease(seconds=5)
         self.now[0] += 6

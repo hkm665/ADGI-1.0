@@ -238,12 +238,10 @@ class CheckpointStore:
             elif row["lease_expires_at"] > now and row["lease_owner"] != owner:
                 raise LeaseConflict("session already has an unexpired lease")
             elif row["lease_expires_at"] > now:
-                token = int(row["fencing_token"])
-                connection.execute(
-                    "UPDATE sessions SET lease_expires_at=? WHERE session_id=?",
-                    (expires, session_id),
-                )
-                generation, head = int(row["generation"]), row["head_digest"]
+                # A lease acquisition is a new ownership attempt, not a renewal.
+                # Even the same owner label may be shared by two processes; allowing
+                # reacquisition with the same fence would leave the older process valid.
+                raise LeaseConflict("session already has an unexpired lease; use renew_lease")
             else:
                 token = int(row["fencing_token"]) + 1
                 connection.execute(
