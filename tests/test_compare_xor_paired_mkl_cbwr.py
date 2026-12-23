@@ -21,7 +21,7 @@ def payload(mode, mismatch=False):
             "cpu_model":"test-cpu","platform":"test-platform","python":"3.12",
             "torch":"2.16","torch_build_config_sha256":"build","cpu_flags":["avx2"],
             "cpu_capability":"AVX2","torch_threads":1,"torch_interop_threads":1,
-            "mkldnn_enabled":False,"deterministic_algorithms":True,
+            "mkldnn_enabled":False,"mkl_backend_available":True,"mkl_backend_enabled":True,"deterministic_algorithms":True,
             "runtime_env":{"MKL_CBWR":"COMPATIBLE" if mode=="compatible" else None},
         },
         "summary":{"within_runner_exact_all":True},
