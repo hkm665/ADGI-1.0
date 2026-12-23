@@ -454,6 +454,8 @@ def load_native_checkpoint(
         raise TypeError("require_data_source_state must be a boolean")
     if not isinstance(require_data_source_preflight, bool):
         raise TypeError("require_data_source_preflight must be a boolean")
+    if require_data_source_preflight and not require_data_source_state:
+        raise ValueError("require_data_source_preflight requires require_data_source_state=True")
     if expected_tokenizer_metadata is not None:
         if not isinstance(expected_tokenizer_metadata, Mapping):
             raise TypeError("expected_tokenizer_metadata must be a mapping")
@@ -1021,6 +1023,8 @@ def train_native_transformer(
         raise TypeError("require_data_source_state must be a boolean")
     if not isinstance(require_data_source_preflight, bool):
         raise TypeError("require_data_source_preflight must be a boolean")
+    if require_data_source_preflight and not require_data_source_state:
+        raise ValueError("require_data_source_preflight requires require_data_source_state=True")
     if data_stateful is not None and (
         not callable(getattr(data_stateful, "state_dict", None))
         or not callable(getattr(data_stateful, "load_state_dict", None))
