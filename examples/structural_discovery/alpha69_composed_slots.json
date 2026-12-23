@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "provenance": "independently specified synthetic benchmark; raw tokens only for induction; independent gold spans include sentence, block and slot layers",
+  "training": [
+    {
+      "id": "tr-01",
+      "tokens": [
+        "ka",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ]
+    },
+    {
+      "id": "tr-02",
+      "tokens": [
+        "ka",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ]
+    },
+    {
+      "id": "tr-03",
+      "tokens": [
+        "ka",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "id": "ho-seen",
+      "tokens": [
+        "ka",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "pair_class": "seen",
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 7
+        },
+        {
+          "start": 1,
+          "end": 2,
+          "kind": "slot"
+        },
+        {
+          "start": 5,
+          "end": 6,
+          "kind": "slot"
+        }
+      ]
+    },
+    {
+      "id": "ho-unseen-pair",
+      "tokens": [
+        "ka",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "pair_class": "unseen_pair",
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 7
+        },
+        {
+          "start": 1,
+          "end": 2,
+          "kind": "slot"
+        },
+        {
+          "start": 5,
+          "end": 6,
+          "kind": "slot"
+        }
+      ]
+    }
+  ],
+  "pair_annotations": {
+    "training_pairs": [
+      [
+        "nara",
+        "loki"
+      ],
+      [
+        "nara",
+        "pema"
+      ],
+      [
+        "beko",
+        "loki"
+      ]
+    ],
+    "holdout_pairs": {
+      "ho-seen": [
+        "nara",
+        "loki"
+      ],
+      "ho-unseen-pair": [
+        "beko",
+        "pema"
+      ]
+    }
+  },
+  "annotation_policy": "pair annotations and gold spans are evaluation-only; induction consumes only training ids and tokens"
+}

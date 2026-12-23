@@ -1,0 +1,14 @@
+{
+  "variables": ["x"], "holdout_ids": ["h1", "h2"],
+  "observations": [
+    {"id":"t0","state":{"x":"0"},"value":"1.0","source":"synthetic-measurement"},
+    {"id":"t1","state":{"x":"1"},"value":"3.0","source":"synthetic-measurement"},
+    {"id":"t2","state":{"x":"2"},"value":"5.0","source":"synthetic-measurement"},
+    {"id":"suspect","state":{"x":"3"},"value":"30.0","source":"synthetic-measurement"},
+    {"id":"t4","state":{"x":"4"},"value":"9.0","source":"synthetic-measurement"},
+    {"id":"t5","state":{"x":"5"},"value":"11.0","source":"synthetic-measurement"},
+    {"id":"t6","state":{"x":"6"},"value":"13.0","source":"synthetic-measurement"},
+    {"id":"h1","state":{"x":"7"},"value":"15.0","source":"synthetic-holdout"},
+    {"id":"h2","state":{"x":"8"},"value":"17.0","source":"synthetic-holdout"}
+  ]
+}

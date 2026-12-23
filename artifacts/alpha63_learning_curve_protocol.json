@@ -1,0 +1,1198 @@
+{
+  "status": "diagnostic",
+  "method": "repeated deterministic construction-stratified subsampling",
+  "model_fixed": true,
+  "holdout_fixed": true,
+  "holdout_used_for_learning": false,
+  "fixed_holdout_ids": [
+    "adjunct-04",
+    "adjunct-05",
+    "ba-04",
+    "ba-05",
+    "bei-04",
+    "bei-05",
+    "result_complement-04",
+    "result_complement-05",
+    "double_object-04",
+    "double_object-05",
+    "serial-04",
+    "serial-05"
+  ],
+  "training_count_available": 18,
+  "construction_families": [
+    "adjunct",
+    "ba",
+    "bei",
+    "double_object",
+    "result_complement",
+    "serial"
+  ],
+  "repeats_per_size": 5,
+  "random_seed": 1729,
+  "curve": [
+    {
+      "annotation_count": 6,
+      "repeats": 5,
+      "span_f1": {
+        "mean": 0.5837829413290243,
+        "sd": 0.09743331337809251,
+        "runs": 5
+      },
+      "exact_match": {
+        "mean": 0.18333333333333332,
+        "sd": 0.09128709291752768,
+        "runs": 5
+      },
+      "oov_span_f1": {
+        "mean": 0.5366509272211859,
+        "sd": 0.09982287990092172,
+        "runs": 5
+      },
+      "by_construction": {
+        "adjunct": {
+          "mean_span_f1": 0.5753968253968254,
+          "sd_span_f1": 0.31389365477087455
+        },
+        "ba": {
+          "mean_span_f1": 0.6599999999999999,
+          "sd_span_f1": 0.1887826498619216
+        },
+        "bei": {
+          "mean_span_f1": 0.6538461538461539,
+          "sd_span_f1": 0.19273456895349883
+        },
+        "double_object": {
+          "mean_span_f1": 0.619313725490196,
+          "sd_span_f1": 0.1820092164246471
+        },
+        "result_complement": {
+          "mean_span_f1": 0.47992673992673995,
+          "sd_span_f1": 0.09145427928232795
+        },
+        "serial": {
+          "mean_span_f1": 0.5148496240601503,
+          "sd_span_f1": 0.21364623947659292
+        }
+      }
+    },
+    {
+      "annotation_count": 12,
+      "repeats": 5,
+      "span_f1": {
+        "mean": 0.6965144873852739,
+        "sd": 0.03263024518866798,
+        "runs": 5
+      },
+      "exact_match": {
+        "mean": 0.25,
+        "sd": 0.16666666666666669,
+        "runs": 5
+      },
+      "oov_span_f1": {
+        "mean": 0.6286096347661848,
+        "sd": 0.10871562047459696,
+        "runs": 5
+      },
+      "by_construction": {
+        "adjunct": {
+          "mean_span_f1": 0.5466666666666666,
+          "sd_span_f1": 0.15916448515084425
+        },
+        "ba": {
+          "mean_span_f1": 0.7928571428571428,
+          "sd_span_f1": 0.1168244802414009
+        },
+        "bei": {
+          "mean_span_f1": 0.8252747252747252,
+          "sd_span_f1": 0.12237941195816382
+        },
+        "double_object": {
+          "mean_span_f1": 0.7627450980392156,
+          "sd_span_f1": 0.188378213717262
+        },
+        "result_complement": {
+          "mean_span_f1": 0.6208791208791209,
+          "sd_span_f1": 0.21715464665241213
+        },
+        "serial": {
+          "mean_span_f1": 0.6570576056509561,
+          "sd_span_f1": 0.16729800679663762
+        }
+      }
+    },
+    {
+      "annotation_count": 18,
+      "repeats": 5,
+      "span_f1": {
+        "mean": 0.7722583301361782,
+        "sd": 0.027911392243096012,
+        "runs": 5
+      },
+      "exact_match": {
+        "mean": 0.39999999999999997,
+        "sd": 0.09128709291752769,
+        "runs": 5
+      },
+      "oov_span_f1": {
+        "mean": 0.6119175786256532,
+        "sd": 0.06695117729863874,
+        "runs": 5
+      },
+      "by_construction": {
+        "adjunct": {
+          "mean_span_f1": 0.7485380116959064,
+          "sd_span_f1": 0.2446024839574781
+        },
+        "ba": {
+          "mean_span_f1": 0.7841503267973856,
+          "sd_span_f1": 0.10997654595219564
+        },
+        "bei": {
+          "mean_span_f1": 0.8655677655677656,
+          "sd_span_f1": 0.17819110433508617
+        },
+        "double_object": {
+          "mean_span_f1": 0.8941176470588236,
+          "sd_span_f1": 0.09665692191267633
+        },
+        "result_complement": {
+          "mean_span_f1": 0.5619047619047619,
+          "sd_span_f1": 0.06859457281375206
+        },
+        "serial": {
+          "mean_span_f1": 0.8,
+          "sd_span_f1": 0.08518354199999202
+        }
+      }
+    }
+  ],
+  "runs": [
+    {
+      "annotation_count": 6,
+      "repeat": 0,
+      "seed": 7783,
+      "span_f1": 0.7311827956989247,
+      "exact_match": 0.3333333333333333,
+      "oov_span_f1": 0.6764705882352942,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.3333333333333333
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.75
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8421052631578948
+        }
+      },
+      "training_ids": [
+        "double_object-01",
+        "ba-02",
+        "result_complement-03",
+        "serial-02",
+        "bei-03",
+        "adjunct-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 6,
+      "repeat": 1,
+      "seed": 7784,
+      "span_f1": 0.5625000000000001,
+      "exact_match": 0.16666666666666666,
+      "oov_span_f1": 0.5454545454545454,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.22222222222222224
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8333333333333334
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.625
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.4615384615384615
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.5714285714285713
+        }
+      },
+      "training_ids": [
+        "adjunct-02",
+        "bei-01",
+        "double_object-02",
+        "ba-01",
+        "result_complement-01",
+        "serial-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 6,
+      "repeat": 2,
+      "seed": 7785,
+      "span_f1": 0.4675324675324675,
+      "exact_match": 0.08333333333333333,
+      "oov_span_f1": 0.4307692307692308,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.3333333333333333
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.7692307692307692
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.3333333333333333
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.28571428571428575
+        }
+      },
+      "training_ids": [
+        "serial-01",
+        "result_complement-01",
+        "bei-01",
+        "ba-03",
+        "double_object-02",
+        "adjunct-02"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 6,
+      "repeat": 3,
+      "seed": 7786,
+      "span_f1": 0.5454545454545454,
+      "exact_match": 0.16666666666666666,
+      "oov_span_f1": 0.45161290322580644,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.33333333333333326
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.7999999999999999
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666666
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.7999999999999999
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.3333333333333333
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.37499999999999994
+        }
+      },
+      "training_ids": [
+        "adjunct-03",
+        "bei-03",
+        "serial-01",
+        "ba-02",
+        "double_object-01",
+        "result_complement-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 6,
+      "repeat": 4,
+      "seed": 7787,
+      "span_f1": 0.6122448979591837,
+      "exact_match": 0.16666666666666666,
+      "oov_span_f1": 0.5789473684210527,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.6666666666666665
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.6666666666666666
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5882352941176471
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5333333333333333
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        }
+      },
+      "training_ids": [
+        "bei-02",
+        "serial-01",
+        "double_object-01",
+        "ba-02",
+        "adjunct-01",
+        "result_complement-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 12,
+      "repeat": 0,
+      "seed": 13837,
+      "span_f1": 0.6458333333333334,
+      "exact_match": 0.08333333333333333,
+      "oov_span_f1": 0.4444444444444445,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8333333333333334
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        }
+      },
+      "training_ids": [
+        "adjunct-02",
+        "adjunct-03",
+        "serial-03",
+        "result_complement-03",
+        "bei-01",
+        "result_complement-02",
+        "double_object-01",
+        "serial-01",
+        "bei-02",
+        "ba-03",
+        "double_object-03",
+        "ba-02"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 12,
+      "repeat": 1,
+      "seed": 13838,
+      "span_f1": 0.7115384615384616,
+      "exact_match": 0.25,
+      "oov_span_f1": 0.6440677966101696,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666666
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6956521739130435
+        }
+      },
+      "training_ids": [
+        "result_complement-03",
+        "serial-03",
+        "ba-02",
+        "serial-01",
+        "bei-03",
+        "result_complement-01",
+        "ba-03",
+        "bei-01",
+        "double_object-01",
+        "adjunct-01",
+        "adjunct-03",
+        "double_object-02"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 12,
+      "repeat": 2,
+      "seed": 13839,
+      "span_f1": 0.7346938775510203,
+      "exact_match": 0.4166666666666667,
+      "oov_span_f1": 0.7017543859649122,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.7142857142857143
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.7692307692307692
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.761904761904762
+        }
+      },
+      "training_ids": [
+        "double_object-02",
+        "result_complement-03",
+        "serial-03",
+        "ba-02",
+        "bei-01",
+        "adjunct-02",
+        "ba-01",
+        "serial-01",
+        "result_complement-01",
+        "double_object-01",
+        "adjunct-03",
+        "bei-02"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 12,
+      "repeat": 3,
+      "seed": 13840,
+      "span_f1": 0.693877551020408,
+      "exact_match": 0.08333333333333333,
+      "oov_span_f1": 0.6363636363636364,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.8571428571428571
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.4615384615384615
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8571428571428572
+        }
+      },
+      "training_ids": [
+        "result_complement-01",
+        "ba-01",
+        "ba-02",
+        "adjunct-02",
+        "bei-01",
+        "double_object-03",
+        "bei-03",
+        "serial-03",
+        "double_object-02",
+        "result_complement-03",
+        "adjunct-01",
+        "serial-02"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 12,
+      "repeat": 4,
+      "seed": 13841,
+      "span_f1": 0.6966292134831461,
+      "exact_match": 0.4166666666666667,
+      "oov_span_f1": 0.7164179104477613,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.26666666666666666
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.47058823529411764
+        }
+      },
+      "training_ids": [
+        "adjunct-01",
+        "result_complement-01",
+        "result_complement-03",
+        "ba-01",
+        "serial-03",
+        "bei-02",
+        "double_object-01",
+        "adjunct-02",
+        "double_object-02",
+        "bei-01",
+        "ba-02",
+        "serial-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 18,
+      "repeat": 0,
+      "seed": 19891,
+      "span_f1": 0.76,
+      "exact_match": 0.3333333333333333,
+      "oov_span_f1": 0.6521739130434783,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8571428571428572
+        }
+      },
+      "training_ids": [
+        "double_object-01",
+        "adjunct-02",
+        "ba-01",
+        "result_complement-03",
+        "double_object-02",
+        "result_complement-02",
+        "serial-03",
+        "result_complement-01",
+        "serial-01",
+        "adjunct-03",
+        "bei-03",
+        "adjunct-01",
+        "bei-02",
+        "ba-03",
+        "serial-02",
+        "bei-01",
+        "ba-02",
+        "double_object-03"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 18,
+      "repeat": 1,
+      "seed": 19892,
+      "span_f1": 0.7999999999999999,
+      "exact_match": 0.5,
+      "oov_span_f1": 0.6122448979591837,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8571428571428572
+        }
+      },
+      "training_ids": [
+        "ba-03",
+        "result_complement-02",
+        "serial-02",
+        "result_complement-01",
+        "bei-02",
+        "serial-01",
+        "serial-03",
+        "bei-01",
+        "adjunct-02",
+        "double_object-01",
+        "bei-03",
+        "ba-02",
+        "ba-01",
+        "adjunct-03",
+        "double_object-02",
+        "adjunct-01",
+        "double_object-03",
+        "result_complement-03"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 18,
+      "repeat": 2,
+      "seed": 19893,
+      "span_f1": 0.7551020408163265,
+      "exact_match": 0.5,
+      "oov_span_f1": 0.5217391304347826,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.4444444444444445
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.761904761904762
+        }
+      },
+      "training_ids": [
+        "ba-02",
+        "serial-03",
+        "ba-03",
+        "double_object-02",
+        "bei-01",
+        "bei-03",
+        "result_complement-03",
+        "adjunct-01",
+        "double_object-01",
+        "adjunct-03",
+        "adjunct-02",
+        "double_object-03",
+        "serial-01",
+        "bei-02",
+        "ba-01",
+        "serial-02",
+        "result_complement-02",
+        "result_complement-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 18,
+      "repeat": 3,
+      "seed": 19894,
+      "span_f1": 0.8039215686274508,
+      "exact_match": 0.3333333333333333,
+      "oov_span_f1": 0.6956521739130435,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.888888888888889
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.923076923076923
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8571428571428572
+        }
+      },
+      "training_ids": [
+        "serial-02",
+        "bei-01",
+        "adjunct-03",
+        "bei-02",
+        "serial-01",
+        "ba-03",
+        "adjunct-02",
+        "result_complement-01",
+        "result_complement-03",
+        "ba-02",
+        "adjunct-01",
+        "serial-03",
+        "double_object-01",
+        "result_complement-02",
+        "bei-03",
+        "double_object-02",
+        "ba-01",
+        "double_object-03"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 18,
+      "repeat": 4,
+      "seed": 19895,
+      "span_f1": 0.7422680412371134,
+      "exact_match": 0.3333333333333333,
+      "oov_span_f1": 0.5777777777777778,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.631578947368421
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.875
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8333333333333334
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666666
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.6666666666666666
+        }
+      },
+      "training_ids": [
+        "adjunct-03",
+        "ba-03",
+        "result_complement-01",
+        "bei-02",
+        "serial-02",
+        "result_complement-03",
+        "adjunct-02",
+        "result_complement-02",
+        "bei-03",
+        "ba-01",
+        "double_object-03",
+        "ba-02",
+        "double_object-01",
+        "serial-03",
+        "double_object-02",
+        "adjunct-01",
+        "bei-01",
+        "serial-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    }
+  ],
+  "f1_gain_per_1000_annotations": null,
+  "limitations": [
+    "This is a subsampling curve over the supplied annotated corpus, not evidence about uncollected data.",
+    "Repeated subsets quantify sampling variability, not annotator disagreement.",
+    "A small fixed holdout yields high uncertainty; report its size alongside every score.",
+    "No synthetic labels or extrapolated performance estimates are used."
+  ]
+}

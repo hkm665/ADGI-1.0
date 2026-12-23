@@ -1,0 +1,275 @@
+{
+  "schema_version": 1,
+  "revision": 15,
+  "evidence": {
+    "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:output": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:output",
+      "content": "{\"candidate_count\": 3, \"candidates\": [{\"expanded_nodes\": 35, \"final_state\": {\"a\": 3, \"b\": 4}, \"operators\": [\"fill_b\", \"pour_b_to_a\", \"empty_a\", \"pour_b_to_a\", \"fill_b\", \"pour_b_to_a\"], \"steps\": 6, \"total_cost\": 6.0, \"verification\": {\"checks\": [{\"check\": \"reference_initial_state\", \"passed\": true, \"state\": {\"a\": 0, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 0}, \"operator\": \"fill_b\", \"passed\": true, \"step\": 1, \"to\": {\"a\": 0, \"b\": 5}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 5}, \"operator\": \"pour_b_to_a\", \"passed\": true, \"step\": 2, \"to\": {\"a\": 3, \"b\": 2}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 3, \"b\": 2}, \"operator\": \"empty_a\", \"passed\": true, \"step\": 3, \"to\": {\"a\": 0, \"b\": 2}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 2}, \"operator\": \"pour_b_to_a\", \"passed\": true, \"step\": 4, \"to\": {\"a\": 2, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 2, \"b\": 0}, \"operator\": \"fill_b\", \"passed\": true, \"step\": 5, \"to\": {\"a\": 2, \"b\": 5}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 2, \"b\": 5}, \"operator\": \"pour_b_to_a\", \"passed\": true, \"step\": 6, \"to\": {\"a\": 3, \"b\": 4}}, {\"check\": \"reference_goal\", \"passed\": true, \"state\": {\"a\": 3, \"b\": 4}}, {\"check\": \"reference_total_cost\", \"passed\": true, \"total_cost\": 6.0}, {\"check\": \"planner_trace_consistency\", \"passed\": true, \"states_checked\": 7}, {\"check\": \"plan_cost_consistency\", \"passed\": true, \"total_cost\": 6.0}], \"reason\": \"independent source-level replay satisfied goal and cost\", \"status\": \"validated\", \"valid\": true}}, {\"expanded_nodes\": 51, \"final_state\": {\"a\": 3, \"b\": 4}, \"operators\": [\"fill_a\", \"fill_b\", \"empty_a\", \"pour_b_to_a\", \"empty_a\", \"pour_b_to_a\", \"fill_b\", \"pour_b_to_a\"], \"steps\": 8, \"total_cost\": 8.0, \"verification\": {\"checks\": [{\"check\": \"reference_initial_state\", \"passed\": true, \"state\": {\"a\": 0, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 0}, \"operator\": \"fill_a\", \"passed\": true, \"step\": 1, \"to\": {\"a\": 3, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 3, \"b\": 0}, \"operator\": \"fill_b\", \"passed\": true, \"step\": 2, \"to\": {\"a\": 3, \"b\": 5}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 3, \"b\": 5}, \"operator\": \"empty_a\", \"passed\": true, \"step\": 3, \"to\": {\"a\": 0, \"b\": 5}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 5}, \"operator\": \"pour_b_to_a\", \"passed\": true, \"step\": 4, \"to\": {\"a\": 3, \"b\": 2}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 3, \"b\": 2}, \"operator\": \"empty_a\", \"passed\": true, \"step\": 5, \"to\": {\"a\": 0, \"b\": 2}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 2}, \"operator\": \"pour_b_to_a\", \"passed\": true, \"step\": 6, \"to\": {\"a\": 2, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 2, \"b\": 0}, \"operator\": \"fill_b\", \"passed\": true, \"step\": 7, \"to\": {\"a\": 2, \"b\": 5}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 2, \"b\": 5}, \"operator\": \"pour_b_to_a\", \"passed\": true, \"step\": 8, \"to\": {\"a\": 3, \"b\": 4}}, {\"check\": \"reference_goal\", \"passed\": true, \"state\": {\"a\": 3, \"b\": 4}}, {\"check\": \"reference_total_cost\", \"passed\": true, \"total_cost\": 8.0}, {\"check\": \"planner_trace_consistency\", \"passed\": true, \"states_checked\": 9}, {\"check\": \"plan_cost_consistency\", \"passed\": true, \"total_cost\": 8.0}], \"reason\": \"independent source-level replay satisfied goal and cost\", \"status\": \"validated\", \"valid\": true}}, {\"expanded_nodes\": 56, \"final_state\": {\"a\": 0, \"b\": 4}, \"operators\": [\"fill_a\", \"pour_a_to_b\", \"fill_a\", \"pour_a_to_b\", \"empty_b\", \"pour_a_to_b\", \"fill_a\", \"pour_a_to_b\"], \"steps\": 8, \"total_cost\": 8.0, \"verification\": {\"checks\": [{\"check\": \"reference_initial_state\", \"passed\": true, \"state\": {\"a\": 0, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 0}, \"operator\": \"fill_a\", \"passed\": true, \"step\": 1, \"to\": {\"a\": 3, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 3, \"b\": 0}, \"operator\": \"pour_a_to_b\", \"passed\": true, \"step\": 2, \"to\": {\"a\": 0, \"b\": 3}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 3}, \"operator\": \"fill_a\", \"passed\": true, \"step\": 3, \"to\": {\"a\": 3, \"b\": 3}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 3, \"b\": 3}, \"operator\": \"pour_a_to_b\", \"passed\": true, \"step\": 4, \"to\": {\"a\": 1, \"b\": 5}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 1, \"b\": 5}, \"operator\": \"empty_b\", \"passed\": true, \"step\": 5, \"to\": {\"a\": 1, \"b\": 0}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 1, \"b\": 0}, \"operator\": \"pour_a_to_b\", \"passed\": true, \"step\": 6, \"to\": {\"a\": 0, \"b\": 1}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 0, \"b\": 1}, \"operator\": \"fill_a\", \"passed\": true, \"step\": 7, \"to\": {\"a\": 3, \"b\": 1}}, {\"check\": \"reference_transition\", \"from\": {\"a\": 3, \"b\": 1}, \"operator\": \"pour_a_to_b\", \"passed\": true, \"step\": 8, \"to\": {\"a\": 0, \"b\": 4}}, {\"check\": \"reference_goal\", \"passed\": true, \"state\": {\"a\": 0, \"b\": 4}}, {\"check\": \"reference_total_cost\", \"passed\": true, \"total_cost\": 8.0}, {\"check\": \"planner_trace_consistency\", \"passed\": true, \"states_checked\": 9}, {\"check\": \"plan_cost_consistency\", \"passed\": true, \"total_cost\": 8.0}], \"reason\": \"independent source-level replay satisfied goal and cost\", \"status\": \"validated\", \"valid\": true}}], \"claim_scope\": \"A plan was verified against the declared DSL semantics; this does not authenticate whether the DSL models a real-world process.\", \"problem_id\": \"demo.jug.3l5l.dsl.v1\", \"status\": \"verified_candidates_found\", \"verified_count\": 3}",
+      "source": "ADGI runtime run-94a389323eed4bf9be8a0bb73c5948bb/plan_water_jugs",
+      "independence_group": "runtime:run-94a389323eed4bf9be8a0bb73c5948bb",
+      "revision": 1,
+      "created_at": "2026-12-12T14:32:22.819880+00:00",
+      "updated_at": "2026-12-12T14:32:22.819891+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:output": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:output",
+      "content": "{\"candidate_feature_signals\": [{\"feature\": \"(x+z)^2\", \"training_residual_covariance\": \"112\"}, {\"feature\": \"(x+z)\", \"training_residual_covariance\": \"16\"}, {\"feature\": \"(x-z)\", \"training_residual_covariance\": \"8\"}, {\"feature\": \"(x/z)\", \"training_residual_covariance\": \"4\"}, {\"feature\": \"(x-z)^2\", \"training_residual_covariance\": \"0\"}], \"evaluated_candidate_count\": 2, \"excluded_features\": [{\"feature\": \"(z/x)\", \"reason\": \"undefined_on_training_observations_division_by_zero\"}], \"grammar\": {\"allow_ratio\": true, \"max_generated_features_per_candidate\": 2, \"operators\": [\"pairwise_sum\", \"pairwise_difference\", \"pairwise_ratio\", \"square_of_pairwise_sum\", \"square_of_pairwise_difference\"]}, \"holdout_observation_ids\": [\"o4\", \"o5\"], \"holdout_policy\": \"holdout observations are never used to generate, prioritize, or prune candidate features; undefined predictions count as holdout failures\", \"limitations\": [\"The expression grammar is finite and explicitly predefined; this is not open-ended invention of arbitrary representations.\", \"Residual covariance is a proposal/prioritization signal, not causal evidence.\", \"The exact deterministic evaluator does not tolerate measurement noise.\", \"Passing a finite holdout does not prove global truth, causality or extrapolation validity.\", \"Ratio features are excluded if undefined on any supplied observation.\", \"Feature combinations are bounded; the search may miss valid representations.\"], \"provenance\": {\"holdout_sources\": [\"synthetic_holdout\"], \"method\": \"residual_guided_bounded_composite_representation_grammar\", \"training_sources\": [\"synthetic_train\"]}, \"ranked_candidates\": [{\"coefficients\": {\"(x+z)^2\": \"1\", \"1\": \"0\", \"x\": \"0\", \"z\": \"0\"}, \"complexity_score\": 5, \"generated_features\": [\"(x+z)^2\"], \"holdout_checks\": [{\"match\": true, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"25\"}, {\"match\": true, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"49\"}], \"holdout_count\": 2, \"holdout_match_count\": 2, \"status\": \"passed_holdout\"}, {\"coefficients\": {\"(x/z)\": \"-8\", \"1\": \"1\", \"x\": \"12\", \"z\": \"0\"}, \"complexity_score\": 5, \"generated_features\": [\"(x/z)\"], \"holdout_checks\": [{\"match\": false, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"17\"}, {\"match\": false, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"41\"}], \"holdout_count\": 2, \"holdout_match_count\": 0, \"status\": \"failed_holdout\"}], \"selection_policy\": \"training residual covariance prioritizes finite grammar candidates; exact training fit and untouched holdout determine survival; complexity breaks ranking ties only\", \"skipped_candidate_count\": 13, \"skipped_candidates\": [{\"features\": [\"(x+z)\"], \"reason\": \"training_inconsistent\"}, {\"features\": [\"(x-z)\"], \"reason\": \"training_inconsistent\"}, {\"features\": [\"(x-z)^2\"], \"reason\": \"training_inconsistent\"}, {\"features\": [\"(x+z)^2\", \"(x+z)\"], \"reason\": \"training_fit_underdetermined\"}, {\"features\": [\"(x+z)^2\", \"(x-z)\"], \"reason\": \"training_fit_underdetermined\"}, {\"features\": [\"(x+z)^2\", \"(x/z)\"], \"reason\": \"training_fit_underdetermined\"}, {\"features\": [\"(x+z)^2\", \"(x-z)^2\"], \"reason\": \"training_fit_underdetermined\"}, {\"features\": [\"(x+z)\", \"(x-z)\"], \"reason\": \"training_inconsistent\"}, {\"features\": [\"(x+z)\", \"(x/z)\"], \"reason\": \"training_fit_underdetermined\"}, {\"features\": [\"(x+z)\", \"(x-z)^2\"], \"reason\": \"training_inconsistent\"}, {\"features\": [\"(x-z)\", \"(x/z)\"], \"reason\": \"training_fit_underdetermined\"}, {\"features\": [\"(x-z)\", \"(x-z)^2\"], \"reason\": \"training_inconsistent\"}, {\"features\": [\"(x/z)\", \"(x-z)^2\"], \"reason\": \"training_fit_underdetermined\"}], \"status\": \"adaptive_representation_survives\", \"survivors\": [{\"coefficients\": {\"(x+z)^2\": \"1\", \"1\": \"0\", \"x\": \"0\", \"z\": \"0\"}, \"complexity_score\": 5, \"generated_features\": [\"(x+z)^2\"], \"holdout_checks\": [{\"match\": true, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"25\"}, {\"match\": true, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"49\"}], \"holdout_count\": 2, \"holdout_match_count\": 2, \"status\": \"passed_holdout\"}], \"training_observation_ids\": [\"o0\", \"o1\", \"o2\", \"o3\"]}",
+      "source": "ADGI runtime run-94a389323eed4bf9be8a0bb73c5948bb/discover_representation",
+      "independence_group": "runtime:run-94a389323eed4bf9be8a0bb73c5948bb",
+      "revision": 1,
+      "created_at": "2026-12-12T14:32:22.828092+00:00",
+      "updated_at": "2026-12-12T14:32:22.828102+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:output": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:output",
+      "content": "{\"candidate_count\": 2, \"complexity_policy\": \"count non-zero variable terms plus a non-zero constant; lower score is a ranking preference, not truth probability\", \"complexity_ranking\": [{\"active_term_count\": 1, \"active_terms\": [\"x\"], \"complexity_score\": 1, \"constant_term_count\": 0, \"model_id\": \"linear_a\", \"probe_predictions\": [\"-2\", \"0\", \"3\"], \"redundant_zero_terms\": []}, {\"active_term_count\": 1, \"active_terms\": [\"x\"], \"complexity_score\": 1, \"constant_term_count\": 0, \"model_id\": \"linear_b\", \"probe_predictions\": [\"-4\", \"0\", \"6\"], \"redundant_zero_terms\": []}], \"equivalence_groups\": [], \"equivalence_scope\": \"finite supplied probe states; absence of a group does not prove global non-equivalence\", \"limitations\": [\"Complexity score is a simple transparent proxy, not a universal measure of model complexity.\", \"Equivalent predictions on supplied probes do not establish mathematical equivalence.\", \"The maximum prediction spread is not information gain or a probability.\", \"Probe states must be independently chosen and physically admissible by the caller.\"], \"most_distinguishing_probe\": {\"prediction_spread\": \"3\", \"predictions\": {\"linear_a\": \"3\", \"linear_b\": \"6\"}, \"probe_index\": 2, \"state\": {\"x\": \"3\"}}, \"probe_count\": 3, \"status\": \"diagnosed\", \"truth_selection\": \"not_performed\"}",
+      "source": "ADGI runtime run-94a389323eed4bf9be8a0bb73c5948bb/compare_models",
+      "independence_group": "runtime:run-94a389323eed4bf9be8a0bb73c5948bb",
+      "revision": 1,
+      "created_at": "2026-12-12T14:32:22.833781+00:00",
+      "updated_at": "2026-12-12T14:32:22.833784+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:output": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:output",
+      "content": "{\"compatibility_issues\": [], \"interpretation\": \"A mismatch rejects direct parameter reuse; it does not by itself reject the equation form or establish a replacement mechanism.\", \"limitations\": [\"A finite target sample cannot establish global transfer validity.\", \"The module does not infer causal mechanisms or discover arbitrary variable mappings.\", \"Context and semantic descriptors are caller-declared and unauthenticated.\"], \"parameter_status\": \"rejected_for_direct_portability\", \"source_model_mapped\": {\"coefficients\": {\"q\": \"2\"}, \"intercept\": \"5\"}, \"status\": \"conditional_structure_may_transfer_parameters_not_portable\", \"target_evaluation\": [{\"id\": \"s1\", \"match\": false, \"observed\": \"1\", \"predicted\": \"5\"}, {\"id\": \"s2\", \"match\": false, \"observed\": \"2\", \"predicted\": \"7\"}, {\"id\": \"s3\", \"match\": false, \"observed\": \"5\", \"predicted\": \"9\"}, {\"id\": \"s4\", \"match\": false, \"observed\": \"10\", \"predicted\": \"11\"}], \"target_match_count\": 0, \"target_observation_count\": 4, \"transfer_allowed\": true}",
+      "source": "ADGI runtime run-94a389323eed4bf9be8a0bb73c5948bb/assess_transfer",
+      "independence_group": "runtime:run-94a389323eed4bf9be8a0bb73c5948bb",
+      "revision": 1,
+      "created_at": "2026-12-12T14:32:22.839570+00:00",
+      "updated_at": "2026-12-12T14:32:22.839574+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:output": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:output",
+      "content": "{\"autonomy_boundary\": {\"autonomous\": [\"bounded representation candidate generation\", \"candidate evaluation on fixed holdout\", \"finite-domain disagreement-based probe selection\", \"model reassessment after supplied feedback\"], \"external_required\": [\"physical or real-world experiment execution\", \"measurement acquisition\", \"source authentication\", \"confirmation that probe states are admissible in reality\"], \"not_claimed\": [\"open-ended representation invention\", \"causal discovery\", \"global truth proof\", \"autonomous access to the physical world\"]}, \"feedback_observation_count\": 1, \"final_cognitive_state\": {\"claim_count\": 2, \"claim_status_counts\": {\"candidate\": 0, \"conditional\": 2, \"rejected\": 0, \"unknown\": 0, \"validated\": 0}, \"event_count\": 12, \"evidence_count\": 2, \"revision\": 12}, \"holdout_ids_immutable\": [\"o4\", \"o5\"], \"holdout_integrity\": \"original holdout IDs were never changed or used for candidate generation; all supplied feedback was added to training only\", \"mission_id\": \"alpha40_closed_loop_demo\", \"round_count\": 2, \"rounds\": [{\"assimilated_observation_ids\": [\"external_1\"], \"discovery_status\": \"adaptive_representation_survives\", \"feedback_status\": \"external_observations_assimilated_as_training\", \"holdout_observation_ids\": [\"o4\", \"o5\"], \"probe_design\": {\"proposal\": null, \"reason\": \"At least two holdout-surviving hypotheses are required for disagreement-based probe design.\", \"status\": \"no_competing_survivors\"}, \"round\": 1, \"survivor_count\": 1, \"survivors\": [{\"coefficients\": {\"(x+z)^2\": \"1\", \"1\": \"0\", \"x\": \"0\", \"z\": \"0\"}, \"complexity_score\": 5, \"generated_features\": [\"(x+z)^2\"], \"holdout_checks\": [{\"match\": true, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"25\"}, {\"match\": true, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"49\"}], \"holdout_count\": 2, \"holdout_match_count\": 2, \"status\": \"passed_holdout\"}], \"training_observation_ids\": [\"o0\", \"o1\", \"o2\", \"o3\"]}, {\"discovery_status\": \"adaptive_representation_survives\", \"feedback_status\": \"awaiting_external_observation\", \"holdout_observation_ids\": [\"o4\", \"o5\"], \"probe_design\": {\"epistemic_status\": \"design_proposal_not_observation\", \"proposal\": {\"is_extrapolation\": true, \"prediction_spread\": \"56/3\", \"predictions\": {\"hypothesis_1:(x+z)^2\": \"100\", \"hypothesis_2:(x+z)^2+(x-z)^2\": \"100\", \"hypothesis_3:(x+z)^2+(x/z)\": \"100\", \"hypothesis_4:(x-z)^2+(x/z)\": \"244/3\"}, \"probe_index\": 4, \"range_diagnostics\": {\"x\": {\"outside_training_range\": true, \"training_max\": \"6\", \"training_min\": \"0\"}, \"z\": {\"outside_training_range\": true, \"training_max\": \"2\", \"training_min\": \"1\"}}, \"state\": {\"x\": \"7\", \"z\": \"3\"}}, \"ranked_alternatives\": [{\"is_extrapolation\": true, \"prediction_spread\": \"56/3\", \"predictions\": {\"hypothesis_1:(x+z)^2\": \"100\", \"hypothesis_2:(x+z)^2+(x-z)^2\": \"100\", \"hypothesis_3:(x+z)^2+(x/z)\": \"100\", \"hypothesis_4:(x-z)^2+(x/z)\": \"244/3\"}, \"probe_index\": 4, \"range_diagnostics\": {\"x\": {\"outside_training_range\": true, \"training_max\": \"6\", \"training_min\": \"0\"}, \"z\": {\"outside_training_range\": true, \"training_max\": \"2\", \"training_min\": \"1\"}}, \"state\": {\"x\": \"7\", \"z\": \"3\"}}], \"selection_rule\": \"maximum absolute prediction spread across holdout-surviving candidates\", \"status\": \"probe_proposed\"}, \"round\": 2, \"survivor_count\": 4, \"survivors\": [{\"coefficients\": {\"(x+z)^2\": \"1\", \"1\": \"0\", \"x\": \"0\", \"z\": \"0\"}, \"complexity_score\": 5, \"generated_features\": [\"(x+z)^2\"], \"holdout_checks\": [{\"match\": true, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"25\"}, {\"match\": true, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"49\"}], \"holdout_count\": 2, \"holdout_match_count\": 2, \"status\": \"passed_holdout\"}, {\"coefficients\": {\"(x+z)^2\": \"1\", \"(x-z)^2\": \"0\", \"1\": \"0\", \"x\": \"0\", \"z\": \"0\"}, \"complexity_score\": 7, \"generated_features\": [\"(x+z)^2\", \"(x-z)^2\"], \"holdout_checks\": [{\"match\": true, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"25\"}, {\"match\": true, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"49\"}], \"holdout_count\": 2, \"holdout_match_count\": 2, \"status\": \"passed_holdout\"}, {\"coefficients\": {\"(x+z)^2\": \"1\", \"(x/z)\": \"0\", \"1\": \"0\", \"x\": \"0\", \"z\": \"0\"}, \"complexity_score\": 7, \"generated_features\": [\"(x+z)^2\", \"(x/z)\"], \"holdout_checks\": [{\"match\": true, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"25\"}, {\"match\": true, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"49\"}], \"holdout_count\": 2, \"holdout_match_count\": 2, \"status\": \"passed_holdout\"}, {\"coefficients\": {\"(x-z)^2\": \"1\", \"(x/z)\": \"-8\", \"1\": \"0\", \"x\": \"12\", \"z\": \"0\"}, \"complexity_score\": 7, \"generated_features\": [\"(x-z)^2\", \"(x/z)\"], \"holdout_checks\": [{\"match\": true, \"observation_id\": \"o4\", \"observed\": \"25\", \"predicted\": \"25\"}, {\"match\": true, \"observation_id\": \"o5\", \"observed\": \"49\", \"predicted\": \"49\"}], \"holdout_count\": 2, \"holdout_match_count\": 2, \"status\": \"passed_holdout\"}], \"training_observation_ids\": [\"o0\", \"o1\", \"o2\", \"o3\", \"external_1\"]}], \"schema_version\": 1, \"status\": \"awaiting_external_observation\"}",
+      "source": "ADGI runtime run-94a389323eed4bf9be8a0bb73c5948bb/closed_loop_discovery_mission",
+      "independence_group": "runtime:run-94a389323eed4bf9be8a0bb73c5948bb",
+      "revision": 1,
+      "created_at": "2026-12-12T14:32:22.853186+00:00",
+      "updated_at": "2026-12-12T14:32:22.853195+00:00"
+    }
+  },
+  "claims": {
+    "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:claim": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:claim",
+      "content": "The declared water-jug problem has a plan verified by replay under its DSL.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:32:22.822455+00:00",
+      "updated_at": "2026-12-12T14:32:22.824060+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:claim": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:claim",
+      "content": "A bounded composite representation candidate survives the declared holdout observations.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:32:22.829617+00:00",
+      "updated_at": "2026-12-12T14:32:22.831704+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:claim": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:claim",
+      "content": "The supplied affine candidates were compared over the supplied probe states.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:32:22.835710+00:00",
+      "updated_at": "2026-12-12T14:32:22.837486+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:claim": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:claim",
+      "content": "The source-to-target transfer evidence was assessed under the declared semantic and parameter checks.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:32:22.841379+00:00",
+      "updated_at": "2026-12-12T14:32:22.843255+00:00"
+    },
+    "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:claim": {
+      "id": "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:claim",
+      "content": "A multi-round bounded discovery mission generated candidate representations, preserved its holdout partition, assimilated explicit feedback and proposed the next discriminating observation.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:32:22.854818+00:00",
+      "updated_at": "2026-12-12T14:32:22.856396+00:00"
+    }
+  },
+  "events": [
+    {
+      "revision": 1,
+      "timestamp": "2026-12-12T14:32:22.819897+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:output"
+      }
+    },
+    {
+      "revision": 2,
+      "timestamp": "2026-12-12T14:32:22.822472+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:claim",
+        "evidence_ids": [
+          "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 3,
+      "timestamp": "2026-12-12T14:32:22.824074+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:plan_water_jugs:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 4,
+      "timestamp": "2026-12-12T14:32:22.828107+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:output"
+      }
+    },
+    {
+      "revision": 5,
+      "timestamp": "2026-12-12T14:32:22.829631+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:claim",
+        "evidence_ids": [
+          "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 6,
+      "timestamp": "2026-12-12T14:32:22.831719+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:discover_representation:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 7,
+      "timestamp": "2026-12-12T14:32:22.833788+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:output"
+      }
+    },
+    {
+      "revision": 8,
+      "timestamp": "2026-12-12T14:32:22.835724+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:claim",
+        "evidence_ids": [
+          "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 9,
+      "timestamp": "2026-12-12T14:32:22.837499+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:compare_models:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 10,
+      "timestamp": "2026-12-12T14:32:22.839578+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:output"
+      }
+    },
+    {
+      "revision": 11,
+      "timestamp": "2026-12-12T14:32:22.841395+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:claim",
+        "evidence_ids": [
+          "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 12,
+      "timestamp": "2026-12-12T14:32:22.843269+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:assess_transfer:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 13,
+      "timestamp": "2026-12-12T14:32:22.853199+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:output"
+      }
+    },
+    {
+      "revision": 14,
+      "timestamp": "2026-12-12T14:32:22.854832+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:claim",
+        "evidence_ids": [
+          "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 15,
+      "timestamp": "2026-12-12T14:32:22.856409+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-94a389323eed4bf9be8a0bb73c5948bb:closed_loop_discovery_mission:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    }
+  ]
+}

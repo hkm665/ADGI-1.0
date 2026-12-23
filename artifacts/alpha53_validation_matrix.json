@@ -1,0 +1,423 @@
+{
+  "suite": "ADGI 1.0-alpha.53 integrated validation matrix",
+  "status": "passed",
+  "case_count": 22,
+  "passed_count": 22,
+  "failed_count": 0,
+  "cases": [
+    {
+      "case": "finite_state_planning_numeric",
+      "status": "passed",
+      "details": {
+        "problem_id": "demo.jug.3l5l.dsl.v1",
+        "candidate_count": 3,
+        "verified_count": 3,
+        "best_plan_steps": 6,
+        "final_state": [
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "case": "finite_state_planning_boolean",
+      "status": "passed",
+      "details": {
+        "problem_id": "demo.switches.two.v1",
+        "candidate_count": 2,
+        "verified_count": 2,
+        "best_plan_steps": 2,
+        "final_state": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "case": "nonlinear_feature_discovery",
+      "status": "passed",
+      "details": {
+        "status": "nonlinear_feature_candidate_survives",
+        "generated_feature_count": 1,
+        "survivor_count": 1,
+        "holdout_used_for_generation": false
+      }
+    },
+    {
+      "case": "composite_representation_discovery",
+      "status": "passed",
+      "details": {
+        "status": "adaptive_representation_survives",
+        "evaluated_candidates": 2,
+        "survivor_count": 1,
+        "holdout_policy": "holdout observations are never used to generate, prioritize, or prune candidate features; undefined predictions count as holdout failures"
+      }
+    },
+    {
+      "case": "cross_context_transfer_diagnosis",
+      "status": "passed",
+      "details": {
+        "status": "conditional_structure_may_transfer_parameters_not_portable",
+        "interpretation": "A mismatch rejects direct parameter reuse; it does not by itself reject the equation form or establish a replacement mechanism."
+      }
+    },
+    {
+      "case": "competing_model_discrimination",
+      "status": "passed",
+      "details": {
+        "candidate_count": 2,
+        "probe_count": 2,
+        "most_distinguishing_probe": {
+          "probe_index": 1,
+          "state": {
+            "x": "3"
+          },
+          "prediction_spread": "3",
+          "predictions": {
+            "m1": "3",
+            "m2": "6"
+          }
+        },
+        "truth_selection": "not_performed"
+      }
+    },
+    {
+      "case": "cognitive_state_dependency_invalidation",
+      "status": "passed",
+      "details": {
+        "revision": 6,
+        "dependent_claim_after_invalidation": "unknown",
+        "event_count": 6
+      }
+    },
+    {
+      "case": "unified_runtime_cross_domain_workflow",
+      "status": "passed",
+      "details": {
+        "workflow_status": "succeeded",
+        "task_summary": {
+          "task_count": 5,
+          "succeeded": 5,
+          "completed_with_negative_result": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "closed_loop_mission_status": "awaiting_external_observation",
+        "closed_loop_rounds": 2,
+        "cognitive_state": {
+          "revision": 15,
+          "evidence_count": 5,
+          "claim_count": 5,
+          "claim_status_counts": {
+            "candidate": 0,
+            "conditional": 5,
+            "rejected": 0,
+            "unknown": 0,
+            "validated": 0
+          },
+          "event_count": 15
+        },
+        "claim_policy": "runtime outputs are conditional/unknown, never automatically validated"
+      }
+    },
+    {
+      "case": "core_discovery_verify_holdout_entrypoint",
+      "status": "passed",
+      "details": {
+        "status": "discovery_found",
+        "candidate_count": 16,
+        "survivor_count": 5,
+        "training_ids": [
+          "a1",
+          "a2",
+          "a3",
+          "a4"
+        ],
+        "holdout_ids": [
+          "a5",
+          "a6"
+        ],
+        "pipeline_stages": [
+          "problem_and_data_validation",
+          "candidate_generation_and_exact_fit",
+          "independent_training_replay",
+          "untouched_holdout_evaluation"
+        ]
+      }
+    },
+    {
+      "case": "closed_loop_autonomous_discovery_mission",
+      "status": "passed",
+      "details": {
+        "status": "awaiting_external_observation",
+        "round_count": 2,
+        "survivor_count": 4,
+        "next_probe": {
+          "probe_index": 4,
+          "state": {
+            "x": "7",
+            "z": "3"
+          },
+          "prediction_spread": "56/3",
+          "range_diagnostics": {
+            "x": {
+              "training_min": "0",
+              "training_max": "6",
+              "outside_training_range": true
+            },
+            "z": {
+              "training_min": "1",
+              "training_max": "2",
+              "outside_training_range": true
+            }
+          },
+          "is_extrapolation": true,
+          "predictions": {
+            "hypothesis_1:(x+z)^2": "100",
+            "hypothesis_2:(x+z)^2+(x-z)^2": "100",
+            "hypothesis_3:(x+z)^2+(x/z)": "100",
+            "hypothesis_4:(x-z)^2+(x/z)": "244/3"
+          }
+        },
+        "probe_is_extrapolation": true,
+        "holdout_integrity": "original holdout IDs were never changed or used for candidate generation; all supplied feedback was added to training only"
+      }
+    },
+    {
+      "case": "finite_domain_problem_formulation_and_reasoning",
+      "status": "passed",
+      "details": {
+        "status": "unique_solution",
+        "solution": {
+          "x": 4,
+          "y": 1
+        },
+        "assignments_tested": 16,
+        "replay_verified": true
+      }
+    },
+    {
+      "case": "safe_text_to_problem_formulation",
+      "status": "passed",
+      "details": {
+        "status": "unique_solution",
+        "solution": {
+          "x": 3,
+          "y": 2
+        },
+        "parser": "safe_arithmetic_constraint_grammar",
+        "constraint_count": 2,
+        "domain_was_explicit": true
+      }
+    },
+    {
+      "case": "opaque_token_semantic_formation_and_composition",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "token_count": 3,
+        "compositional_holdout_accuracy": 1.0,
+        "unknown_token_policy": "unknown_not_guessed",
+        "scope": "bounded controlled experiment; not evidence of general natural-language understanding"
+      }
+    },
+    {
+      "case": "relational_role_induction_and_role_reversal",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_role_order": [
+          "agent",
+          "action",
+          "patient"
+        ],
+        "opaque_vocabulary_size": 5,
+        "holdout_accuracy": 1.0,
+        "role_reversal_checked": true,
+        "scope": "bounded grammar-induction experiment; not general natural-language understanding"
+      }
+    },
+    {
+      "case": "contrastive_negation_operator_induction",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_operator": {
+          "marker": "nu",
+          "position": "prefix",
+          "polarity": false,
+          "contrast_count": 3
+        },
+        "holdout_accuracy": 1.0,
+        "unknown_policy": "unknown_not_guessed",
+        "scope": "bounded contrastive negation experiment; not general natural-language understanding"
+      }
+    },
+    {
+      "case": "binary_connective_truth_table_induction",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_connective": "za",
+        "truth_table": [
+          {
+            "left": false,
+            "right": false,
+            "result": true
+          },
+          {
+            "left": false,
+            "right": true,
+            "result": true
+          },
+          {
+            "left": true,
+            "right": false,
+            "result": false
+          },
+          {
+            "left": true,
+            "right": true,
+            "result": true
+          }
+        ],
+        "holdout_accuracy": 1.0,
+        "directionality_checked": true,
+        "scope": "bounded binary truth-functional connective induction; no general clause syntax, quantification, modality, or world-level truth verification"
+      }
+    },
+    {
+      "case": "recursive_semantic_scope_and_nested_composition",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_markers": {
+          "negation": "nu",
+          "binary": "za"
+        },
+        "training_passed": 6,
+        "holdout_accuracy": 1.0,
+        "scope_distinction_checked": true,
+        "assurance": "recursive interpretation of a bounded fully-parenthesized grammar using independently induced alpha.45/46 operators; atom truth values are externally supplied; no free-form syntax discovery, quantification, tense, modality, or real-world truth verification"
+      }
+    },
+    {
+      "case": "unparenthesized_semantic_structure_discovery",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "training_uniquely_resolved": 1,
+        "holdout_accuracy": 1.0,
+        "ambiguity_preserved": true,
+        "search_grammar": "ordered binary trees over unparenthesized terms with optional prefix negation",
+        "assurance": "bounded parse-forest induction from repeated truth-condition observations; no parentheses or gold parse trees supplied; finite grammar and externally supplied atom truth values; not unrestricted natural-language syntax understanding"
+      }
+    },
+    {
+      "case": "unsupervised_mdl_sequence_grammar_induction",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "rules_learned": 4,
+        "mdl_cost_before": 48,
+        "mdl_cost_after": 40,
+        "holdout_coverage": 4,
+        "assurance": "Unsupervised repeated-chunk induction over token sequences; no gold spans, parse trees, or semantic labels. MDL uses an explicit unit-cost coding approximation and greedy search, not globally optimal grammar inference. Holdout is never used to induce rules. Repeated chunks are distributional regularities, not proven syntactic constituents or meanings."
+      }
+    },
+    {
+      "case": "language_world_weak_grounding_and_active_probe",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "learned_token_count": 4,
+        "holdout_accuracy": 1.0,
+        "holdout_isolation": true,
+        "active_probe": {
+          "utterance": "luma",
+          "predictions": [
+            "lamp:off->on",
+            "lamp:off->off"
+          ],
+          "disagreement_bits": 1.0,
+          "cost": 1.0,
+          "information_per_cost": 1.0
+        },
+        "assurance": [
+          "Associations are not causal explanations.",
+          "Tokenization is whitespace-based and supplied by the data representation.",
+          "The baseline does not model word order, negation, compositional interactions, coreference, or latent event roles.",
+          "State transitions are observed externally; the learner cannot infer unobserved reality."
+        ]
+      }
+    },
+    {
+      "case": "factorial_interventional_grounding_and_interactions",
+      "status": "passed",
+      "details": {
+        "status": "conditional_causal_candidate",
+        "tokens": [
+          "luma",
+          "nori"
+        ],
+        "estimated_effects": [
+          {
+            "term": "baseline",
+            "kind": "intercept",
+            "coefficient": 0.0
+          },
+          {
+            "term": "luma",
+            "kind": "main_effect",
+            "coefficient": 2.0
+          },
+          {
+            "term": "nori",
+            "kind": "main_effect",
+            "coefficient": 3.0
+          },
+          {
+            "term": "luma × nori",
+            "kind": "interaction",
+            "coefficient": 4.0
+          }
+        ],
+        "holdout_rmse": 0.0,
+        "causal_assumptions": [
+          "Random assignment is declared by the dataset and is not independently audited by this learner.",
+          "Treatment consistency: a token-presence pattern represents the same intervention across trials.",
+          "Positivity: every factorial treatment combination is represented in every block (checked structurally).",
+          "No interference between trials and no carry-over between factorial cells.",
+          "Outcome measurement is comparable across blocks; before/after deltas capture the target response.",
+          "The fitted interaction order is adequate; omitted higher-order interactions may bias estimates."
+        ]
+      }
+    },
+    {
+      "case": "unified_capability_registry_and_architecture_audit",
+      "status": "passed",
+      "details": {
+        "module_count": 57,
+        "runtime_reachable_count": 54,
+        "unreachable_non_entrypoint_count": 0,
+        "legacy_entrypoints": [
+          "adgi.cognition_cli",
+          "adgi.demo",
+          "adgi.induce"
+        ],
+        "low_level_library_modules": [
+          "adgi.kernel"
+        ],
+        "registered_capability_count": 33,
+        "integrated_semantic_suite": {
+          "task_count": 9,
+          "succeeded": 9,
+          "completed_with_negative_result": 0,
+          "failed": 0,
+          "skipped": 0
+        }
+      }
+    }
+  ],
+  "interpretation": "Each case exercises a distinct problem family or system responsibility. Passing establishes only these bounded acceptance cases, not general intelligence or real-world correctness."
+}

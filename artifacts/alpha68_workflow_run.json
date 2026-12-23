@@ -1,0 +1,1443 @@
+{
+  "schema_version": 1,
+  "run_id": "run-1392bf316cab4941be628a7d30fa06a6",
+  "created_at": "2026-12-12T19:46:32.646068+00:00",
+  "workflow_name": "alpha68-unsupervised-variable-slot-abstraction",
+  "status": "succeeded",
+  "summary": {
+    "task_count": 1,
+    "succeeded": 1,
+    "completed_with_negative_result": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "tasks": [
+    {
+      "task_id": "abstract",
+      "type": "unsupervised_variable_slot_abstraction",
+      "status": "succeeded",
+      "started_at": "2026-12-12T19:46:32.638030+00:00",
+      "finished_at": "2026-12-12T19:46:32.646057+00:00",
+      "output": {
+        "model": {
+          "schema_version": 1,
+          "method": "unsupervised aligned-window invariant/variable-position abstraction",
+          "patterns": [
+            {
+              "id": "P0001",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                1,
+                3
+              ],
+              "support": 12,
+              "distinct_instances": 12,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "runi",
+                  "today"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "runi",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0002",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "dako"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "dako",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0003",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "loki"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "loki",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0004",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "pema"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "pema",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0005",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "runi"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "runi",
+                  "today"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "runi",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0006",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "beko"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0007",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "nara"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0008",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "suma"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "pema",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0009",
+              "width": 5,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "tavi"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 4
+            },
+            {
+              "id": "P0010",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "slot",
+                  "index": 0
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "dako"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                0
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "beko",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "suma",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "tavi",
+                  "greets",
+                  "dako",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0011",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "slot",
+                  "index": 0
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "loki"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                0
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "nara",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "suma",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "tavi",
+                  "greets",
+                  "loki",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0012",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "slot",
+                  "index": 0
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "pema"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                0
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "beko",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "nara",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "suma",
+                  "greets",
+                  "pema",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0013",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "slot",
+                  "index": 0
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "runi"
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                0
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "beko",
+                  "greets",
+                  "runi",
+                  "today"
+                ],
+                [
+                  "nara",
+                  "greets",
+                  "runi",
+                  "today"
+                ],
+                [
+                  "tavi",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0014",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "beko"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 2
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                2
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "beko",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "beko",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "beko",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0015",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "nara"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 2
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                2
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "nara",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "nara",
+                  "greets",
+                  "pema",
+                  "today"
+                ],
+                [
+                  "nara",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0016",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "suma"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 2
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                2
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "suma",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "suma",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "suma",
+                  "greets",
+                  "pema",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0017",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "tavi"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 2
+                },
+                {
+                  "kind": "literal",
+                  "value": "today"
+                }
+              ],
+              "slot_positions": [
+                2
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "tavi",
+                  "greets",
+                  "dako",
+                  "today"
+                ],
+                [
+                  "tavi",
+                  "greets",
+                  "loki",
+                  "today"
+                ],
+                [
+                  "tavi",
+                  "greets",
+                  "runi",
+                  "today"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0018",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "dako"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "dako"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "dako"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "dako"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0019",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "loki"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "loki"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "loki"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "loki"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0020",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "pema"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "pema"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "pema"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "pema"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0021",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "slot",
+                  "index": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "literal",
+                  "value": "runi"
+                }
+              ],
+              "slot_positions": [
+                1
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "runi"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "runi"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "runi"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0022",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "beko"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "dako"
+                ],
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "pema"
+                ],
+                [
+                  "the",
+                  "beko",
+                  "greets",
+                  "runi"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0023",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "nara"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "loki"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "pema"
+                ],
+                [
+                  "the",
+                  "nara",
+                  "greets",
+                  "runi"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0024",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "suma"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "dako"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "loki"
+                ],
+                [
+                  "the",
+                  "suma",
+                  "greets",
+                  "pema"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            },
+            {
+              "id": "P0025",
+              "width": 4,
+              "pattern": [
+                {
+                  "kind": "literal",
+                  "value": "the"
+                },
+                {
+                  "kind": "literal",
+                  "value": "tavi"
+                },
+                {
+                  "kind": "literal",
+                  "value": "greets"
+                },
+                {
+                  "kind": "slot",
+                  "index": 3
+                }
+              ],
+              "slot_positions": [
+                3
+              ],
+              "support": 3,
+              "distinct_instances": 3,
+              "instances": [
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "dako"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "loki"
+                ],
+                [
+                  "the",
+                  "tavi",
+                  "greets",
+                  "runi"
+                ]
+              ],
+              "fixed_anchor_count": 3
+            }
+          ],
+          "training_ids": [
+            "train-01",
+            "train-02",
+            "train-03",
+            "train-04",
+            "train-05",
+            "train-06",
+            "train-07",
+            "train-08",
+            "train-09",
+            "train-10",
+            "train-11",
+            "train-12"
+          ],
+          "training_examples": 12,
+          "holdout_ids": [
+            "heldout-01",
+            "heldout-02",
+            "heldout-03",
+            "heldout-04"
+          ],
+          "holdout_used_for_learning": false,
+          "training_supervision": "raw token sequences only; labels/spans/trees ignored",
+          "claim_scope": "bounded variable-slot pattern abstraction from repeated aligned windows",
+          "limitations": [
+            "Slots are positional and contiguous within a fixed-width window.",
+            "No semantic role or equivalence inference is performed.",
+            "No recursive or arbitrary context-free grammar induction.",
+            "Results depend on tokenization and corpus distribution."
+          ],
+          "fingerprint": "5b1324d5328ad0e2476c9129d33a57212cd8c98a97fc0a21885190fb71dc6524"
+        },
+        "evaluation": {
+          "examples": 4,
+          "precision": 1.0,
+          "recall": 1.0,
+          "span_f1": 1.0,
+          "exact_match": 1.0,
+          "gold_used_for_learning": false,
+          "cases": [
+            {
+              "id": "heldout-01",
+              "exact": true,
+              "gold": 1,
+              "predicted": 1
+            },
+            {
+              "id": "heldout-02",
+              "exact": true,
+              "gold": 1,
+              "predicted": 1
+            },
+            {
+              "id": "heldout-03",
+              "exact": true,
+              "gold": 1,
+              "predicted": 1
+            },
+            {
+              "id": "heldout-04",
+              "exact": true,
+              "gold": 1,
+              "predicted": 1
+            }
+          ]
+        }
+      },
+      "evidence_id": "run-1392bf316cab4941be628a7d30fa06a6:abstract:output",
+      "claim_id": "run-1392bf316cab4941be628a7d30fa06a6:abstract:claim"
+    }
+  ],
+  "cognitive_state": {
+    "revision": 3,
+    "evidence_count": 1,
+    "claim_count": 1,
+    "claim_status_counts": {
+      "candidate": 0,
+      "conditional": 1,
+      "rejected": 0,
+      "unknown": 0,
+      "validated": 0
+    },
+    "event_count": 3
+  },
+  "assurance": {
+    "claim_status_policy": "runtime outputs are conditional/unknown, never automatically validated",
+    "evidence_independence": "all evidence generated within this run shares one independence group; no independent corroboration is claimed",
+    "execution_model": "sequential declarative task dispatch with explicit dependencies and per-task failure isolation"
+  }
+}

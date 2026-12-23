@@ -1,0 +1,56 @@
+[
+  {
+    "id": "t0",
+    "state": {
+      "x": "-2",
+      "z": "1"
+    },
+    "value": "5",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "t1",
+    "state": {
+      "x": "-1",
+      "z": "2"
+    },
+    "value": "5",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "t2",
+    "state": {
+      "x": "0",
+      "z": "-2"
+    },
+    "value": "4",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "t3",
+    "state": {
+      "x": "1",
+      "z": "1"
+    },
+    "value": "2",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "t4",
+    "state": {
+      "x": "2",
+      "z": "-1"
+    },
+    "value": "5",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "t5",
+    "state": {
+      "x": "3",
+      "z": "2"
+    },
+    "value": "13",
+    "source": "synthetic_train"
+  }
+]

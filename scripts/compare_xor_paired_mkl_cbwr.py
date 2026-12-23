@@ -18,25 +18,18 @@ def compare_host(payloads: dict) -> dict:
     envs = {mode: payloads[mode]["environment"] for mode in MODES}
     for mode in MODES:
         if not payloads[mode]["summary"].get("within_runner_exact_all"):
-            raise ValueError(f"{mode}: within-process repeatability failed")
+            raise ValueError(f"{mode}: within-runner repeatability failed")
     for field in ENV_MATCH_FIELDS:
         values = {mode: envs[mode].get(field) for mode in MODES}
         if len({json.dumps(value, sort_keys=True) for value in values.values()}) != 1:
             raise ValueError(f"host environment changed across modes: {field}={values}")
-    expected_modes = {
-        "default_before": None,
-        "compatible": "COMPATIBLE",
-        "default_after": None,
-    }
+    expected_modes = {"default_before": None, "compatible": "COMPATIBLE", "default_after": None}
     for mode, expected in expected_modes.items():
         actual = envs[mode].get("runtime_env", {}).get("MKL_CBWR")
         if actual != expected:
             raise ValueError(f"{mode}: expected MKL_CBWR={expected!r}, got {actual!r}")
     comparison = compare_payloads(payloads)
-    pairs = {
-        (item["replica_a"], item["replica_b"]): item
-        for item in comparison["pairwise"]
-    }
+    pairs = {(x["replica_a"], x["replica_b"]): x for x in comparison["pairwise"]}
     before_compatible = pairs[("compatible", "default_before")]
     compatible_after = pairs[("compatible", "default_after")]
     before_after = pairs[("default_after", "default_before")]
@@ -66,8 +59,7 @@ def compare_host(payloads: dict) -> dict:
         },
         "parent_input_rng_checks": "PASS",
         "pairwise_first_mismatch_stages": {
-            f"{a}__{b}": item["first_mismatch_stage_counts"]
-            for (a, b), item in pairs.items()
+            f"{a}__{b}": item["first_mismatch_stage_counts"] for (a, b), item in pairs.items()
         },
     }
 
@@ -77,35 +69,26 @@ def main(argv=None):
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     root = Path(args.input_dir)
-    results = {}
+    results, seed_sets = {}, []
     for pair_dir in sorted(root.glob("adgi-xor-paired-mkl-*")):
         pair = pair_dir.name.removeprefix("adgi-xor-paired-mkl-")
-        payloads = {
-            path.stem: json.loads(path.read_text(encoding="utf-8"))
-            for path in pair_dir.glob("*.json")
-        }
+        payloads = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in pair_dir.glob("*.json")}
         results[pair] = compare_host(payloads)
+        seed_sets.append(sorted(int(x) for x in payloads["default_before"]["seed_ids"]))
     if len(results) != 4:
         raise ValueError(f"expected four same-host pairs, found {sorted(results)}")
-    host_results = list(results.values())
+    if any(seeds != seed_sets[0] for seeds in seed_sets[1:]):
+        raise ValueError("all host pairs must use identical seed IDs")
+    hosts = list(results.values())
     output = {
         "experiment": "paired same-host MKL_CBWR default/COMPATIBLE/default XOR first-update contrast",
         "host_pair_count": len(results),
-        "seed_ids": sorted(int(x) for x in next(iter(
-            json.loads(next(iter(root.glob("adgi-xor-paired-mkl-*/*.json"))).read_text())
-            for _ in [0]
-        ))["seed_ids"]),
+        "seed_ids": seed_sets[0],
         "hosts": results,
         "cross_host_paired_deltas": {
-            "default_repeat_mismatch_seed_counts": [
-                x["default_repeat"]["mismatch_seed_count"] for x in host_results
-            ],
-            "default_to_compatible_mismatch_seed_counts": [
-                x["default_before_vs_compatible"]["mismatch_seed_count"] for x in host_results
-            ],
-            "compatible_to_default_mismatch_seed_counts": [
-                x["compatible_vs_default_after"]["mismatch_seed_count"] for x in host_results
-            ],
+            "default_repeat_mismatch_seed_counts": [x["default_repeat"]["mismatch_seed_count"] for x in hosts],
+            "default_to_compatible_mismatch_seed_counts": [x["default_before_vs_compatible"]["mismatch_seed_count"] for x in hosts],
+            "compatible_to_default_mismatch_seed_counts": [x["compatible_vs_default_after"]["mismatch_seed_count"] for x in hosts],
         },
         "claim_boundary": (
             "Same-host sequential pairing controls host allocation and software build within each triplet. "

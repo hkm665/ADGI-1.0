@@ -1,0 +1,7 @@
+{
+  "module_count": 66,
+  "runtime_reachable_count": 62,
+  "unreachable_count": 4,
+  "main_count": 37,
+  "output": "artifacts/architecture_audit.json"
+}

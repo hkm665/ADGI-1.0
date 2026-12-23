@@ -1,0 +1,108 @@
+{
+  "status": "conditional_causal_candidate",
+  "method": "balanced factorial contrasts via least-squares main and pairwise interaction model",
+  "coefficient_interpretation": "With 0/1 factor coding, each main-effect coefficient is the conditional effect of that token when all other factors are absent; each pairwise interaction is the difference-in-differences beyond additive main effects, conditional on higher-order factors being absent.",
+  "assignment_protocol": "declared_randomized_factorial",
+  "protocol_evidence": "Synthetic fixture: each block assigns all four token-presence combinations in randomized order; order is not independently audited.",
+  "tokens_as_factors": [
+    "luma",
+    "nori"
+  ],
+  "training": {
+    "block_count": 2,
+    "trial_count": 8,
+    "holdout_used_for_fit": false,
+    "models": {
+      "signal": {
+        "terms": [
+          [],
+          [
+            "luma"
+          ],
+          [
+            "nori"
+          ],
+          [
+            "luma",
+            "nori"
+          ]
+        ],
+        "coefficients": [
+          0.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "effects": [
+          {
+            "term": "baseline",
+            "kind": "intercept",
+            "coefficient": 0.0
+          },
+          {
+            "term": "luma",
+            "kind": "main_effect",
+            "coefficient": 2.0
+          },
+          {
+            "term": "nori",
+            "kind": "main_effect",
+            "coefficient": 3.0
+          },
+          {
+            "term": "luma × nori",
+            "kind": "interaction",
+            "coefficient": 4.0
+          }
+        ],
+        "training_rmse": 0.0,
+        "training_trial_count": 8
+      }
+    }
+  },
+  "holdout": {
+    "block_count": 1,
+    "trial_count": 4,
+    "outcomes": {
+      "signal": {
+        "rmse": 0.0,
+        "trial_count": 4,
+        "cases": [
+          {
+            "id": "holdout-C-0",
+            "predicted_delta": 0.0,
+            "observed_delta": 0.0,
+            "absolute_error": 0.0
+          },
+          {
+            "id": "holdout-C-1",
+            "predicted_delta": 2.0,
+            "observed_delta": 2.0,
+            "absolute_error": 0.0
+          },
+          {
+            "id": "holdout-C-2",
+            "predicted_delta": 3.0,
+            "observed_delta": 3.0,
+            "absolute_error": 0.0
+          },
+          {
+            "id": "holdout-C-3",
+            "predicted_delta": 9.0,
+            "observed_delta": 9.0,
+            "absolute_error": 0.0
+          }
+        ]
+      }
+    }
+  },
+  "causal_assumptions": [
+    "Random assignment is declared by the dataset and is not independently audited by this learner.",
+    "Treatment consistency: a token-presence pattern represents the same intervention across trials.",
+    "Positivity: every factorial treatment combination is represented in every block (checked structurally).",
+    "No interference between trials and no carry-over between factorial cells.",
+    "Outcome measurement is comparable across blocks; before/after deltas capture the target response.",
+    "The fitted interaction order is adequate; omitted higher-order interactions may bias estimates."
+  ],
+  "interpretation": "Estimates are causal only if the declared randomization and listed assumptions hold. The system estimates effects of token-presence intervention patterns in this experimental protocol; it does not thereby prove ordinary utterances have the same meaning or causal force in natural conversation."
+}

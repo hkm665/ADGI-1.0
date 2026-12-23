@@ -1,0 +1,166 @@
+{
+  "status": "observation_assimilated",
+  "observation": {
+    "id": "demo_synthetic_01",
+    "state": {
+      "x": "5"
+    },
+    "value": "11",
+    "source": "synthetic demonstration only; not a real-world measurement"
+  },
+  "previous_observation_count": 5,
+  "updated_observation_count": 6,
+  "updated_dataset": {
+    "variables": [
+      "x"
+    ],
+    "holdout_ids": [
+      "h1"
+    ],
+    "observations": [
+      {
+        "id": "t1",
+        "state": {
+          "x": "0"
+        },
+        "value": "1.02",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "t2",
+        "state": {
+          "x": "1"
+        },
+        "value": "2.98",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "t3",
+        "state": {
+          "x": "2"
+        },
+        "value": "5.03",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "t4",
+        "state": {
+          "x": "3"
+        },
+        "value": "6.97",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "h1",
+        "state": {
+          "x": "4"
+        },
+        "value": "9.04",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "demo_synthetic_01",
+        "state": {
+          "x": "5"
+        },
+        "value": "11",
+        "source": "synthetic demonstration only; not a real-world measurement"
+      }
+    ]
+  },
+  "updated_region": {
+    "status": "feasible_parameter_region",
+    "variable": "x",
+    "model": "y = a*x + b",
+    "tolerance": "1/10",
+    "tolerance_semantics": "absolute error in target variable units",
+    "parameter_ranges": {
+      "slope": [
+        "489/250",
+        "509/250"
+      ],
+      "intercept": [
+        "23/25",
+        "28/25"
+      ]
+    },
+    "feasible_vertex_count": 7,
+    "feasible_vertices": [
+      {
+        "slope": "489/250",
+        "intercept": "28/25"
+      },
+      {
+        "slope": "49/25",
+        "intercept": "28/25"
+      },
+      {
+        "slope": "199/100",
+        "intercept": "19/20"
+      },
+      {
+        "slope": "399/200",
+        "intercept": "217/200"
+      },
+      {
+        "slope": "401/200",
+        "intercept": "23/25"
+      },
+      {
+        "slope": "403/200",
+        "intercept": "41/40"
+      },
+      {
+        "slope": "509/250",
+        "intercept": "23/25"
+      }
+    ],
+    "vertices_truncated": false,
+    "training_count": 5,
+    "training_ids": [
+      "t1",
+      "t2",
+      "t3",
+      "t4",
+      "demo_synthetic_01"
+    ],
+    "holdout_count": 1,
+    "holdout": [
+      {
+        "id": "h1",
+        "predicted_range": [
+          "891/100",
+          "1817/200"
+        ],
+        "acceptable_observation_range": [
+          "447/50",
+          "457/50"
+        ],
+        "range_intersects": true,
+        "note": "Per-observation compatibility only; intersections are not proof that one shared parameter pair satisfies every holdout point."
+      }
+    ],
+    "holdout_all_individually_compatible": true,
+    "method": "exact_rational_half_plane_intersection",
+    "provenance": {
+      "sources": [
+        "synthetic demonstration only; not a real-world measurement",
+        "synthetic-measurement"
+      ]
+    },
+    "limitations": [
+      "Single-variable affine model y=a*x+b only.",
+      "Exact rational half-plane vertex enumeration; complexity grows quadratically with constraint count.",
+      "Parameter ranges are projections of the joint feasible polygon; arbitrary combinations inside the rectangular ranges may not themselves be feasible.",
+      "Holdout compatibility is reported per point and does not establish one common parameter pair across all holdout observations.",
+      "Tolerance is a fixed absolute error in target units, not a probabilistic noise model.",
+      "No causal interpretation or universal-law proof."
+    ]
+  },
+  "interpretation": "The supplied observation was appended and the feasible region recomputed. Source authenticity is not independently verified.",
+  "limitations": [
+    "The caller-supplied source label is provenance metadata, not source authentication.",
+    "The new observation is treated as training evidence; it is not independently held out.",
+    "A resulting feasible region is conditional on the affine model and stated tolerance."
+  ]
+}

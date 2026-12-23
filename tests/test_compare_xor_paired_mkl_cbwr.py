@@ -8,14 +8,11 @@ def payload(mode, mismatch=False):
         "batch_sha256":"b",
         "first_update": {
             "loss_hex":"loss",
-            "forward_tensor_sha256":{"embedding":"e","layer_000":"l" if not mismatch else "different"},
+            "forward_tensor_sha256":{"embedding":"e","layer_000":"different" if mismatch else "l"},
             "backward_tensor_sha256":{"embedding":"be","layer_000":"bl"},
-            "gradient_preclip_sha256":"g",
-            "gradient_norm_preclip_hex":"n",
-            "gradient_postclip_sha256":"gp",
-            "parameter_update_l2_hex":"u",
-            "model_after_sha256":"ma",
-            "optimizer_after_sha256":"oa",
+            "gradient_preclip_sha256":"g","gradient_norm_preclip_hex":"n",
+            "gradient_postclip_sha256":"gp","parameter_update_l2_hex":"u",
+            "model_after_sha256":"ma","optimizer_after_sha256":"oa",
         },
     }
     return {

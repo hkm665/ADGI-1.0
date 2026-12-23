@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "run_id": "run-90f6b9e064534d3eb922de79b980c3f1",
+  "created_at": "2026-12-12T14:15:29.869082+00:00",
+  "workflow_name": "unnamed_workflow",
+  "status": "succeeded",
+  "summary": {
+    "task_count": 1,
+    "succeeded": 1,
+    "completed_with_negative_result": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "tasks": [
+    {
+      "task_id": "finite_reasoning",
+      "type": "finite_domain_reasoning",
+      "status": "succeeded",
+      "started_at": "2026-12-12T14:15:29.862354+00:00",
+      "finished_at": "2026-12-12T14:15:29.869063+00:00",
+      "output": {
+        "status": "unique_solution",
+        "problem_id": "workflow_constraint_demo",
+        "variable_order": [
+          "a",
+          "b"
+        ],
+        "search_space": 9,
+        "assignments_tested": 9,
+        "solution_count": 1,
+        "solutions": [
+          {
+            "a": 3,
+            "b": 1
+          }
+        ],
+        "replay_verification": [
+          {
+            "solution_index": 0,
+            "all_constraints_hold": true
+          }
+        ],
+        "verified": true,
+        "proof_trace": {
+          "method": "complete_finite_domain_enumeration",
+          "constraints_checked_per_assignment": 2,
+          "assignments_tested": 9,
+          "search_space_exhausted": true
+        },
+        "claim_scope": "Solutions satisfy the declared finite-domain constraints; the model's real-world meaning is not authenticated."
+      },
+      "evidence_id": "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:output",
+      "claim_id": "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:claim"
+    }
+  ],
+  "cognitive_state": {
+    "revision": 6,
+    "evidence_count": 2,
+    "claim_count": 2,
+    "claim_status_counts": {
+      "candidate": 0,
+      "conditional": 2,
+      "rejected": 0,
+      "unknown": 0,
+      "validated": 0
+    },
+    "event_count": 6
+  },
+  "assurance": {
+    "claim_status_policy": "runtime outputs are conditional/unknown, never automatically validated",
+    "evidence_independence": "all evidence generated within this run shares one independence group; no independent corroboration is claimed",
+    "execution_model": "sequential declarative task dispatch with explicit dependencies and per-task failure isolation"
+  }
+}

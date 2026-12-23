@@ -1,0 +1,708 @@
+{
+  "protocol": {
+    "experiment": "alpha83_autonomous_discovery_cross_generator",
+    "preregistration": {
+      "experiment": "alpha83_autonomous_discovery_cross_generator",
+      "seeds": [
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108
+      ],
+      "blind_seeds": [
+        901,
+        902,
+        903,
+        904
+      ],
+      "n_train": 300,
+      "n_validation": 150,
+      "n_test": 300,
+      "candidate_budget": 200,
+      "max_depth": 2,
+      "delta": 0.1,
+      "alpha": 0.05,
+      "bootstrap_draws": 4000,
+      "primary_contrast": "F_vs_E",
+      "secondary_contrasts": [
+        "F_vs_D",
+        "F_vs_B"
+      ],
+      "multiple_comparison": "Holm across the three contrasts",
+      "same_relation_mechanisms": [
+        "compositional",
+        "state_transition",
+        "independent_program",
+        "withheld_random"
+      ],
+      "relation_changed_mechanism": "surface_twin",
+      "note": "fixed before the sweep was run; changing any field would require a new registration and would invalidate the reported bounds"
+    },
+    "note": "registration was fixed before the sweep; G6 bounds are Holm-adjusted across the three registered contrasts"
+  },
+  "gates": [
+    {
+      "name": "G1_identity_constraint",
+      "passed": true,
+      "groups_after_unsupported_claim": 2,
+      "unverified_bits": 10.0,
+      "baseline_bits": 10.0,
+      "verified_bits_for_contrast": 6.0,
+      "note": "the unverified link buys zero bits, exactly as in alpha.82"
+    },
+    {
+      "name": "G2_autonomous_generation",
+      "passed": true,
+      "candidate_space": 232,
+      "reproducible": true,
+      "structure": "xor(x1, x2)",
+      "prior_audit": {
+        "passed": true,
+        "static": {
+          "passed": true,
+          "imports": [
+            "__future__",
+            "dataclasses",
+            "functools",
+            "itertools",
+            "math",
+            "random"
+          ],
+          "forbidden_imports": [],
+          "forbidden_names": []
+        },
+        "signature": {
+          "passed": true,
+          "parameters": [
+            "train",
+            "validation",
+            "arm",
+            "budget",
+            "max_depth",
+            "seed"
+          ],
+          "unexpected": []
+        },
+        "runtime": {
+          "passed": true,
+          "leaked": [],
+          "generators_module_present_in_discoverer": false
+        },
+        "seeds": {
+          "passed": true,
+          "development": [
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108
+          ],
+          "blind": [
+            901,
+            902,
+            903,
+            904
+          ],
+          "overlap": []
+        },
+        "author_independence": false,
+        "author_note": "one author wrote the generators and the discoverer; a shared structural prior cannot be excluded by construction, so this is mechanism independence, not institutional independence"
+      }
+    },
+    {
+      "name": "G3_heldout_prediction",
+      "passed": true,
+      "mean_accuracy": 0.97,
+      "mean_baseline": 0.5195833333333333,
+      "mean_difference": 0.4504166666666667,
+      "lcb_difference": 0.4408333333333333,
+      "per_seed": [
+        {
+          "seed": 101,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.99,
+          "baseline": 0.5333333333333333
+        },
+        {
+          "seed": 102,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.97,
+          "baseline": 0.5033333333333333
+        },
+        {
+          "seed": 103,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.97,
+          "baseline": 0.5166666666666667
+        },
+        {
+          "seed": 104,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.9633333333333334,
+          "baseline": 0.5333333333333333
+        },
+        {
+          "seed": 105,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.9633333333333334,
+          "baseline": 0.5133333333333333
+        },
+        {
+          "seed": 106,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.95,
+          "baseline": 0.53
+        },
+        {
+          "seed": 107,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.9733333333333334,
+          "baseline": 0.5033333333333333
+        },
+        {
+          "seed": 108,
+          "structure": "xor(x1, x2)",
+          "accuracy": 0.98,
+          "baseline": 0.5233333333333333
+        }
+      ],
+      "reference_delta": 0.1
+    },
+    {
+      "name": "G4_cross_generator_invariance",
+      "passed": true,
+      "same_relation_mechanisms_ok": true,
+      "no_false_invariance_on_relation_change": true,
+      "relation_change_detected": true,
+      "mechanism_independence": {
+        "mechanisms": [
+          "compositional",
+          "confounded",
+          "explicit_rule",
+          "independent_program",
+          "state_transition",
+          "surface_twin",
+          "withheld_random"
+        ],
+        "identical_bodies": [],
+        "distinct_implementations": true,
+        "randomness_and_sampling_differ": true,
+        "note": "mechanism independence is supported by distinct code paths and processes; institutional independence is not established"
+      },
+      "per_seed": [
+        {
+          "seed": 101,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.24666666666666667,
+            "detail": "accuracy 0.247 not above base rate 0.757"
+          }
+        },
+        {
+          "seed": 102,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.24666666666666667,
+            "detail": "accuracy 0.247 not above base rate 0.737"
+          }
+        },
+        {
+          "seed": 103,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.2833333333333333,
+            "detail": "accuracy 0.283 not above base rate 0.747"
+          }
+        },
+        {
+          "seed": 104,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.25333333333333335,
+            "detail": "accuracy 0.253 not above base rate 0.723"
+          }
+        },
+        {
+          "seed": 105,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.31333333333333335,
+            "detail": "accuracy 0.313 not above base rate 0.740"
+          }
+        },
+        {
+          "seed": 106,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.2833333333333333,
+            "detail": "accuracy 0.283 not above base rate 0.710"
+          }
+        },
+        {
+          "seed": 107,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.3,
+            "detail": "accuracy 0.300 not above base rate 0.763"
+          }
+        },
+        {
+          "seed": 108,
+          "structure": "xor(x1, x2)",
+          "status_by_mechanism": {
+            "compositional": "invariant",
+            "withheld_random": "invariant",
+            "state_transition": "underdetermined",
+            "independent_program": "underdetermined",
+            "surface_twin": "failed"
+          },
+          "twin": {
+            "mechanism": "surface_twin",
+            "status": "failed",
+            "false_invariance": false,
+            "accuracy": 0.26,
+            "detail": "accuracy 0.260 not above base rate 0.720"
+          }
+        }
+      ]
+    },
+    {
+      "name": "G5_counterexample_revision",
+      "passed": true,
+      "before": "xor(x1, x2)",
+      "after": "and(x1, x2)",
+      "recovered_accuracy": 0.9666666666666667,
+      "trace": [
+        {
+          "step": "freeze",
+          "structure": "xor(x1, x2)",
+          "scope": "source mechanism"
+        },
+        {
+          "step": "transfer",
+          "structure": "xor(x1, x2)",
+          "scope": "surface_twin: relation did not hold"
+        },
+        {
+          "step": "revise",
+          "structure": "and(x1, x2)",
+          "scope": "surface_twin: refitted, previous conclusion downgraded"
+        }
+      ]
+    },
+    {
+      "name": "G6_selection_payoff",
+      "passed": false,
+      "primary_contrast": {
+        "contrast": "F_vs_E",
+        "mean_difference": 0.0,
+        "lcb_difference": 0.0,
+        "threshold": 0.03333333333333333,
+        "passes": false
+      },
+      "contrasts": [
+        {
+          "contrast": "F_vs_E",
+          "mean_difference": 0.0,
+          "lcb_difference": 0.0,
+          "threshold": 0.03333333333333333,
+          "passes": false
+        },
+        {
+          "contrast": "F_vs_D",
+          "mean_difference": 0.0,
+          "lcb_difference": 0.0,
+          "threshold": 0.05,
+          "passes": false
+        },
+        {
+          "contrast": "F_vs_B",
+          "mean_difference": 0.005312499999999998,
+          "lcb_difference": 0.0,
+          "threshold": 0.1,
+          "passes": false
+        }
+      ],
+      "mean_by_arm": {
+        "A": 0.5039583333333333,
+        "B": 0.9576041666666666,
+        "C": 0.9629166666666666,
+        "D": 0.9629166666666666,
+        "E": 0.9629166666666666,
+        "F": 0.9629166666666666
+      },
+      "per_seed": [
+        {
+          "seed": 101,
+          "A": 0.39416666666666667,
+          "B": 0.9683333333333333,
+          "C": 0.9683333333333333,
+          "D": 0.9683333333333333,
+          "E": 0.9683333333333333,
+          "F": 0.9683333333333333,
+          "structures": {
+            "A": "0",
+            "B": "xor(x1, x2)",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        },
+        {
+          "seed": 102,
+          "A": 0.4166666666666667,
+          "B": 0.97,
+          "C": 0.97,
+          "D": 0.97,
+          "E": 0.97,
+          "F": 0.97,
+          "structures": {
+            "A": "0",
+            "B": "xor(x1, x2)",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        },
+        {
+          "seed": 103,
+          "A": 0.6191666666666666,
+          "B": 0.9658333333333333,
+          "C": 0.9658333333333333,
+          "D": 0.9658333333333333,
+          "E": 0.9658333333333333,
+          "F": 0.9658333333333333,
+          "structures": {
+            "A": "1",
+            "B": "xor(x1, x2)",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        },
+        {
+          "seed": 104,
+          "A": 0.6166666666666667,
+          "B": 0.9708333333333333,
+          "C": 0.9708333333333333,
+          "D": 0.9708333333333333,
+          "E": 0.9708333333333333,
+          "F": 0.9708333333333333,
+          "structures": {
+            "A": "1",
+            "B": "xor(x1, x2)",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        },
+        {
+          "seed": 105,
+          "A": 0.4141666666666667,
+          "B": 0.9608333333333333,
+          "C": 0.9608333333333333,
+          "D": 0.9608333333333333,
+          "E": 0.9608333333333333,
+          "F": 0.9608333333333333,
+          "structures": {
+            "A": "0",
+            "B": "not(xor(x1, not(x2)))",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        },
+        {
+          "seed": 106,
+          "A": 0.595,
+          "B": 0.9608333333333333,
+          "C": 0.9608333333333333,
+          "D": 0.9608333333333333,
+          "E": 0.9608333333333333,
+          "F": 0.9608333333333333,
+          "structures": {
+            "A": "1",
+            "B": "xor(x1, x2)",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        },
+        {
+          "seed": 107,
+          "A": 0.38166666666666665,
+          "B": 0.9083333333333333,
+          "C": 0.9508333333333333,
+          "D": 0.9508333333333333,
+          "E": 0.9508333333333333,
+          "F": 0.9508333333333333,
+          "structures": {
+            "A": "0",
+            "B": "and(xor(x1, x2), or(x1, z))",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        },
+        {
+          "seed": 108,
+          "A": 0.5941666666666666,
+          "B": 0.9558333333333333,
+          "C": 0.9558333333333333,
+          "D": 0.9558333333333333,
+          "E": 0.9558333333333333,
+          "F": 0.9558333333333333,
+          "structures": {
+            "A": "1",
+            "B": "xor(x1, x2)",
+            "C": "xor(x1, x2)",
+            "D": "xor(x1, x2)",
+            "E": "xor(x1, x2)",
+            "F": "xor(x1, x2)"
+          }
+        }
+      ],
+      "delta": 0.1
+    }
+  ],
+  "gate_summary": {
+    "G1_identity_constraint": true,
+    "G2_autonomous_generation": true,
+    "G3_heldout_prediction": true,
+    "G4_cross_generator_invariance": true,
+    "G5_counterexample_revision": true,
+    "G6_selection_payoff": false
+  },
+  "interventions": [
+    {
+      "seed": 101,
+      "autonomous": {
+        "structure": "xor(x1, x2)",
+        "observational_accuracy": 1.0,
+        "interventional_accuracy": 1.0,
+        "drop": 0.0,
+        "survives": true,
+        "collapses": false
+      },
+      "contrast": {
+        "relation_structure": "xor(x1, x2)",
+        "decoy_structure": "z",
+        "relation": {
+          "observational": 1.0,
+          "do_x1": 1.0,
+          "do_z": 1.0
+        },
+        "decoy": {
+          "observational": 0.912,
+          "do_z": 0.442
+        },
+        "verdict": "the decoy's fit is an association, not a mechanism",
+        "reading": "do(z) leaves the answer where it was, so z is downstream of y; do(x1) moves the answer, so x1 is upstream of it. Same correlation, different direction, and only the intervention distinguishes them."
+      }
+    },
+    {
+      "seed": 102,
+      "autonomous": {
+        "structure": "xor(x1, x2)",
+        "observational_accuracy": 1.0,
+        "interventional_accuracy": 1.0,
+        "drop": 0.0,
+        "survives": true,
+        "collapses": false
+      },
+      "contrast": {
+        "relation_structure": "xor(x1, x2)",
+        "decoy_structure": "z",
+        "relation": {
+          "observational": 1.0,
+          "do_x1": 1.0,
+          "do_z": 1.0
+        },
+        "decoy": {
+          "observational": 0.906,
+          "do_z": 0.524
+        },
+        "verdict": "the decoy's fit is an association, not a mechanism",
+        "reading": "do(z) leaves the answer where it was, so z is downstream of y; do(x1) moves the answer, so x1 is upstream of it. Same correlation, different direction, and only the intervention distinguishes them."
+      }
+    },
+    {
+      "seed": 103,
+      "autonomous": {
+        "structure": "xor(x1, x2)",
+        "observational_accuracy": 1.0,
+        "interventional_accuracy": 1.0,
+        "drop": 0.0,
+        "survives": true,
+        "collapses": false
+      },
+      "contrast": {
+        "relation_structure": "xor(x1, x2)",
+        "decoy_structure": "z",
+        "relation": {
+          "observational": 1.0,
+          "do_x1": 1.0,
+          "do_z": 1.0
+        },
+        "decoy": {
+          "observational": 0.898,
+          "do_z": 0.494
+        },
+        "verdict": "the decoy's fit is an association, not a mechanism",
+        "reading": "do(z) leaves the answer where it was, so z is downstream of y; do(x1) moves the answer, so x1 is upstream of it. Same correlation, different direction, and only the intervention distinguishes them."
+      }
+    }
+  ],
+  "prior_audit": {
+    "passed": true,
+    "static": {
+      "passed": true,
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "functools",
+        "itertools",
+        "math",
+        "random"
+      ],
+      "forbidden_imports": [],
+      "forbidden_names": []
+    },
+    "signature": {
+      "passed": true,
+      "parameters": [
+        "train",
+        "validation",
+        "arm",
+        "budget",
+        "max_depth",
+        "seed"
+      ],
+      "unexpected": []
+    },
+    "runtime": {
+      "passed": true,
+      "leaked": [],
+      "generators_module_present_in_discoverer": false
+    },
+    "seeds": {
+      "passed": true,
+      "development": [
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108
+      ],
+      "blind": [
+        901,
+        902,
+        903,
+        904
+      ],
+      "overlap": []
+    },
+    "author_independence": false,
+    "author_note": "one author wrote the generators and the discoverer; a shared structural prior cannot be excluded by construction, so this is mechanism independence, not institutional independence"
+  },
+  "coding_note": {
+    "preregistered": "flag and parameter prices from alpha.81/82 carried unchanged",
+    "sensitivity": "alpha.82 critical values apply: reuse flag 4.708 bit, label price 2.670 bit",
+    "unchanged": true
+  },
+  "overall": "AUTONOMOUS_DISCOVERY_ESTABLISHED_PAYOFF_UNCONFIRMED",
+  "machine": {
+    "state": "AUTONOMOUS_DISCOVERY_ESTABLISHED_PAYOFF_UNCONFIRMED",
+    "reason": "G6_selection_payoff failed",
+    "later_stages_may_not_be_cited": false,
+    "scope": "discovery, transfer and revision are established; only the selection payoff is unconfirmed"
+  },
+  "scope": "discovery, transfer and revision are established; only the selection payoff is unconfirmed"
+}

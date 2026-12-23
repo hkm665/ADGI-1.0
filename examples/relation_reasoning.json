@@ -1,0 +1,14 @@
+{
+  "source": "synthetic_linear_constraints_demo",
+  "variables": ["x", "y", "z"],
+  "relations": [
+    {"id": "balance", "coefficients": {"x": 1, "y": 1}, "constant": 10},
+    {"id": "difference", "coefficients": {"x": 1, "y": -1}, "constant": 2},
+    {"id": "coupling", "coefficients": {"z": 1, "x": -1}, "constant": 0}
+  ],
+  "queries": [
+    {"id": "sum_check", "coefficients": {"x": 1, "y": 1}, "constant": 10},
+    {"id": "x_value", "coefficients": {"x": 1}, "constant": 6},
+    {"id": "unsupported", "coefficients": {"y": 1, "z": 1}, "constant": 0}
+  ]
+}

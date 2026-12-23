@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "method": "alpha.75 frame shift",
+  "generated_by": "scripts/run_alpha75_experiments.py",
+  "corpus": {
+    "train": 200,
+    "seen_frame": 200,
+    "unseen_frame": 100,
+    "unseen_frame_layout_equals": "f1",
+    "unseen_shape_tokens": 9,
+    "marker_noise_percent": 8
+  },
+  "patterns": [
+    {
+      "slots": [
+        1,
+        2,
+        5,
+        7
+      ],
+      "width": 8,
+      "support": 100
+    },
+    {
+      "slots": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "width": 7,
+      "support": 100
+    }
+  ],
+  "results": {
+    "literal/seen_frame": {
+      "classifiable": true,
+      "rows_scored": 200,
+      "rows_in_holdout": 200,
+      "rows_silently_dropped": 0,
+      "accuracy": 0.92,
+      "fallback": 0,
+      "unigram_accuracy": 0.5
+    },
+    "literal/unseen_frame": {
+      "classifiable": true,
+      "rows_scored": 0,
+      "rows_in_holdout": 100,
+      "rows_silently_dropped": 100,
+      "accuracy": 0.0,
+      "fallback": 0,
+      "unigram_accuracy": 0.0
+    },
+    "literal/unseen_shape": {
+      "classifiable": true,
+      "rows_scored": 0,
+      "rows_in_holdout": 100,
+      "rows_silently_dropped": 100,
+      "accuracy": 0.0,
+      "fallback": 0,
+      "unigram_accuracy": 0.0
+    },
+    "layout/seen_frame": {
+      "classifiable": true,
+      "rows_scored": 200,
+      "rows_in_holdout": 200,
+      "rows_silently_dropped": 0,
+      "accuracy": 0.92,
+      "fallback": 0,
+      "unigram_accuracy": 0.5
+    },
+    "layout/unseen_frame": {
+      "classifiable": true,
+      "rows_scored": 100,
+      "rows_in_holdout": 100,
+      "rows_silently_dropped": 0,
+      "accuracy": 0.92,
+      "fallback": 0,
+      "unigram_accuracy": 0.58
+    },
+    "layout/unseen_shape": {
+      "classifiable": true,
+      "rows_scored": 0,
+      "rows_in_holdout": 100,
+      "rows_silently_dropped": 100,
+      "accuracy": 0.0,
+      "fallback": 0,
+      "unigram_accuracy": 0.0
+    },
+    "shape/seen_frame": {
+      "classifiable": false,
+      "rows_scored": 0,
+      "rows_in_holdout": 200,
+      "rows_silently_dropped": 200,
+      "accuracy": null,
+      "fallback": null,
+      "unigram_accuracy": null
+    },
+    "shape/unseen_frame": {
+      "classifiable": false,
+      "rows_scored": 0,
+      "rows_in_holdout": 100,
+      "rows_silently_dropped": 100,
+      "accuracy": null,
+      "fallback": null,
+      "unigram_accuracy": null
+    },
+    "shape/unseen_shape": {
+      "classifiable": false,
+      "rows_scored": 0,
+      "rows_in_holdout": 100,
+      "rows_silently_dropped": 100,
+      "accuracy": null,
+      "fallback": null,
+      "unigram_accuracy": null
+    }
+  },
+  "ceiling": 0.92,
+  "granularity_ladder": {
+    "literal": "keeps the classes, dies on any new vocabulary",
+    "layout": "keeps the classes, survives a new vocabulary, dies on a new skeleton",
+    "shape": "survives everything, and merges the two classes into one -- no transfer left to measure",
+    "note": "nothing in the package selects this level. The level that works is the one that happens to equal the generator's."
+  },
+  "interpretation": [
+    "keyed by literals, a new frame is not merely misclassified: no row is scored at all, because no learned pattern matches. Accuracy over scored rows would read 0.92 while 100 sentences vanished.",
+    "keyed by slot layout, the same classes reach the ceiling on the new frame with zero fallbacks. Nothing was retrained; only the frame identity changed.",
+    "this does not show that structure was discovered. The layout key is a property of the induced pattern and is handed to the model as the identity of a frame; choosing it is a modelling decision. The measurement isolates what that decision buys, and it buys exactly one thing: (0.92, 100 scored) instead of (0.92, 0 scored)."
+  ]
+}

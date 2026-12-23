@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "method": "alpha.73 measurements",
+  "generated_by": "scripts/run_alpha73_experiments.py",
+  "novel_words": {
+    "corpus": {
+      "train": 546,
+      "holdout": 200,
+      "novel_subject_words": 20,
+      "repeats_per_word": 10,
+      "marker_noise_percent": 10
+    },
+    "slots": {
+      "1": {
+        "anchor": 2,
+        "classifiable": true,
+        "class_sizes": {
+          "mu": 10,
+          "mi": 10
+        },
+        "distinct_fillers": 20,
+        "rejected_words": 0
+      },
+      "2": {
+        "anchor": 1,
+        "classifiable": false,
+        "class_sizes": {},
+        "distinct_fillers": 2,
+        "rejected_words": 2
+      },
+      "5": {
+        "anchor": 1,
+        "classifiable": false,
+        "class_sizes": {},
+        "distinct_fillers": 30,
+        "rejected_words": 30
+      }
+    },
+    "literal_keyed_top1": 0.475,
+    "unigram_top1": 0.515,
+    "class_keyed": {
+      "examples": 200,
+      "slot": 1,
+      "anchor": 2,
+      "classes": {
+        "mu": 10,
+        "mi": 10
+      },
+      "known_words": 20,
+      "novel_words": 20,
+      "unigram_choice": "mu",
+      "unigram_accuracy": 0.515,
+      "budgets": {
+        "1": {
+          "accuracy": 0.515,
+          "assigned": 200,
+          "fallback": 0
+        },
+        "2": {
+          "accuracy": 0.875,
+          "assigned": 200,
+          "fallback": 0
+        },
+        "3": {
+          "accuracy": 0.905,
+          "assigned": 200,
+          "fallback": 0
+        },
+        "5": {
+          "accuracy": 0.905,
+          "assigned": 200,
+          "fallback": 0
+        },
+        "10": {
+          "accuracy": 0.905,
+          "assigned": 200,
+          "fallback": 0
+        },
+        "all": {
+          "accuracy": 0.905,
+          "assigned": 200,
+          "fallback": 0
+        }
+      }
+    },
+    "purity_sweep": [
+      {
+        "purity": 0.55,
+        "classifiable": true,
+        "class_sizes": {
+          "mu": 10,
+          "mi": 10
+        },
+        "accuracy_at_3": 0.905
+      },
+      {
+        "purity": 0.6,
+        "classifiable": true,
+        "class_sizes": {
+          "mu": 10,
+          "mi": 10
+        },
+        "accuracy_at_3": 0.905
+      },
+      {
+        "purity": 0.7,
+        "classifiable": true,
+        "class_sizes": {
+          "mu": 10,
+          "mi": 10
+        },
+        "accuracy_at_3": 0.905
+      },
+      {
+        "purity": 0.8,
+        "classifiable": true,
+        "class_sizes": {
+          "mu": 10,
+          "mi": 10
+        },
+        "accuracy_at_3": 0.905
+      },
+      {
+        "purity": 0.9,
+        "classifiable": true,
+        "class_sizes": {
+          "mu": 4,
+          "mi": 3
+        },
+        "accuracy_at_3": 0.905
+      },
+      {
+        "purity": 0.95,
+        "error": "slot 1 admits no filler classes at this purity"
+      }
+    ],
+    "ceiling": 0.9,
+    "interpretation": "a class is a summary of how a filler distributes over another slot, so it survives a vocabulary change that a literal key cannot. The ceiling is the class's own consistency (0.90 here), not 1.00, and the class of a never-seen word has to be earned by evidence inside the evaluation set."
+  },
+  "ambiguity": {
+    "holdout_rows": 12,
+    "both_gold_in_parse_set": 12,
+    "identical_surface": true,
+    "candidates_by_leaves_and_depth_cap": {
+      "3": {
+        "2": 2,
+        "3": 2,
+        "4": 2
+      },
+      "4": {
+        "2": 1,
+        "3": 5,
+        "4": 5
+      }
+    },
+    "interpretation": "every row carries two gold trees over one token string, and both are in the parse set. The surface therefore contains no evidence about which one is right: a depth constraint can collapse the candidate set, but nothing in the tokens can choose between what is left."
+  },
+  "limitations": [
+    "The novel-vocabulary corpus is synthetic and its class boundary is a single categorical slot distributing over one anchor. Real classes overlap and are not induced by one anchor.",
+    "Class assignment for a never-seen word is transductive: it uses the word's other occurrences inside the evaluation set, with the anchor visible. With one occurrence the method is at chance (0.515), and the module reports that fallback.",
+    "The ceiling is the marker's own consistency (0.90), so 0.905 is at ceiling, not a near-miss of 1.00.",
+    "Ambiguity is not resolved. The ambiguity pair shows the information is absent from the surface; a depth cap reduces candidates but does not select among them."
+  ]
+}

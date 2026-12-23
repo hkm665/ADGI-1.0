@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "revision": 6,
+  "evidence": {
+    "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:output": {
+      "id": "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:output",
+      "content": "{\"assignments_tested\": 36, \"claim_scope\": \"Solutions satisfy the declared finite-domain constraints; the model's real-world meaning is not authenticated.\", \"formulation\": {\"assumptions\": [\"变量域由输入明确给出\", \"每个分号/换行分隔项是一条独立比较约束\"], \"constraint_count\": 2, \"parser\": \"safe_arithmetic_constraint_grammar\", \"source_text\": \"x+y=5；x-y=1\", \"unsupported\": [\"自由形式自然语言\", \"量词\", \"因果关系\", \"隐含单位与时间语义\"]}, \"normalized_problem\": {\"constraints\": [{\"eq\": [{\"add\": [{\"var\": \"x\"}, {\"var\": \"y\"}]}, 5]}, {\"eq\": [{\"sub\": [{\"var\": \"x\"}, {\"var\": \"y\"}]}, 1]}], \"problem_id\": \"two-unknowns\", \"variables\": {\"x\": [0, 1, 2, 3, 4, 5], \"y\": [0, 1, 2, 3, 4, 5]}}, \"problem_id\": \"two-unknowns\", \"proof_trace\": {\"assignments_tested\": 36, \"constraints_checked_per_assignment\": 2, \"method\": \"complete_finite_domain_enumeration\", \"search_space_exhausted\": true}, \"replay_verification\": [{\"all_constraints_hold\": true, \"solution_index\": 0}], \"search_space\": 36, \"solution_count\": 1, \"solutions\": [{\"x\": 3, \"y\": 2}], \"status\": \"unique_solution\", \"variable_order\": [\"x\", \"y\"], \"verified\": true}",
+      "source": "ADGI runtime run-0f0cbf1957f14c658eac6785c922ada8/formulate_and_solve",
+      "independence_group": "runtime:run-0f0cbf1957f14c658eac6785c922ada8",
+      "revision": 1,
+      "created_at": "2026-12-12T14:24:30.575010+00:00",
+      "updated_at": "2026-12-12T14:24:30.575017+00:00"
+    },
+    "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:output": {
+      "id": "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:output",
+      "content": "{\"assignments_tested\": 36, \"claim_scope\": \"Solutions satisfy the declared finite-domain constraints; the model's real-world meaning is not authenticated.\", \"formulation\": {\"assumptions\": [\"变量域由输入明确给出\", \"每个分号/换行分隔项是一条独立比较约束\"], \"constraint_count\": 2, \"parser\": \"safe_arithmetic_constraint_grammar\", \"source_text\": \"x+y=5；x-y=1\", \"unsupported\": [\"自由形式自然语言\", \"量词\", \"因果关系\", \"隐含单位与时间语义\"]}, \"normalized_problem\": {\"constraints\": [{\"eq\": [{\"add\": [{\"var\": \"x\"}, {\"var\": \"y\"}]}, 5]}, {\"eq\": [{\"sub\": [{\"var\": \"x\"}, {\"var\": \"y\"}]}, 1]}], \"problem_id\": \"two-unknowns\", \"variables\": {\"x\": [0, 1, 2, 3, 4, 5], \"y\": [0, 1, 2, 3, 4, 5]}}, \"problem_id\": \"two-unknowns\", \"proof_trace\": {\"assignments_tested\": 36, \"constraints_checked_per_assignment\": 2, \"method\": \"complete_finite_domain_enumeration\", \"search_space_exhausted\": true}, \"replay_verification\": [{\"all_constraints_hold\": true, \"solution_index\": 0}], \"search_space\": 36, \"solution_count\": 1, \"solutions\": [{\"x\": 3, \"y\": 2}], \"status\": \"unique_solution\", \"variable_order\": [\"x\", \"y\"], \"verified\": true}",
+      "source": "ADGI runtime run-441060b2381e428ab61c5c4c09771110/formulate_and_solve",
+      "independence_group": "runtime:run-441060b2381e428ab61c5c4c09771110",
+      "revision": 1,
+      "created_at": "2026-12-12T14:25:36.823494+00:00",
+      "updated_at": "2026-12-12T14:25:36.823504+00:00"
+    }
+  },
+  "claims": {
+    "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:claim": {
+      "id": "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:claim",
+      "content": "The declared finite-domain arithmetic constraints have the recorded solution set.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:24:30.576368+00:00",
+      "updated_at": "2026-12-12T14:24:30.577660+00:00"
+    },
+    "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:claim": {
+      "id": "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:claim",
+      "content": "The declared finite-domain arithmetic constraints have the recorded solution set.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:25:36.826236+00:00",
+      "updated_at": "2026-12-12T14:25:36.828545+00:00"
+    }
+  },
+  "events": [
+    {
+      "revision": 1,
+      "timestamp": "2026-12-12T14:24:30.575022+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:output"
+      }
+    },
+    {
+      "revision": 2,
+      "timestamp": "2026-12-12T14:24:30.576380+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:claim",
+        "evidence_ids": [
+          "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 3,
+      "timestamp": "2026-12-12T14:24:30.577671+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-0f0cbf1957f14c658eac6785c922ada8:formulate_and_solve:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 4,
+      "timestamp": "2026-12-12T14:25:36.823509+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:output"
+      }
+    },
+    {
+      "revision": 5,
+      "timestamp": "2026-12-12T14:25:36.826253+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:claim",
+        "evidence_ids": [
+          "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 6,
+      "timestamp": "2026-12-12T14:25:36.828559+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-441060b2381e428ab61c5c4c09771110:formulate_and_solve:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    }
+  ]
+}

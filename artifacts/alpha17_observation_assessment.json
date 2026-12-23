@@ -1,0 +1,39 @@
+{
+  "status": "observation_assessed",
+  "experiment_id": "demo_exp17",
+  "observation_id": "observation_demo_exp17",
+  "observed_state": {
+    "x": 0,
+    "y": 1
+  },
+  "observed_value": "1",
+  "matched_models": [
+    "model_y"
+  ],
+  "refuted_models_at_observed_point": [
+    "model_x"
+  ],
+  "claim_ids": {
+    "model_x": "demo_exp17.model_x",
+    "model_y": "demo_exp17.model_y"
+  },
+  "ledger_summary": {
+    "revision": 5,
+    "evidence_count": 1,
+    "claim_count": 2,
+    "claim_status_counts": {
+      "candidate": 0,
+      "conditional": 1,
+      "rejected": 1,
+      "unknown": 0,
+      "validated": 0
+    },
+    "event_count": 5
+  },
+  "evidence_status": "user_supplied_observation_recorded",
+  "limitations": [
+    "The observation is attributed to the supplied source; ADGI has not independently authenticated it.",
+    "Matching one point yields conditional support, not universal validation.",
+    "Refutation applies to the deterministic model as specified at this observed point."
+  ]
+}

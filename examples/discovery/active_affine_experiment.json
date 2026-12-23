@@ -1,0 +1,11 @@
+{
+  "variables": ["x"],
+  "holdout_ids": ["h1"],
+  "observations": [
+    {"id": "t1", "state": {"x": "0"}, "value": "1.02", "source": "synthetic-measurement"},
+    {"id": "t2", "state": {"x": "1"}, "value": "2.98", "source": "synthetic-measurement"},
+    {"id": "t3", "state": {"x": "2"}, "value": "5.03", "source": "synthetic-measurement"},
+    {"id": "t4", "state": {"x": "3"}, "value": "6.97", "source": "synthetic-measurement"},
+    {"id": "h1", "state": {"x": "4"}, "value": "9.04", "source": "synthetic-measurement"}
+  ]
+}

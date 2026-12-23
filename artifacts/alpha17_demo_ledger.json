@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "revision": 5,
+  "evidence": {
+    "observation_demo_exp17": {
+      "id": "observation_demo_exp17",
+      "content": "{\"experiment_id\": \"demo_exp17\", \"observed_value\": \"1\", \"prediction_snapshot\": {\"model_x\": \"0\", \"model_y\": \"1\"}, \"source\": \"synthetic test observation; not real-world evidence\", \"state\": {\"x\": 0, \"y\": 1}}",
+      "source": "synthetic test observation; not real-world evidence",
+      "independence_group": "experiment:demo_exp17",
+      "revision": 1,
+      "created_at": "2026-12-11T09:43:38.412961+00:00",
+      "updated_at": "2026-12-11T09:43:38.412978+00:00"
+    }
+  },
+  "claims": {
+    "demo_exp17.model_x": {
+      "id": "demo_exp17.model_x",
+      "content": "Hypothesis model_x predicts 0 at {'x': 0, 'y': 1}.",
+      "status": "rejected",
+      "evidence_ids": [
+        "observation_demo_exp17"
+      ],
+      "depends_on": [],
+      "reason": "Observed value 1 contradicts deterministic prediction 0 at the tested input.",
+      "revision": 2,
+      "created_at": "2026-12-11T09:43:38.413982+00:00",
+      "updated_at": "2026-12-11T09:43:38.414785+00:00"
+    },
+    "demo_exp17.model_y": {
+      "id": "demo_exp17.model_y",
+      "content": "Hypothesis model_y predicts 1 at {'x': 0, 'y': 1}.",
+      "status": "conditional",
+      "evidence_ids": [
+        "observation_demo_exp17"
+      ],
+      "depends_on": [],
+      "reason": "Observed value matches this model at the tested input only; broader validity remains unestablished.",
+      "revision": 2,
+      "created_at": "2026-12-11T09:43:38.415659+00:00",
+      "updated_at": "2026-12-11T09:43:38.416278+00:00"
+    }
+  },
+  "events": [
+    {
+      "revision": 1,
+      "timestamp": "2026-12-11T09:43:38.412983+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "observation_demo_exp17"
+      }
+    },
+    {
+      "revision": 2,
+      "timestamp": "2026-12-11T09:43:38.413994+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "demo_exp17.model_x",
+        "evidence_ids": [
+          "observation_demo_exp17"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 3,
+      "timestamp": "2026-12-11T09:43:38.414794+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "demo_exp17.model_x",
+        "status": "rejected",
+        "reason": "Observed value 1 contradicts deterministic prediction 0 at the tested input.",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 4,
+      "timestamp": "2026-12-11T09:43:38.415669+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "demo_exp17.model_y",
+        "evidence_ids": [
+          "observation_demo_exp17"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 5,
+      "timestamp": "2026-12-11T09:43:38.416286+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "demo_exp17.model_y",
+        "status": "conditional",
+        "reason": "Observed value matches this model at the tested input only; broader validity remains unestablished.",
+        "invalidated_dependents": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "problem_id": "two_variables_sum_and_order",
+  "title": "Finite-domain sum and ordering",
+  "variables": {"x": [1, 2, 3, 4], "y": [1, 2, 3, 4]},
+  "constraints": [
+    {"eq": [{"add": [{"var": "x"}, {"var": "y"}]}, 5]},
+    {"eq": [{"sub": [{"var": "x"}, {"var": "y"}]}, 3]}
+  ]
+}

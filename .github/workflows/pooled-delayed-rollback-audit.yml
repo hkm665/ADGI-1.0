@@ -1,0 +1,48 @@
+name: ADGI Pooled Independent Delayed Rollback Audit
+on:
+  push:
+    branches:
+      - chatgpt/rollback-policy-pooled-32seed-audit-20261222
+  pull_request:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  pooled-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download first independent batch artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-independent-delayed-rollback-policy-16seed
+          run-id: 51048750567
+          github-token: ${{ github.token }}
+          path: artifacts/batch-1
+      - name: Download second independent batch artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-independent-delayed-rollback-policy-16seed
+          run-id: 51051149484
+          github-token: ${{ github.token }}
+          path: artifacts/batch-2
+      - name: Compile pooled audit and tests
+        run: python -m py_compile scripts/audit_delayed_rollback_batches.py tests/test_audit_delayed_rollback_batches.py
+      - name: Run pooled audit unit tests
+        run: python -m unittest tests.test_audit_delayed_rollback_batches -v
+      - name: Pool two independent batches with stratified bootstrap
+        run: |
+          python scripts/audit_delayed_rollback_batches.py \
+            --batch-1-dir artifacts/batch-1 \
+            --batch-2-dir artifacts/batch-2 \
+            --output artifacts/pooled_delayed_rollback_32seed_audit.json \
+            --resamples 10000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-pooled-delayed-rollback-32seed-audit
+          path: artifacts/pooled_delayed_rollback_32seed_audit.json
+          if-no-files-found: error

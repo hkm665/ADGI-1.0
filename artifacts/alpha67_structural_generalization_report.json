@@ -1,0 +1,2335 @@
+{
+  "release": "ADGI 1.0-alpha.67",
+  "method": "Re-Pair-style unsupervised repeated-digram grammar induction",
+  "dataset": "examples/structural_discovery/alpha67_compositional_benchmark.json",
+  "dataset_sha256": "901a661730f92c0347bb70e93f33d5121c98e1707324b7c6b719f82da5c60a9c",
+  "training_examples": 24,
+  "holdout_examples": 26,
+  "induced_rules": 18,
+  "metrics": {
+    "examples": 26,
+    "span_precision": 1.0,
+    "span_recall": 1.0,
+    "span_f1": 1.0,
+    "exact_structure": 1.0,
+    "tree_edges_included": true,
+    "cases": [
+      {
+        "id": "heldout-composition-01",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-02",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-03",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-04",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-05",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0018__",
+            "tokens": [
+              "be",
+              "ra",
+              "no",
+              "qi"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0017__",
+            "tokens": [
+              "be",
+              "ra",
+              "no"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0016__",
+            "tokens": [
+              "be",
+              "ra"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-06",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-07",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-08",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-09",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-10",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0018__",
+            "tokens": [
+              "be",
+              "ra",
+              "no",
+              "qi"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0017__",
+            "tokens": [
+              "be",
+              "ra",
+              "no"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0016__",
+            "tokens": [
+              "be",
+              "ra"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-11",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-12",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-13",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-14",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-15",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0018__",
+            "tokens": [
+              "be",
+              "ra",
+              "no",
+              "qi"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0017__",
+            "tokens": [
+              "be",
+              "ra",
+              "no"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0016__",
+            "tokens": [
+              "be",
+              "ra"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-16",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-17",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-18",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-19",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-20",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0018__",
+            "tokens": [
+              "be",
+              "ra",
+              "no",
+              "qi"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0017__",
+            "tokens": [
+              "be",
+              "ra",
+              "no"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0016__",
+            "tokens": [
+              "be",
+              "ra"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-21",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-22",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0006__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so",
+              "tu"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0005__",
+            "tokens": [
+              "pa",
+              "ne",
+              "so"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0004__",
+            "tokens": [
+              "pa",
+              "ne"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-23",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0009__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re",
+              "du"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0008__",
+            "tokens": [
+              "vi",
+              "xo",
+              "re"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0007__",
+            "tokens": [
+              "vi",
+              "xo"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-24",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0012__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu",
+              "se"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0011__",
+            "tokens": [
+              "ga",
+              "fi",
+              "mu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0010__",
+            "tokens": [
+              "ga",
+              "fi"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-25",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0015__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li",
+              "wa"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0014__",
+            "tokens": [
+              "ta",
+              "ko",
+              "li"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0013__",
+            "tokens": [
+              "ta",
+              "ko"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0018__",
+            "tokens": [
+              "be",
+              "ra",
+              "no",
+              "qi"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0017__",
+            "tokens": [
+              "be",
+              "ra",
+              "no"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0016__",
+            "tokens": [
+              "be",
+              "ra"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "heldout-composition-26",
+        "exact": true,
+        "gold_nodes": 6,
+        "predicted_nodes": 6,
+        "true_positive": 6,
+        "false_positive": 0,
+        "false_negative": 0,
+        "covered_token_ratio": 0.8888888888888888,
+        "predicted": [
+          {
+            "id": "g0000",
+            "parent_id": null,
+            "start": 0,
+            "end": 4,
+            "label": "__ADGI_NONTERMINAL_0018__",
+            "tokens": [
+              "be",
+              "ra",
+              "no",
+              "qi"
+            ]
+          },
+          {
+            "id": "g0001",
+            "parent_id": "g0000",
+            "start": 0,
+            "end": 3,
+            "label": "__ADGI_NONTERMINAL_0017__",
+            "tokens": [
+              "be",
+              "ra",
+              "no"
+            ]
+          },
+          {
+            "id": "g0002",
+            "parent_id": "g0001",
+            "start": 0,
+            "end": 2,
+            "label": "__ADGI_NONTERMINAL_0016__",
+            "tokens": [
+              "be",
+              "ra"
+            ]
+          },
+          {
+            "id": "g0003",
+            "parent_id": null,
+            "start": 5,
+            "end": 9,
+            "label": "__ADGI_NONTERMINAL_0003__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu",
+              "lo"
+            ]
+          },
+          {
+            "id": "g0004",
+            "parent_id": "g0003",
+            "start": 5,
+            "end": 8,
+            "label": "__ADGI_NONTERMINAL_0002__",
+            "tokens": [
+              "ka",
+              "mi",
+              "zu"
+            ]
+          },
+          {
+            "id": "g0005",
+            "parent_id": "g0004",
+            "start": 5,
+            "end": 7,
+            "label": "__ADGI_NONTERMINAL_0001__",
+            "tokens": [
+              "ka",
+              "mi"
+            ]
+          }
+        ]
+      }
+    ],
+    "gold_used_for_learning": false,
+    "interpretation": "bounded heldout structural generalization; not natural-language understanding"
+  },
+  "no_rule_baseline": {
+    "span_precision": 0.0,
+    "span_recall": 0.0,
+    "span_f1": 0.0,
+    "exact_structure": 0.0
+  },
+  "training_order_permutations": [
+    {
+      "seed": 0,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 1,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 2,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 3,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 4,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 5,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 6,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 7,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 8,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 9,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 10,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 11,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 12,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 13,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 14,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 15,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 16,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 17,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 18,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    },
+    {
+      "seed": 19,
+      "span_f1": 1.0,
+      "exact_structure": 1.0,
+      "rules": 18
+    }
+  ],
+  "permutation_stability": true,
+  "scope": "Controlled synthetic opaque-token benchmark. Training uses raw token sequences only; holdout has hierarchical gold and is used only after induction. This is recombination of repeated surface chunks, not Chinese syntax or semantic understanding."
+}

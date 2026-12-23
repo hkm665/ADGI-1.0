@@ -1,0 +1,304 @@
+{
+  "schema_version": 1,
+  "mission_id": "alpha40_closed_loop_demo",
+  "status": "awaiting_external_observation",
+  "round_count": 2,
+  "feedback_observation_count": 1,
+  "holdout_ids_immutable": [
+    "o4",
+    "o5"
+  ],
+  "holdout_integrity": "original holdout IDs were never changed or used for candidate generation; all supplied feedback was added to training only",
+  "rounds": [
+    {
+      "round": 1,
+      "training_observation_ids": [
+        "o0",
+        "o1",
+        "o2",
+        "o3"
+      ],
+      "holdout_observation_ids": [
+        "o4",
+        "o5"
+      ],
+      "survivor_count": 1,
+      "discovery_status": "adaptive_representation_survives",
+      "survivors": [
+        {
+          "generated_features": [
+            "(x+z)^2"
+          ],
+          "coefficients": {
+            "x": "0",
+            "z": "0",
+            "(x+z)^2": "1",
+            "1": "0"
+          },
+          "complexity_score": 5,
+          "holdout_match_count": 2,
+          "holdout_count": 2,
+          "holdout_checks": [
+            {
+              "observation_id": "o4",
+              "predicted": "25",
+              "observed": "25",
+              "match": true
+            },
+            {
+              "observation_id": "o5",
+              "predicted": "49",
+              "observed": "49",
+              "match": true
+            }
+          ],
+          "status": "passed_holdout"
+        }
+      ],
+      "probe_design": {
+        "status": "no_competing_survivors",
+        "proposal": null,
+        "reason": "At least two holdout-surviving hypotheses are required for disagreement-based probe design."
+      },
+      "feedback_status": "external_observations_assimilated_as_training",
+      "assimilated_observation_ids": [
+        "external_1"
+      ]
+    },
+    {
+      "round": 2,
+      "training_observation_ids": [
+        "o0",
+        "o1",
+        "o2",
+        "o3",
+        "external_1"
+      ],
+      "holdout_observation_ids": [
+        "o4",
+        "o5"
+      ],
+      "survivor_count": 4,
+      "discovery_status": "adaptive_representation_survives",
+      "survivors": [
+        {
+          "generated_features": [
+            "(x+z)^2"
+          ],
+          "coefficients": {
+            "x": "0",
+            "z": "0",
+            "(x+z)^2": "1",
+            "1": "0"
+          },
+          "complexity_score": 5,
+          "holdout_match_count": 2,
+          "holdout_count": 2,
+          "holdout_checks": [
+            {
+              "observation_id": "o4",
+              "predicted": "25",
+              "observed": "25",
+              "match": true
+            },
+            {
+              "observation_id": "o5",
+              "predicted": "49",
+              "observed": "49",
+              "match": true
+            }
+          ],
+          "status": "passed_holdout"
+        },
+        {
+          "generated_features": [
+            "(x+z)^2",
+            "(x-z)^2"
+          ],
+          "coefficients": {
+            "x": "0",
+            "z": "0",
+            "(x+z)^2": "1",
+            "(x-z)^2": "0",
+            "1": "0"
+          },
+          "complexity_score": 7,
+          "holdout_match_count": 2,
+          "holdout_count": 2,
+          "holdout_checks": [
+            {
+              "observation_id": "o4",
+              "predicted": "25",
+              "observed": "25",
+              "match": true
+            },
+            {
+              "observation_id": "o5",
+              "predicted": "49",
+              "observed": "49",
+              "match": true
+            }
+          ],
+          "status": "passed_holdout"
+        },
+        {
+          "generated_features": [
+            "(x+z)^2",
+            "(x/z)"
+          ],
+          "coefficients": {
+            "x": "0",
+            "z": "0",
+            "(x+z)^2": "1",
+            "(x/z)": "0",
+            "1": "0"
+          },
+          "complexity_score": 7,
+          "holdout_match_count": 2,
+          "holdout_count": 2,
+          "holdout_checks": [
+            {
+              "observation_id": "o4",
+              "predicted": "25",
+              "observed": "25",
+              "match": true
+            },
+            {
+              "observation_id": "o5",
+              "predicted": "49",
+              "observed": "49",
+              "match": true
+            }
+          ],
+          "status": "passed_holdout"
+        },
+        {
+          "generated_features": [
+            "(x-z)^2",
+            "(x/z)"
+          ],
+          "coefficients": {
+            "x": "12",
+            "z": "0",
+            "(x-z)^2": "1",
+            "(x/z)": "-8",
+            "1": "0"
+          },
+          "complexity_score": 7,
+          "holdout_match_count": 2,
+          "holdout_count": 2,
+          "holdout_checks": [
+            {
+              "observation_id": "o4",
+              "predicted": "25",
+              "observed": "25",
+              "match": true
+            },
+            {
+              "observation_id": "o5",
+              "predicted": "49",
+              "observed": "49",
+              "match": true
+            }
+          ],
+          "status": "passed_holdout"
+        }
+      ],
+      "probe_design": {
+        "status": "probe_proposed",
+        "proposal": {
+          "probe_index": 4,
+          "state": {
+            "x": "7",
+            "z": "3"
+          },
+          "prediction_spread": "56/3",
+          "range_diagnostics": {
+            "x": {
+              "training_min": "0",
+              "training_max": "6",
+              "outside_training_range": true
+            },
+            "z": {
+              "training_min": "1",
+              "training_max": "2",
+              "outside_training_range": true
+            }
+          },
+          "is_extrapolation": true,
+          "predictions": {
+            "hypothesis_1:(x+z)^2": "100",
+            "hypothesis_2:(x+z)^2+(x-z)^2": "100",
+            "hypothesis_3:(x+z)^2+(x/z)": "100",
+            "hypothesis_4:(x-z)^2+(x/z)": "244/3"
+          }
+        },
+        "ranked_alternatives": [
+          {
+            "probe_index": 4,
+            "state": {
+              "x": "7",
+              "z": "3"
+            },
+            "prediction_spread": "56/3",
+            "range_diagnostics": {
+              "x": {
+                "training_min": "0",
+                "training_max": "6",
+                "outside_training_range": true
+              },
+              "z": {
+                "training_min": "1",
+                "training_max": "2",
+                "outside_training_range": true
+              }
+            },
+            "is_extrapolation": true,
+            "predictions": {
+              "hypothesis_1:(x+z)^2": "100",
+              "hypothesis_2:(x+z)^2+(x-z)^2": "100",
+              "hypothesis_3:(x+z)^2+(x/z)": "100",
+              "hypothesis_4:(x-z)^2+(x/z)": "244/3"
+            }
+          }
+        ],
+        "selection_rule": "maximum absolute prediction spread across holdout-surviving candidates",
+        "epistemic_status": "design_proposal_not_observation"
+      },
+      "feedback_status": "awaiting_external_observation"
+    }
+  ],
+  "final_cognitive_state": {
+    "revision": 8,
+    "evidence_count": 2,
+    "claim_count": 2,
+    "claim_status_counts": {
+      "candidate": 0,
+      "conditional": 2,
+      "rejected": 0,
+      "unknown": 0,
+      "validated": 0
+    },
+    "event_count": 8
+  },
+  "autonomy_boundary": {
+    "autonomous": [
+      "bounded representation candidate generation",
+      "candidate evaluation on fixed holdout",
+      "finite-domain disagreement-based probe selection",
+      "model reassessment after supplied feedback"
+    ],
+    "external_required": [
+      "physical or real-world experiment execution",
+      "measurement acquisition",
+      "source authentication",
+      "confirmation that probe states are admissible in reality"
+    ],
+    "not_claimed": [
+      "open-ended representation invention",
+      "causal discovery",
+      "global truth proof",
+      "autonomous access to the physical world"
+    ]
+  }
+}

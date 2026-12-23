@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "provenance": "alpha.70 benchmark: component slots of unequal token length",
+  "design": "fillers are 'the nara' / 'beko' -- the same position occupies 2 or 1 tokens, so no fixed slot count can represent the corpus",
+  "training": [
+    {
+      "id": "tr-01",
+      "tokens": [
+        "the",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "the nara",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-02",
+      "tokens": [
+        "the",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "combination": [
+        "the nara",
+        "pema"
+      ]
+    },
+    {
+      "id": "tr-03",
+      "tokens": [
+        "the",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "the beko",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-04",
+      "tokens": [
+        "the",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "combination": [
+        "the beko",
+        "pema"
+      ]
+    },
+    {
+      "id": "tr-05",
+      "tokens": [
+        "a",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "a nara",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-06",
+      "tokens": [
+        "a",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "combination": [
+        "a nara",
+        "pema"
+      ]
+    },
+    {
+      "id": "tr-07",
+      "tokens": [
+        "a",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "a beko",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-08",
+      "tokens": [
+        "a",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "combination": [
+        "a beko",
+        "pema"
+      ]
+    },
+    {
+      "id": "tr-09",
+      "tokens": [
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "nara",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-10",
+      "tokens": [
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "combination": [
+        "nara",
+        "pema"
+      ]
+    },
+    {
+      "id": "tr-11",
+      "tokens": [
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "beko",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-12",
+      "tokens": [
+        "quill",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "quill",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-13",
+      "tokens": [
+        "quill",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "combination": [
+        "quill",
+        "pema"
+      ]
+    },
+    {
+      "id": "tr-14",
+      "tokens": [
+        "zorp",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "combination": [
+        "zorp",
+        "loki"
+      ]
+    },
+    {
+      "id": "tr-15",
+      "tokens": [
+        "zorp",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "combination": [
+        "zorp",
+        "pema"
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "id": "ho-01",
+      "tokens": [
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 6
+        },
+        {
+          "start": 0,
+          "end": 1,
+          "kind": "slot"
+        },
+        {
+          "start": 4,
+          "end": 5,
+          "kind": "slot"
+        }
+      ],
+      "pair_class": "unseen_component_and_object"
+    },
+    {
+      "id": "ho-02",
+      "tokens": [
+        "the",
+        "quill",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 7
+        },
+        {
+          "start": 0,
+          "end": 2,
+          "kind": "slot"
+        },
+        {
+          "start": 5,
+          "end": 6,
+          "kind": "slot"
+        }
+      ],
+      "pair_class": "unseen_component_and_object"
+    }
+  ],
+  "annotation_policy": "gold spans are evaluation-only; induction consumes ids and tokens"
+}

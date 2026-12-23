@@ -1,0 +1,77 @@
+{
+  "source_context": {
+    "name": "source operating context",
+    "variables": {
+      "x": {
+        "meaning": "input load",
+        "unit": "units"
+      },
+      "y": {
+        "meaning": "control setting",
+        "unit": "level"
+      }
+    }
+  },
+  "target_context": {
+    "name": "target operating context",
+    "variables": {
+      "a": {
+        "meaning": "input load",
+        "unit": "units"
+      },
+      "b": {
+        "meaning": "control setting",
+        "unit": "level"
+      }
+    }
+  },
+  "variable_mapping": {
+    "x": "a",
+    "y": "b"
+  },
+  "source_model": {
+    "coefficients": {
+      "x": 1,
+      "y": 1
+    },
+    "intercept": 0
+  },
+  "target_observations": [
+    {
+      "id": "m1",
+      "state": {
+        "a": 0,
+        "b": 0
+      },
+      "value": 0,
+      "source": "synthetic_measurement"
+    },
+    {
+      "id": "m2",
+      "state": {
+        "a": 1,
+        "b": 0
+      },
+      "value": 1,
+      "source": "synthetic_measurement"
+    },
+    {
+      "id": "m3",
+      "state": {
+        "a": 0,
+        "b": 1
+      },
+      "value": 1,
+      "source": "synthetic_measurement"
+    },
+    {
+      "id": "m4",
+      "state": {
+        "a": 2,
+        "b": 3
+      },
+      "value": 4,
+      "source": "synthetic_measurement"
+    }
+  ]
+}

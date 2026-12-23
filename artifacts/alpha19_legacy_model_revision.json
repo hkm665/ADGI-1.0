@@ -1,0 +1,330 @@
+{
+  "status": "single_equivalence_class",
+  "seed_model_count": 2,
+  "generated_candidate_count": 14,
+  "consistent_candidate_count": 1,
+  "rejected_candidate_count": 13,
+  "consistent_equivalence_classes": [
+    {
+      "canonical_model": {
+        "id": "hypothesis_x__coefficient_x__1",
+        "coefficients": {
+          "x": "2",
+          "y": "0"
+        },
+        "constant": "0"
+      },
+      "equivalent_model_ids": [
+        "hypothesis_x__coefficient_x__1"
+      ]
+    }
+  ],
+  "rejected_candidates": [
+    {
+      "model": {
+        "id": "hypothesis_x",
+        "coefficients": {
+          "x": "1",
+          "y": "0"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "2",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "1",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_y",
+        "coefficients": {
+          "x": "0",
+          "y": "1"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "0",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "1",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_x__coefficient_x__-1",
+        "coefficients": {
+          "x": "0",
+          "y": "0"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "0",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "0",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_x__coefficient_y__-1",
+        "coefficients": {
+          "x": "1",
+          "y": "-1"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "2",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "0",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_x__coefficient_y__1",
+        "coefficients": {
+          "x": "1",
+          "y": "1"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "2",
+          "observed": "4"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_x__constant__-1",
+        "coefficients": {
+          "x": "1",
+          "y": "0"
+        },
+        "constant": "-1"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "1",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "0",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_x__constant__1",
+        "coefficients": {
+          "x": "1",
+          "y": "0"
+        },
+        "constant": "1"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "3",
+          "observed": "4"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_y__coefficient_x__-1",
+        "coefficients": {
+          "x": "-1",
+          "y": "1"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "-2",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "0",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_y__coefficient_x__1",
+        "coefficients": {
+          "x": "1",
+          "y": "1"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "2",
+          "observed": "4"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_y__coefficient_y__-1",
+        "coefficients": {
+          "x": "0",
+          "y": "0"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "0",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "0",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_y__coefficient_y__1",
+        "coefficients": {
+          "x": "0",
+          "y": "2"
+        },
+        "constant": "0"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "0",
+          "observed": "4"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_y__constant__-1",
+        "coefficients": {
+          "x": "0",
+          "y": "1"
+        },
+        "constant": "-1"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "-1",
+          "observed": "4"
+        },
+        {
+          "observation_id": "measurement_02",
+          "predicted": "0",
+          "observed": "2"
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "hypothesis_y__constant__1",
+        "coefficients": {
+          "x": "0",
+          "y": "1"
+        },
+        "constant": "1"
+      },
+      "mismatches": [
+        {
+          "observation_id": "measurement_01",
+          "predicted": "1",
+          "observed": "4"
+        }
+      ]
+    }
+  ],
+  "observations_used": [
+    {
+      "id": "measurement_01",
+      "state": {
+        "x": "2",
+        "y": "0"
+      },
+      "value": "4",
+      "source": "externally supplied measurement A"
+    },
+    {
+      "id": "measurement_02",
+      "state": {
+        "x": "1",
+        "y": "1"
+      },
+      "value": "2",
+      "source": "externally supplied measurement B"
+    }
+  ],
+  "edit_space": {
+    "parameter_edits": "one coefficient or intercept at a time",
+    "deltas": [
+      "-1",
+      "1"
+    ],
+    "max_candidates": 500
+  },
+  "provenance": {
+    "method": "bounded_single_parameter_affine_revision",
+    "observation_ids": [
+      "measurement_01",
+      "measurement_02"
+    ]
+  },
+  "assumptions": [
+    "Each hypothesis is a deterministic affine function over the declared variables.",
+    "Candidate revisions change exactly one coefficient or intercept by one declared delta."
+  ],
+  "limitations": [
+    "This finite edit set can miss the correct model.",
+    "Consistency with supplied observations is not proof of global truth or causality.",
+    "Equivalent classes are merged only when affine coefficients are exactly identical.",
+    "Observations are attributed to supplied sources and are not independently authenticated."
+  ]
+}

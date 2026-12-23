@@ -1,0 +1,29 @@
+[
+  {
+    "id": "holdout_6",
+    "state": {
+      "x": "6",
+      "z": "0"
+    },
+    "value": "12",
+    "source": "synthetic_holdout"
+  },
+  {
+    "id": "holdout_7",
+    "state": {
+      "x": "7",
+      "z": "1"
+    },
+    "value": "17",
+    "source": "synthetic_holdout"
+  },
+  {
+    "id": "holdout_8",
+    "state": {
+      "x": "8",
+      "z": "2"
+    },
+    "value": "22",
+    "source": "synthetic_holdout"
+  }
+]

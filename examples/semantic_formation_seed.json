@@ -1,0 +1,18 @@
+{
+  "experiment": "ADGI-SF opaque-token grounding and compositional holdout",
+  "design_note": "The learner receives no token dictionary. Opaque tokens are grounded by intersecting facts across varied paired world contexts. Holdout combinations do not occur in training.",
+  "training": [
+    {"utterance": "ka", "world_facts": ["color:red", "shape:circle", "place:left"]},
+    {"utterance": "ka", "world_facts": ["color:red", "shape:square", "place:right"]},
+    {"utterance": "zu", "world_facts": ["shape:circle", "color:blue", "place:right"]},
+    {"utterance": "zu", "world_facts": ["shape:circle", "color:green", "place:left"]},
+    {"utterance": "mi", "world_facts": ["place:left", "color:blue", "shape:triangle"]},
+    {"utterance": "mi", "world_facts": ["place:left", "color:yellow", "shape:square"]}
+  ],
+  "compositional_holdout": [
+    {"utterance": "ka zu", "expected_facts": ["color:red", "shape:circle"]},
+    {"utterance": "ka mi", "expected_facts": ["color:red", "place:left"]},
+    {"utterance": "zu mi", "expected_facts": ["shape:circle", "place:left"]},
+    {"utterance": "ka unknown", "expected_facts": ["color:red"], "expected_status": "unknown"}
+  ]
+}

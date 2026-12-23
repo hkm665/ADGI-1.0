@@ -1,0 +1,205 @@
+name: ADGI Transformer Growth Experiment
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "adgi/native_transformer.py"
+      - "tests/test_native_transformer_growth.py"
+      - "scripts/native_transformer_growth_experiment.py"
+      - "scripts/native_transformer_growth_formal_width.py"
+      - "scripts/native_transformer_growth_task_comparison.py"
+      - "scripts/native_transformer_growth_rule_generalization.py"
+      - "tests/test_native_transformer_growth_rule_generalization.py"
+      - "scripts/native_transformer_growth_stage_a_timing.py"
+      - "tests/test_native_transformer_growth_stage_a_timing.py"
+      - "scripts/native_transformer_trained_parent_growth_pilot.py"
+      - "scripts/native_transformer_trained_parent_growth.py"
+      - "tests/test_native_transformer_trained_parent_growth_pilot.py"
+      - "tests/test_native_transformer_trained_parent_growth.py"
+      - ".github/workflows/native-transformer-growth.yml"
+
+concurrency:
+  group: native-transformer-growth-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  function-preservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile experiment code
+        run: python -m compileall -q adgi tests scripts/native_transformer_growth_experiment.py scripts/native_transformer_growth_formal_width.py scripts/native_transformer_growth_task_comparison.py scripts/native_transformer_growth_rule_generalization.py scripts/native_transformer_growth_stage_a_timing.py scripts/native_transformer_trained_parent_growth_pilot.py scripts/native_transformer_trained_parent_growth.py
+      - name: Run 48-to-49 growth contract tests
+        run: python -m unittest discover -s tests -p 'test_native_transformer_growth.py' -v
+      - name: Test conditional-rule evaluation data
+        run: python -m unittest discover -s tests -p 'test_native_transformer_growth_rule_generalization.py' -v
+      - name: Test Stage A timing diagnostics
+        run: python -m unittest discover -s tests -p 'test_native_transformer_growth_stage_a_timing.py' -v
+      - name: Run three-seed 48-to-49 experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_experiment.py --output artifacts/native_transformer_growth_experiment.json
+      - name: Run formal-width short-sequence 48-to-49 experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_formal_width.py
+      - name: Run controlled 48-vs-49 toy-task comparison
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_task_comparison.py
+      - name: Run conditional-rule 48-vs-49 generalization comparison
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_rule_generalization.py
+      - name: Run paired Stage A timing ablation (8 seeds; 1, 4, 8 updates)
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_transformer_growth_stage_a_timing.py
+      - name: Upload experiment evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-transformer-growth-experiment
+          path: artifacts/native_transformer_growth_*.json
+          if-no-files-found: warn
+
+  stage-a-64-updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile Stage A timing experiment
+        run: python -m compileall -q adgi/native_transformer.py scripts/native_transformer_growth_rule_generalization.py scripts/native_transformer_growth_stage_a_timing.py
+      - name: Run paired Stage A timing ablation (8 seeds; 64 total updates)
+        env:
+          PYTHONPATH: .
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat1.json
+          python scripts/native_transformer_growth_stage_a_timing.py --total-updates 64 --output artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat2.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          first_path = Path("artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat1.json")
+          second_path = Path("artifacts/native_transformer_growth_stage_a_timing_64_updates_repeat2.json")
+          first = json.loads(first_path.read_text(encoding="utf-8"))
+          second = json.loads(second_path.read_text(encoding="utf-8"))
+          first_elapsed = first.pop("elapsed_seconds")
+          second_elapsed = second.pop("elapsed_seconds")
+          mismatches = []
+
+          def compare(left, right, path="$"):
+              if type(left) is not type(right):
+                  mismatches.append(path)
+              elif isinstance(left, dict):
+                  if set(left) != set(right):
+                      mismatches.append(path + ".<keys>")
+                  for key in sorted(set(left) & set(right)):
+                      compare(left[key], right[key], path + "." + key)
+              elif isinstance(left, list):
+                  if len(left) != len(right):
+                      mismatches.append(path + ".<length>")
+                  for index, (a, b) in enumerate(zip(left, right)):
+                      compare(a, b, f"{path}[{index}]")
+              elif left != right:
+                  mismatches.append(path)
+
+          compare(first, second)
+          result = {
+              "exact_match_ignoring_elapsed_seconds": not mismatches,
+              "mismatch_count": len(mismatches),
+              "first_mismatch_paths": mismatches[:100],
+              "first_elapsed_seconds": first_elapsed,
+              "second_elapsed_seconds": second_elapsed,
+          }
+          Path("artifacts/native_transformer_growth_stage_a_timing_repeatability.json").write_text(
+              json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(result, indent=2, sort_keys=True))
+          if mismatches:
+              raise SystemExit("64-update Stage A repeatability check failed")
+          PY
+      - name: Upload 64-update experiment evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-stage-a-64-update-evidence
+          path: artifacts/native_transformer_growth_stage_a_timing_64_updates*.json
+          if-no-files-found: warn
+
+  trained-parent-readiness-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile trained-parent pilot
+        run: python -m compileall -q adgi/native_transformer.py adgi/native_training.py scripts/native_transformer_trained_parent_growth_pilot.py tests/test_native_transformer_trained_parent_growth_pilot.py
+      - name: Test trained-parent pilot contracts
+        run: python -m unittest discover -s tests -p 'test_native_transformer_trained_parent_growth_pilot.py' -v
+      - name: Train 48-layer parents to the declared readiness threshold
+        env:
+          PYTHONPATH: .
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/native_transformer_trained_parent_growth_pilot.py --max-updates 256 --output artifacts/trained_parent_growth_pilot.json --checkpoint-dir artifacts/trained_parent_growth_pilot_checkpoints
+      - name: Upload trained-parent pilot evidence and checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-trained-parent-growth-pilot
+          path: |
+            artifacts/trained_parent_growth_pilot.json
+            artifacts/trained_parent_growth_pilot_checkpoints/*.pt
+          if-no-files-found: warn
+
+  trained-parent-growth-pilot:
+    needs: trained-parent-readiness-pilot
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Download trained parent checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-trained-parent-growth-pilot
+          path: artifacts/trained_parent_growth_pilot
+      - name: Compile trained-parent growth experiment
+        run: python -m compileall -q adgi/native_transformer.py adgi/native_training.py scripts/native_transformer_trained_parent_growth.py tests/test_native_transformer_trained_parent_growth.py
+      - name: Test trained-parent growth contracts
+        run: python -m unittest discover -s tests -p 'test_native_transformer_trained_parent_growth.py' -v
+      - name: Run paired trained-parent 48-to-49 growth pilot
+        env:
+          PYTHONPATH: .
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/native_transformer_trained_parent_growth.py --checkpoint-dir artifacts/trained_parent_growth_pilot/trained_parent_growth_pilot_checkpoints --checkpoint-output-dir artifacts/trained_parent_growth_branch_checkpoints --output artifacts/trained_parent_growth_branches.json
+      - name: Upload trained-parent growth evidence and branch checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-trained-parent-growth-branches
+          path: |
+            artifacts/trained_parent_growth_branches.json
+            artifacts/trained_parent_growth_branch_checkpoints/*.pt
+          if-no-files-found: warn

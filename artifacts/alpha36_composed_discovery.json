@@ -1,0 +1,145 @@
+{
+  "status": "nonlinear_feature_candidate_survives",
+  "feature_generation": {
+    "method": "bounded_square_and_pairwise_product",
+    "max_joint_edits": 2,
+    "training_observation_ids": [
+      "t0",
+      "t1",
+      "t2",
+      "t3",
+      "t4",
+      "t5"
+    ],
+    "features": [
+      {
+        "name": "sq__x",
+        "kind": "square",
+        "operands": [
+          "x"
+        ]
+      },
+      {
+        "name": "sq__z",
+        "kind": "square",
+        "operands": [
+          "z"
+        ]
+      },
+      {
+        "name": "mul__x__z",
+        "kind": "product",
+        "operands": [
+          "x",
+          "z"
+        ]
+      }
+    ],
+    "holdout_used_for_feature_generation": false
+  },
+  "competition": {
+    "status": "one_holdout_survivor",
+    "candidate_generation": {
+      "method": "bounded_joint_affine_and_one_threshold_piecewise_revision",
+      "training_observation_ids": [
+        "t0",
+        "t1",
+        "t2",
+        "t3",
+        "t4",
+        "t5"
+      ],
+      "generated_candidate_count": 22,
+      "training_consistent_candidate_count": 1,
+      "rejected_on_training_count": 21
+    },
+    "holdout_evaluation": {
+      "method": "exact_rational_prediction_consistency",
+      "holdout_observation_ids": [
+        "h0",
+        "h1"
+      ],
+      "holdout_candidate_count": 1,
+      "survivor_count": 1
+    },
+    "ranked_competitors": [
+      {
+        "model": {
+          "id": "linear_baseline__joint__coefficient_sq__x_1__coefficient_sq__z_1",
+          "kind": "affine",
+          "coefficients": {
+            "x": "0",
+            "z": "0",
+            "sq__x": "1",
+            "sq__z": "1",
+            "mul__x__z": "0"
+          },
+          "constant": "0"
+        },
+        "revision_type": "affine_parameter_candidate",
+        "complexity_score": 3,
+        "holdout_status": "passed",
+        "holdout_mismatch_count": 0,
+        "holdout_mismatches": []
+      }
+    ],
+    "surviving_candidates": [
+      {
+        "id": "linear_baseline__joint__coefficient_sq__x_1__coefficient_sq__z_1",
+        "kind": "affine",
+        "coefficients": {
+          "x": "0",
+          "z": "0",
+          "sq__x": "1",
+          "sq__z": "1",
+          "mul__x__z": "0"
+        },
+        "constant": "0"
+      }
+    ],
+    "interpretation": {
+      "claim": "A survivor is consistent with the supplied training and holdout observations only.",
+      "unique_structure": true,
+      "global_truth_established": false,
+      "causality_established": false
+    },
+    "assumptions": [
+      "Each candidate is deterministic over the declared variables.",
+      "Piecewise candidates have exactly one declared-variable threshold and two affine branches.",
+      "All comparisons use exact rational arithmetic."
+    ],
+    "limitations": [
+      "The candidate family and search caps are finite and may omit the correct structure.",
+      "Complexity score is an explicit heuristic proxy, not a statistically calibrated model-selection criterion.",
+      "Consistency on supplied observations does not prove global truth, causality, or extrapolation validity.",
+      "Observation source labels are supplied by the caller and are not independently authenticated.",
+      "Holdout data are separate from candidate generation but may still share source or measurement biases.",
+      "Exact consistency is suitable only for deterministic exact-valued observations in this version.",
+      "A single surviving candidate is not proof of a unique real-world law.",
+      "The candidate family remains bounded to affine edits and one-threshold two-branch piecewise-affine structures."
+    ]
+  },
+  "survivors": [
+    {
+      "id": "linear_baseline__joint__coefficient_sq__x_1__coefficient_sq__z_1",
+      "kind": "affine",
+      "coefficients": {
+        "x": "0",
+        "z": "0",
+        "sq__x": "1",
+        "sq__z": "1",
+        "mul__x__z": "0"
+      },
+      "constant": "0"
+    }
+  ],
+  "interpretation": "A surviving engineered feature is a predictive structural candidate on these supplied observations; it does not establish causality or a universal law.",
+  "limitations": [
+    "Only supplied variables are transformed; latent variables are not discovered.",
+    "Feature grammar is limited to squares and pairwise products.",
+    "Joint feature edits are bounded by max_joint_edits; larger interactions may be missed.",
+    "Coefficient edits are finite and bounded; a true coefficient outside the delta grid will be missed.",
+    "Exact consistency is used; noisy data require a tolerance-aware evaluator.",
+    "Holdout success does not prove causality, global truth, or absence of other equivalent models."
+  ]
+}

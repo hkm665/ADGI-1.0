@@ -1,0 +1,8 @@
+[
+  {
+    "name": "fill_b_via_service",
+    "description": "由外部服务补满 5L 容器（示例扩展操作）",
+    "precondition": {"lt": [{"var": "b"}, 5]},
+    "effects": [{"var": "b", "value": 5}]
+  }
+]

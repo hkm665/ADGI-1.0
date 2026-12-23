@@ -1,0 +1,31 @@
+{
+  "status": "valid",
+  "operators": [
+    {
+      "name": "平方",
+      "parameters": [
+        "数值"
+      ],
+      "expression": "数值 * 数值",
+      "description": "计算输入数值的平方"
+    },
+    {
+      "name": "平方和",
+      "parameters": [
+        "甲",
+        "乙"
+      ],
+      "expression": "平方(甲) + 平方(乙)",
+      "description": "组合两个平方算子"
+    },
+    {
+      "name": "是否达标",
+      "parameters": [
+        "得分",
+        "门槛"
+      ],
+      "expression": "得分 >= 门槛",
+      "description": "判断得分是否达到门槛"
+    }
+  ]
+}

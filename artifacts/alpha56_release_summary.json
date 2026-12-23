@@ -1,0 +1,16 @@
+{
+  "release": "1.0-alpha.56",
+  "unit_tests": 432,
+  "integrated_validation": {
+    "passed": 26,
+    "failed": 0
+  },
+  "module_count": 61,
+  "runtime_reachable_count": 58,
+  "unreachable_count": 3,
+  "unreachable_non_entrypoint_count": 0,
+  "legacy_main_count": 37,
+  "registered_capabilities": 34,
+  "business_golden_cases": 22,
+  "tax_workflow_status": "succeeded"
+}

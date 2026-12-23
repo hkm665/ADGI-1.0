@@ -1,0 +1,39 @@
+{
+  "variables": [
+    "x"
+  ],
+  "observations": [
+    {
+      "id": "e1",
+      "state": {
+        "x": 1
+      },
+      "value": "12437/1000",
+      "source": "synthetic-control"
+    },
+    {
+      "id": "e2",
+      "state": {
+        "x": 2
+      },
+      "value": "6237/500",
+      "source": "synthetic-control"
+    },
+    {
+      "id": "e3",
+      "state": {
+        "x": 3
+      },
+      "value": "12511/1000",
+      "source": "synthetic-control"
+    },
+    {
+      "id": "e4",
+      "state": {
+        "x": 4
+      },
+      "value": "3137/250",
+      "source": "synthetic-control"
+    }
+  ]
+}

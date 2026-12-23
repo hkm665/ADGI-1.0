@@ -1,0 +1,2411 @@
+{
+  "schema_version": 1,
+  "provenance": "deterministic synthetic compositional benchmark; six reusable four-token chunks; training has unique context sentinels; heldout uses unseen chunk pairings",
+  "training": [
+    {
+      "id": "tr-01-1",
+      "tokens": [
+        "L0-0",
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "R0-0"
+      ]
+    },
+    {
+      "id": "tr-01-2",
+      "tokens": [
+        "L0-1",
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "R0-1"
+      ]
+    },
+    {
+      "id": "tr-01-3",
+      "tokens": [
+        "L0-2",
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "R0-2"
+      ]
+    },
+    {
+      "id": "tr-01-4",
+      "tokens": [
+        "L0-3",
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "R0-3"
+      ]
+    },
+    {
+      "id": "tr-02-1",
+      "tokens": [
+        "L1-0",
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "R1-0"
+      ]
+    },
+    {
+      "id": "tr-02-2",
+      "tokens": [
+        "L1-1",
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "R1-1"
+      ]
+    },
+    {
+      "id": "tr-02-3",
+      "tokens": [
+        "L1-2",
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "R1-2"
+      ]
+    },
+    {
+      "id": "tr-02-4",
+      "tokens": [
+        "L1-3",
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "R1-3"
+      ]
+    },
+    {
+      "id": "tr-03-1",
+      "tokens": [
+        "L2-0",
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "R2-0"
+      ]
+    },
+    {
+      "id": "tr-03-2",
+      "tokens": [
+        "L2-1",
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "R2-1"
+      ]
+    },
+    {
+      "id": "tr-03-3",
+      "tokens": [
+        "L2-2",
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "R2-2"
+      ]
+    },
+    {
+      "id": "tr-03-4",
+      "tokens": [
+        "L2-3",
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "R2-3"
+      ]
+    },
+    {
+      "id": "tr-04-1",
+      "tokens": [
+        "L3-0",
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "R3-0"
+      ]
+    },
+    {
+      "id": "tr-04-2",
+      "tokens": [
+        "L3-1",
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "R3-1"
+      ]
+    },
+    {
+      "id": "tr-04-3",
+      "tokens": [
+        "L3-2",
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "R3-2"
+      ]
+    },
+    {
+      "id": "tr-04-4",
+      "tokens": [
+        "L3-3",
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "R3-3"
+      ]
+    },
+    {
+      "id": "tr-05-1",
+      "tokens": [
+        "L4-0",
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "R4-0"
+      ]
+    },
+    {
+      "id": "tr-05-2",
+      "tokens": [
+        "L4-1",
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "R4-1"
+      ]
+    },
+    {
+      "id": "tr-05-3",
+      "tokens": [
+        "L4-2",
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "R4-2"
+      ]
+    },
+    {
+      "id": "tr-05-4",
+      "tokens": [
+        "L4-3",
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "R4-3"
+      ]
+    },
+    {
+      "id": "tr-06-1",
+      "tokens": [
+        "L5-0",
+        "be",
+        "ra",
+        "no",
+        "qi",
+        "R5-0"
+      ]
+    },
+    {
+      "id": "tr-06-2",
+      "tokens": [
+        "L5-1",
+        "be",
+        "ra",
+        "no",
+        "qi",
+        "R5-1"
+      ]
+    },
+    {
+      "id": "tr-06-3",
+      "tokens": [
+        "L5-2",
+        "be",
+        "ra",
+        "no",
+        "qi",
+        "R5-2"
+      ]
+    },
+    {
+      "id": "tr-06-4",
+      "tokens": [
+        "L5-3",
+        "be",
+        "ra",
+        "no",
+        "qi",
+        "R5-3"
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "id": "heldout-composition-01",
+      "tokens": [
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "JOIN",
+        "pa",
+        "ne",
+        "so",
+        "tu"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "heldout-composition-02",
+      "tokens": [
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "JOIN",
+        "vi",
+        "xo",
+        "re",
+        "du"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        0,
+        2
+      ]
+    },
+    {
+      "id": "heldout-composition-03",
+      "tokens": [
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "JOIN",
+        "ga",
+        "fi",
+        "mu",
+        "se"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        0,
+        3
+      ]
+    },
+    {
+      "id": "heldout-composition-04",
+      "tokens": [
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "JOIN",
+        "ta",
+        "ko",
+        "li",
+        "wa"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        0,
+        4
+      ]
+    },
+    {
+      "id": "heldout-composition-05",
+      "tokens": [
+        "ka",
+        "mi",
+        "zu",
+        "lo",
+        "JOIN",
+        "be",
+        "ra",
+        "no",
+        "qi"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        0,
+        5
+      ]
+    },
+    {
+      "id": "heldout-composition-06",
+      "tokens": [
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "JOIN",
+        "ka",
+        "mi",
+        "zu",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "heldout-composition-07",
+      "tokens": [
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "JOIN",
+        "vi",
+        "xo",
+        "re",
+        "du"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "heldout-composition-08",
+      "tokens": [
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "JOIN",
+        "ga",
+        "fi",
+        "mu",
+        "se"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        1,
+        3
+      ]
+    },
+    {
+      "id": "heldout-composition-09",
+      "tokens": [
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "JOIN",
+        "ta",
+        "ko",
+        "li",
+        "wa"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        1,
+        4
+      ]
+    },
+    {
+      "id": "heldout-composition-10",
+      "tokens": [
+        "pa",
+        "ne",
+        "so",
+        "tu",
+        "JOIN",
+        "be",
+        "ra",
+        "no",
+        "qi"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        1,
+        5
+      ]
+    },
+    {
+      "id": "heldout-composition-11",
+      "tokens": [
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "JOIN",
+        "ka",
+        "mi",
+        "zu",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        2,
+        0
+      ]
+    },
+    {
+      "id": "heldout-composition-12",
+      "tokens": [
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "JOIN",
+        "pa",
+        "ne",
+        "so",
+        "tu"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        2,
+        1
+      ]
+    },
+    {
+      "id": "heldout-composition-13",
+      "tokens": [
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "JOIN",
+        "ga",
+        "fi",
+        "mu",
+        "se"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        2,
+        3
+      ]
+    },
+    {
+      "id": "heldout-composition-14",
+      "tokens": [
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "JOIN",
+        "ta",
+        "ko",
+        "li",
+        "wa"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        2,
+        4
+      ]
+    },
+    {
+      "id": "heldout-composition-15",
+      "tokens": [
+        "vi",
+        "xo",
+        "re",
+        "du",
+        "JOIN",
+        "be",
+        "ra",
+        "no",
+        "qi"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        2,
+        5
+      ]
+    },
+    {
+      "id": "heldout-composition-16",
+      "tokens": [
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "JOIN",
+        "ka",
+        "mi",
+        "zu",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        3,
+        0
+      ]
+    },
+    {
+      "id": "heldout-composition-17",
+      "tokens": [
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "JOIN",
+        "pa",
+        "ne",
+        "so",
+        "tu"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        3,
+        1
+      ]
+    },
+    {
+      "id": "heldout-composition-18",
+      "tokens": [
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "JOIN",
+        "vi",
+        "xo",
+        "re",
+        "du"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        3,
+        2
+      ]
+    },
+    {
+      "id": "heldout-composition-19",
+      "tokens": [
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "JOIN",
+        "ta",
+        "ko",
+        "li",
+        "wa"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        3,
+        4
+      ]
+    },
+    {
+      "id": "heldout-composition-20",
+      "tokens": [
+        "ga",
+        "fi",
+        "mu",
+        "se",
+        "JOIN",
+        "be",
+        "ra",
+        "no",
+        "qi"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        3,
+        5
+      ]
+    },
+    {
+      "id": "heldout-composition-21",
+      "tokens": [
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "JOIN",
+        "ka",
+        "mi",
+        "zu",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        4,
+        0
+      ]
+    },
+    {
+      "id": "heldout-composition-22",
+      "tokens": [
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "JOIN",
+        "pa",
+        "ne",
+        "so",
+        "tu"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        4,
+        1
+      ]
+    },
+    {
+      "id": "heldout-composition-23",
+      "tokens": [
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "JOIN",
+        "vi",
+        "xo",
+        "re",
+        "du"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        4,
+        2
+      ]
+    },
+    {
+      "id": "heldout-composition-24",
+      "tokens": [
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "JOIN",
+        "ga",
+        "fi",
+        "mu",
+        "se"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        4,
+        3
+      ]
+    },
+    {
+      "id": "heldout-composition-25",
+      "tokens": [
+        "ta",
+        "ko",
+        "li",
+        "wa",
+        "JOIN",
+        "be",
+        "ra",
+        "no",
+        "qi"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        4,
+        5
+      ]
+    },
+    {
+      "id": "heldout-composition-26",
+      "tokens": [
+        "be",
+        "ra",
+        "no",
+        "qi",
+        "JOIN",
+        "ka",
+        "mi",
+        "zu",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 4
+        },
+        {
+          "start": 0,
+          "end": 3
+        },
+        {
+          "start": 0,
+          "end": 2
+        },
+        {
+          "start": 5,
+          "end": 9
+        },
+        {
+          "start": 5,
+          "end": 8
+        },
+        {
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "gold_nodes": [
+        {
+          "id": "p1",
+          "parent_id": null,
+          "start": 0,
+          "end": 4
+        },
+        {
+          "id": "p1a",
+          "parent_id": "p1",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "id": "p1b",
+          "parent_id": "p1a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "p2",
+          "parent_id": null,
+          "start": 5,
+          "end": 9
+        },
+        {
+          "id": "p2a",
+          "parent_id": "p2",
+          "start": 5,
+          "end": 8
+        },
+        {
+          "id": "p2b",
+          "parent_id": "p2a",
+          "start": 5,
+          "end": 7
+        }
+      ],
+      "composition": [
+        5,
+        0
+      ]
+    }
+  ],
+  "training_gold_available": false,
+  "holdout_gold_access": "evaluation_only; never passed to induce_repair_grammar",
+  "limits": [
+    "Tests recombination of repeated surface chunks, not semantic interpretation.",
+    "Opaque tokens avoid claiming Chinese language coverage.",
+    "A successful result does not establish arbitrary grammar induction."
+  ]
+}

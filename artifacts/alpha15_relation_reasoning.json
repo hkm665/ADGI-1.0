@@ -1,0 +1,150 @@
+{
+  "status": "consistent_relation_set",
+  "variables": [
+    "x",
+    "y",
+    "z"
+  ],
+  "input_relation_ids": [
+    "balance",
+    "difference",
+    "coupling"
+  ],
+  "derived_relations": [
+    {
+      "relation": "x + y = 10",
+      "coefficients": {
+        "x": 1,
+        "y": 1
+      },
+      "constant": "10",
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ],
+      "derivation_coefficients": {
+        "balance": "1"
+      }
+    },
+    {
+      "relation": "x - y = 2",
+      "coefficients": {
+        "x": 1,
+        "y": -1
+      },
+      "constant": "2",
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ],
+      "derivation_coefficients": {
+        "difference": "1"
+      }
+    },
+    {
+      "relation": "x + z = 12",
+      "coefficients": {
+        "x": 1,
+        "z": 1
+      },
+      "constant": "12",
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ],
+      "derivation_coefficients": {
+        "balance": "1",
+        "difference": "1",
+        "coupling": "1"
+      }
+    },
+    {
+      "relation": "x - z = 0",
+      "coefficients": {
+        "x": 1,
+        "z": -1
+      },
+      "constant": "0",
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ],
+      "derivation_coefficients": {
+        "coupling": "-1"
+      }
+    },
+    {
+      "relation": "y + z = 10",
+      "coefficients": {
+        "y": 1,
+        "z": 1
+      },
+      "constant": "10",
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ],
+      "derivation_coefficients": {
+        "balance": "1",
+        "coupling": "1"
+      }
+    },
+    {
+      "relation": "y - z = -2",
+      "coefficients": {
+        "y": 1,
+        "z": -1
+      },
+      "constant": "-2",
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ],
+      "derivation_coefficients": {
+        "difference": "-1",
+        "coupling": "-1"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "sum_check",
+      "implied": true,
+      "derivation_coefficients": {
+        "balance": "1"
+      },
+      "reason": "linear_combination_of_input_relations"
+    },
+    {
+      "id": "x_value",
+      "implied": true,
+      "derivation_coefficients": {
+        "balance": "1/2",
+        "difference": "1/2"
+      },
+      "reason": "linear_combination_of_input_relations"
+    },
+    {
+      "id": "unsupported",
+      "implied": false,
+      "derivation_coefficients": null,
+      "reason": "not_implied_by_input_relations"
+    }
+  ],
+  "provenance": {
+    "method": "exact_fraction_linear_combination",
+    "source": "synthetic_linear_constraints_demo",
+    "requires_contextual_validation": true
+  },
+  "limitations": [
+    "Only exact affine equalities are combined.",
+    "No causal or real-world validity is inferred.",
+    "A consistent set may still be incomplete or based on false premises."
+  ]
+}

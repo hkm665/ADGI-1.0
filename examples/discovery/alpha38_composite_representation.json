@@ -1,0 +1,12 @@
+{
+  "variables": ["x", "z"],
+  "holdout_ids": ["o4", "o5"],
+  "observations": [
+    {"id": "o0", "state": {"x": 0, "z": 1}, "value": 1, "source": "synthetic_train"},
+    {"id": "o1", "state": {"x": 1, "z": 2}, "value": 9, "source": "synthetic_train"},
+    {"id": "o2", "state": {"x": 2, "z": 1}, "value": 9, "source": "synthetic_train"},
+    {"id": "o3", "state": {"x": 3, "z": 2}, "value": 25, "source": "synthetic_train"},
+    {"id": "o4", "state": {"x": 4, "z": 1}, "value": 25, "source": "synthetic_holdout"},
+    {"id": "o5", "state": {"x": 5, "z": 2}, "value": 49, "source": "synthetic_holdout"}
+  ]
+}

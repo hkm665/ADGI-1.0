@@ -1,0 +1,46 @@
+name: ADGI Parent Readiness Update Ablation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "adgi/native_transformer.py"
+      - "scripts/native_transformer_trained_parent_growth_pilot.py"
+      - "scripts/native_transformer_parent_update_ablation.py"
+      - "tests/test_native_transformer_parent_update_ablation.py"
+      - ".github/workflows/native-transformer-parent-update-ablation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parent-readiness-update-ablation-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  leave-one-update-out:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile counterfactual diagnostic
+        run: python -m compileall -q adgi/native_transformer.py scripts/native_transformer_trained_parent_growth_pilot.py scripts/native_transformer_parent_update_ablation.py tests/test_native_transformer_parent_update_ablation.py
+      - name: Test training-batch audit
+        run: python -m unittest discover -s tests -p 'test_native_transformer_parent_update_ablation.py' -v
+      - name: Run exact-replay leave-one-update-out counterfactuals
+        env:
+          PYTHONPATH: .
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/native_transformer_parent_update_ablation.py --output artifacts/parent_readiness_update_ablation.json
+      - name: Upload counterfactual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-parent-readiness-update-ablation
+          path: artifacts/parent_readiness_update_ablation.json
+          if-no-files-found: warn

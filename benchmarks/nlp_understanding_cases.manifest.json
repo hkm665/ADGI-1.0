@@ -1,0 +1,13 @@
+{
+  "manifest_version": "adgi-nlp-benchmark-manifest-v1",
+  "benchmark_id": "adgi-chinese-understanding-30-v1",
+  "dataset_path": "benchmarks/nlp_understanding_cases.json",
+  "dataset_sha256": "ebc6af7bf40f9804fc461bc91ccdfb7b42d3cf504abdac29673f414c657243c6",
+  "case_count": 30,
+  "multi_turn_case_count": 8,
+  "multi_turn_per_turn_assertion_count": 16,
+  "annotation_status": "author_written_assertions_not_independent_human_gold",
+  "training_use": "forbidden",
+  "holdout_use": "evaluation_only",
+  "freeze_policy": "Any content change requires an explicit benchmark version change and independent review."
+}

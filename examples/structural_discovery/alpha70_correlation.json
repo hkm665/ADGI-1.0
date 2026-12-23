@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "provenance": "alpha.70 benchmark: marker agrees with subject, so slots are dependent",
+  "design": "the marker at position 2 is a deterministic function of the subject at position 1",
+  "training": [
+    {
+      "id": "tr-01",
+      "tokens": [
+        "ka",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "agreement": "nara:mi"
+    },
+    {
+      "id": "tr-02",
+      "tokens": [
+        "ka",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "agreement": "nara:mi"
+    },
+    {
+      "id": "tr-03",
+      "tokens": [
+        "ka",
+        "nara",
+        "mi",
+        "JOIN",
+        "zu",
+        "tavi",
+        "lo"
+      ],
+      "agreement": "nara:mi"
+    },
+    {
+      "id": "tr-04",
+      "tokens": [
+        "ka",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "agreement": "beko:mi"
+    },
+    {
+      "id": "tr-05",
+      "tokens": [
+        "ka",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "agreement": "beko:mi"
+    },
+    {
+      "id": "tr-06",
+      "tokens": [
+        "ka",
+        "beko",
+        "mi",
+        "JOIN",
+        "zu",
+        "tavi",
+        "lo"
+      ],
+      "agreement": "beko:mi"
+    },
+    {
+      "id": "tr-07",
+      "tokens": [
+        "ka",
+        "quill",
+        "mu",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "agreement": "quill:mu"
+    },
+    {
+      "id": "tr-08",
+      "tokens": [
+        "ka",
+        "quill",
+        "mu",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "agreement": "quill:mu"
+    },
+    {
+      "id": "tr-09",
+      "tokens": [
+        "ka",
+        "quill",
+        "mu",
+        "JOIN",
+        "zu",
+        "tavi",
+        "lo"
+      ],
+      "agreement": "quill:mu"
+    },
+    {
+      "id": "tr-10",
+      "tokens": [
+        "ka",
+        "zorp",
+        "mu",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "agreement": "zorp:mu"
+    },
+    {
+      "id": "tr-11",
+      "tokens": [
+        "ka",
+        "zorp",
+        "mu",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "agreement": "zorp:mu"
+    },
+    {
+      "id": "tr-12",
+      "tokens": [
+        "ka",
+        "zorp",
+        "mu",
+        "JOIN",
+        "zu",
+        "tavi",
+        "lo"
+      ],
+      "agreement": "zorp:mu"
+    }
+  ],
+  "holdout": [
+    {
+      "id": "ho-01",
+      "tokens": [
+        "ka",
+        "quill",
+        "mu",
+        "JOIN",
+        "zu",
+        "loki",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 7
+        },
+        {
+          "start": 1,
+          "end": 2,
+          "kind": "slot"
+        },
+        {
+          "start": 2,
+          "end": 3,
+          "kind": "slot"
+        },
+        {
+          "start": 5,
+          "end": 6,
+          "kind": "slot"
+        }
+      ],
+      "agreement": "quill:mu"
+    },
+    {
+      "id": "ho-02",
+      "tokens": [
+        "ka",
+        "zorp",
+        "mu",
+        "JOIN",
+        "zu",
+        "pema",
+        "lo"
+      ],
+      "gold_spans": [
+        {
+          "start": 0,
+          "end": 7
+        },
+        {
+          "start": 1,
+          "end": 2,
+          "kind": "slot"
+        },
+        {
+          "start": 2,
+          "end": 3,
+          "kind": "slot"
+        },
+        {
+          "start": 5,
+          "end": 6,
+          "kind": "slot"
+        }
+      ],
+      "agreement": "zorp:mu"
+    }
+  ],
+  "annotation_policy": "gold spans are evaluation-only; induction consumes ids and tokens"
+}

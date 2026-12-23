@@ -1,0 +1,85 @@
+{
+  "status": "observations_ingested",
+  "observation_count": 1,
+  "observations": [
+    {
+      "id": "field_obs_001",
+      "record_status": "actual_measured",
+      "state": {
+        "a": "1/2",
+        "b": "3"
+      },
+      "value": "13/4",
+      "unit": "output_units",
+      "observed_at": "2026-12-12T10:00:00+08:00",
+      "source": "SYNTHETIC_TEST_FIXTURE_NOT_A_REAL_SENSOR",
+      "method": "calibrated_measurement_protocol_v1",
+      "independence_group": "sensor_A_calibration_batch_7",
+      "record_ref": "synthetic-fixture://alpha25/demo/reading-001"
+    }
+  ],
+  "assessments": [
+    {
+      "observation_id": "field_obs_001",
+      "actual_value": "13/4",
+      "unit": "output_units",
+      "model_assessments": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "13/4",
+          "absolute_error": "0",
+          "within_tolerance": true
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "29/8",
+          "absolute_error": "3/8",
+          "within_tolerance": false
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "5/2",
+          "absolute_error": "3/4",
+          "within_tolerance": false
+        }
+      ]
+    }
+  ],
+  "candidate_model_updates": [
+    {
+      "model_id": "expanded_1",
+      "assessment": "supported_on_observed_batch",
+      "within_tolerance_count": 1,
+      "outside_tolerance_count": 0,
+      "mean_absolute_error": "0",
+      "claim_status": "candidate"
+    },
+    {
+      "model_id": "expanded_2",
+      "assessment": "challenged_by_observed_batch",
+      "within_tolerance_count": 0,
+      "outside_tolerance_count": 1,
+      "mean_absolute_error": "3/8",
+      "claim_status": "candidate"
+    },
+    {
+      "model_id": "expanded_3",
+      "assessment": "challenged_by_observed_batch",
+      "within_tolerance_count": 0,
+      "outside_tolerance_count": 1,
+      "mean_absolute_error": "3/4",
+      "claim_status": "candidate"
+    }
+  ],
+  "update_policy": [
+    "New measurements update candidate assessments, not truth status.",
+    "A model matching this batch is not globally validated.",
+    "A challenged model is not automatically rejected; measurement error, omitted variables and model misspecification remain possible."
+  ],
+  "ledger": null,
+  "limitations": [
+    "Source and record references are caller-supplied and not authenticated.",
+    "Tolerance is an explicit measurement/model-error allowance, not learned automatically.",
+    "No causal inference or global model proof is performed."
+  ]
+}

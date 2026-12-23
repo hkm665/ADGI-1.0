@@ -1,0 +1,653 @@
+{
+  "status": "diagnostic",
+  "method": "repeated deterministic construction-stratified subsampling",
+  "model_fixed": true,
+  "holdout_fixed": true,
+  "holdout_used_for_learning": false,
+  "fixed_holdout_ids": [
+    "adjunct-04",
+    "adjunct-05",
+    "ba-04",
+    "ba-05",
+    "bei-04",
+    "bei-05",
+    "result_complement-04",
+    "result_complement-05",
+    "double_object-04",
+    "double_object-05",
+    "serial-04",
+    "serial-05"
+  ],
+  "fixed_oov_ids": [],
+  "fixed_oov_protocol": "explicit holdout IDs with skeleton IDs absent from the complete training pool",
+  "training_count_available": 18,
+  "construction_families": [
+    "adjunct",
+    "ba",
+    "bei",
+    "double_object",
+    "result_complement",
+    "serial"
+  ],
+  "repeats_per_size": 2,
+  "random_seed": 1729,
+  "curve": [
+    {
+      "annotation_count": 6,
+      "repeats": 2,
+      "span_f1": {
+        "mean": 0.6468413978494625,
+        "sd": 0.1192767487082146,
+        "runs": 2
+      },
+      "exact_match": {
+        "mean": 0.25,
+        "sd": 0.11785113019775792,
+        "runs": 2
+      },
+      "oov_span_f1": {
+        "mean": 0.6109625668449198,
+        "sd": 0.09264233229449426,
+        "runs": 2
+      },
+      "skeleton_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "observed_skeleton_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "fixed_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "by_construction": {
+        "adjunct": {
+          "mean_span_f1": 0.6111111111111112,
+          "sd_span_f1": 0.5499719409228703
+        },
+        "ba": {
+          "mean_span_f1": 0.75,
+          "sd_span_f1": 0.0
+        },
+        "bei": {
+          "mean_span_f1": 0.5833333333333334,
+          "sd_span_f1": 0.3535533905932738
+        },
+        "double_object": {
+          "mean_span_f1": 0.6875,
+          "sd_span_f1": 0.08838834764831845
+        },
+        "result_complement": {
+          "mean_span_f1": 0.5164835164835165,
+          "sd_span_f1": 0.07770404188863167
+        },
+        "serial": {
+          "mean_span_f1": 0.706766917293233,
+          "sd_span_f1": 0.19139732423094535
+        }
+      }
+    },
+    {
+      "annotation_count": 12,
+      "repeats": 2,
+      "span_f1": {
+        "mean": 0.6786858974358975,
+        "sd": 0.04646054171257764,
+        "runs": 2
+      },
+      "exact_match": {
+        "mean": 0.16666666666666666,
+        "sd": 0.11785113019775792,
+        "runs": 2
+      },
+      "oov_span_f1": {
+        "mean": 0.544256120527307,
+        "sd": 0.14115502599957447,
+        "runs": 2
+      },
+      "skeleton_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "observed_skeleton_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "fixed_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "by_construction": {
+        "adjunct": {
+          "mean_span_f1": 0.6,
+          "sd_span_f1": 0.0
+        },
+        "ba": {
+          "mean_span_f1": 0.875,
+          "sd_span_f1": 0.1767766952966369
+        },
+        "bei": {
+          "mean_span_f1": 0.75,
+          "sd_span_f1": 0.11785113019775798
+        },
+        "double_object": {
+          "mean_span_f1": 0.7450980392156863,
+          "sd_span_f1": 0.11091871077436055
+        },
+        "result_complement": {
+          "mean_span_f1": 0.5357142857142858,
+          "sd_span_f1": 0.050507627227610596
+        },
+        "serial": {
+          "mean_span_f1": 0.5978260869565217,
+          "sd_span_f1": 0.13834697892780276
+        }
+      }
+    },
+    {
+      "annotation_count": 18,
+      "repeats": 2,
+      "span_f1": {
+        "mean": 0.78,
+        "sd": 0.028284271247461846,
+        "runs": 2
+      },
+      "exact_match": {
+        "mean": 0.41666666666666663,
+        "sd": 0.11785113019775793,
+        "runs": 2
+      },
+      "oov_span_f1": {
+        "mean": 0.632209405501331,
+        "sd": 0.028234077332204646,
+        "runs": 2
+      },
+      "skeleton_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "observed_skeleton_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "fixed_oov_span_f1": {
+        "mean": null,
+        "sd": null,
+        "runs": 0
+      },
+      "by_construction": {
+        "adjunct": {
+          "mean_span_f1": 1.0,
+          "sd_span_f1": 0.0
+        },
+        "ba": {
+          "mean_span_f1": 0.6666666666666665,
+          "sd_span_f1": 0.0
+        },
+        "bei": {
+          "mean_span_f1": 0.7857142857142858,
+          "sd_span_f1": 0.3030457633656632
+        },
+        "double_object": {
+          "mean_span_f1": 0.823529411764706,
+          "sd_span_f1": 0.0
+        },
+        "result_complement": {
+          "mean_span_f1": 0.5357142857142858,
+          "sd_span_f1": 0.050507627227610596
+        },
+        "serial": {
+          "mean_span_f1": 0.8571428571428572,
+          "sd_span_f1": 0.0
+        }
+      }
+    }
+  ],
+  "runs": [
+    {
+      "annotation_count": 6,
+      "repeat": 0,
+      "seed": 7783,
+      "span_f1": 0.7311827956989247,
+      "exact_match": 0.3333333333333333,
+      "oov_span_f1": 0.6764705882352942,
+      "skeleton_oov_span_f1": null,
+      "observed_skeleton_oov_span_f1": null,
+      "fixed_oov_span_f1": null,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.3333333333333333
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.75
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8421052631578948
+        }
+      },
+      "training_ids": [
+        "double_object-01",
+        "ba-02",
+        "result_complement-03",
+        "serial-02",
+        "bei-03",
+        "adjunct-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 6,
+      "repeat": 1,
+      "seed": 7784,
+      "span_f1": 0.5625000000000001,
+      "exact_match": 0.16666666666666666,
+      "oov_span_f1": 0.5454545454545454,
+      "skeleton_oov_span_f1": null,
+      "observed_skeleton_oov_span_f1": null,
+      "fixed_oov_span_f1": null,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.22222222222222224
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8333333333333334
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.625
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.4615384615384615
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.5714285714285713
+        }
+      },
+      "training_ids": [
+        "adjunct-02",
+        "bei-01",
+        "double_object-02",
+        "ba-01",
+        "result_complement-01",
+        "serial-01"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 12,
+      "repeat": 0,
+      "seed": 13837,
+      "span_f1": 0.6458333333333334,
+      "exact_match": 0.08333333333333333,
+      "oov_span_f1": 0.4444444444444445,
+      "skeleton_oov_span_f1": null,
+      "observed_skeleton_oov_span_f1": null,
+      "fixed_oov_span_f1": null,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.75
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8333333333333334
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        }
+      },
+      "training_ids": [
+        "adjunct-02",
+        "adjunct-03",
+        "serial-03",
+        "result_complement-03",
+        "bei-01",
+        "result_complement-02",
+        "double_object-01",
+        "serial-01",
+        "bei-02",
+        "ba-03",
+        "double_object-03",
+        "ba-02"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 12,
+      "repeat": 1,
+      "seed": 13838,
+      "span_f1": 0.7115384615384616,
+      "exact_match": 0.25,
+      "oov_span_f1": 0.6440677966101696,
+      "skeleton_oov_span_f1": null,
+      "observed_skeleton_oov_span_f1": null,
+      "fixed_oov_span_f1": null,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666666
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6956521739130435
+        }
+      },
+      "training_ids": [
+        "result_complement-03",
+        "serial-03",
+        "ba-02",
+        "serial-01",
+        "bei-03",
+        "result_complement-01",
+        "ba-03",
+        "bei-01",
+        "double_object-01",
+        "adjunct-01",
+        "adjunct-03",
+        "double_object-02"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 18,
+      "repeat": 0,
+      "seed": 19891,
+      "span_f1": 0.76,
+      "exact_match": 0.3333333333333333,
+      "oov_span_f1": 0.6521739130434783,
+      "skeleton_oov_span_f1": null,
+      "observed_skeleton_oov_span_f1": null,
+      "fixed_oov_span_f1": null,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5714285714285715
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8571428571428572
+        }
+      },
+      "training_ids": [
+        "double_object-01",
+        "adjunct-02",
+        "ba-01",
+        "result_complement-03",
+        "double_object-02",
+        "result_complement-02",
+        "serial-03",
+        "result_complement-01",
+        "serial-01",
+        "adjunct-03",
+        "bei-03",
+        "adjunct-01",
+        "bei-02",
+        "ba-03",
+        "serial-02",
+        "bei-01",
+        "ba-02",
+        "double_object-03"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    },
+    {
+      "annotation_count": 18,
+      "repeat": 1,
+      "seed": 19892,
+      "span_f1": 0.7999999999999999,
+      "exact_match": 0.5,
+      "oov_span_f1": 0.6122448979591837,
+      "skeleton_oov_span_f1": null,
+      "observed_skeleton_oov_span_f1": null,
+      "fixed_oov_span_f1": null,
+      "by_construction": {
+        "adjunct": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "ba": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.6666666666666665
+        },
+        "bei": {
+          "examples": 2,
+          "exact_match": 1.0,
+          "span_f1": 1.0
+        },
+        "double_object": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.823529411764706
+        },
+        "result_complement": {
+          "examples": 2,
+          "exact_match": 0.0,
+          "span_f1": 0.5
+        },
+        "serial": {
+          "examples": 2,
+          "exact_match": 0.5,
+          "span_f1": 0.8571428571428572
+        }
+      },
+      "training_ids": [
+        "ba-03",
+        "result_complement-02",
+        "serial-02",
+        "result_complement-01",
+        "bei-02",
+        "serial-01",
+        "serial-03",
+        "bei-01",
+        "adjunct-02",
+        "double_object-01",
+        "bei-03",
+        "ba-02",
+        "ba-01",
+        "adjunct-03",
+        "double_object-02",
+        "adjunct-01",
+        "double_object-03",
+        "result_complement-03"
+      ],
+      "holdout_ids": [
+        "adjunct-04",
+        "adjunct-05",
+        "ba-04",
+        "ba-05",
+        "bei-04",
+        "bei-05",
+        "result_complement-04",
+        "result_complement-05",
+        "double_object-04",
+        "double_object-05",
+        "serial-04",
+        "serial-05"
+      ]
+    }
+  ],
+  "f1_gain_per_1000_annotations": null,
+  "limitations": [
+    "This is a subsampling curve over the supplied annotated corpus, not evidence about uncollected data.",
+    "Repeated subsets quantify sampling variability, not annotator disagreement.",
+    "A small fixed holdout yields high uncertainty; report its size alongside every score.",
+    "Character OOV is not structural OOV. Skeleton metrics require explicit, stable skeleton_id annotations.",
+    "Without fixed_oov_ids, fixed structural-OOV metrics are None rather than inferred from characters.",
+    "No synthetic labels or extrapolated performance estimates are used."
+  ]
+}

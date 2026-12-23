@@ -1,0 +1,13 @@
+{
+  "max_phrase_length": 4,
+  "max_rules": 16,
+  "training": [
+    "ka mi tu lo", "ka mi tu re", "so mi tu lo", "so mi tu re",
+    "ka na tu lo", "so na tu re", "ka mi tu ve", "so mi tu ve",
+    "ka mi tu lo", "so mi tu lo", "ka na tu re", "so na tu lo"
+  ],
+  "holdout": [
+    "ka mi tu xe", "so mi tu xe", "ka na tu xe", "so na tu xe",
+    "unknown token sequence"
+  ]
+}

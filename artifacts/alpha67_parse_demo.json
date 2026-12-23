@@ -1,0 +1,92 @@
+{
+  "status": "conditional",
+  "tokens": [
+    "pa",
+    "ne",
+    "so",
+    "tu",
+    "JOIN",
+    "ka",
+    "mi",
+    "zu",
+    "lo"
+  ],
+  "nodes": [
+    {
+      "id": "g0000",
+      "parent_id": null,
+      "start": 0,
+      "end": 4,
+      "label": "R0006",
+      "tokens": [
+        "pa",
+        "ne",
+        "so",
+        "tu"
+      ]
+    },
+    {
+      "id": "g0001",
+      "parent_id": "g0000",
+      "start": 0,
+      "end": 3,
+      "label": "R0005",
+      "tokens": [
+        "pa",
+        "ne",
+        "so"
+      ]
+    },
+    {
+      "id": "g0002",
+      "parent_id": "g0001",
+      "start": 0,
+      "end": 2,
+      "label": "R0004",
+      "tokens": [
+        "pa",
+        "ne"
+      ]
+    },
+    {
+      "id": "g0003",
+      "parent_id": null,
+      "start": 5,
+      "end": 9,
+      "label": "R0003",
+      "tokens": [
+        "ka",
+        "mi",
+        "zu",
+        "lo"
+      ]
+    },
+    {
+      "id": "g0004",
+      "parent_id": "g0003",
+      "start": 5,
+      "end": 8,
+      "label": "R0002",
+      "tokens": [
+        "ka",
+        "mi",
+        "zu"
+      ]
+    },
+    {
+      "id": "g0005",
+      "parent_id": "g0004",
+      "start": 5,
+      "end": 7,
+      "label": "R0001",
+      "tokens": [
+        "ka",
+        "mi"
+      ]
+    }
+  ],
+  "structure": "induced_chunk_forest",
+  "model_fingerprint": "3d51def94b50257398d45adf8c2f45b6b9af7234de8d5724462aab9bec51f7b6",
+  "covered_token_ratio": 0.8888888888888888,
+  "claim_scope": "reusable repeated-subsequence discovery and bounded compositional chunk parsing"
+}

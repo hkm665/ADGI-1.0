@@ -1,0 +1,45 @@
+name: ADGI Frozen Rollback Policy XOR Transfer
+on:
+  push:
+    branches:
+      - chatgpt/xor-task-delayed-rollback-transfer-20261222
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  xor-transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile runner and tests
+        run: python -m py_compile scripts/native_transformer_delayed_update_rollback_xor.py scripts/audit_delayed_rollback_policy_xor.py tests/test_native_transformer_delayed_update_rollback_xor.py tests/test_audit_delayed_rollback_policy_xor.py
+      - name: Run XOR task and audit tests
+        run: python -m unittest tests.test_native_transformer_delayed_update_rollback_xor tests.test_audit_delayed_rollback_policy_xor -v
+      - name: Run 16 fresh XOR transfer seeds with frozen zero threshold
+        run: >-
+          python scripts/native_transformer_delayed_update_rollback_xor.py
+          --output artifacts/xor_delayed_rollback_16seed.json
+          --seeds 20261313 20261314 20261315 20261316 20261317 20261318 20261319 20261320
+          20261321 20261322 20261323 20261324 20261325 20261326 20261327 20261328
+      - name: Evaluate frozen zero-threshold policy
+        run: >-
+          python scripts/analyze_delayed_rollback_policy.py
+          --input artifacts/xor_delayed_rollback_16seed.json
+          --output artifacts/xor_delayed_rollback_analysis.json --resamples 10000
+      - name: Independently audit XOR seed set
+        run: >-
+          python -c "import json; from pathlib import Path; from scripts.audit_delayed_rollback_policy_xor import audit; p=json.loads(Path('artifacts/xor_delayed_rollback_16seed.json').read_text()); r=audit(p,10000); Path('artifacts/xor_delayed_rollback_audit.json').write_text(json.dumps(r,indent=2,sort_keys=True)+'\\n')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-xor-delayed-rollback-transfer-16seed
+          path: artifacts/xor_delayed_rollback_*.json
+          if-no-files-found: error

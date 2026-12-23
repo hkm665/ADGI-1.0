@@ -1,0 +1,11 @@
+{
+  "problem_id": "float_control_demo",
+  "title": "Bounded continuous-value control demo",
+  "state_schema": {"temperature": {"type": "float", "min": 0.0, "max": 2.0}},
+  "initial_state": {"temperature": 0.0},
+  "goal": {"ge": [{"var": "temperature"}, 1.0]},
+  "operators": [
+    {"name": "heat_by_quarter", "description": "Increase temperature by 0.25 units", "precondition": {"lt": [{"var": "temperature"}, 2.0]}, "effects": [{"var": "temperature", "value": {"add": [{"var": "temperature"}, 0.25]}}], "cost": 0.5}
+  ],
+  "search": {"strategy": "uniform_cost", "max_depth": 10, "max_nodes": 100}
+}

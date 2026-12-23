@@ -1,0 +1,17 @@
+{
+  "source": "synthetic_three_variable_relation_demo",
+  "state_schema": {
+    "x": {"type": "int", "min": -20, "max": 20},
+    "y": {"type": "int", "min": -20, "max": 20},
+    "z": {"type": "int", "min": -20, "max": 20}
+  },
+  "training": [
+    {"before": {"x": 1, "y": 2, "z": 3}, "after": {"x": 2, "y": 3, "z": 5}},
+    {"before": {"x": 2, "y": 4, "z": 6}, "after": {"x": 3, "y": 5, "z": 8}},
+    {"before": {"x": 4, "y": 1, "z": 5}, "after": {"x": 5, "y": 2, "z": 7}}
+  ],
+  "validation": [
+    {"before": {"x": 0, "y": 5, "z": 5}, "after": {"x": 3, "y": 4, "z": 7}},
+    {"before": {"x": -2, "y": 7, "z": 5}, "after": {"x": 6, "y": -1, "z": 5}}
+  ]
+}
