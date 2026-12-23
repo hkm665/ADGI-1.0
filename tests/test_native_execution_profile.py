@@ -86,6 +86,57 @@ class NativeExecutionProfileTests(unittest.TestCase):
                     checkpoint, strict_model, require_matching_execution_profile=True
                 )
 
+    def test_checkpoint_round_trip_restores_torch_rng_state(self):
+        model = build_model(self.config())
+        restored_model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "rng.pt"
+            torch.manual_seed(12345)
+            native_training.save_native_checkpoint(checkpoint, model)
+            expected = torch.rand(8)
+            torch.manual_seed(98765)
+            restored = native_training.load_native_checkpoint(
+                checkpoint, restored_model, require_rng_state=True
+            )
+            actual = torch.rand(8)
+            self.assertTrue(torch.equal(actual, expected))
+            self.assertTrue(restored["rng_state_restored"])
+
+    def test_legacy_checkpoint_without_rng_state_remains_loadable(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "legacy-no-rng.pt"
+            native_training.save_native_checkpoint(checkpoint, model)
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            payload.pop("runtime_state")
+            torch.save(payload, checkpoint)
+            restored_model = build_model(self.config())
+            restored = native_training.load_native_checkpoint(checkpoint, restored_model)
+            self.assertFalse(restored["rng_state_restored"])
+            strict_model = build_model(self.config())
+            with self.assertRaisesRegex(ValueError, "missing runtime RNG state"):
+                native_training.load_native_checkpoint(
+                    checkpoint, strict_model, require_rng_state=True
+                )
+
+    def test_malformed_runtime_rng_state_is_rejected_before_model_mutation(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        with torch.no_grad():
+            for parameter in target.parameters():
+                parameter.add_(0.5)
+        before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "bad-rng.pt"
+            native_training.save_native_checkpoint(checkpoint, source)
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            payload["runtime_state"]["torch_cpu_rng_state"] = torch.ones(3, dtype=torch.float32)
+            torch.save(payload, checkpoint)
+            with self.assertRaisesRegex(ValueError, "CPU RNG state"):
+                native_training.load_native_checkpoint(checkpoint, target)
+        for name, value in target.state_dict().items():
+            self.assertTrue(torch.equal(value, before[name]))
+
     def test_profile_tampering_is_rejected(self):
         saved = build_execution_profile("cpu")
         saved["cpu_model"] = "tampered"
