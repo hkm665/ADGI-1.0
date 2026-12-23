@@ -132,7 +132,22 @@ def restore_native_checkpoint_candidate(
                 validator = getattr(candidate_data, "validate_state_dict", None)
                 if validator is not None and not callable(validator):
                     raise TypeError("candidate validate_state_dict must be callable")
-                load_options.setdefault("data_source_validator", validator)
+                if load_options.get("require_data_source_preflight", False) and not callable(validator):
+                    raise TypeError(
+                        "strict candidate restore requires provider validate_state_dict(state)"
+                    )
+                caller_validator = load_options.pop("data_source_validator", None)
+                if caller_validator is not None and not callable(caller_validator):
+                    raise TypeError("data_source_validator must be callable")
+                validators = [
+                    callback for callback in (validator, caller_validator)
+                    if callable(callback)
+                ]
+                if validators:
+                    def validate_candidate_data(state):
+                        for callback in validators:
+                            callback(state)
+                    load_options["data_source_validator"] = validate_candidate_data
                 current_data_state = _read_data_source_state(candidate_data)
                 if current_data_state is not None:
                     load_options.setdefault(
