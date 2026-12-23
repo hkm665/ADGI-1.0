@@ -1083,8 +1083,9 @@ def evaluate_native_transformer(
 
 def train_native_transformer(
     model: Any,
-    train_batches: Iterable[Mapping[str, Any]],
+    train_batches: Optional[Iterable[Mapping[str, Any]]],
     *,
+    train_batch_factory: Optional[Any] = None,
     config: NativeTrainingConfig = NativeTrainingConfig(),
     validation_batches: Optional[Iterable[Mapping[str, Any]]] = None,
     optimizer: Any = None,
@@ -1125,6 +1126,13 @@ def train_native_transformer(
         raise TypeError("data_stateful must implement state_dict() and load_state_dict(state)")
     if require_data_source_state and data_stateful is None:
         raise ValueError("require_data_source_state requires a stateful data source")
+    if train_batch_factory is not None:
+        if not callable(train_batch_factory):
+            raise TypeError("train_batch_factory must be callable")
+        if data_stateful is None:
+            raise ValueError("train_batch_factory requires data_stateful")
+    elif train_batches is None:
+        raise ValueError("train_batches is required when train_batch_factory is not supplied")
     data_source_validator = (
         getattr(data_stateful, "validate_state_dict", None)
         if data_stateful is not None else None
@@ -1264,7 +1272,7 @@ def train_native_transformer(
         history = []
     if config.epochs + start_epoch <= start_epoch:
         raise ValueError("no training epochs requested")
-    if config.epochs > 1 and iter(train_batches) is train_batches:
+    if train_batch_factory is None and config.epochs > 1 and iter(train_batches) is train_batches:
         raise TypeError("train_batches must be re-iterable when epochs > 1")
 
     model.train()
@@ -1294,8 +1302,14 @@ def train_native_transformer(
                 })
         replay_batch_count = 0
         optimizer_update_count = 0
+        epoch_train_batches = (
+            train_batch_factory(data_stateful)
+            if train_batch_factory is not None else train_batches
+        )
+        if epoch_train_batches is None or not hasattr(epoch_train_batches, "__iter__"):
+            raise TypeError("train_batch_factory must return an iterable for each epoch")
         batch_stream = iter(chain(
-            ((False, item) for item in train_batches),
+            ((False, item) for item in epoch_train_batches),
             ((True, item) for item in replay_batches),
         ))
         while True:
