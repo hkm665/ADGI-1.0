@@ -58,6 +58,25 @@ def sha_tensor_tree(named_tensors):
         h.update(bytes(value.untyped_storage()))
     return h.hexdigest()
 
+def optimizer_state_trace(optimizer, named_parameters):
+    """Fingerprint per-parameter Adam moments after the update."""
+    output = {}
+    for name, parameter in named_parameters:
+        state = optimizer.state.get(parameter, {})
+        item = {}
+        for key in ("step", "exp_avg", "exp_avg_sq", "max_exp_avg_sq"):
+            value = state.get(key)
+            if isinstance(value, torch.Tensor):
+                item[key] = {
+                    "sha256": sha_tensor_tree([(f"{name}.{key}", value)]),
+                    "numeric": tensor_numeric_summary(value),
+                }
+            elif value is not None:
+                item[key] = {"value": str(value)}
+        output[name] = item
+    return output
+
+
 def run_first_update(seed: int) -> dict:
     torch.manual_seed(seed)
     model, optimizer = base.make_model_and_optimizer()
@@ -128,11 +147,24 @@ def run_first_update(seed: int) -> dict:
         [(name, parameter.grad) for name, parameter in model.named_parameters()
          if parameter.grad is not None]
     )
-    before = [parameter.detach().clone() for parameter in model.parameters()]
+    named_parameters = list(model.named_parameters())
+    before = {name: parameter.detach().clone() for name, parameter in named_parameters}
     optimizer.step()
-    squared = sum((parameter.detach() - previous).float().pow(2).sum()
-                  for parameter, previous in zip(model.parameters(), before))
+    parameter_update_by_name = {}
+    squared = torch.zeros((), dtype=torch.float64)
+    for name, parameter in named_parameters:
+        previous = before[name]
+        delta = parameter.detach() - previous
+        squared += delta.detach().cpu().double().pow(2).sum()
+        parameter_update_by_name[name] = {
+            "before_sha256": sha_tensor_tree([(name, previous)]),
+            "after_sha256": sha_tensor_tree([(name, parameter)]),
+            "delta_sha256": sha_tensor_tree([(f"{name}.delta", delta)]),
+            "delta_numeric": tensor_numeric_summary(delta),
+            "delta_sample": tensor_sample(delta),
+        }
     update_l2_hex = float(torch.sqrt(squared).item()).hex()
+    optimizer_parameter_state = optimizer_state_trace(optimizer, named_parameters)
     return {
         "seed": seed,
         "batch_sha256": base.batch_summary(batch, 1)["batch_sha256"],
@@ -150,6 +182,8 @@ def run_first_update(seed: int) -> dict:
             "gradient_norm_preclip_hex": gradient_norm_hex,
             "gradient_postclip_sha256": gradient_postclip_sha256,
             "parameter_update_l2_hex": update_l2_hex,
+            "parameter_update_by_parameter": parameter_update_by_name,
+            "optimizer_state_by_parameter": optimizer_parameter_state,
             "model_after_sha256": base.state_tree_sha256(model.state_dict()),
             "optimizer_after_sha256": base.state_tree_sha256(optimizer.state_dict()),
         },
