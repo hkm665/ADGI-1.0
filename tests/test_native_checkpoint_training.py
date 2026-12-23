@@ -19,6 +19,35 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeCheckpointStoreTrainerTests(unittest.TestCase):
+    def test_writer_acknowledges_lost_response_after_lease_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = CheckpointStore(Path(directory) / "checkpoint-store")
+            model_config = NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            )
+            model = build_model(model_config)
+            optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+            writer = NativeCheckpointStoreWriter(
+                store, "retry-session", "retry-writer", lease_seconds=300,
+            )
+            checkpoint = {
+                "model": model,
+                "optimizer": optimizer,
+                "training_state": {"completed_epochs": 1, "global_step": 2},
+                "tokenizer_metadata": {"fingerprint": "retry-test"},
+            }
+            first = writer(**checkpoint)
+            store.release_lease(
+                "retry-session", "retry-writer", writer.fencing_token,
+            )
+            replayed = writer(**checkpoint)
+            self.assertEqual(replayed["generation"], first["generation"])
+            self.assertEqual(replayed["object_digest"], first["object_digest"])
+            self.assertTrue(replayed["replayed"])
+            self.assertEqual(store.get_head("retry-session")["generation"], 1)
+            writer.close()
+
     def test_epoch_commit_and_store_resume_run_on_isolated_candidate(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
