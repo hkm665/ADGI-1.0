@@ -8,8 +8,10 @@ on:
       - "knowledge/foundation/scenario_corpus/**"
       - "scripts/audit_foundation_scenario_corpus.py"
       - "scripts/build_foundation_scenario_review_queue.py"
+      - "scripts/build_foundation_cognitive_task_proposals.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
       - "tests/test_foundation_scenario_review_queue.py"
+      - "tests/test_foundation_cognitive_task_proposals.py"
       - ".github/workflows/foundation-scenario-audit.yml"
   pull_request:
     paths:
@@ -92,6 +94,22 @@ jobs:
           assert all(row["independent_verification"]["status"] == "not_run" for row in queue["records"])
           assert all(row["training_eligibility"] == "not_approved" for row in queue["records"])
           print("74 review items generated; zero approvals or verification results inferred.")
+          PY
+      - name: Build pending-only cognitive task proposal matrix
+        run: |
+          python -m unittest tests.test_foundation_cognitive_task_proposals -v
+          python scripts/build_foundation_cognitive_task_proposals.py \\
+            knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \\
+            --output build/foundation-scenario-audit/cognitive-task-proposals.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("build/foundation-scenario-audit/cognitive-task-proposals.json").read_text(encoding="utf-8"))
+          assert result["proposal_record_count"] == 74
+          assert all(row["review"]["status"] == "pending" for row in result["records"])
+          assert all(row["training_eligibility"] == "not_approved" for row in result["records"])
+          assert all(row["difficulty_review"]["proposed_level"] is None for row in result["records"])
+          print("74 proposal records generated; expert review pending; no difficulty levels or training approvals inferred.")
           PY
       - name: Upload immutable audit report
         uses: actions/upload-artifact@v4
