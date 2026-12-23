@@ -128,21 +128,27 @@ def save_native_checkpoint_to_store(
             tokenizer_metadata=tokenizer_metadata,
             **checkpoint_state,
         )
-        payload = path.read_bytes()
         try:
             if torch is None:
                 raise RuntimeError("PyTorch is required to inspect native checkpoint state")
-            # Inspect the checkpoint before TemporaryDirectory removes the file.
-            checkpoint_payload = torch.load(io.BytesIO(payload), map_location="cpu", weights_only=True)
+            # Memory-map tensor storages while computing the logical digest. This
+            # avoids retaining both a full serialized byte copy and a fully
+            # materialized checkpoint tree at the same time.
+            checkpoint_payload = torch.load(
+                path, map_location="cpu", weights_only=True, mmap=True
+            )
+            checkpoint_state_sha256 = _stable_checkpoint_state_digest(checkpoint_payload)
+            del checkpoint_payload
         except Exception as exc:
             raise ValueError(
                 f"unable to inspect serialized native checkpoint state: {exc}"
             ) from exc
+        payload = path.read_bytes()
     metadata = {
         "native_checkpoint_schema": CHECKPOINT_SCHEMA,
         "model_config": model.config.to_dict(),
         "tokenizer_metadata": dict(tokenizer_metadata or {}),
-        "checkpoint_state_sha256": _stable_checkpoint_state_digest(checkpoint_payload),
+        "checkpoint_state_sha256": checkpoint_state_sha256,
     }
     prior = store.get_commit(session_id, idempotency_key)
     if prior is not None:
