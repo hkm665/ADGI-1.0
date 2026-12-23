@@ -25,14 +25,14 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile ADGI neural model and cognitive interfaces
         run: python -m compileall -q adgi tests
-      - name: Verify alpha.89 package metadata and clean wheel/sdist installs
+      - name: Verify alpha.90 package metadata and clean wheel/sdist installs
         run: |
           python -m unittest discover -s tests -p 'test_version_consistency.py' -v
           python -m pip install build
           python -m build --sdist --wheel --outdir dist
           python -m venv /tmp/adgi-wheel-venv
           /tmp/adgi-wheel-venv/bin/python -m pip install --no-deps dist/*.whl
-          /tmp/adgi-wheel-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.89'; assert m.version('adgi') == '1.0a89'; assert callable(adgi.run_workflow)"
+          /tmp/adgi-wheel-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.90'; assert m.version('adgi') == '1.0a90'; assert callable(adgi.run_workflow)"
           python -m venv /tmp/adgi-sdist-venv
           /tmp/adgi-sdist-venv/bin/python -m pip install --no-deps dist/*.tar.gz
           /tmp/adgi-sdist-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.89'; assert m.version('adgi') == '1.0a89'"
