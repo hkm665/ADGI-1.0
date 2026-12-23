@@ -215,6 +215,51 @@ def _validated_replay_buffer_state(value: Optional[Mapping[str, Any]]) -> Option
     return candidate.state_dict()
 
 
+def _capture_runtime_state() -> dict[str, Any]:
+    """Capture framework RNG state needed to resume the next training operation."""
+    _require_torch()
+    cuda_states = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []
+    return {
+        "schema": "adgi-runtime-state-v1",
+        "torch_cpu_rng_state": torch.get_rng_state().clone(),
+        "torch_cuda_rng_states": [state.clone() for state in cuda_states],
+    }
+
+
+def _validated_runtime_state(value: Any) -> Optional[dict[str, Any]]:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or value.get("schema") != "adgi-runtime-state-v1":
+        raise ValueError("checkpoint runtime_state schema is invalid")
+    cpu_state = value.get("torch_cpu_rng_state")
+    cuda_states = value.get("torch_cuda_rng_states")
+    if not isinstance(cpu_state, torch.Tensor) or cpu_state.dtype != torch.uint8 or cpu_state.ndim != 1:
+        raise ValueError("checkpoint CPU RNG state must be a one-dimensional uint8 tensor")
+    if not isinstance(cuda_states, list) or any(
+        not isinstance(state, torch.Tensor) or state.dtype != torch.uint8 or state.ndim != 1
+        for state in cuda_states
+    ):
+        raise ValueError("checkpoint CUDA RNG states must be a list of one-dimensional uint8 tensors")
+    return {
+        "schema": "adgi-runtime-state-v1",
+        "torch_cpu_rng_state": cpu_state.detach().cpu().clone(),
+        "torch_cuda_rng_states": [state.detach().cpu().clone() for state in cuda_states],
+    }
+
+
+def _restore_runtime_state(value: Mapping[str, Any]) -> None:
+    validated = _validated_runtime_state(value)
+    if validated is None:
+        raise ValueError("checkpoint runtime state is missing")
+    if validated["torch_cuda_rng_states"] and not torch.cuda.is_available():
+        raise ValueError("checkpoint contains CUDA RNG state but CUDA is unavailable")
+    if validated["torch_cuda_rng_states"] and len(validated["torch_cuda_rng_states"]) != torch.cuda.device_count():
+        raise ValueError("checkpoint CUDA RNG device count does not match current runtime")
+    torch.set_rng_state(validated["torch_cpu_rng_state"])
+    if validated["torch_cuda_rng_states"]:
+        torch.cuda.set_rng_state_all(validated["torch_cuda_rng_states"])
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -225,6 +270,7 @@ def save_native_checkpoint(
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
     execution_profile: Optional[Mapping[str, Any]] = None,
+    runtime_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -233,6 +279,7 @@ def save_native_checkpoint(
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
     profile = dict(execution_profile) if execution_profile is not None else build_execution_profile(next(model.parameters()).device)
+    runtime = _validated_runtime_state(runtime_state) if runtime_state is not None else _capture_runtime_state()
     compare_execution_profiles(profile, profile)
     _safe_metadata(profile, "execution_profile")
     _safe_metadata(state, "training_state")
@@ -274,6 +321,7 @@ def save_native_checkpoint(
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
         "execution_profile": profile,
+        "runtime_state": runtime,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -307,6 +355,7 @@ def load_native_checkpoint(
     require_trainability_state: bool = False,
     expected_training_stage: Optional[str] = None,
     require_matching_execution_profile: bool = False,
+    require_rng_state: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -325,6 +374,11 @@ def load_native_checkpoint(
             f"(status={execution_profile_compatibility['status']}, "
             f"fields={execution_profile_compatibility['differing_fields']})"
         )
+    if not isinstance(require_rng_state, bool):
+        raise TypeError("require_rng_state must be a boolean")
+    runtime_state = _validated_runtime_state(payload.get("runtime_state"))
+    if require_rng_state and runtime_state is None:
+        raise ValueError("checkpoint is missing runtime RNG state")
     expected_config = model.config.to_dict()
     saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
@@ -630,6 +684,9 @@ def load_native_checkpoint(
     if optimizer is not None and not legacy_lcsi_checkpoint:
         optimizer.load_state_dict(optimizer_state)
         optimizer_state_restored = True
+    rng_state_restored = runtime_state is not None
+    if runtime_state is not None:
+        _restore_runtime_state(runtime_state)
     if replay_state is not None and replay_buffer is not None:
         replay_buffer.load_state_dict(replay_state)
     # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
@@ -647,6 +704,7 @@ def load_native_checkpoint(
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
         "execution_profile_compatibility": execution_profile_compatibility,
+        "rng_state_restored": rng_state_restored,
     }
 
 
@@ -887,10 +945,12 @@ def train_native_transformer(
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
             require_matching_execution_profile=require_matching_execution_profile,
+            require_rng_state=False,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         execution_profile_compatibility = restored["execution_profile_compatibility"]
+        rng_state_restored = restored["rng_state_restored"]
         prior_state = restored["training_state"]
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
@@ -912,6 +972,7 @@ def train_native_transformer(
         history = list(prior_state.get("history", []))
     else:
         torch.manual_seed(config.seed)
+        rng_state_restored = False
         start_epoch = 0
         global_step = 0
         history = []
@@ -1057,4 +1118,5 @@ def train_native_transformer(
         "stopped_at_max_steps": stop,
         "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
         "execution_profile_compatibility": execution_profile_compatibility,
+        "rng_state_restored": rng_state_restored,
     }
