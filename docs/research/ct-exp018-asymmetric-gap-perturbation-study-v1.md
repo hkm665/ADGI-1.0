@@ -329,3 +329,16 @@ This is a directional stress test over a rank-one, nonnegative coupling subfamil
 - Tests: `tests/test_directional_contraction_sweep.py`.
 - Workflow artifact: `artifacts/ct_exp018/spectral_directional_contraction_sweep.json`.
 - CI compiles and tests the dedicated runner and emits the deterministic artifact in the engineering-smoke job.
+
+
+### Run #238 cloud result — §71.24 directional stress diagnostic accepted
+
+- Exact tested HEAD: `38c338c6b97a99f4e256e9f91f3222b526dd374e`; workflow run `51313715420` (#238), overall `SUCCESS`; `engineering-smoke=SUCCESS`.
+- The workflow explicitly compiled the dedicated runner and executed the dedicated tests. The targeted CT unittest command completed **134 tests passed** in 14.595 seconds; the final unittest result was `OK`.
+- Directional artifact: `artifacts/ct_exp018/spectral_directional_contraction_sweep.json`; 125/125 configurations; `all_row_bounds_hold=true`. Maximum fixed-point residual = `2.571101308994795e-15`; maximum graph/projector disagreement = `3.845132423708427e-15`.
+- Across the grid, maximum observed left/right coordinate leakage = 0.22971398884679817 / 0.38263723329032795; corresponding maximum certified row bounds = 0.3310597122741687 / 0.9801970394328885. Every record satisfied both row-wise bounds.
+- Independent engineering-smoke validation: 30 raw rows, 6 cells × 5 replicates; validator returned `VALIDATED_COMPLETE_AND_RECOMPUTED`, recomputing coverage flags, seed mapping, and summary from raw rows. This remains `ENGINEERING_SMOKE_NOT_COVERAGE_EVIDENCE`; candidate all-cell coverage gate is null, and no cell passed a formal acceptance gate from this five-replicate smoke.
+- Artifact ID: `17653749406`; ZIP SHA256: `96991046979eb314b023552e547f0b3b9b38e1a1980a2176632206cb0e1db26b` (691,730 bytes). Directional JSON SHA256: `de7b53c85e978246ce0260197c958c91faf8e041b6040cef7f46b66064c533fd`.
+- `formal-coverage-study`: **SKIPPED**. No 30,000-replicate formal coverage experiment was run.
+
+The result supports numerical consistency of the two row-wise bounds over the tested nonnegative rank-one directional family only. It does not establish sharpness, necessity, or validity for arbitrary signed/full-rank coupling matrices.
