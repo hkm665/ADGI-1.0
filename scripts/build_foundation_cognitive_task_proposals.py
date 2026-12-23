@@ -20,6 +20,13 @@ def _text(value: Any) -> str:
     return ""
 
 
+def _has_alternatives(solution: str) -> bool:
+    lowered = solution.lower()
+    return any(word in solution for word in ("或", "否则", "优先", "若", "如果", "同时", "但")) or any(
+        marker in lowered for marker in (" or ", " otherwise ", " if ", " whereas ", " but ", " versus ", " vs ")
+    )
+
+
 def _proposals(row: dict[str, Any]) -> list[dict[str, Any]]:
     task = row.get("task") if isinstance(row.get("task"), dict) else {}
     verification = row.get("verification") if isinstance(row.get("verification"), dict) else {}
@@ -43,7 +50,7 @@ def _proposals(row: dict[str, Any]) -> list[dict[str, Any]]:
             "evidence_basis": ["context", "expected_solution"],
             "review_needed": "必须由专家补充唯一明确的条件变化；当前草案不自行假设新事实。",
         })
-    if solution and any(word in solution for word in ("或", "否则", "优先", "若", "如果", "同时", "但")):
+    if solution and _has_alternatives(solution):
         proposals.append({
             "mode": "tradeoff_and_boundary_comparison",
             "draft_prompt": f"比较该方案中已有的不同处理路径：「{solution}」。说明各路径的适用前提、代价与失效边界。",
@@ -75,9 +82,7 @@ def _difficulty_evidence(row: dict[str, Any]) -> dict[str, Any]:
     # These are transparent workload signals, not a difficulty score.
     signals = {
         "has_multiple_failure_modes": failure_count > 1,
-        "solution_mentions_conditional_or_alternative_paths": any(
-            word in solution for word in ("或", "否则", "优先", "若", "如果", "同时", "但")
-        ),
+        "solution_mentions_conditional_or_alternative_paths": _has_alternatives(solution),
         "verification_method_present": bool(_text((row.get("verification") or {}).get("method")))
         if isinstance(row.get("verification"), dict) else False,
         "context_present": bool(_text(row.get("context"))),
