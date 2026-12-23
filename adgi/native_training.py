@@ -400,6 +400,7 @@ def load_native_checkpoint(
     require_rng_state: bool = False,
     require_matching_execution_profile: bool = False,
     expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    sampler_state_validator: Any = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -593,6 +594,8 @@ def load_native_checkpoint(
         parent_output_ledger = normalized_saved_multi_round.get("output_ledger_digest")
         if not expected_ledger or not parent_output_ledger or expected_ledger != parent_output_ledger:
             raise ValueError("child prior_ledger_digest does not match parent output ledger digest")
+    if sampler_state_validator is not None and not callable(sampler_state_validator):
+        raise TypeError("sampler_state_validator must be callable")
     if expected_sampler_config is not None:
         if not isinstance(expected_sampler_config, Mapping):
             raise TypeError("expected_sampler_config must be a mapping")
@@ -607,6 +610,13 @@ def load_native_checkpoint(
         if (isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int)
                 or completed_epochs <= 0 or saved_epoch != completed_epochs - 1):
             raise ValueError("checkpoint sampler epoch does not match completed training epochs")
+    saved_sampler_state = training_metadata.get("sampler")
+    if sampler_state_validator is not None:
+        if not isinstance(saved_sampler_state, Mapping):
+            raise ValueError("checkpoint is missing deterministic data sampler state")
+        # Validate against a detached sampler/provider before model, optimizer,
+        # replay or RNG state can be mutated.
+        sampler_state_validator(copy.deepcopy(dict(saved_sampler_state)))
     # Partial snapshots are valid for inference/evaluation, but must never be
     # mistaken for resumable training state. Reject before mutating model or
     # optimizer objects supplied by the caller.
@@ -1057,6 +1067,18 @@ def train_native_transformer(
                 "schema": current_sampler_state.get("schema"),
                 "seed": current_sampler_state.get("seed"),
             }
+        sampler_state_validator = None
+        if callable(sampler_load_state_dict):
+            def sampler_state_validator(state):
+                explicit_validator = getattr(sampler, "validate_state_dict", None)
+                if callable(explicit_validator):
+                    explicit_validator(copy.deepcopy(state))
+                    return
+                candidate_sampler = copy.deepcopy(sampler)
+                candidate_loader = getattr(candidate_sampler, "load_state_dict", None)
+                if not callable(candidate_loader):
+                    raise TypeError("copied sampler does not implement load_state_dict(state)")
+                candidate_loader(copy.deepcopy(state))
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
             expected_sampler_config=expected_sampler_config,
@@ -1072,6 +1094,7 @@ def train_native_transformer(
             allow_multi_round_transition=allow_multi_round_transition,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
             expected_tokenizer_metadata=tokenizer_metadata,
+            sampler_state_validator=sampler_state_validator,
         )
         prior_state = restored["training_state"]
         saved_sampler_state = prior_state.get("sampler")
