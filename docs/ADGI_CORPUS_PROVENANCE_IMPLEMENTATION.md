@@ -48,8 +48,37 @@ python -m adgi.native_pretrain \
 
 With `--require-provenance`, training stops before model construction if any
 document lacks an explicit supported `license_status` or a non-empty
-`license_ref`. The option is explicit to preserve backward-compatible smoke
-fixtures; production corpus training should use it.
+`license_ref`. This is a metadata-presence check, not a rights adjudication.
+
+Production training must additionally use both `--require-rights-approval` and
+`--approved-corpus-manifest`. The approval manifest must:
+- Bind to the exact loaded corpus fingerprint.
+- State the approving authority, approval reference/time, jurisdictions and
+  `permitted_uses` including `model_training`.
+- Include exactly one `document_approvals` row for every loaded document, with
+  no missing, duplicate or unknown document IDs.
+- Explicitly approve model-training rights for each document and include a
+  named reviewer, timezone-aware review timestamp and evidence reference.
+- Match each document's exact `license_status`, `license_ref`, and SHA-256 of
+  its normalized text.
+
+A corpus-level approval cannot replace the per-document decisions. Changing a
+document, its source, or its license metadata invalidates the corpus fingerprint;
+changing its normalized text also invalidates the per-document content hash.
+The full approval manifest is hashed into the checkpoint metadata, while the
+document text remains outside that approval metadata.
+
+Example invocation:
+
+```bash
+python -m adgi.native_pretrain \
+  --data /path/to/approved-corpus.jsonl \
+  --output /path/to/model.pt \
+  --profile adgi_48l \
+  --require-provenance \
+  --require-rights-approval \
+  --approved-corpus-manifest /path/to/rights-approval.json
+```
 
 ## Current limitations
 
