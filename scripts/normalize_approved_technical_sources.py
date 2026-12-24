@@ -33,37 +33,46 @@ class _TextExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
-        self.skip_depth = 0
+        self.skip_tag: str | None = None
+        self.skip_same_tag_depth = 0
 
     def handle_starttag(self, tag: str, attrs) -> None:
         tag = tag.lower()
-        if self.skip_depth:
-            if tag not in self.VOID_TAGS:
-                self.skip_depth += 1
+        if self.skip_tag:
+            # Track only nested instances of the skipped container itself.
+            # HTML permits omitted </li>/<p> tags, so counting every nested
+            # element would leak the skip state into the rest of the document.
+            if tag == self.skip_tag and tag not in self.VOID_TAGS:
+                self.skip_same_tag_depth += 1
             return
         attributes = {key.lower(): (value or "") for key, value in attrs}
         classes = set(attributes.get("class", "").split())
         if tag in self.SKIP_TAGS or (tag == "div" and "nosearch" in classes):
-            self.skip_depth = 1
+            self.skip_tag = tag
+            self.skip_same_tag_depth = 1
             return
         if tag in self.BLOCK_TAGS:
             self.parts.append("\\n")
 
     def handle_startendtag(self, tag: str, attrs) -> None:
-        # Self-closing/void elements must not change a surrounding skip depth.
-        if not self.skip_depth and tag.lower() in self.BLOCK_TAGS:
+        # A self-closing tag never opens a skipped region or changes its depth.
+        if not self.skip_tag and tag.lower() in self.BLOCK_TAGS:
             self.parts.append("\\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if self.skip_depth:
-            self.skip_depth = max(0, self.skip_depth - 1)
+        if self.skip_tag:
+            if tag == self.skip_tag:
+                self.skip_same_tag_depth -= 1
+                if self.skip_same_tag_depth <= 0:
+                    self.skip_tag = None
+                    self.skip_same_tag_depth = 0
             return
         if tag in self.BLOCK_TAGS:
             self.parts.append("\\n")
 
     def handle_data(self, data: str) -> None:
-        if not self.skip_depth:
+        if not self.skip_tag:
             self.parts.append(data)
 
     def handle_entityref(self, name: str) -> None:
