@@ -251,9 +251,24 @@ def split_text_documents(
         for offset, left in enumerate(members):
             for right in members[offset + 1:]:
                 candidate_pairs.add((left, right))
+    # Boilerplate shared by many otherwise independent documents must not dominate
+    # Jaccard similarity. Keep the high-frequency posting guard above (fail closed
+    # for pathological corpora), then exclude shingles present in more than one
+    # third of distinct documents from the similarity denominator.
+    document_count = len(shingle_sets)
+    common_shingle_limit = max(2, document_count // 3)
+    common_shingles = {
+        shingle for shingle, members in postings.items()
+        if len(members) > common_shingle_limit
+    }
+    informative_shingles = {
+        index: shingles - common_shingles
+        for index, shingles in shingle_sets.items()
+    }
     threshold = float(near_duplicate_threshold)
     for left, right in sorted(candidate_pairs):
-        left_shingles, right_shingles = shingle_sets[left], shingle_sets[right]
+        left_shingles = informative_shingles[left]
+        right_shingles = informative_shingles[right]
         if not left_shingles or not right_shingles:
             continue
         similarity = len(left_shingles & right_shingles) / len(left_shingles | right_shingles)
