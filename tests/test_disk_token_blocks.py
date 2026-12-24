@@ -8,7 +8,12 @@ except ImportError:
     torch = None
 
 from adgi.disk_token_blocks import DiskBackedTokenBlockDataset
-from adgi.native_data import TextDocument, TokenBlockDataset, build_text_dataloaders
+from adgi.native_data import (
+    TextDocument,
+    TokenBlockDataset,
+    build_stateful_text_dataloaders,
+    build_text_dataloaders,
+)
 from adgi.native_transformer import ByteTokenizer
 
 
@@ -80,6 +85,43 @@ class DiskBackedTokenBlockTests(unittest.TestCase):
             batch = next(iter(train))
             self.assertIn("input_ids", batch)
             self.assertIn("labels", batch)
+
+    def test_stateful_epoch_restore_reuses_disk_cache_without_retokenizing(self):
+        docs = self.documents()
+
+        class ToggleTokenizer(ByteTokenizer):
+            def __init__(self):
+                super().__init__()
+                self.forbid_encode = False
+                self.encode_calls = 0
+
+            def encode(self, *args, **kwargs):
+                if self.forbid_encode:
+                    raise AssertionError("stateful restore must reuse the persisted token cache")
+                self.encode_calls += 1
+                return super().encode(*args, **kwargs)
+
+        tokenizer = ToggleTokenizer()
+        with tempfile.TemporaryDirectory() as directory:
+            source, validation, manifest = build_stateful_text_dataloaders(
+                "unused", batch_size=2, max_seq_len=48, tokenizer=tokenizer,
+                documents=docs, token_cache_dir=directory,
+            )
+            self.assertEqual(manifest["token_storage"], "disk_mmap_int32_v1")
+            self.assertGreater(len(validation.dataset), 0)
+            for _batch in source.iter_batches():
+                pass
+            state = source.state_dict()
+            self.assertEqual(state["epoch"], 1)
+            calls_before_restore = tokenizer.encode_calls
+            tokenizer.forbid_encode = True
+
+            restored = source.clone_for_restore()
+            restored.load_state_dict(state)
+            self.assertEqual(restored.state_dict()["epoch"], 1)
+            restored_batches = list(restored.iter_batches())
+            self.assertTrue(restored_batches)
+            self.assertEqual(tokenizer.encode_calls, calls_before_restore)
 
 
 if __name__ == "__main__":
