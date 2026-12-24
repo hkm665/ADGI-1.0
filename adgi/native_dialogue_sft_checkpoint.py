@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import hashlib
+from datetime import datetime
 from typing import Any
 
 import torch
@@ -10,6 +11,64 @@ import torch
 from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_tokenizer import ByteBPETokenizer
 from .native_transformer import NativeTransformerConfig, build_model
+
+
+
+def _validate_base_corpus_rights(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Require explicit, fingerprint-bound approval for the base training corpus."""
+    corpus = metadata.get("corpus")
+    identity = metadata.get("adgi_training_identity")
+    identity = identity if isinstance(identity, dict) else {}
+    corpus = corpus if isinstance(corpus, dict) else {}
+
+    approval = identity.get("base_corpus_rights_approval")
+    if approval is None:
+        approval = corpus.get("rights_approval")
+    fingerprint = identity.get("base_corpus_fingerprint") or corpus.get("corpus_fingerprint")
+    document_count = identity.get("base_corpus_document_count")
+    if document_count is None:
+        document_count = corpus.get("document_count")
+    provenance_complete = identity.get("base_corpus_provenance_complete")
+    if provenance_complete is None:
+        provenance_complete = corpus.get("provenance_complete")
+
+    if provenance_complete is not True:
+        raise PermissionError("base checkpoint corpus provenance is incomplete")
+    if not isinstance(approval, dict):
+        raise PermissionError("base checkpoint lacks explicit training-rights approval")
+    if approval.get("schema") != "adgi-corpus-rights-approval-v1":
+        raise PermissionError("base checkpoint has unsupported corpus-rights approval schema")
+    if approval.get("approval_status") != "approved" or approval.get("training_rights_approved") is not True:
+        raise PermissionError("base checkpoint corpus is not explicitly approved for model training")
+    if approval.get("corpus_fingerprint") != fingerprint or not isinstance(fingerprint, str):
+        raise PermissionError("base checkpoint rights approval is not bound to its corpus fingerprint")
+    if (
+        not isinstance(document_count, int) or isinstance(document_count, bool)
+        or document_count <= 0
+        or approval.get("document_approval_count") != document_count
+    ):
+        raise PermissionError("base checkpoint rights approval document count does not match corpus")
+    uses = approval.get("permitted_uses")
+    if not isinstance(uses, list) or "model_training" not in uses:
+        raise PermissionError("base checkpoint rights approval does not permit model_training")
+    jurisdictions = approval.get("jurisdictions")
+    if not isinstance(jurisdictions, list) or not jurisdictions:
+        raise PermissionError("base checkpoint rights approval has no jurisdiction scope")
+    for field in ("approved_by", "approval_ref", "approved_at", "approval_manifest_sha256"):
+        value = approval.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise PermissionError(f"base checkpoint rights approval is missing {field}")
+    if len(approval["approval_manifest_sha256"]) != 64 or any(
+        char not in "0123456789abcdef" for char in approval["approval_manifest_sha256"].lower()
+    ):
+        raise PermissionError("base checkpoint rights approval manifest digest is invalid")
+    try:
+        approved_at = datetime.fromisoformat(approval["approved_at"].replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise PermissionError("base checkpoint rights approval timestamp is invalid") from exc
+    if approved_at.tzinfo is None or approved_at.utcoffset() is None:
+        raise PermissionError("base checkpoint rights approval timestamp must include a timezone")
+    return approval
 
 
 def load_dialogue_sft_base_checkpoint(
@@ -34,6 +93,8 @@ def load_dialogue_sft_base_checkpoint(
         raise ValueError("base checkpoint is missing tokenizer metadata")
     if not isinstance(manifest, dict):
         raise ValueError("base checkpoint is missing the frozen base fingerprint manifest")
+
+    _validate_base_corpus_rights(metadata)
 
     config = NativeTransformerConfig(**config_data)
     config.validate()
@@ -69,6 +130,15 @@ def build_dialogue_sft_checkpoint_metadata(
 ) -> dict[str, Any]:
     """Retain the frozen tokenizer identity while attaching new SFT lineage."""
     metadata = dict(base_metadata)
+    base_corpus = metadata.get("corpus")
+    base_corpus = base_corpus if isinstance(base_corpus, dict) else {}
+    identity = metadata.get("adgi_training_identity")
+    identity = dict(identity) if isinstance(identity, dict) else {}
+    if "base_corpus_rights_approval" not in identity:
+        identity["base_corpus_rights_approval"] = base_corpus.get("rights_approval")
+        identity["base_corpus_fingerprint"] = base_corpus.get("corpus_fingerprint")
+        identity["base_corpus_document_count"] = base_corpus.get("document_count")
+        identity["base_corpus_provenance_complete"] = base_corpus.get("provenance_complete")
     metadata["corpus"] = {
         "kind": "dialogue_sft",
         "train_jsonl_sha256": train_jsonl_sha256,
@@ -76,9 +146,10 @@ def build_dialogue_sft_checkpoint_metadata(
         "train_tree_ids_sha256": train_tree_ids_sha256,
         "validation_tree_ids_sha256": validation_tree_ids_sha256,
     }
-    metadata["adgi_training_identity"] = {
+    identity.update({
         "objective": "multi-turn-natural-language-dialogue-sft",
         "train_jsonl_sha256": train_jsonl_sha256,
         "validation_jsonl_sha256": validation_jsonl_sha256,
-    }
+    })
+    metadata["adgi_training_identity"] = identity
     return metadata
