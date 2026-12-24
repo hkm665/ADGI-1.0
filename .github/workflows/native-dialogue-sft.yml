@@ -1,0 +1,81 @@
+name: ADGI Real Multi-turn Dialogue SFT Pilot
+on:
+  pull_request:
+    paths:
+      - "adgi/native_dialogue_sft_data.py"
+      - "scripts/prepare_oasst1_dialogue.py"
+      - "scripts/train_native_dialogue_sft.py"
+      - "scripts/evaluate_native_dialogue_sft.py"
+      - "tests/test_native_dialogue_sft*.py"
+      - ".github/workflows/native-dialogue-sft.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-dialogue-sft-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  dialogue-sft-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and tests
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Test dialogue tree reconstruction, privacy filtering and assistant-only loss masks
+        run: python -m unittest discover -s tests -p 'test_native_dialogue_sft*.py' -v
+      - name: Download pinned OASST1 ready-for-export tree archive
+        run: |
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output /tmp/oasst1-ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
+      - name: Prepare complete paths and tree-isolated splits
+        run: python scripts/prepare_oasst1_dialogue.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-dialogue
+      - name: Train a small model on real dialogue and validate held-out loss
+        run: |
+          python scripts/train_native_dialogue_sft.py \
+            --train-jsonl build/oasst1-dialogue/train.jsonl \
+            --validation-jsonl build/oasst1-dialogue/validation.jsonl \
+            --output build/oasst1-dialogue/dialogue-pilot.pt \
+            --report build/oasst1-dialogue/training-report.json \
+            --layers 2 --d-model 128 --heads 4 --kv-heads 2 --ffn-dim 352 \
+            --max-seq-len 256 --batch-size 4 --epochs 1 \
+            --max-train-examples 128 --max-validation-examples 64
+      - name: Generate held-out conversation samples for human review
+        run: |
+          python scripts/evaluate_native_dialogue_sft.py \
+            --checkpoint build/oasst1-dialogue/dialogue-pilot.pt \
+            --validation-jsonl build/oasst1-dialogue/validation.jsonl \
+            --output build/oasst1-dialogue/generated-samples.jsonl \
+            --samples 12 --max-new-tokens 96
+      - name: Verify optimizer updates and checkpoint evidence
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("build/oasst1-dialogue/training-report.json").read_text())
+          assert r["status"] == "completed" and r["global_step"] > 0
+          assert r["checkpoint_resume_supported"] is True
+          assert r["train_examples"] > 0 and r["validation_examples"] > 0
+          assert len(r["checkpoint_sha256"]) == 64 and r["history"]
+          samples=[json.loads(x) for x in Path("build/oasst1-dialogue/generated-samples.jsonl").read_text().splitlines() if x.strip()]
+          assert len(samples) == 12 and all("generated" in x for x in samples)
+          print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"history":r["history"]},indent=2))
+          PY
+      - name: Upload source manifest, split data, checkpoint, report and generated responses
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-dialogue-sft-pilot-${{ github.sha }}
+          path: |
+            build/oasst1-dialogue/manifest.json
+            build/oasst1-dialogue/train.jsonl
+            build/oasst1-dialogue/validation.jsonl
+            build/oasst1-dialogue/training-report.json
+            build/oasst1-dialogue/dialogue-pilot.pt
+            build/oasst1-dialogue/generated-samples.jsonl
+          if-no-files-found: error
+          retention-days: 30
