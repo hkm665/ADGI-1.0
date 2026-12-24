@@ -54,6 +54,7 @@ def main() -> None:
         attn_implementation="sdpa",
         trust_remote_code=False,
     ).cpu().eval()
+    source_parameter_count = sum(parameter.numel() for parameter in source_model.parameters())
     tokenizer = AutoTokenizer.from_pretrained(
         str(model_dir), local_files_only=True, use_fast=True, trust_remote_code=False,
     )
@@ -88,6 +89,7 @@ def main() -> None:
     ]
     parity_rows = []
     saved_reference = None
+    saved_input_ids = None
     for index, messages in enumerate(prompts):
         input_ids = tokenizer.apply_chat_template(
             messages, tokenize=True, add_generation_prompt=True, return_tensors="pt",
@@ -116,7 +118,8 @@ def main() -> None:
             "top1_equal": top1_equal,
         })
         if index == 0:
-            saved_reference = actual[:, positions, :].detach().cpu().clone()
+            saved_reference = actual[:, positions, :].detach().float().cpu().clone()
+            saved_input_ids = input_ids.detach().cpu().clone()
         del reference, actual, ref_sample, actual_sample
 
     if not all(row["top1_equal"] and row["max_abs_logit_error"] <= 0.08 for row in parity_rows):
@@ -161,11 +164,14 @@ def main() -> None:
     )
     restored_model.eval()
     with torch.inference_mode():
-        restored_logits = restored_model(
-            input_ids=torch.tensor([[151644, 872, 198, 104198, 101884, 151645]], dtype=torch.long)
-        )["logits"]
+        restored_logits = restored_model(input_ids=saved_input_ids)["logits"]
+    restore_positions = sorted({0, saved_input_ids.shape[1] // 2, saved_input_ids.shape[1] - 1})
+    restored_sample = restored_logits[:, restore_positions, :].float().cpu()
     if not torch.isfinite(restored_logits).all().item():
         raise AssertionError("fresh-object checkpoint restore produced non-finite logits")
+    restore_max_abs = float((restored_sample - saved_reference).abs().max().item())
+    if restore_max_abs > 0.001:
+        raise AssertionError(f"fresh-object checkpoint logits changed after restore: max_abs={restore_max_abs}")
     if restored.get("base_fingerprint_manifest") != fingerprint:
         raise AssertionError("fresh-object restore changed the base fingerprint")
 
@@ -175,7 +181,7 @@ def main() -> None:
         "source_model_revision": MODEL_REVISION,
         "source_license": "Apache-2.0",
         "source_files_sha256": source_files,
-        "source_model_parameters": int(source_model_parameter_count_from_config()),
+        "source_model_parameters": int(source_parameter_count),
         "target_model_config": config_data,
         "target_parameter_count": int(parameter_count),
         "layer_mapping": layer_mapping,
@@ -195,6 +201,7 @@ def main() -> None:
             "size_bytes": output.stat().st_size,
             "sha256": checkpoint_sha256,
             "fresh_object_restore": True,
+            "restore_logit_max_abs_error": restore_max_abs,
         },
         "training_eligibility": "NOT_APPROVED",
         "limitations": [
@@ -206,11 +213,6 @@ def main() -> None:
     }
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def source_model_parameter_count_from_config() -> int:
-    # Qwen2.5-0.5B-Instruct's published parameter count is approximately 0.49B.
-    return 494_032_768
 
 
 if __name__ == "__main__":
