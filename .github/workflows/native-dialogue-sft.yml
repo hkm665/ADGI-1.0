@@ -6,6 +6,7 @@ on:
       - "scripts/prepare_oasst1_dialogue.py"
       - "scripts/train_native_dialogue_sft.py"
       - "scripts/evaluate_native_dialogue_sft.py"
+      - "scripts/audit_native_dialogue_outputs.py"
       - "tests/test_native_dialogue_sft*.py"
       - ".github/workflows/native-dialogue-sft.yml"
   workflow_dispatch:
@@ -45,7 +46,7 @@ jobs:
             --output build/oasst1-dialogue/dialogue-pilot.pt \
             --report build/oasst1-dialogue/training-report.json \
             --layers 2 --d-model 128 --heads 4 --kv-heads 2 --ffn-dim 352 \
-            --max-seq-len 256 --batch-size 4 --epochs 1 \
+            --max-seq-len 512 --batch-size 4 --epochs 5 \
             --max-train-examples 1024 --max-validation-examples 256
       - name: Restore model and optimizer in a fresh process
         run: |
@@ -59,6 +60,11 @@ jobs:
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/generated-samples.jsonl \
             --samples 12 --max-new-tokens 96
+      - name: Audit generated response integrity and degeneration
+        run: |
+          python scripts/audit_native_dialogue_outputs.py \\
+            --input build/oasst1-dialogue/generated-samples.jsonl \\
+            --output build/oasst1-dialogue/generation-quality-audit.json
       - name: Verify optimizer updates and checkpoint evidence
         run: |
           python - <<'PY'
@@ -104,5 +110,6 @@ jobs:
             build/oasst1-dialogue/checkpoint-restore-report.json
             build/oasst1-dialogue/dialogue-pilot.pt
             build/oasst1-dialogue/generated-samples.jsonl
+            build/oasst1-dialogue/generation-quality-audit.json
           if-no-files-found: error
           retention-days: 30
