@@ -15,9 +15,10 @@ permissions:
   contents: read
 concurrency:
   group: native-dialogue-48l-tokenizer-ablation-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   dialogue-48l-tokenizer-ablation:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -42,6 +43,7 @@ jobs:
       - name: Train 48-layer model with 2048-token ByteBPE vocabulary (single-variable ablation)
         run: |
           python scripts/train_native_dialogue_sft.py \
+            --initialization random_from_scratch \
             --train-jsonl build/oasst1-dialogue/train.jsonl \
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/dialogue-48l-vocab2048.pt \

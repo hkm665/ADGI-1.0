@@ -192,6 +192,9 @@ def _load_approved_corpus_manifest(path, documents):
         "corpus_fingerprint": approval["corpus_fingerprint"],
         "document_approval_count": len(approved_documents),
         "approval_manifest_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        # Preserve the exact reviewer-supplied manifest so downstream checkpoint
+        # consumers can verify its canonical digest and per-document decisions.
+        "approval_manifest": approval,
     }
 
 

@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dialogue-sft-pilot:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -42,6 +43,7 @@ jobs:
       - name: Train a small model on real dialogue and validate held-out loss
         run: |
           python scripts/train_native_dialogue_sft.py \
+            --initialization random_from_scratch \
             --train-jsonl build/oasst1-dialogue/train.jsonl \
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/dialogue-pilot.pt \

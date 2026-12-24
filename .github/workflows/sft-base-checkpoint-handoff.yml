@@ -1,0 +1,42 @@
+name: ADGI SFT base-checkpoint handoff tests
+on:
+  push:
+    branches:
+      - chatgpt/sft-base-checkpoint-handoff-20261224
+permissions:
+  contents: read
+jobs:
+  sft-checkpoint-handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile ADGI source and tests
+        run: python -m compileall -q adgi tests scripts
+      - name: Verify dialogue SFT CLI initialization modes
+        run: python scripts/train_native_dialogue_sft.py --help
+      - name: Reject invalid SFT dimensions
+        run: |
+          if python scripts/train_native_dialogue_sft.py --train-jsonl unused --validation-jsonl unused --output unused --report unused --initialization random_from_scratch --layers 0; then
+            echo "invalid layer count was accepted"
+            exit 1
+          fi
+          if python scripts/train_native_dialogue_sft.py --train-jsonl unused --validation-jsonl unused --output unused --report unused --initialization random_from_scratch --max-seq-len 8; then
+            echo "invalid sequence length was accepted"
+            exit 1
+          fi
+      - name: Check patch whitespace
+        run: git diff --check
+      - name: Verify frozen checkpoint inheritance and tokenizer identity
+        run: python -m unittest tests.test_native_dialogue_sft_checkpoint tests.test_native_fingerprints -v
+      - name: Verify dialogue SFT data and segmentation contracts
+        run: python -m unittest tests.test_native_dialogue_sft_data tests.test_native_dialogue_sft_dataset -v
