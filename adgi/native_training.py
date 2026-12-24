@@ -591,6 +591,7 @@ def load_native_checkpoint(
             "ffn_type": "moe" if any(".feed_forward.experts." in key for key in model_state)
             else "swiglu",
         }
+    saved_config.setdefault("qkv_bias", False)
     for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
         saved_config.setdefault(key, defaults[key])
     # max_position_embeddings is a non-parametric RoPE capacity. Old configs
