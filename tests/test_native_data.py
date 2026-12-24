@@ -333,6 +333,35 @@ class NativeTextCorpusTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "license_status"):
                 load_text_documents(path)
 
+    def test_near_duplicate_documents_never_cross_partitions(self):
+        base = ("The distributed transaction coordinator must preserve atomicity "
+                "across service boundaries while handling retries and partial failure. " * 4)
+        near = base.replace("coordinator", "controller", 1)
+        docs = [
+            TextDocument("near-a", base, "source-a"),
+            TextDocument("near-b", near, "source-b"),
+            TextDocument("independent-c", "A completely unrelated short note.", "source-c"),
+            TextDocument("independent-d", "Another distinct document about astronomy.", "source-d"),
+        ]
+        train, validation = split_text_documents(
+            docs, seed=29, validation_fraction=0.25, near_duplicate_threshold=0.90,
+        )
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        self.assertTrue(
+            ({"near-a", "near-b"} <= train_ids)
+            or ({"near-a", "near-b"} <= validation_ids)
+        )
+        self.assertFalse(train_ids & validation_ids)
+
+    def test_near_duplicate_threshold_is_validated(self):
+        docs = [
+            TextDocument("a", "a" * 100, "a"),
+            TextDocument("b", "b" * 100, "b"),
+        ]
+        with self.assertRaisesRegex(ValueError, "near_duplicate_threshold"):
+            split_text_documents(docs, near_duplicate_threshold=1.5)
+
     def test_source_family_groups_never_cross_train_validation(self):
         docs = [
             TextDocument("a1", "related source one", "src-a", split_family_id="family-a"),
