@@ -62,6 +62,16 @@ class ApprovedSourceNormalizationTests(unittest.TestCase):
         self.assertNotIn("do_not_keep", text)
         self.assertNotIn("<p>", text)
 
+    def test_sqlite_nosearch_navigation_is_removed_but_body_remains(self):
+        text = normalize_document(
+            b"<body><div class='nosearch'><ul><li>Home</li><li>Documentation</li></ul></div>"
+            b"<h1>Query Planning</h1><p>Use EXPLAIN QUERY PLAN to inspect index usage.</p></body>"
+        )
+        self.assertNotIn("Home", text)
+        self.assertNotIn("Documentation", text)
+        self.assertIn("Query Planning", text)
+        self.assertIn("EXPLAIN QUERY PLAN", text)
+
     def test_sgml_custom_entities_are_preserved_as_text(self):
         text = normalize_document(
             b"<chapter><title>Database</title><para>Use &productname; with care and test the behavior.</para></chapter>"
