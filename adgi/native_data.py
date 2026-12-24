@@ -158,17 +158,35 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
     return documents
 
 
+def _near_duplicate_shingles(text: str, *, width: int = 7) -> set[str]:
+    normalized = " ".join(text.split()).casefold()
+    if len(normalized) < 80:
+        return set()
+    return {normalized[index:index + width] for index in range(len(normalized) - width + 1)}
+
+
 def split_text_documents(
     documents: Sequence[TextDocument],
     *,
     validation_fraction: float = 0.1,
     seed: int = 17,
+    near_duplicate_threshold: float = 0.92,
 ) -> tuple[list[TextDocument], list[TextDocument]]:
-    """Deterministic split; exact duplicates and declared source families stay together."""
+    """Deterministic split; exact, near-duplicate and declared source families stay together.
+
+    Near-duplicate grouping uses conservative character-shingle Jaccard similarity.
+    Documents shorter than 80 normalized characters are excluded from this heuristic;
+    exact-content and declared-family grouping still apply to them.
+    """
     if len(documents) < 2:
         raise ValueError("at least two documents are required for a train/validation split")
     if not 0.0 < validation_fraction < 1.0:
         raise ValueError("validation_fraction must be strictly between zero and one")
+    if (isinstance(near_duplicate_threshold, bool)
+            or not isinstance(near_duplicate_threshold, (int, float))
+            or not math.isfinite(float(near_duplicate_threshold))
+            or not 0.0 < float(near_duplicate_threshold) <= 1.0):
+        raise ValueError("near_duplicate_threshold must be finite and in (0, 1]")
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
@@ -196,6 +214,29 @@ def split_text_documents(
                 union(index, owners[key])
             else:
                 owners[key] = index
+
+    # Candidate generation through an inverted shingle index avoids all-pairs
+    # comparisons for ordinary corpora. Similarity is verified with exact Jaccard.
+    shingle_sets = [_near_duplicate_shingles(document.text) for document in documents]
+    postings: dict[str, list[int]] = {}
+    for index, shingles in enumerate(shingle_sets):
+        for shingle in shingles:
+            postings.setdefault(shingle, []).append(index)
+    candidate_pairs: set[tuple[int, int]] = set()
+    for members in postings.values():
+        if len(members) < 2:
+            continue
+        for offset, left in enumerate(members):
+            for right in members[offset + 1:]:
+                candidate_pairs.add((left, right))
+    threshold = float(near_duplicate_threshold)
+    for left, right in sorted(candidate_pairs):
+        left_shingles, right_shingles = shingle_sets[left], shingle_sets[right]
+        if not left_shingles or not right_shingles:
+            continue
+        similarity = len(left_shingles & right_shingles) / len(left_shingles | right_shingles)
+        if similarity >= threshold:
+            union(left, right)
 
     grouped: dict[int, list[TextDocument]] = {}
     for index, document in enumerate(documents):
