@@ -8,6 +8,7 @@ except ImportError:
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_training import load_native_checkpoint, save_native_checkpoint
+from adgi.native_fingerprints import build_base_fingerprint_manifest
 
 
 class NativeQwenImportArchitectureTests(unittest.TestCase):
@@ -36,6 +37,21 @@ class NativeQwenImportArchitectureTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "qkv_bias must be a boolean"):
             config.validate()
+
+    def test_false_qkv_bias_preserves_legacy_base_fingerprint(self):
+        config = NativeTransformerConfig.adgi_test_profile(
+            vocab_size=300, d_model=32, n_heads=4, n_kv_heads=2, d_ff=64,
+        )
+        legacy_config = config.to_dict()
+        legacy_config.pop("qkv_bias")
+        metadata = {"tokenizer": "fixture"}
+        legacy = build_base_fingerprint_manifest(
+            legacy_config, tokenizer_metadata=metadata,
+        )
+        current = build_base_fingerprint_manifest(
+            config, tokenizer_metadata=metadata,
+        )
+        self.assertEqual(legacy, current)
 
     def test_legacy_checkpoint_without_qkv_bias_loads_as_bias_free(self):
         model = build_model(NativeTransformerConfig.adgi_test_profile(
