@@ -12,6 +12,8 @@ except ImportError:
 
 from adgi.native_data import (
     TextDocument,
+    DiskTokenBlockDataset,
+    TokenBlockDataset,
     DeterministicEpochSampler,
     build_text_dataloaders,
     build_stateful_text_dataloaders,
@@ -889,3 +891,34 @@ class NativePreloadedCorpusTests(unittest.TestCase):
         self.assertEqual(manifest["document_count"], 4)
         self.assertGreater(len(train_loader.dataset), 0)
         self.assertGreater(len(validation_loader.dataset), 0)
+
+
+
+class DiskTokenBlockDatasetTests(unittest.TestCase):
+    @unittest.skipIf(torch is None, "PyTorch is required")
+    def test_disk_backed_blocks_match_memory_dataset_and_bound_storage(self):
+        documents = [
+            TextDocument(
+                f"doc-{index}",
+                ("alpha beta gamma delta " * (index + 2)),
+                f"doc-{index}.txt",
+            )
+            for index in range(5)
+        ]
+        tokenizer = ByteTokenizer()
+        with tempfile.TemporaryDirectory() as cache:
+            disk = DiskTokenBlockDataset(
+                documents, tokenizer=tokenizer, max_seq_len=11, cache_dir=cache
+            )
+            memory = TokenBlockDataset(
+                documents, tokenizer=tokenizer, max_seq_len=11
+            )
+            self.assertEqual(len(disk), len(memory))
+            self.assertLessEqual(disk.token_path.stat().st_size, sum(
+                len(tokenizer.encode(doc.text, add_bos=True, add_eos=True)) * 4
+                for doc in documents
+            ))
+            for index in range(len(memory)):
+                self.assertTrue(torch.equal(disk[index], memory[index]))
+            disk.close()
+            self.assertFalse(disk.token_path.exists())
