@@ -27,6 +27,7 @@ def write_fixture(root: Path, payload: bytes = b"<html><body><h1>SQLite SELECT</
         "source_version": "3.50.4",
         "source_ref": "sqlite tag pinned",
         "archive_url": "https://www.sqlite.org/2025/sqlite-doc-3500400.zip",
+        "catalog_url": "https://www.sqlite.org/docs.html",
         "archive_sha256": archive_hash,
         "license_evidence_url": "https://www.sqlite.org/copyright.html",
         "files": [{
