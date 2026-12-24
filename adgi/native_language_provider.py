@@ -29,6 +29,7 @@ from .language_provider import (
 from .native_inference_checkpoint import (
     read_inference_checkpoint,
     restore_inference_checkpoint,
+    validate_inference_checkpoint_metadata,
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_tokenizer import ByteBPETokenizer
@@ -95,39 +96,18 @@ class NativeTransformerLanguageProvider:
             config_payload = payload["model_config"]
             config = NativeTransformerConfig(**config_payload)
             config.validate()
+            # Provider metadata is fully checked before model allocation or weight mutation.
+            preflight = validate_inference_checkpoint_metadata(payload)
+            prompt_contract_version = preflight["prompt_contract_version"]
+            cognitive_state_mode = preflight["cognitive_state_mode"]
+            tokenizer_metadata = preflight["tokenizer_metadata"]
+            if preflight["tokenizer_name"] in (None, "utf8-byte-v1"):
+                tokenizer = ByteTokenizer()
+            else:
+                tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
             model = build_model(config)
             metadata = restore_inference_checkpoint(payload, model)
-            tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
-            prompt_contract_version = tokenizer_metadata.get(
-                "prompt_contract_version", SEMANTIC_FRAME_PROMPT_V1
-            )
-            if prompt_contract_version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
-                raise NativeLanguageProviderError(
-                    f"checkpoint prompt contract is incompatible: {prompt_contract_version}"
-                )
-            tokenizer_name = tokenizer_metadata.get("tokenizer")
-            if tokenizer_name in (None, "utf8-byte-v1"):
-                tokenizer = ByteTokenizer()
-            elif tokenizer_name == ByteBPETokenizer.tokenizer_id:
-                tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
-            else:
-                raise NativeLanguageProviderError(
-                    f"checkpoint tokenizer is incompatible: {tokenizer_name}"
-                )
-            if config.vocab_size != tokenizer.vocab_size:
-                raise NativeLanguageProviderError(
-                    "checkpoint model vocabulary does not match tokenizer metadata"
-                )
-            training_state = metadata.get("training_state") or {}
-            training_config = training_state.get("training_config", {})
-            cognitive_state_mode = training_config.get("cognitive_state_mode", "pooled")
-            if cognitive_state_mode not in ("pooled", "cross_attention"):
-                raise NativeLanguageProviderError("checkpoint cognitive_state_mode is unsupported")
-            if cognitive_state_mode == "cross_attention" and not config.enable_lcsi:
-                raise NativeLanguageProviderError(
-                    "cross_attention checkpoint mode requires an LCSI-enabled model"
-                )
-            version = str(training_state.get("model_version") or digest[:16])
+            version = str(preflight["model_version"] or digest[:16])
         except Exception as exc:
             if isinstance(exc, NativeLanguageProviderError):
                 raise
