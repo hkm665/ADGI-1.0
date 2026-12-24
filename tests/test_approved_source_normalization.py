@@ -13,12 +13,12 @@ from scripts.normalize_approved_technical_sources import (
 )
 
 
-def write_fixture(root: Path, payload: bytes = b"<html><body><h1>SQLite SELECT</h1><p>Use a query planner to inspect indexes and constraints. This is a sufficiently long technical paragraph for normalization.</p></body></html>") -> Path:
+def write_fixture(root: Path, payload: bytes = b"<html><body><h1>SQLite SELECT</h1><p>Use a query planner to inspect indexes and constraints. This is a sufficiently long technical paragraph for normalization.</p></body></html>", filename: str = "select.html") -> Path:
     source_id = "SRC-SQLITE"
     source_root = root / source_id
     docs = source_root / "docs"
     docs.mkdir(parents=True)
-    source_file = docs / "select.html"
+    source_file = docs / filename
     source_file.write_bytes(payload)
     digest = hashlib.sha256(payload).hexdigest()
     archive_hash = "a" * 64
@@ -31,7 +31,7 @@ def write_fixture(root: Path, payload: bytes = b"<html><body><h1>SQLite SELECT</
         "archive_sha256": archive_hash,
         "license_evidence_url": "https://www.sqlite.org/copyright.html",
         "files": [{
-            "relative_path": "docs/select.html",
+            "relative_path": f"docs/{filename}",
             "bytes": len(payload),
             "sha256": digest,
         }],
@@ -62,6 +62,27 @@ class ApprovedSourceNormalizationTests(unittest.TestCase):
         self.assertIn("A & B are related.", text)
         self.assertNotIn("do_not_keep", text)
         self.assertNotIn("<p>", text)
+
+    def test_block_markup_uses_real_newlines(self):
+        text = normalize_document(
+            b"<h1>Title</h1><p>First line</p><p>Second line</p>",
+            format_hint=".html",
+        )
+        self.assertIn("\n", text)
+        self.assertNotIn("\\n", text)
+        self.assertIn("First line", text)
+        self.assertIn("Second line", text)
+
+    def test_plain_text_and_sql_preserve_angle_brackets_and_line_breaks(self):
+        payload = b"-- keep <literal>\nSELECT value FROM sample WHERE left_value < right_value AND right_value > 0;\n"
+        for format_hint in (".txt", ".sql"):
+            with self.subTest(format_hint=format_hint):
+                text = normalize_document(payload, format_hint=format_hint)
+                self.assertIn("<literal>", text)
+                self.assertIn("left_value < right_value", text)
+                self.assertIn("right_value > 0", text)
+                self.assertIn("\n", text)
+                self.assertNotIn("\\n", text)
 
     def test_sqlite_nosearch_navigation_is_removed_but_body_remains(self):
         text = normalize_document(
@@ -105,8 +126,26 @@ class ApprovedSourceNormalizationTests(unittest.TestCase):
             self.assertEqual(record["split_family_id"], "SRC-SQLITE:docs/select.html")
             self.assertEqual(record["acquisition_ref"], "SRC-SQLITE@3.50.4:docs/select.html")
             self.assertEqual(record["collected_at"], "2026-12-24T00:00:00+00:00")
+            self.assertIn("\n", record["text"])
+            self.assertNotIn("\\n", record["text"])
             self.assertEqual(record["provenance"]["content_hash"],
                              hashlib.sha256((root / "SRC-SQLITE/docs/select.html").read_bytes()).hexdigest())
+
+
+    def test_normalize_acquisition_uses_plain_text_mode_for_sql_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "raw"
+            root.mkdir()
+            payload = b"-- literal markup-looking text <keep>\nSELECT value FROM sample WHERE a < b AND b > c;\n"
+            write_fixture(root, payload, filename="query.sql")
+            output = Path(temp) / "normalized"
+            result = normalize_acquisition(root, output)
+            record = json.loads((output / result["output_file"]).read_text().splitlines()[0])
+            self.assertIn("<keep>", record["text"])
+            self.assertIn("a < b", record["text"])
+            self.assertIn("b > c", record["text"])
+            self.assertIn("\n", record["text"])
+            self.assertEqual(record["normalization"]["version"], "1.0.1")
 
     def test_tampered_source_file_fails_hash_validation(self):
         with tempfile.TemporaryDirectory() as temp:

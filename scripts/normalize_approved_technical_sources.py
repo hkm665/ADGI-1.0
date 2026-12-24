@@ -52,12 +52,12 @@ class _TextExtractor(HTMLParser):
             self.skip_same_tag_depth = 1
             return
         if tag in self.BLOCK_TAGS:
-            self.parts.append("\\n")
+            self.parts.append("\n")
 
     def handle_startendtag(self, tag: str, attrs) -> None:
         # A self-closing tag never opens a skipped region or changes its depth.
         if not self.skip_tag and tag.lower() in self.BLOCK_TAGS:
-            self.parts.append("\\n")
+            self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -69,7 +69,7 @@ class _TextExtractor(HTMLParser):
                     self.skip_same_tag_depth = 0
             return
         if tag in self.BLOCK_TAGS:
-            self.parts.append("\\n")
+            self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
         if not self.skip_tag:
@@ -108,11 +108,18 @@ def _safe_relative(value: str) -> PurePosixPath:
     return path
 
 
-def normalize_document(payload: bytes) -> str:
+def normalize_document(payload: bytes, *, format_hint: str | None = None) -> str:
     try:
         source = payload.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise NormalizationError("source document is not valid UTF-8") from exc
+    normalized_format = format_hint.lower().lstrip(".") if format_hint else None
+    if normalized_format in {"txt", "sql"}:
+        # Plain-text and SQL sources must not be interpreted as markup: valid
+        # operators and literals such as "<", ">" and "<tag>" are source data.
+        return source.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if normalized_format not in {None, "html", "htm", "sgml", "xml"}:
+        raise NormalizationError(f"unsupported source format: {format_hint!r}")
     parser = _TextExtractor()
     try:
         parser.feed(source)
@@ -157,7 +164,7 @@ def normalize_acquisition(input_dir: Path, output_dir: Path) -> dict:
             payload = file_path.read_bytes()
             if len(payload) != item.get("bytes") or _sha(payload) != item.get("sha256"):
                 raise NormalizationError(f"source file hash/size mismatch: {source_id}/{relative}")
-            text = normalize_document(payload)
+            text = normalize_document(payload, format_hint=file_path.suffix.lower())
             if len(text) < 80:
                 skipped.append({
                     "source_id": source_id,
@@ -185,7 +192,7 @@ def normalize_acquisition(input_dir: Path, output_dir: Path) -> dict:
                 "source_content_sha256": item["sha256"],
                 "normalization": {
                     "tool": "adgi-approved-source-normalizer",
-                    "version": "1.0.0",
+                    "version": "1.0.1",
                     "format": file_path.suffix.lower(),
                 },
                 "provenance": {

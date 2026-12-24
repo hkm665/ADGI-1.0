@@ -33,6 +33,8 @@ SQLite's official release documentation archive is version-pinned to 3.50.4. The
 
 ## Implementation and safety controls
 
+- Normalizer v1.0.1 parses only HTML/SGML/XML markup; block elements become real newline boundaries. Plain-text and SQL files are preserved as text with line-ending normalization, so comparison operators and markup-looking SQL literals are not stripped.
+
 - Only the two exact catalog IDs above are accepted.
 - Catalog status, explicit reuse permission, source URL domain and exact license evidence URL are checked before download.
 - SQLite selects HTML, TXT and SQL documentation files; PostgreSQL selects SGML/XML/TXT/SQL under `doc/src/sgml` plus the root `COPYRIGHT` notice.
