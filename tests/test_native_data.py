@@ -333,6 +333,26 @@ class NativeTextCorpusTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "license_status"):
                 load_text_documents(path)
 
+    def test_unicode_canonical_equivalents_are_grouped_before_split(self):
+        composed = ("Café transaction integrity and distributed recovery semantics. " * 3)
+        decomposed = composed.replace("é", "e\u0301")
+        docs = [
+            TextDocument("unicode-a", composed, "source-a"),
+            TextDocument("unicode-b", decomposed, "source-b"),
+            TextDocument("independent-c", "A different long document about astronomy and telescopes. " * 2, "source-c"),
+            TextDocument("independent-d", "Another unrelated document about database indexing. " * 2, "source-d"),
+        ]
+        train, validation = split_text_documents(
+            docs, seed=43, validation_fraction=0.25,
+        )
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        self.assertTrue(
+            ({"unicode-a", "unicode-b"} <= train_ids)
+            or ({"unicode-a", "unicode-b"} <= validation_ids)
+        )
+        self.assertFalse(train_ids & validation_ids)
+
     def test_near_duplicate_documents_never_cross_partitions(self):
         base = ("The distributed transaction coordinator must preserve atomicity "
                 "across service boundaries while handling retries and partial failure. " * 4)
