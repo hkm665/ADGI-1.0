@@ -60,11 +60,13 @@ fixtures; production corpus training should use it.
   use JSONL records for strict provenance-gated training.
 - Train/validation splitting now groups conservative near-duplicates using
   character-shingle Jaccard similarity (default threshold 0.92; documents shorter
-  than 80 normalized characters are excluded from this heuristic). To avoid
-  unbounded candidate-pair growth from boilerplate, a shingle occurring in more
-  than 256 documents fails closed; split large corpora into provenance/domain
-  shards before partitioning. This is a leakage guard, not a semantic duplicate
-  detector; embedding/AST clustering and human adjudication remain separate work.
+  than 80 normalized characters are excluded from this heuristic). Shingles present
+  in more than one third of distinct documents are excluded from similarity scoring
+  so repeated templates/boilerplate do not collapse unrelated records; a posting
+  occurring in more than 256 documents still fails closed to bound candidate growth.
+  Split large corpora into provenance/domain shards before partitioning. This is a
+  lexical leakage guard, not a semantic duplicate detector; embedding/AST clustering
+  and human adjudication remain separate work.
 - Quality scores are recorded and fingerprinted but do not yet drive sampling.
 - The current packer still chunks each document independently; boundary-safe
   multi-document packing is a separate implementation task.
