@@ -169,6 +169,12 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
             )
             self.assertEqual(restored["base_fingerprint_manifest"], manifest)
             self.assertEqual(restored["tokenizer_metadata"], updated_metadata)
+            next_round = load_dialogue_sft_base_checkpoint(sft_path)
+            self.assertEqual(next_round["base_fingerprint_manifest"], manifest)
+            self.assertEqual(
+                next_round["tokenizer_metadata"]["adgi_training_identity"]["base_corpus_rights_approval"],
+                metadata["corpus"]["rights_approval"],
+            )
 
     def test_vocab_config_mismatch_is_rejected_before_training(self):
         with tempfile.TemporaryDirectory() as directory:
