@@ -15,6 +15,12 @@ The native text loader accepts the following optional fields in addition to
 | `domain` | non-empty string | Domain/task label, e.g. `software`, `law`, `general` |
 | `quality_score` | number in [0,1] | Upstream quality assessment; not an automatic training weight |
 | `split_family_id` | non-empty string | Shared origin/derivation family that must stay in one split |
+| `source_id` | non-empty string | Stable source-catalog identity |
+| `source_version` | non-empty string | Exact release/tag/commit used for acquisition |
+| `source_document_path` | safe relative path | Original path within the pinned source snapshot |
+| `source_content_sha256` | 64-character SHA-256 | Hash of the original acquired document bytes |
+| `source_archive_sha256` | 64-character SHA-256 | Hash of the complete original source archive |
+| `source_corpus_id` | non-empty string | Stable corpus snapshot identity |
 
 The loader rejects malformed timestamps, unsupported license classes, invalid
 quality scores, and empty metadata strings. Missing license metadata remains
@@ -29,7 +35,11 @@ they remain in the same partition. This prevents a source family from leaking
 across train and validation even when the records have different text.
 
 The corpus fingerprint includes the provenance fields, not just document text
-and source path. The manifest schema is now
+and source path. When source identity metadata is present, the loader requires
+the complete source ID/version/path, raw document and archive hashes, and an
+acquisition reference; unsafe paths or malformed hashes fail closed. These
+source identity fields are also included in the MRKE source-corpus fingerprint.
+The manifest schema is now
 `adgi-text-corpus-manifest-v2` and includes per-document content SHA-256,
 acquisition/license evidence, collection time, language/domain, quality score,
 split family, and a list of documents missing license evidence.
