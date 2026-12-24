@@ -1,0 +1,175 @@
+name: ADGI Native 48-Layer Base Pretraining
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-pretrain-48l.yml"
+      - "adgi/native_pretrain.py"
+      - "adgi/native_data.py"
+      - "adgi/native_training.py"
+      - "adgi/native_transformer.py"
+      - "adgi/native_tokenizer.py"
+      - "docs/NATIVE_TEXT_PRETRAINING.md"
+  workflow_dispatch:
+    inputs:
+      corpus_url:
+        description: HTTPS URL of the reviewed UTF-8 JSONL corpus
+        required: true
+        type: string
+      corpus_sha256:
+        description: SHA-256 of the exact downloaded corpus file
+        required: true
+        type: string
+      approval_manifest_path:
+        description: Repository-relative path to the exact corpus rights approval JSON
+        required: true
+        default: corpus-rights-approval.json
+        type: string
+      epochs:
+        description: Number of pretraining epochs
+        required: true
+        default: "3"
+        type: string
+      batch_size:
+        description: Per-step batch size for the hosted CPU runner
+        required: true
+        default: "1"
+        type: string
+      max_seq_len:
+        description: Training sequence length
+        required: true
+        default: "512"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-pretrain-48l-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify the native pretraining CLI and strict rights gates are wired
+        run: |
+          python -m adgi.native_pretrain --help > /tmp/native-pretrain-help.txt
+          grep -q -- "--profile" /tmp/native-pretrain-help.txt
+          grep -q -- "--require-provenance" /tmp/native-pretrain-help.txt
+          grep -q -- "--require-rights-approval" /tmp/native-pretrain-help.txt
+          grep -q -- "--approved-corpus-manifest" /tmp/native-pretrain-help.txt
+          grep -q -- "adgi_48l" /tmp/native-pretrain-help.txt
+
+  pretrain-48l:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Validate inputs and locate the reviewer-supplied rights manifest
+        env:
+          CORPUS_URL: ${{ inputs.corpus_url }}
+          CORPUS_SHA256: ${{ inputs.corpus_sha256 }}
+          APPROVAL_PATH: ${{ inputs.approval_manifest_path }}
+          EPOCHS: ${{ inputs.epochs }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          MAX_SEQ_LEN: ${{ inputs.max_seq_len }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          url = os.environ["CORPUS_URL"]
+          if not url.startswith("https://"):
+              raise SystemExit("corpus_url must use HTTPS")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", os.environ["CORPUS_SHA256"]):
+              raise SystemExit("corpus_sha256 must be exactly 64 hexadecimal characters")
+          for key, low, high in (("EPOCHS", 1, 100), ("BATCH_SIZE", 1, 64), ("MAX_SEQ_LEN", 8, 4096)):
+              value = int(os.environ[key])
+              if not low <= value <= high:
+                  raise SystemExit(f"{key} must be between {low} and {high}")
+          approval = Path(os.environ["APPROVAL_PATH"])
+          if approval.is_absolute() or ".." in approval.parts or not approval.is_file():
+              raise SystemExit("approval_manifest_path must identify an existing repository file")
+          print(f"rights manifest located: {approval}")
+          PY
+      - name: Download the exact reviewed corpus and verify its pinned digest
+        env:
+          CORPUS_URL: ${{ inputs.corpus_url }}
+          CORPUS_SHA256: ${{ inputs.corpus_sha256 }}
+        run: |
+          mkdir -p build/native-pretrain
+          curl --fail --location --retry 3 --retry-all-errors "$CORPUS_URL" --output build/native-pretrain/corpus.jsonl
+          echo "$CORPUS_SHA256  build/native-pretrain/corpus.jsonl" | sha256sum --check
+      - name: Train ADGI from random initialization with mandatory per-document rights approval
+        env:
+          APPROVAL_PATH: ${{ inputs.approval_manifest_path }}
+          EPOCHS: ${{ inputs.epochs }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          MAX_SEQ_LEN: ${{ inputs.max_seq_len }}
+        run: |
+          python -m adgi.native_pretrain \
+            --data build/native-pretrain/corpus.jsonl \
+            --output build/native-pretrain/adgi-48l-base.pt \
+            --profile adgi_48l \
+            --epochs "$EPOCHS" \
+            --batch-size "$BATCH_SIZE" \
+            --max-seq-len "$MAX_SEQ_LEN" \
+            --device cpu \
+            --require-provenance \
+            --require-rights-approval \
+            --approved-corpus-manifest "$APPROVAL_PATH" \
+            > build/native-pretrain/training-report.json
+      - name: Verify canonical 48-layer run and checkpoint identity
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/native-pretrain")
+          report = json.loads((root / "training-report.json").read_text(encoding="utf-8"))
+          checkpoint = root / "adgi-48l-base.pt"
+          assert report["status"] == "training_completed", report["status"]
+          assert report["run_classification"] == "CANONICAL_48L_PROFILE"
+          assert report["model_config"]["n_layers"] == 48
+          assert report["parameter_count"] > 0
+          assert checkpoint.is_file() and checkpoint.stat().st_size > 0
+          print(json.dumps({
+              "status": report["status"],
+              "run_classification": report["run_classification"],
+              "parameter_count": report["parameter_count"],
+              "global_step": report["global_step"],
+              "completed_epochs": report["completed_epochs"],
+              "checkpoint_bytes": checkpoint.stat().st_size,
+              "training_identity": report["training_identity"],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Upload the native base checkpoint and complete provenance report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-48l-base-pretraining-${{ github.sha }}
+          path: |
+            build/native-pretrain/corpus.jsonl
+            build/native-pretrain/training-report.json
+            build/native-pretrain/adgi-48l-base.pt
+          if-no-files-found: error
+          retention-days: 90
