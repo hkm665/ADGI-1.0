@@ -90,7 +90,7 @@ jobs:
           manifest["training_report_sha256"]=hashlib.sha256((root/"training-report.json").read_bytes()).hexdigest()
           manifest["checkpoint_restore_report_sha256"]=hashlib.sha256((root/"checkpoint-restore-report.json").read_bytes()).hexdigest()
           manifest["generated_samples_sha256"]=hashlib.sha256((root/"generated-samples.jsonl").read_bytes()).hexdigest()
-          (root/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+          (root/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
           PY
       - name: Upload source manifest, split data, checkpoint, report and generated responses
         uses: actions/upload-artifact@v4
