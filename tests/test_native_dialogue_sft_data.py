@@ -39,7 +39,7 @@ class DialogueTreeTests(unittest.TestCase):
             p.write_text(json.dumps({"id": "x", "tree_id": "t", "language": "en", "turns": [
                 {"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo"},
                 {"role": "assistant", "content": "again"},
-            ]}) + "\\n")
+            ]}) + "\n")
             with self.assertRaisesRegex(ValueError, "alternate"):
                 load_dialogue_jsonl(p)
 
@@ -103,7 +103,7 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         target = "0123456789" * 12
         example = DialogueExample("long", "tree-long", "en", (("user", "question"), ("assistant", target)))
         dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=64)
-        marker = tokenizer.encode("\\nassistant:", add_bos=False)
+        marker = tokenizer.encode("\nassistant:", add_bos=False)
         second = dataset[1]["input_ids"].tolist()
         self.assertEqual(second[0], tokenizer.BOS)
         self.assertEqual(second[1:1 + len(marker)], marker)

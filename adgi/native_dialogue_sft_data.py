@@ -149,7 +149,7 @@ if torch is not None:
             self.original_example_count = len(examples)
             self.target_token_count = 0
             self.supervised_target_token_count = 0
-            marker = self.tokenizer.encode("\\nassistant:", add_bos=False)
+            marker = self.tokenizer.encode("\nassistant:", add_bos=False)
             max_target_tokens = max_seq_len - len(marker) - 2
             # Keep short replies whole. For longer replies, reserve roughly half of
             # the window for causal continuation history instead of discarding them.
@@ -187,7 +187,7 @@ if torch is not None:
                     used = 0
                     if chunk_index == 0:
                         for role, content in reversed(ex.turns[:-1]):
-                            part = self.tokenizer.encode(f"\\n{role}: {content}\\n", add_bos=False)
+                            part = self.tokenizer.encode(f"\n{role}: {content}\n", add_bos=False)
                             if used + len(part) <= prefix_budget:
                                 prefix_parts.append(part)
                                 used += len(part)
@@ -206,13 +206,14 @@ if torch is not None:
                             prefix_parts.append(history)
 
                     prompt = [self.tokenizer.BOS]
-                    for part in reversed(prefix_parts) if chunk_index == 0 else prefix_parts:
-                        prompt.extend(part)
-                    prompt.extend(marker)
-                    if chunk_index > 0 and prefix_parts:
-                        # Marker precedes the previous assistant text, matching the
-                        # original assistant response's causal token stream.
-                        prompt.extend(prefix_parts[-1])
+                    if chunk_index == 0:
+                        for part in reversed(prefix_parts):
+                            prompt.extend(part)
+                        prompt.extend(marker)
+                    else:
+                        prompt.extend(marker)
+                        if prefix_parts:
+                            prompt.extend(prefix_parts[-1])
                     ids = prompt + supervised
                     labels = [-100] * len(prompt) + supervised
                     if len(ids) > max_seq_len:
