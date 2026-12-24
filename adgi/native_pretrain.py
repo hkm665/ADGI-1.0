@@ -162,6 +162,17 @@ def _load_approved_corpus_manifest(path, documents):
         content_sha256 = hashlib.sha256(document.text.encode("utf-8")).hexdigest()
         if row.get("content_sha256") != content_sha256:
             raise PermissionError(f"document {document_id} content hash differs from rights review")
+        source_identity_fields = (
+            "source_id", "source_version", "source_document_path",
+            "source_content_sha256", "source_archive_sha256",
+        )
+        if getattr(document, "source_id", None) is not None:
+            for field in source_identity_fields:
+                expected_value = getattr(document, field, None)
+                if not isinstance(expected_value, str) or not expected_value.strip():
+                    raise PermissionError(f"document {document_id} lacks required {field}")
+                if row.get(field) != expected_value:
+                    raise PermissionError(f"document {document_id} {field} differs from rights review")
         approved_documents[document_id] = row
 
     missing = sorted(set(expected) - set(approved_documents))
