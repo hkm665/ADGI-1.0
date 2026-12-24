@@ -24,7 +24,11 @@ class _TextExtractor(HTMLParser):
         "dt", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ol", "p", "pre",
         "section", "table", "tbody", "td", "th", "tr", "ul",
     }
-    SKIP_TAGS = {"script", "style", "noscript", "svg"}
+    SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "header", "footer"}
+    VOID_TAGS = {
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+        "meta", "param", "source", "track", "wbr",
+    }
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -33,19 +37,25 @@ class _TextExtractor(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs) -> None:
         tag = tag.lower()
-        if tag in self.SKIP_TAGS:
-            self.skip_depth += 1
+        if self.skip_depth:
+            if tag not in self.VOID_TAGS:
+                self.skip_depth += 1
             return
-        if not self.skip_depth and tag in self.BLOCK_TAGS:
-            self.parts.append("\n")
+        attributes = {key.lower(): (value or "") for key, value in attrs}
+        classes = set(attributes.get("class", "").split())
+        if tag in self.SKIP_TAGS or (tag == "div" and "nosearch" in classes):
+            self.skip_depth = 1
+            return
+        if tag in self.BLOCK_TAGS:
+            self.parts.append("\\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in self.SKIP_TAGS:
+        if self.skip_depth:
             self.skip_depth = max(0, self.skip_depth - 1)
             return
-        if not self.skip_depth and tag in self.BLOCK_TAGS:
-            self.parts.append("\n")
+        if tag in self.BLOCK_TAGS:
+            self.parts.append("\\n")
 
     def handle_data(self, data: str) -> None:
         if not self.skip_depth:
