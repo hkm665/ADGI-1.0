@@ -87,7 +87,7 @@ def main():
     parser.add_argument(
         "--initialization",
         choices=("random_from_scratch", "base_checkpoint"),
-        default="random_from_scratch",
+        required=True,
         help="Explicitly identify random initialization or frozen base-checkpoint inheritance.",
     )
     parser.add_argument("--base-checkpoint")
