@@ -107,8 +107,10 @@ def main():
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
 
-    if args.batch_size <= 0:
-        parser.error("--batch-size must be positive")
+    if args.batch_size <= 0 or args.epochs <= 0:
+        parser.error("--batch-size and --epochs must be positive")
+    if args.tokenizer_vocab_size is not None and args.tokenizer_vocab_size < 260:
+        parser.error("--tokenizer-vocab-size must be at least 260")
     if args.initialization == "base_checkpoint" and not args.base_checkpoint:
         parser.error("--initialization base_checkpoint requires --base-checkpoint")
     if args.initialization == "random_from_scratch" and args.base_checkpoint:
