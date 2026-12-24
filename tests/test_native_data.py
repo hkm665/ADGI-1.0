@@ -856,6 +856,31 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["validation"]["loss"])).item())
 
 
+    def test_sqlite_backed_duplicate_split_keeps_related_documents_together(self):
+        near_duplicate_base = " ".join(
+            f"training-record-token-{index:04d}" for index in range(120)
+        )
+        documents = [
+            TextDocument("a1", near_duplicate_base, "a1"),
+            TextDocument("a2", near_duplicate_base, "a2"),
+            TextDocument("a3", near_duplicate_base + " additional ending", "a3"),
+            TextDocument("b1", "An unrelated discussion of coastal weather patterns and ocean currents. " * 5, "b1"),
+            TextDocument("b2", "A separate document about botanical classification and forest ecology. " * 5, "b2"),
+            TextDocument("c1", "short item one", "c1", split_family_id="family-c"),
+            TextDocument("c2", "short item two", "c2", split_family_id="family-c"),
+        ]
+        train, validation = split_text_documents(
+            documents, validation_fraction=0.34, seed=71
+        )
+        train_ids = {document.document_id for document in train}
+        validation_ids = {document.document_id for document in validation}
+        self.assertFalse(train_ids & validation_ids)
+        self.assertEqual(train_ids | validation_ids, {d.document_id for d in documents})
+        self.assertEqual(("a1" in train_ids), ("a2" in train_ids))
+        self.assertEqual(("a1" in train_ids), ("a3" in train_ids))
+        self.assertEqual(("c1" in train_ids), ("c2" in train_ids))
+
+
 if __name__ == "__main__":
     unittest.main()
 
