@@ -1,3 +1,5 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,7 +48,7 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
             "provenance_complete": True,
         }
         if include_rights:
-            corpus["rights_approval"] = {
+            full_rights_manifest = {
                 "schema": "adgi-corpus-rights-approval-v1",
                 "approval_status": "approved",
                 "training_rights_approved": True,
@@ -56,8 +58,35 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
                 "jurisdictions": ["global"],
                 "permitted_uses": ["model_training"],
                 "corpus_fingerprint": "a" * 64,
+                "document_approvals": [{
+                    "document_id": "doc-1",
+                    "approval_status": "approved",
+                    "training_rights_approved": True,
+                    "reviewer": "file reviewer",
+                    "reviewed_at": "2026-12-24T00:00:00Z",
+                    "evidence_reference": "RIGHTS-DOC-1",
+                    "license_status": "cc0",
+                    "license_ref": "https://example.test/license",
+                    "content_sha256": "c" * 64,
+                }],
+            }
+            canonical = json.dumps(
+                full_rights_manifest, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            )
+            corpus["rights_approval"] = {
+                "schema": full_rights_manifest["schema"],
+                "approval_status": full_rights_manifest["approval_status"],
+                "training_rights_approved": True,
+                "approved_by": full_rights_manifest["approved_by"],
+                "approval_ref": full_rights_manifest["approval_ref"],
+                "approved_at": full_rights_manifest["approved_at"],
+                "jurisdictions": full_rights_manifest["jurisdictions"],
+                "permitted_uses": full_rights_manifest["permitted_uses"],
+                "corpus_fingerprint": full_rights_manifest["corpus_fingerprint"],
                 "document_approval_count": 1,
-                "approval_manifest_sha256": "b" * 64,
+                "approval_manifest_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+                "approval_manifest": full_rights_manifest,
             }
         metadata = {
             **tokenizer.to_metadata(),
@@ -108,6 +137,7 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
             self.assertEqual(updated["corpus"]["kind"], "dialogue_sft")
             self.assertEqual(updated["adgi_training_identity"]["base_corpus_rights_approval"], metadata["corpus"]["rights_approval"])
             self.assertEqual(updated["adgi_training_identity"]["base_corpus_fingerprint"], metadata["corpus"]["corpus_fingerprint"])
+            self.assertEqual(updated["adgi_training_identity"]["base_corpus_rights_manifest"], metadata["corpus"]["rights_approval"]["approval_manifest"])
 
 
     def test_base_checkpoint_without_explicit_training_rights_is_rejected(self):
@@ -115,6 +145,28 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
             path = Path(directory) / "unapproved.pt"
             self._write_base(path, include_rights=False)
             with self.assertRaisesRegex(PermissionError, "lacks explicit training-rights approval"):
+                load_dialogue_sft_base_checkpoint(path)
+
+
+    def test_rights_manifest_digest_must_match_full_document_approvals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tampered-rights.pt"
+            self._write_base(path)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            rights = payload["tokenizer_metadata"]["corpus"]["rights_approval"]
+            rights["approval_manifest"]["document_approvals"][0]["training_rights_approved"] = False
+            torch.save(payload, path)
+            with self.assertRaisesRegex(PermissionError, "digest does not match full manifest"):
+                load_dialogue_sft_base_checkpoint(path)
+
+    def test_rights_summary_without_full_manifest_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-rights-detail.pt"
+            self._write_base(path)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            del payload["tokenizer_metadata"]["corpus"]["rights_approval"]["approval_manifest"]
+            torch.save(payload, path)
+            with self.assertRaisesRegex(PermissionError, "lacks the full per-document"):
                 load_dialogue_sft_base_checkpoint(path)
 
     def test_missing_frozen_fingerprint_is_rejected(self):
@@ -174,6 +226,10 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
             self.assertEqual(
                 next_round["tokenizer_metadata"]["adgi_training_identity"]["base_corpus_rights_approval"],
                 metadata["corpus"]["rights_approval"],
+            )
+            self.assertEqual(
+                next_round["tokenizer_metadata"]["adgi_training_identity"]["base_corpus_rights_manifest"],
+                metadata["corpus"]["rights_approval"]["approval_manifest"],
             )
 
     def test_vocab_config_mismatch_is_rejected_before_training(self):
