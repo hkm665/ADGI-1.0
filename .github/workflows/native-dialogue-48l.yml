@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dialogue-48l:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
