@@ -54,12 +54,12 @@ def select(rows, limit, seed):
 def _build_random_config(args, vocab_size):
     return NativeTransformerConfig(
         vocab_size=vocab_size,
-        d_model=args.d_model or 256,
-        n_layers=args.layers or 48,
-        n_heads=args.heads or 8,
-        n_kv_heads=args.kv_heads or 4,
-        d_ff=args.ffn_dim or 704,
-        max_seq_len=args.max_seq_len or 512,
+        d_model=256 if args.d_model is None else args.d_model,
+        n_layers=48 if args.layers is None else args.layers,
+        n_heads=8 if args.heads is None else args.heads,
+        n_kv_heads=4 if args.kv_heads is None else args.kv_heads,
+        d_ff=704 if args.ffn_dim is None else args.ffn_dim,
+        max_seq_len=512 if args.max_seq_len is None else args.max_seq_len,
     )
 
 
@@ -109,6 +109,12 @@ def main():
 
     if args.batch_size <= 0 or args.epochs <= 0:
         parser.error("--batch-size and --epochs must be positive")
+    for name in ("layers", "d_model", "heads", "kv_heads", "ffn_dim"):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            parser.error(f"--{name.replace('_', '-')} must be positive")
+    if args.max_seq_len is not None and args.max_seq_len < 32:
+        parser.error("--max-seq-len must be at least 32")
     if args.tokenizer_vocab_size is not None and args.tokenizer_vocab_size < 260:
         parser.error("--tokenizer-vocab-size must be at least 260")
     if args.initialization == "base_checkpoint" and not args.base_checkpoint:
