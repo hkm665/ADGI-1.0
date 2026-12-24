@@ -168,13 +168,19 @@ def normalize_acquisition(input_dir: Path, output_dir: Path) -> dict:
                 })
                 continue
             record_id = f"{source_id}:{hashlib.sha256(relative.as_posix().encode('utf-8')).hexdigest()[:20]}"
+            source_version = source_manifest["source_version"]
             record = {
                 "id": record_id,
                 "text": text,
                 "domain": "database",
                 "language": "en",
+                "acquisition_ref": f"{source_id}@{source_version}:{relative.as_posix()}",
+                "collected_at": acquisition["created_at"],
+                "source_id": source_id,
+                "source_corpus_id": "ADGI-TECH-DOCS-SQLITE-3.50.4-POSTGRESQL-REL_18_1",
+                "split_family_id": f"{source_id}:{relative.as_posix()}",
                 "source_document_path": relative.as_posix(),
-                "source_version": source_manifest["source_version"],
+                "source_version": source_version,
                 "source_archive_sha256": source_manifest["archive_sha256"],
                 "source_content_sha256": item["sha256"],
                 "normalization": {
