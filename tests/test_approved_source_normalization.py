@@ -64,7 +64,7 @@ class ApprovedSourceNormalizationTests(unittest.TestCase):
 
     def test_sqlite_nosearch_navigation_is_removed_but_body_remains(self):
         text = normalize_document(
-            b"<body><div class='nosearch'><ul><li>Home</li><li>Documentation</li><img src='x'/></ul></div>"
+            b"<body><div class='nosearch'><ul><li>Home<li>Documentation<img src='x'/></ul></div>"
             b"<h1>Query Planning</h1><p>Use EXPLAIN QUERY PLAN to inspect index usage.</p></body>"
         )
         self.assertNotIn("Home", text)
