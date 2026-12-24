@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 from typing import Any
 
 import torch
 
-from .native_checkpoint import CHECKPOINT_SCHEMA
+from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_tokenizer import ByteBPETokenizer
-from .native_training import load_native_checkpoint
 from .native_transformer import NativeTransformerConfig, build_model
 
 
@@ -57,7 +57,7 @@ def load_dialogue_sft_base_checkpoint(
         "tokenizer": tokenizer,
         "tokenizer_metadata": metadata,
         "base_fingerprint_manifest": manifest,
-        "parent_checkpoint_sha256": restored["checkpoint_file_sha256"],
+        "parent_checkpoint_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "initialization": "base_checkpoint",
     }
 
