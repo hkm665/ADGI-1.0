@@ -160,7 +160,7 @@ def normalize_acquisition(input_dir: Path, output_dir: Path) -> dict:
                 },
                 "provenance": {
                     "source_id": source_id,
-                    "source_url": source_manifest["archive_url"],
+                    "source_url": source_manifest["catalog_url"],
                     "source_version": source_manifest["source_version"],
                     "source_ref": source_manifest["source_ref"],
                     "content_hash": item["sha256"],
