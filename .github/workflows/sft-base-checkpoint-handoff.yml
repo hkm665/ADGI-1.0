@@ -22,7 +22,9 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile ADGI source and tests
         run: python -m compileall -q adgi tests scripts
-      - name: Verify dialogue SFT CLI initialization modes\n        run: python scripts/train_native_dialogue_sft.py --help\n      - name: Verify frozen checkpoint inheritance and tokenizer identity
+      - name: Verify dialogue SFT CLI initialization modes
+        run: python scripts/train_native_dialogue_sft.py --help
+      - name: Verify frozen checkpoint inheritance and tokenizer identity
         run: python -m unittest tests.test_native_dialogue_sft_checkpoint tests.test_native_fingerprints -v
       - name: Verify dialogue SFT data and segmentation contracts
         run: python -m unittest tests.test_native_dialogue_sft_data tests.test_native_dialogue_sft_dataset -v
