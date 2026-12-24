@@ -104,13 +104,24 @@ def main():
     base_global_step = base_training_state.get("global_step")
     if isinstance(base_global_step, bool) or not isinstance(base_global_step, int) or base_global_step <= 0:
         raise SystemExit("pretrained checkpoint must have completed at least one optimizer step")
-    # All data rights, row-level review, split, and base-checkpoint preflights
-    # have passed. Only now may model construction mutate process RNG streams.
-    random.seed(args.seed)
-    torch.manual_seed(args.seed)
-    provider = NativeTransformerLanguageProvider.from_checkpoint(
-        str(pretrained_path), device=args.device
+    # Loading a model for preflight may initialize modules before checkpoint
+    # weights overwrite them. Preserve caller RNG so rejected inputs are pure.
+    python_rng_before_model_load = random.getstate()
+    torch_rng_before_model_load = torch.get_rng_state().clone()
+    cuda_rng_before_model_load = (
+        [state.clone() for state in torch.cuda.get_rng_state_all()]
+        if torch.cuda.is_available() else []
     )
+    try:
+        provider = NativeTransformerLanguageProvider.from_checkpoint(
+            str(pretrained_path), device=args.device
+        )
+    finally:
+        random.setstate(python_rng_before_model_load)
+        torch.set_rng_state(torch_rng_before_model_load)
+        if cuda_rng_before_model_load:
+            torch.cuda.set_rng_state_all(cuda_rng_before_model_load)
+
     model = provider.model
     tokenizer = provider.tokenizer
     max_seq_len = args.max_seq_len or model.config.max_seq_len
@@ -123,6 +134,10 @@ def main():
     validation_dataset = EvidenceSFTDataset(
         validation_examples, tokenizer=tokenizer, max_seq_len=max_seq_len
     )
+    # Rights, annotation, split, checkpoint, and token-length preflights have
+    # all passed. RNG mutation starts only when actual training is ready.
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
     generator = torch.Generator()
     generator.manual_seed(args.seed)
     train_loader = DataLoader(
