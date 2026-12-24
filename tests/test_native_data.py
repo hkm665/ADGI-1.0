@@ -2,6 +2,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 try:
@@ -857,3 +858,34 @@ class NativeTextCorpusTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativePreloadedCorpusTests(unittest.TestCase):
+    @unittest.skipIf(torch is None, "PyTorch is required")
+    def test_build_text_dataloaders_reuses_preloaded_documents(self):
+        documents = [
+            TextDocument(
+                f"doc-{index}",
+                (f"unique document {index} " + " ".join(
+                    f"token{index}_{word}" for word in range(40)
+                )),
+                f"source-{index}.txt",
+                license_status="cc_by",
+                license_ref="test-license",
+            )
+            for index in range(4)
+        ]
+        with patch(
+            "adgi.native_data.load_text_documents",
+            side_effect=AssertionError("preloaded documents must avoid a second corpus read"),
+        ):
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                "unused-corpus-path",
+                batch_size=1,
+                max_seq_len=16,
+                tokenizer=ByteTokenizer(),
+                documents=documents,
+            )
+        self.assertEqual(manifest["document_count"], 4)
+        self.assertGreater(len(train_loader.dataset), 0)
+        self.assertGreater(len(validation_loader.dataset), 0)

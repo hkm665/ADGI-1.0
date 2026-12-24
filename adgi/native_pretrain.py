@@ -63,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--kv-heads", type=int)
     parser.add_argument("--d-ff", type=int)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
-    parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+    parser.add_argument("--tokenizer-sample-bytes", type=int, default=1000000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
     parser.add_argument("--approved-corpus-manifest", help="reviewed JSON rights-approval manifest bound to the exact corpus fingerprint")
     parser.add_argument("--require-rights-approval", action="store_true", help="fail closed unless an explicit training-rights approval manifest matches this corpus")
@@ -198,26 +198,70 @@ def _load_approved_corpus_manifest(path, documents):
 
 
 def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
+    """Build a deterministic, stratified tokenizer sample across the full train split.
+
+    The prefix-only sampler stopped after the first 200 KB in file order. That
+    could leave later languages, source families and domains invisible to BPE.
+    This sampler round-robins language/domain/source buckets and takes one stable
+    byte-bounded window from each selected document.
+    """
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
-    remaining = max_bytes
-    samples = []
+    grouped = {}
     for document in documents:
-        candidates = [document.text]
+        parts = [document.text]
         if include_context:
-            candidates.extend(item.text for item in document.context)
-        for candidate in candidates:
-            if remaining <= 0:
-                break
-            encoded = candidate.encode("utf-8")[:remaining]
-            sample = encoded.decode("utf-8", errors="ignore")
-            if sample:
-                samples.append(sample)
-                remaining -= len(encoded)
-        if remaining <= 0:
-            break
+            parts.extend(item.text for item in document.context)
+        candidate = "\n".join(part for part in parts if isinstance(part, str) and part)
+        if not candidate:
+            continue
+        bucket = (
+            (document.language or "").strip().lower(),
+            (document.domain or "").strip().lower(),
+            (document.source_id or "").strip(),
+        )
+        rank = hashlib.sha256(document.document_id.encode("utf-8")).digest()
+        grouped.setdefault(bucket, []).append((rank, document.document_id, candidate))
+    if not grouped:
+        raise ValueError("training partition contains no tokenizer training text")
+
+    bucket_keys = sorted(grouped)
+    iterators = {
+        key: iter(sorted(grouped[key], key=lambda row: (row[0], row[1])))
+        for key in bucket_keys
+    }
+    max_documents = max(1, min(sum(len(rows) for rows in grouped.values()), max_bytes // 256))
+    selected = []
+    exhausted = set()
+    while len(selected) < max_documents and len(exhausted) < len(bucket_keys):
+        for key in bucket_keys:
+            if key in exhausted or len(selected) >= max_documents:
+                continue
+            try:
+                selected.append(next(iterators[key]))
+            except StopIteration:
+                exhausted.add(key)
+    if not selected:
+        raise ValueError("training partition contains no tokenizer training text")
+
+    per_document_budget = max(1, max_bytes // len(selected))
+    samples = []
+    for _, document_id, candidate in selected:
+        if len(candidate.encode("utf-8")) <= per_document_budget:
+            sample = candidate
+        else:
+            offset_digest = hashlib.sha256(document_id.encode("utf-8")).digest()
+            start = int.from_bytes(offset_digest[:8], "big") % len(candidate)
+            rotated = candidate[start:] + candidate[:start]
+            sample = rotated[:per_document_budget]
+            while sample and len(sample.encode("utf-8")) > per_document_budget:
+                sample = sample[:-1]
+        if sample:
+            samples.append(sample)
     if not samples:
         raise ValueError("training partition contains no tokenizer training text")
+    if sum(len(sample.encode("utf-8")) for sample in samples) > max_bytes:
+        raise RuntimeError("stratified tokenizer sample exceeded its configured byte budget")
     return samples
 
 
@@ -457,6 +501,7 @@ def main(argv=None) -> int:
         validation_fraction=args.validation_fraction,
         seed=args.seed,
         tokenizer=tokenizer,
+        documents=documents,
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,

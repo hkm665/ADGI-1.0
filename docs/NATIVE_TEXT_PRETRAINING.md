@@ -70,3 +70,39 @@ This is supervised conditioning on supplied context, not a proof of memory retri
 ## Semantic instruction fine-tuning
 
 After text pretraining, use the grouped semantic-frame dataset and SFT trainer described in [NATIVE_SEMANTIC_SFT.md](NATIVE_SEMANTIC_SFT.md). The SFT command can load a pretrained checkpoint and its exact tokenizer with `--pretrained`. It masks prompt tokens and optimizes only semantic-frame completion tokens. Training and validation scenario groups are disjoint.
+
+## Base-corpus readiness gate
+
+Before a canonical 48-layer run, audit the exact corpus with
+`scripts/audit_base_pretraining_corpus.py`. The audit tokenizes only the
+training partition with the same deterministic ADGI Byte-BPE sample policy,
+then reports actual train/validation token counts, the 48-layer parameter
+count, tokens per parameter, required-language token shares, distinct source
+families, and content domains. It fails closed when any configured floor is
+missed. The default screening target is 20 training tokens per parameter
+(about 710 million tokens for the current ~35.5M-parameter 48-layer profile).
+This is a compute-scaling heuristic, not a universal minimum or proof of
+capability; held-out loss and generated text must still be evaluated.
+
+The audit is deliberately separate from legal review. A passing scale report
+does not approve a source. The native pretraining CLI must still receive and
+validate the exact reviewer-supplied, per-document rights manifest. No source
+is made training-eligible by its public availability or a license label alone.
+
+The canonical workflow defaults to a registered self-hosted GPU runner
+(labels: `self-hosted, linux, x64, gpu`). The GitHub-hosted CPU option is
+only an engineering fallback. A 48-layer run is not considered a useful
+base-pretraining run merely because a short CPU job completes.
+
+
+## Tokenizer sample coverage
+
+The native pretraining tokenizer is trained only from the training partition, but
+its sample must represent that partition rather than the first files encountered.
+The current sampler uses deterministic round-robin selection across language,
+domain and source-ID buckets, then takes a stable byte-bounded window from each
+selected document. Its default budget is 1 MB (configurable with
+`--tokenizer-sample-bytes`). The exact sample budget and policy are included in
+the corpus audit report. This bounded tokenizer-training sample is not a
+substitute for exposing the model to the complete approved corpus during causal
+pretraining.

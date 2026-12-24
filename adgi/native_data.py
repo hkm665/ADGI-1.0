@@ -685,12 +685,18 @@ if torch is not None:
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
         packing: bool = False,
+        documents: Sequence[TextDocument] | None = None,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
         if batch_size <= 0:
             raise ValueError("batch_size must be positive")
-        documents = load_text_documents(source)
+        if documents is None:
+            documents = load_text_documents(source)
+        else:
+            documents = list(documents)
+            if any(not isinstance(document, TextDocument) for document in documents):
+                raise TypeError("documents must contain TextDocument records")
         train_docs, validation_docs = split_text_documents(
             documents, validation_fraction=validation_fraction, seed=seed
         )
@@ -895,6 +901,7 @@ if torch is not None:
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
         packing: bool = False,
+        documents: Sequence[TextDocument] | None = None,
     ):
         """Build alpha.89 corpus loaders with deterministic epoch-boundary resume."""
         options = {
@@ -902,6 +909,7 @@ if torch is not None:
             "validation_fraction": validation_fraction, "seed": seed,
             "tokenizer": tokenizer, "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens, "packing": packing,
+            "documents": documents,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(source, **options)
         canonical_manifest = json.dumps(
