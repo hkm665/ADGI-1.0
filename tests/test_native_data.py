@@ -374,6 +374,41 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
         self.assertFalse(train_ids & validation_ids)
 
+    def test_shared_boilerplate_does_not_merge_independent_training_documents(self):
+        boilerplate = (
+            "Independent ADGI training record {index}. "
+            "This fixture represents a separate source document for split validation. "
+        )
+        topics = [
+            "Astronomy observations compare stellar spectra, orbital periods, and telescope calibration.",
+            "Database indexing evaluates query plans, transaction isolation, and recovery checkpoints.",
+            "Network routing studies packet loss, congestion windows, and redundant path selection.",
+            "Compiler analysis examines type inference, control flow, and optimization boundaries.",
+            "Distributed storage checks replica consistency, quorum reads, and partition recovery.",
+            "Robotics planning combines sensor calibration, obstacle maps, and actuator constraints.",
+            "Numerical analysis compares matrix conditioning, iterative solvers, and error bounds.",
+            "Operating systems coordinate process scheduling, virtual memory, and device interrupts.",
+            "Security engineering reviews authentication protocols, key rotation, and audit evidence.",
+            "Data engineering validates schema evolution, columnar layouts, and incremental ingestion.",
+        ]
+        docs = [
+            TextDocument(
+                f"template-{index}",
+                boilerplate.format(index=index) + topic,
+                f"source-{index}",
+            )
+            for index, topic in enumerate(topics)
+        ]
+        train, validation = split_text_documents(
+            docs, seed=29, validation_fraction=0.2,
+        )
+        self.assertTrue(train)
+        self.assertTrue(validation)
+        self.assertEqual(len(train) + len(validation), len(docs))
+        self.assertFalse({doc.document_id for doc in train} & {
+            doc.document_id for doc in validation
+        })
+
     def test_exact_duplicate_heavy_corpus_uses_one_near_duplicate_representative(self):
         repeated = "This exact document is intentionally repeated across source records. " * 3
         docs = [TextDocument(f"copy-{i}", repeated, f"source-{i}") for i in range(260)]
