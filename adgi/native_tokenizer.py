@@ -96,10 +96,15 @@ class ByteBPETokenizer:
             sequences.append(sequence)
             stored_index = len(sequences) - 1
             for position in range(size - 1):
-                add_pair((tokens[position], tokens[position + 1]), (stored_index, position))
+                pair_positions.setdefault(
+                    (tokens[position], tokens[position + 1]), set()
+                ).add((stored_index, position))
 
         if not sequences:
             raise ValueError("BPE training corpus must contain non-empty text")
+        # Seed one heap entry per distinct pair, not one per occurrence.
+        for pair in pair_positions:
+            push_pair(pair)
 
         merges: list[tuple[int, int]] = []
         while cls.BASE_VOCAB_SIZE + len(merges) < vocab_size:
