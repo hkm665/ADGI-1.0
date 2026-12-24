@@ -49,6 +49,11 @@ class _TextExtractor(HTMLParser):
         if tag in self.BLOCK_TAGS:
             self.parts.append("\\n")
 
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        # Self-closing/void elements must not change a surrounding skip depth.
+        if not self.skip_depth and tag.lower() in self.BLOCK_TAGS:
+            self.parts.append("\\n")
+
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
         if self.skip_depth:
