@@ -69,8 +69,9 @@ Production training must additionally use both `--require-rights-approval` and
   no missing, duplicate or unknown document IDs.
 - Explicitly approve model-training rights for each document and include a
   named reviewer, timezone-aware review timestamp and evidence reference.
-- Match each document's exact `license_status`, `license_ref`, and SHA-256 of
-  its normalized text.
+- Match each document's exact `license_status`, `license_ref`, SHA-256 of
+  its normalized text, and (when source identity is present) source ID, version,
+  original document path, raw document hash and original archive hash.
 
 A corpus-level approval cannot replace the per-document decisions. Changing a
 document, its source, or its license metadata invalidates the corpus fingerprint;
