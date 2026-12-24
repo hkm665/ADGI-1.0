@@ -63,8 +63,9 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
             DialogueExample("too-long", "tree-long", "en", (("user", "hi"), ("assistant", "y" * 60))),
         ]
         dataset = DialogueSFTDataset(examples, tokenizer=self.FixedLengthTokenizer(), max_seq_len=64)
-        self.assertEqual(len(dataset), 1)
-        self.assertEqual(dataset.dropped_long_target_count, 1)
+        self.assertEqual(len(dataset), 4)  # one intact short row plus three continuation chunks
+        self.assertEqual(dataset.dropped_long_target_count, 0)
+        self.assertEqual(dataset.segmented_target_count, 1)
         row = dataset[0]
         self.assertLessEqual(row["input_ids"].numel(), 64)
         supervised = int((row["labels"] != -100).sum().item())
@@ -108,7 +109,9 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         self.assertEqual(second[0], tokenizer.BOS)
         self.assertEqual(second[1:1 + len(marker)], marker)
         first_target = [x for x in dataset[0]["labels"].tolist() if x != -100]
-        second_prefix = second[1 + len(marker):]
+        second_labels = dataset[1]["labels"].tolist()
+        masked_prefix = [token for token, label in zip(second, second_labels) if label == -100]
+        second_prefix = masked_prefix[1 + len(marker):]
         self.assertTrue(second_prefix)
         self.assertEqual(second_prefix, first_target[-len(second_prefix):])
 
