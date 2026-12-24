@@ -11,8 +11,8 @@ from scripts.build_technical_source_review_queue import ReviewQueueError, build_
 
 def make_fixture(root: Path, texts: list[str] | None = None):
     texts = texts or [
-        "SQLite Query Planning\n" + ("Use EXPLAIN QUERY PLAN to inspect index selection and query execution behavior. " * 8),
-        "PostgreSQL Query Planning\n" + ("Use EXPLAIN QUERY PLAN to inspect index selection and query execution behavior. " * 8),
+        "Database Query Planning\n" + ("Use EXPLAIN QUERY PLAN to inspect index selection and query execution behavior. " * 8),
+        "Database Query Planning\n" + ("Use EXPLAIN QUERY PLAN to inspect index selection and query execution behavior. " * 8),
     ]
     raw = root / "raw"
     normalized = root / "normalized"
