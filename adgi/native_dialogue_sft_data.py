@@ -14,7 +14,13 @@ from .native_transformer import ByteTokenizer
 class DialogueExample:
  example_id:str; tree_id:str; language:str; turns:tuple[tuple[str,str],...]
 def _usable(node:Mapping[str,Any])->bool:
- labels=node.get("labels") or {}; pii=labels.get("pii",{}) if isinstance(labels,dict) else {}
+ labels=node.get("labels") or {}
+ if isinstance(labels,dict):
+  pii=labels.get("pii",{})
+ elif isinstance(labels,list):
+  pii=next((item for item in labels if isinstance(item,dict) and item.get("name")=="pii"),{})
+ else:
+  pii={}
  pii_value=pii.get("value",0) if isinstance(pii,dict) else 0
  return (node.get("deleted") is not True and node.get("review_result") is not False and node.get("synthetic") is not True
   and not (isinstance(pii_value,(int,float)) and pii_value>0)
@@ -64,8 +70,8 @@ def load_dialogue_jsonl(path):
    if not isinstance(t,dict) or t.get("role") not in ("user","assistant"): raise ValueError(f"{source}:{line_no}: invalid turn role")
    if not isinstance(t.get("content"),str) or not t["content"].strip(): raise ValueError(f"{source}:{line_no}: empty turn content")
    normalized.append((t["role"],t["content"]))
-  if normalized[-1][0]!="assistant" or normalized[-2][0]!="user": raise ValueError(f"{source}:{line_no}: target must be assistant reply to user")
   if any(a[0]==b[0] for a,b in zip(normalized,normalized[1:])): raise ValueError(f"{source}:{line_no}: roles must alternate")
+  if normalized[-1][0]!="assistant" or normalized[-2][0]!="user": raise ValueError(f"{source}:{line_no}: target must be assistant reply to user")
   if any(not isinstance(row.get(k),str) or not row[k] for k in ("id","tree_id","language")): raise ValueError(f"{source}:{line_no}: missing id/tree_id/language")
   out.append(DialogueExample(row["id"],row["tree_id"],row["language"],tuple(normalized)))
  ids=[x.example_id for x in out]

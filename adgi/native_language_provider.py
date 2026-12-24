@@ -111,8 +111,10 @@ class NativeTransformerLanguageProvider:
         except Exception as exc:
             if isinstance(exc, NativeLanguageProviderError):
                 raise
+            reason = str(exc).strip()
+            detail = f": {reason}" if reason else ""
             raise NativeLanguageProviderError(
-                f"native checkpoint could not be loaded: {type(exc).__name__}"
+                f"native checkpoint could not be loaded: {type(exc).__name__}{detail}"
             ) from exc
         return cls(
             model,

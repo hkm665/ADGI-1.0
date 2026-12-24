@@ -45,6 +45,11 @@ jobs:
             --layers 2 --d-model 128 --heads 4 --kv-heads 2 --ffn-dim 352 \
             --max-seq-len 256 --batch-size 4 --epochs 1 \
             --max-train-examples 128 --max-validation-examples 64
+      - name: Restore model and optimizer in a fresh process
+        run: |
+          python scripts/verify_native_dialogue_checkpoint_resume.py \
+            --checkpoint build/oasst1-dialogue/dialogue-pilot.pt \
+            --output build/oasst1-dialogue/checkpoint-restore-report.json
       - name: Generate held-out conversation samples for human review
         run: |
           python scripts/evaluate_native_dialogue_sft.py \
@@ -66,6 +71,25 @@ jobs:
           assert len(samples) == 12 and all("generated" in x for x in samples)
           print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"history":r["history"]},indent=2))
           PY
+      - name: Bind training, restore and evaluation evidence to corpus manifest
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root=Path("build/oasst1-dialogue")
+          manifest=json.loads((root/"manifest.json").read_text())
+          report=json.loads((root/"training-report.json").read_text())
+          restore=json.loads((root/"checkpoint-restore-report.json").read_text())
+          assert restore["status"] == "restored"
+          assert restore["checkpoint_sha256"] == report["checkpoint_sha256"]
+          manifest["training_status"]="PILOT_COMPLETED"
+          manifest["checkpoint"]="dialogue-pilot.pt"
+          manifest["checkpoint_sha256"]=report["checkpoint_sha256"]
+          manifest["training_report_sha256"]=hashlib.sha256((root/"training-report.json").read_bytes()).hexdigest()
+          manifest["checkpoint_restore_report_sha256"]=hashlib.sha256((root/"checkpoint-restore-report.json").read_bytes()).hexdigest()
+          manifest["generated_samples_sha256"]=hashlib.sha256((root/"generated-samples.jsonl").read_bytes()).hexdigest()
+          (root/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+          PY
       - name: Upload source manifest, split data, checkpoint, report and generated responses
         uses: actions/upload-artifact@v4
         with:
@@ -75,6 +99,7 @@ jobs:
             build/oasst1-dialogue/train.jsonl
             build/oasst1-dialogue/validation.jsonl
             build/oasst1-dialogue/training-report.json
+            build/oasst1-dialogue/checkpoint-restore-report.json
             build/oasst1-dialogue/dialogue-pilot.pt
             build/oasst1-dialogue/generated-samples.jsonl
           if-no-files-found: error

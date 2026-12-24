@@ -1,7 +1,7 @@
 # ADGI OASST1 multi-turn dialogue pilot
 
 ## Objective
-Exercise the real-data path end to end: reconstruct multi-turn conversation paths, train assistant-response tokens, evaluate held-out loss, and retain generated held-out responses for human review.
+Exercise the real-data path end to end: reconstruct multi-turn conversation paths, train assistant-response tokens, evaluate held-out loss, restore the optimizer in a fresh process, and retain generated held-out responses for human review.
 
 ## Pinned source
 - Dataset: OpenAssistant/oasst1
@@ -12,13 +12,17 @@ Exercise the real-data path end to end: reconstruct multi-turn conversation path
 
 The dataset card documents 10,364 ready-for-export trees and 88,838 messages. It is human-generated and human-annotated, but also contains synthetic-message flags. Preprocessing excludes deleted, rejected, synthetic, and positively PII-labelled messages. Each assistant node becomes a sample containing its root-to-parent conversation prefix plus the target reply.
 
-## Leakage and objective
-Train/validation separation is performed by complete `message_tree_id`, before samples are expanded. Sibling branches cannot cross the split. Context tokens are masked from loss; only assistant response tokens are supervised. Old context turns are removed from the left to fit the active window. Overlong targets are excluded and counted rather than silently truncated.
+## Leakage, language balance and objective
+Train/validation separation is performed by complete `message_tree_id`, before samples are expanded. Sibling branches cannot cross the split. The bounded pilot sample is selected deterministically with Chinese (`zh`) and English (`en`) quotas where both are available. The BPE tokenizer is trained only on selected training conversations; validation text is never used to fit its vocabulary.
+
+Context tokens are masked from loss; only assistant response tokens are supervised after an explicit assistant-response marker. Old context turns are removed from the left to fit the active window. Overlong targets are excluded and counted rather than silently truncated.
 
 ## Pilot scope
-The GitHub Actions run uses a 2-layer, 128-dimensional model on a deterministic subset of real OASST1. It starts from random initialization because the previously reported alpha.89 weight file is not currently available in the repository or current CI artifacts.
+The GitHub Actions run uses a 2-layer, 128-dimensional model on a deterministic bilingual subset of real OASST1. It starts from random initialization because the previously reported alpha.89 weight file is not currently available in the repository or current CI artifacts.
 
-This is an engineering and learning-signal pilot, not proof that the small model can conduct normal conversations and not qualification of the canonical 48-layer model. It records held-out loss and actual generated responses for human review. Full 48-layer training requires recovery of the prior checkpoint or an explicitly approved base-pretraining stage, plus persistent cloud compute and checkpoint storage.
+The workflow checks held-out loss, saves the checkpoint and optimizer, restores both in a fresh process, and generates held-out responses for human review. The generated outputs are not automatically quality-scored.
+
+This is an engineering and learning-signal pilot, not proof that the small model can conduct normal conversations and not qualification of the canonical 48-layer model. Full 48-layer training requires recovery of the prior checkpoint or an explicitly approved base-pretraining stage, plus persistent cloud compute and checkpoint storage.
 
 ## Retained evidence
-The workflow uploads source/split manifests, train and validation JSONL, training history, checkpoint SHA-256, resumability metadata, and generated held-out responses. The pilot does not create a customer runtime or production release.
+The workflow uploads source and split manifests, train and validation JSONL, training history, checkpoint SHA-256, fresh-process optimizer-restore report, and generated held-out responses. The pilot does not create a customer runtime or production release.
