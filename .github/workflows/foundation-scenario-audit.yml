@@ -10,7 +10,9 @@ on:
       - "scripts/build_foundation_scenario_review_queue.py"
       - "scripts/build_foundation_cognitive_task_proposals.py"
       - "scripts/validate_foundation_scenario_reviews.py"
+      - "scripts/build_foundation_scenario_remediation.py"
       - "tests/test_foundation_scenario_review_validation.py"
+      - "tests/test_foundation_scenario_remediation.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
       - "tests/test_foundation_scenario_review_queue.py"
       - "tests/test_foundation_cognitive_task_proposals.py"
@@ -22,7 +24,9 @@ on:
       - "scripts/build_foundation_scenario_review_queue.py"
       - "scripts/build_foundation_cognitive_task_proposals.py"
       - "scripts/validate_foundation_scenario_reviews.py"
+      - "scripts/build_foundation_scenario_remediation.py"
       - "tests/test_foundation_scenario_review_validation.py"
+      - "tests/test_foundation_scenario_remediation.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
       - "tests/test_foundation_scenario_review_queue.py"
       - "tests/test_foundation_cognitive_task_proposals.py"
@@ -87,6 +91,24 @@ jobs:
               "source_sha256": report["source_sha256"],
               "training_eligibility": report["training_eligibility"],
           }, ensure_ascii=False))
+          PY
+      - name: Build evidence-linked human remediation queue
+        run: |
+          python -m unittest discover -s tests -p 'test_foundation_scenario_remediation.py' -v
+          python scripts/build_foundation_scenario_remediation.py \
+            knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \
+            --output build/foundation-scenario-audit/remediation-queue.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("build/foundation-scenario-audit/remediation-queue.json").read_text(encoding="utf-8"))
+          assert result["record_count"] == 74
+          assert result["remediation_item_count"] == 74
+          assert all(row["training_eligibility"] == "not_approved" for row in result["records"])
+          assert all(row["remediation_status"] == "pending_expert_action" for row in result["records"])
+          assert result["policy"]["source_records_modified"] is False
+          assert result["policy"]["difficulty_labels_changed"] is False
+          print("74 evidence-linked remediation items generated; all remain pending expert action and training-ineligible.")
           PY
       - name: Build pending-only expert review and verification queue
         run: |
