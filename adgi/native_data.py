@@ -217,9 +217,19 @@ def split_text_documents(
 
     # Candidate generation through an inverted shingle index avoids all-pairs
     # comparisons for ordinary corpora. Similarity is verified with exact Jaccard.
-    shingle_sets = [_near_duplicate_shingles(document.text) for document in documents]
+    representative_indices: list[int] = []
+    seen_normalized_content: set[str] = set()
+    for index, document in enumerate(documents):
+        normalized = " ".join(document.text.split()).casefold()
+        if normalized not in seen_normalized_content:
+            seen_normalized_content.add(normalized)
+            representative_indices.append(index)
+    shingle_sets = {
+        index: _near_duplicate_shingles(documents[index].text)
+        for index in representative_indices
+    }
     postings: dict[str, list[int]] = {}
-    for index, shingles in enumerate(shingle_sets):
+    for index, shingles in shingle_sets.items():
         for shingle in shingles:
             postings.setdefault(shingle, []).append(index)
     candidate_pairs: set[tuple[int, int]] = set()
