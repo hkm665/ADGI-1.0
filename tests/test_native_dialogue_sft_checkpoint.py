@@ -26,7 +26,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
 class DialogueSFTBaseCheckpointTests(unittest.TestCase):
-    def _write_base(self, path, *, include_manifest=True):
+    def _write_base(self, path, *, include_manifest=True, include_rights=True):
         tokenizer = ByteBPETokenizer([(101, 102)])
         config = NativeTransformerConfig(
             vocab_size=tokenizer.vocab_size,
@@ -39,9 +39,29 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
             dropout=0.0,
         )
         model = build_model(config)
+        corpus = {
+            "schema": "adgi-text-corpus-manifest-v2",
+            "corpus_fingerprint": "a" * 64,
+            "document_count": 1,
+            "provenance_complete": True,
+        }
+        if include_rights:
+            corpus["rights_approval"] = {
+                "schema": "adgi-corpus-rights-approval-v1",
+                "approval_status": "approved",
+                "training_rights_approved": True,
+                "approved_by": "test reviewer",
+                "approval_ref": "test-rights-review-001",
+                "approved_at": "2026-12-24T00:00:00Z",
+                "jurisdictions": ["global"],
+                "permitted_uses": ["model_training"],
+                "corpus_fingerprint": "a" * 64,
+                "document_approval_count": 1,
+                "approval_manifest_sha256": "b" * 64,
+            }
         metadata = {
             **tokenizer.to_metadata(),
-            "corpus": {"digest": "a" * 64},
+            "corpus": corpus,
             "adgi_training_identity": {"data_manifest_sha256": "a" * 64},
         }
         manifest = build_base_fingerprint_manifest(
@@ -86,6 +106,14 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
                 tokenizer_metadata=updated,
             )
             self.assertNotEqual(updated["corpus"]["train_jsonl_sha256"], metadata["corpus"]["digest"])
+
+
+    def test_base_checkpoint_without_explicit_training_rights_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "unapproved.pt"
+            self._write_base(path, include_rights=False)
+            with self.assertRaisesRegex(PermissionError, "lacks explicit training-rights approval"):
+                load_dialogue_sft_base_checkpoint(path)
 
     def test_missing_frozen_fingerprint_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
