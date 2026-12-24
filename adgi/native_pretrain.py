@@ -72,10 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _load_approved_corpus_manifest(path, documents):
-    """Validate an explicit human rights-review record bound to this exact corpus.
+    """Validate global and per-document human rights approval for this exact corpus.
 
-    License labels are evidence references only; this function never infers training
-    permission from CC/public-domain/status strings.
+    License labels and URLs are evidence references only; this function never
+    infers training permission from a license name or public-domain assertion.
+    Every loaded document must have a matching, explicit, evidence-backed
+    training-rights decision in the approval manifest.
     """
     if not path:
         raise PermissionError("--require-rights-approval requires --approved-corpus-manifest")
@@ -86,6 +88,7 @@ def _load_approved_corpus_manifest(path, documents):
         raise PermissionError(f"cannot read approved corpus rights manifest: {exc}") from exc
     if not isinstance(approval, dict):
         raise PermissionError("approved corpus rights manifest must be a JSON object")
+
     required_text = ("approved_by", "approval_ref", "corpus_fingerprint")
     for field in required_text:
         if not isinstance(approval.get(field), str) or not approval[field].strip():
@@ -99,21 +102,72 @@ def _load_approved_corpus_manifest(path, documents):
     uses = approval.get("permitted_uses")
     if (not isinstance(uses, list) or any(not isinstance(item, str) for item in uses)
             or "model_training" not in uses):
-        raise PermissionError("approved corpus rights manifest must explicitly include permitted_uses=model_training")
+        raise PermissionError("corpus rights manifest must explicitly include permitted_uses=model_training")
     jurisdictions = approval.get("jurisdictions")
     if (not isinstance(jurisdictions, list) or not jurisdictions
             or any(not isinstance(item, str) or not item.strip() for item in jurisdictions)):
-        raise PermissionError("approved corpus rights manifest requires explicit jurisdictions")
-    approved_at = approval.get("approved_at")
-    if not isinstance(approved_at, str) or not approved_at.strip():
-        raise PermissionError("approved corpus rights manifest requires approved_at")
-    try:
-        parsed = datetime.fromisoformat(approved_at.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise PermissionError("approved_at must be an ISO-8601 timestamp") from exc
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise PermissionError("approved_at must include a timezone")
-    # Persist only the approval record and its digest; source text remains outside the checkpoint manifest.
+        raise PermissionError("corpus rights manifest requires explicit jurisdictions")
+
+    def require_aware_timestamp(value, field):
+        if not isinstance(value, str) or not value.strip():
+            raise PermissionError(f"{field} must be a non-empty ISO-8601 timestamp")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise PermissionError(f"{field} must be an ISO-8601 timestamp") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise PermissionError(f"{field} must include a timezone")
+
+    require_aware_timestamp(approval.get("approved_at"), "approved_at")
+
+    if not isinstance(documents, (list, tuple)) or not documents:
+        raise PermissionError("rights approval requires a non-empty loaded corpus")
+    expected = {}
+    for document in documents:
+        document_id = getattr(document, "document_id", None)
+        if not isinstance(document_id, str) or not document_id.strip() or document_id in expected:
+            raise PermissionError("loaded corpus requires unique non-empty document IDs")
+        expected[document_id] = document
+
+    rows = approval.get("document_approvals")
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise PermissionError("rights manifest must contain exactly one document_approvals entry per loaded document")
+    approved_documents = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise PermissionError("each document rights approval must be an object")
+        document_id = row.get("document_id")
+        if not isinstance(document_id, str) or document_id not in expected:
+            raise PermissionError("document rights approval contains an unknown document_id")
+        if document_id in approved_documents:
+            raise PermissionError(f"duplicate document rights approval: {document_id}")
+        document = expected[document_id]
+        if row.get("approval_status") != "approved" or row.get("training_rights_approved") is not True:
+            raise PermissionError(f"document {document_id} is not explicitly approved for model training")
+        if not isinstance(row.get("reviewer"), str) or not row["reviewer"].strip():
+            raise PermissionError(f"document {document_id} requires a named rights reviewer")
+        if not isinstance(row.get("evidence_reference"), str) or not row["evidence_reference"].strip():
+            raise PermissionError(f"document {document_id} requires a rights evidence reference")
+        require_aware_timestamp(row.get("reviewed_at"), f"document {document_id} reviewed_at")
+        license_status = getattr(document, "license_status", "unknown")
+        license_ref = getattr(document, "license_ref", None)
+        if not isinstance(license_status, str) or license_status == "unknown":
+            raise PermissionError(f"document {document_id} has unknown license status")
+        if not isinstance(license_ref, str) or not license_ref.strip():
+            raise PermissionError(f"document {document_id} lacks license evidence")
+        if row.get("license_status") != license_status:
+            raise PermissionError(f"document {document_id} license status differs from reviewed corpus metadata")
+        if row.get("license_ref") != license_ref:
+            raise PermissionError(f"document {document_id} license reference differs from reviewed corpus metadata")
+        content_sha256 = hashlib.sha256(document.text.encode("utf-8")).hexdigest()
+        if row.get("content_sha256") != content_sha256:
+            raise PermissionError(f"document {document_id} content hash differs from rights review")
+        approved_documents[document_id] = row
+
+    missing = sorted(set(expected) - set(approved_documents))
+    if missing:
+        raise PermissionError(f"rights manifest omits {len(missing)} loaded document(s): {', '.join(missing[:10])}")
+
     canonical = json.dumps(approval, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return {
         "schema": approval["schema"],
@@ -121,10 +175,11 @@ def _load_approved_corpus_manifest(path, documents):
         "training_rights_approved": True,
         "approved_by": approval["approved_by"].strip(),
         "approval_ref": approval["approval_ref"].strip(),
-        "approved_at": approved_at,
+        "approved_at": approval["approved_at"],
         "jurisdictions": sorted(set(item.strip() for item in jurisdictions)),
         "permitted_uses": sorted(set(uses)),
         "corpus_fingerprint": approval["corpus_fingerprint"],
+        "document_approval_count": len(approved_documents),
         "approval_manifest_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
     }
 
