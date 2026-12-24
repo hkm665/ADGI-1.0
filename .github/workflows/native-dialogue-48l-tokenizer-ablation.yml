@@ -1,19 +1,11 @@
 name: ADGI 48-Layer Dialogue Tokenizer Ablation
 on:
-  push:
-    branches:
-      - "chatgpt/alpha90-integration-20261223"
-    paths:
-      - ".github/workflows/native-dialogue-48l-tokenizer-ablation.yml"
-      - "adgi/native_dialogue_sft_data.py"
-      - "scripts/prepare_oasst1_dialogue.py"
-      - "scripts/train_native_dialogue_sft.py"
-      - "scripts/evaluate_native_dialogue_sft.py"
-      - "scripts/verify_native_dialogue_checkpoint_resume.py"
   pull_request:
     paths:
-      - ".github/workflows/native-dialogue-48l-tokenizer-ablation.yml"
       - "adgi/native_dialogue_sft_data.py"
+      - "adgi/native_tokenizer.py"
+      - "adgi/native_transformer.py"
+      - "adgi/native_training.py"
       - "scripts/prepare_oasst1_dialogue.py"
       - "scripts/train_native_dialogue_sft.py"
       - "scripts/evaluate_native_dialogue_sft.py"
@@ -23,7 +15,7 @@ permissions:
   contents: read
 concurrency:
   group: native-dialogue-48l-tokenizer-ablation-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   dialogue-48l-tokenizer-ablation:
     runs-on: ubuntu-latest
