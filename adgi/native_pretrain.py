@@ -501,6 +501,7 @@ def main(argv=None) -> int:
         validation_fraction=args.validation_fraction,
         seed=args.seed,
         tokenizer=tokenizer,
+        documents=documents,
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,
