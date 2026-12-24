@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Test pinned source acquisition and archive safety
-        run: python -m unittest tests.test_approved_source_acquisition -v
+        run: python -m unittest discover -s tests -p 'test_approved_source_acquisition.py' -v
       - name: Acquire catalog-approved pinned technical documentation
         run: |
           python scripts/acquire_approved_technical_sources.py \
