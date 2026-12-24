@@ -9,6 +9,9 @@ on:
       - "scripts/audit_foundation_scenario_corpus.py"
       - "scripts/build_foundation_scenario_review_queue.py"
       - "scripts/build_foundation_cognitive_task_proposals.py"
+      - "scripts/validate_foundation_scenario_reviews.py"
+      - "scripts/build_foundation_scenario_review_queue.py"
+      - "tests/test_foundation_scenario_review_validation.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
       - "tests/test_foundation_scenario_review_queue.py"
       - "tests/test_foundation_cognitive_task_proposals.py"
@@ -19,6 +22,9 @@ on:
       - "scripts/audit_foundation_scenario_corpus.py"
       - "scripts/build_foundation_scenario_review_queue.py"
       - "scripts/build_foundation_cognitive_task_proposals.py"
+      - "scripts/validate_foundation_scenario_reviews.py"
+      - "scripts/build_foundation_scenario_review_queue.py"
+      - "tests/test_foundation_scenario_review_validation.py"
       - "tests/test_foundation_scenario_corpus_audit.py"
       - "tests/test_foundation_scenario_review_queue.py"
       - "tests/test_foundation_cognitive_task_proposals.py"
@@ -98,6 +104,23 @@ jobs:
           assert all(row["independent_verification"]["status"] == "not_run" for row in queue["records"])
           assert all(row["training_eligibility"] == "not_approved" for row in queue["records"])
           print("74 review items generated; zero approvals or verification results inferred.")
+          PY
+      - name: Assert generated queue fails closed at the human evidence gate
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.validate_foundation_scenario_reviews import validate_review_packet
+
+          queue = json.loads(Path("build/foundation-scenario-audit/review-queue.json").read_text(encoding="utf-8"))
+          result = validate_review_packet(queue)
+          assert not result["review_evidence_valid"]
+          assert len(result["errors"]) == 74
+          assert result["review_approved_ids"] == []
+          assert result["review_rejected_ids"] == []
+          assert result["training_eligible_ids"] == []
+          assert result["training_eligibility"] == "NOT_GRANTED_BY_REVIEW_VALIDATOR"
+          print("Generated 74-item queue correctly remains blocked: pending human decisions, zero approvals, zero training eligibility.")
           PY
       - name: Build pending-only cognitive task proposal matrix
         run: |
