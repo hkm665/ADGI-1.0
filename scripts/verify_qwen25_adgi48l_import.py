@@ -98,7 +98,7 @@ def main() -> None:
             raise ValueError("chat-template prompt exceeds ADGI active context window")
         with torch.inference_mode():
             reference = source_model(input_ids=input_ids).logits
-            actual = adgi_model(input_ids=input_ids).logits
+            actual = adgi_model(input_ids=input_ids)["logits"]
         positions = sorted({0, input_ids.shape[1] // 2, input_ids.shape[1] - 1})
         ref_sample = reference[:, positions, :].float()
         actual_sample = actual[:, positions, :].float()
