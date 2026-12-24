@@ -14,6 +14,15 @@ from .native_transformer import NativeTransformerConfig, build_model
 
 
 
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _validate_base_corpus_rights(metadata: dict[str, Any]) -> dict[str, Any]:
     """Require explicit, fingerprint-bound approval for the base training corpus."""
     corpus = metadata.get("corpus")
@@ -52,7 +61,10 @@ def _validate_base_corpus_rights(metadata: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(uses, list) or "model_training" not in uses:
         raise PermissionError("base checkpoint rights approval does not permit model_training")
     jurisdictions = approval.get("jurisdictions")
-    if not isinstance(jurisdictions, list) or not jurisdictions:
+    if (
+        not isinstance(jurisdictions, list) or not jurisdictions
+        or any(not isinstance(item, str) or not item.strip() for item in jurisdictions)
+    ):
         raise PermissionError("base checkpoint rights approval has no jurisdiction scope")
     for field in ("approved_by", "approval_ref", "approved_at", "approval_manifest_sha256"):
         value = approval.get(field)
@@ -118,7 +130,7 @@ def load_dialogue_sft_base_checkpoint(
         "tokenizer": tokenizer,
         "tokenizer_metadata": metadata,
         "base_fingerprint_manifest": manifest,
-        "parent_checkpoint_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        "parent_checkpoint_sha256": _sha256_file(source),
         "initialization": "base_checkpoint",
     }
 
@@ -134,7 +146,7 @@ def build_dialogue_sft_checkpoint_metadata(
     base_corpus = base_corpus if isinstance(base_corpus, dict) else {}
     identity = metadata.get("adgi_training_identity")
     identity = dict(identity) if isinstance(identity, dict) else {}
-    if "base_corpus_rights_approval" not in identity:
+    if not isinstance(identity.get("base_corpus_rights_approval"), dict):
         identity["base_corpus_rights_approval"] = base_corpus.get("rights_approval")
         identity["base_corpus_fingerprint"] = base_corpus.get("corpus_fingerprint")
         identity["base_corpus_document_count"] = base_corpus.get("document_count")
