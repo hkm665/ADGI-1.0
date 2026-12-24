@@ -17,6 +17,31 @@ except ImportError:
 from adgi.native_pretrain import main
 
 
+def _independent_training_rows(prefix):
+    topics = [
+        "Astronomy observations compare stellar spectra, orbital periods, and telescope calibration.",
+        "Database indexing evaluates query plans, transaction isolation, and recovery checkpoints.",
+        "Network routing studies packet loss, congestion windows, and redundant path selection.",
+        "Compiler analysis examines type inference, control flow, and optimization boundaries.",
+        "Distributed storage checks replica consistency, quorum reads, and partition recovery.",
+        "Robotics planning combines sensor calibration, obstacle maps, and actuator constraints.",
+        "Numerical analysis compares matrix conditioning, iterative solvers, and error bounds.",
+        "Operating systems coordinate process scheduling, virtual memory, and device interrupts.",
+        "Security engineering reviews authentication protocols, key rotation, and audit evidence.",
+        "Data engineering validates schema evolution, columnar layouts, and incremental ingestion.",
+    ]
+    return [
+        {
+            "id": f"{prefix}-{index}",
+            "text": (
+                f"Independent ADGI training record {index}. {topic} "
+                "This fixture represents a separate source document for split validation."
+            ),
+        }
+        for index, topic in enumerate(topics)
+    ]
+
+
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativePretrainCliResumeTests(unittest.TestCase):
     def test_native_pretrain_cli_commits_and_resumes_from_checkpoint_store(self):
@@ -25,14 +50,7 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             corpus = root / "corpus.jsonl"
             checkpoint = root / "native-pretrain.pt"
             store_path = root / "checkpoint-store"
-            rows = [
-                {
-                    "id": f"store-document-{index}",
-                    "text": ("ADGI object-store native pretraining resumes safely. " * 8)
-                    + f"record {index}",
-                }
-                for index in range(10)
-            ]
+            rows = _independent_training_rows("store-document")
             corpus.write_text(
                 "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
@@ -84,14 +102,7 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             root = Path(directory)
             corpus = root / "corpus.jsonl"
             checkpoint = root / "interrupted.pt"
-            rows = [
-                {
-                    "id": f"document-{index}",
-                    "text": ("ADGI max-step interruption must not claim epoch completion. " * 8)
-                    + f"record {index}",
-                }
-                for index in range(10)
-            ]
+            rows = _independent_training_rows("max-step-document")
             corpus.write_text(
                 "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
@@ -130,14 +141,7 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             root = Path(directory)
             corpus = root / "corpus.jsonl"
             checkpoint = root / "native-pretrain.pt"
-            rows = [
-                {
-                    "id": f"document-{index}",
-                    "text": ("ADGI learns causal language structure and resumes training. " * 8)
-                    + f"record {index}",
-                }
-                for index in range(10)
-            ]
+            rows = _independent_training_rows("stateful-document")
             corpus.write_text(
                 "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
@@ -212,14 +216,7 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             corpus = root / "corpus.jsonl"
             store_path = root / "checkpoint-store"
             checkpoint = root / "native-pretrain.pt"
-            rows = [
-                {
-                    "id": f"process-document-{index}",
-                    "text": ("ADGI process restart must restore committed training state. " * 8)
-                    + f"record {index}",
-                }
-                for index in range(10)
-            ]
+            rows = _independent_training_rows("process-document")
             corpus.write_text(
                 "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
