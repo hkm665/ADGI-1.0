@@ -40,6 +40,7 @@ jobs:
       - name: Train 48-layer model on expanded real bilingual dialogue sample
         run: |
           python scripts/train_native_dialogue_sft.py \
+            --initialization random_from_scratch \\
             --train-jsonl build/oasst1-dialogue/train.jsonl \
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/dialogue-48l.pt \
