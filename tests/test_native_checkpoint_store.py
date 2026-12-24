@@ -10,6 +10,7 @@ except ImportError:
 from adgi.checkpoint_store import CheckpointStore
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_checkpoint_store import (
+    _stable_checkpoint_state_digest,
     restore_native_checkpoint_candidate,
     save_native_checkpoint_to_store,
 )
@@ -86,6 +87,65 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
             tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "tok-v1"},
             **kwargs,
         )
+
+    def test_state_digest_uses_logical_tensor_bytes_not_backing_storage(self):
+        backing = torch.arange(10, dtype=torch.float32)
+        sliced_view = backing[2:6]
+        standalone = torch.tensor([2.0, 3.0, 4.0, 5.0], dtype=torch.float32)
+        self.assertTrue(sliced_view.is_contiguous())
+        self.assertEqual(
+            _stable_checkpoint_state_digest({"weight": sliced_view}),
+            _stable_checkpoint_state_digest({"weight": standalone}),
+        )
+
+    def test_state_digest_hashes_large_tensors_in_bounded_chunks(self):
+        import adgi.native_checkpoint_store as checkpoint_module
+
+        tensor = torch.arange(600_000, dtype=torch.float32)
+        original = checkpoint_module.ctypes.string_at
+        requested_sizes = []
+
+        def tracked_string_at(pointer, size):
+            requested_sizes.append(size)
+            return original(pointer, size)
+
+        checkpoint_module.ctypes.string_at = tracked_string_at
+        try:
+            digest = _stable_checkpoint_state_digest({"large": tensor})
+        finally:
+            checkpoint_module.ctypes.string_at = original
+
+        self.assertEqual(len(digest), 64)
+        self.assertGreater(len(requested_sizes), 1)
+        self.assertLessEqual(max(requested_sizes), 1024 * 1024)
+        self.assertEqual(sum(requested_sizes), tensor.numel() * tensor.element_size())
+
+    def test_state_digest_supports_bfloat16_and_empty_tensors(self):
+        values = torch.tensor([1.0, -2.0], dtype=torch.bfloat16)
+        empty = torch.empty((0, 3), dtype=torch.float32)
+        digest = _stable_checkpoint_state_digest({"values": values, "empty": empty})
+        self.assertEqual(len(digest), 64)
+
+    def test_native_checkpoint_store_retry_recognizes_same_state_after_lease_release(self):
+        model = build_model(self.config())
+        first = self.save(model)
+        self.store.release_lease(
+            self.lease["session_id"], self.lease["owner"], self.lease["fencing_token"]
+        )
+        retried = self.save(model)
+        self.assertEqual(retried["generation"], first["generation"])
+        self.assertEqual(retried["object_digest"], first["object_digest"])
+        self.assertTrue(retried["replayed"])
+        self.assertEqual(self.store.get_head("native-training-session")["generation"], 1)
+
+    def test_native_checkpoint_store_retry_rejects_changed_logical_state(self):
+        model = build_model(self.config())
+        self.save(model)
+        with torch.no_grad():
+            model.token_embedding.weight[0, 0].add_(1.0)
+        from adgi.checkpoint_store import IdempotencyConflict
+        with self.assertRaises(IdempotencyConflict):
+            self.save(model)
 
     def test_roundtrip_prepares_isolated_candidate_and_preserves_live_model_and_rng(self):
         torch.manual_seed(701)

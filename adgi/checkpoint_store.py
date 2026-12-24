@@ -443,6 +443,23 @@ class CheckpointStore:
         finally:
             connection.close()
 
+    def get_commit(
+        self, session_id: str, idempotency_key: str,
+    ) -> dict[str, Any] | None:
+        """Return a verified idempotency record without requiring a live lease."""
+        self._validate_identity(session_id, "session_id")
+        self._validate_identity(idempotency_key, "idempotency_key")
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                """SELECT * FROM checkpoint_commits
+                   WHERE session_id=? AND idempotency_key=?""",
+                (session_id, idempotency_key),
+            ).fetchone()
+            return self._commit_result(row, replayed=True) if row is not None else None
+        finally:
+            connection.close()
+
     def get_head(self, session_id: str) -> dict[str, Any] | None:
         connection = self._connect()
         try:

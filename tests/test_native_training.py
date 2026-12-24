@@ -1564,5 +1564,19 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed_provider.cursor, 6)
             self.assertEqual(result["history"][-1]["current_batch_count"], 2)
 
+    def test_partial_epoch_stop_skips_checkpoint_callback_and_marks_store_stale(self):
+        model = build_model(self.config())
+        committed = []
+        result = train_native_transformer(
+            model,
+            self.batches(),
+            config=NativeTrainingConfig(epochs=1, max_steps=1, seed=97),
+            checkpoint_callback=lambda **payload: committed.append(payload),
+        )
+        self.assertTrue(result["stopped_at_max_steps"])
+        self.assertTrue(result["checkpoint_may_be_stale"])
+        self.assertEqual(committed, [])
+
+
 if __name__ == "__main__":
     unittest.main()
