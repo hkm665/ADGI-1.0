@@ -76,11 +76,11 @@ class _TextExtractor(HTMLParser):
             self.parts.append(data)
 
     def handle_entityref(self, name: str) -> None:
-        if not self.skip_depth:
+        if not self.skip_tag:
             self.parts.append(f"&{name};")
 
     def handle_charref(self, name: str) -> None:
-        if not self.skip_depth:
+        if not self.skip_tag:
             self.parts.append(f"&#{name};")
 
     def text(self) -> str:
