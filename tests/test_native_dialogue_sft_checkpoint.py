@@ -16,7 +16,12 @@ from adgi.native_fingerprints import (
     validate_base_fingerprint_manifest,
 )
 from adgi.native_tokenizer import ByteBPETokenizer
-from adgi.native_training import save_native_checkpoint
+from adgi.native_training import (
+    NativeTrainingConfig,
+    load_native_checkpoint,
+    save_native_checkpoint,
+    train_native_transformer,
+)
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -88,6 +93,52 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
             self._write_base(path, include_manifest=False)
             with self.assertRaisesRegex(ValueError, "missing the frozen base fingerprint"):
                 load_dialogue_sft_base_checkpoint(path)
+
+
+    def test_sft_training_updates_inherited_weights_and_preserves_base_lineage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base_path = root / "base.pt"
+            sft_path = root / "sft.pt"
+            _source_model, _tokenizer, metadata, manifest = self._write_base(base_path)
+            inherited = load_dialogue_sft_base_checkpoint(base_path)
+            updated_metadata = build_dialogue_sft_checkpoint_metadata(
+                metadata,
+                train_jsonl_sha256="b" * 64,
+                validation_jsonl_sha256="c" * 64,
+                train_tree_ids_sha256="d" * 64,
+                validation_tree_ids_sha256="e" * 64,
+            )
+            before = {
+                name: value.detach().clone()
+                for name, value in inherited["model"].state_dict().items()
+            }
+            batch = {
+                "input_ids": torch.tensor([[1, 4, 5, 6], [1, 7, 8, 9]]),
+                "labels": torch.tensor([[-100, 4, 5, 6], [-100, 7, 8, 9]]),
+            }
+            result = train_native_transformer(
+                inherited["model"],
+                [batch],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=19),
+                checkpoint_path=sft_path,
+                tokenizer_metadata=updated_metadata,
+                base_fingerprint_manifest=manifest,
+                device="cpu",
+            )
+            self.assertEqual(result["global_step"], 1)
+            self.assertTrue(any(
+                not torch.equal(before[name], value)
+                for name, value in inherited["model"].state_dict().items()
+            ))
+            restored = load_native_checkpoint(
+                sft_path,
+                inherited["model"],
+                expected_base_fingerprint_manifest=manifest,
+                expected_tokenizer_metadata=updated_metadata,
+            )
+            self.assertEqual(restored["base_fingerprint_manifest"], manifest)
+            self.assertEqual(restored["tokenizer_metadata"], updated_metadata)
 
     def test_vocab_config_mismatch_is_rejected_before_training(self):
         with tempfile.TemporaryDirectory() as directory:
