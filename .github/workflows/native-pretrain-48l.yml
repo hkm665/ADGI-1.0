@@ -8,6 +8,8 @@ on:
       - "adgi/native_training.py"
       - "adgi/native_transformer.py"
       - "adgi/native_tokenizer.py"
+      - "scripts/audit_base_pretraining_corpus.py"
+      - "tests/test_audit_base_pretraining_corpus.py"
       - "docs/NATIVE_TEXT_PRETRAINING.md"
   workflow_dispatch:
     inputs:
@@ -24,20 +26,53 @@ on:
         required: true
         default: corpus-rights-approval.json
         type: string
+      compute_target:
+        description: Use a registered GPU runner for real 48-layer pretraining
+        required: true
+        default: self-hosted-gpu
+        type: choice
+        options:
+          - self-hosted-gpu
+          - github-hosted-cpu
       epochs:
         description: Number of pretraining epochs
         required: true
         default: "3"
         type: string
       batch_size:
-        description: Per-step batch size for the hosted CPU runner
+        description: Per-step batch size
         required: true
         default: "1"
         type: string
       max_seq_len:
         description: Training sequence length
         required: true
-        default: "512"
+        default: "4096"
+        type: string
+      minimum_tokens_per_parameter:
+        description: Minimum training tokens per parameter; 20 is a scaling heuristic, not a universal law
+        required: true
+        default: "20"
+        type: string
+      minimum_source_count:
+        description: Minimum distinct reviewed source families
+        required: true
+        default: "3"
+        type: string
+      minimum_domain_count:
+        description: Minimum distinct content domains
+        required: true
+        default: "3"
+        type: string
+      minimum_language_share:
+        description: Minimum training-token share for each required language
+        required: true
+        default: "0.05"
+        type: string
+      required_languages:
+        description: Comma-separated required language codes
+        required: true
+        default: "zh,en"
         type: string
 
 permissions:
@@ -51,7 +86,7 @@ jobs:
   preflight:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -69,24 +104,85 @@ jobs:
           grep -q -- "--require-rights-approval" /tmp/native-pretrain-help.txt
           grep -q -- "--approved-corpus-manifest" /tmp/native-pretrain-help.txt
           grep -q -- "adgi_48l" /tmp/native-pretrain-help.txt
+      - name: Exercise the 48-layer corpus audit with a tiny bilingual fixture
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          path = Path("/tmp/adgi-pretrain-fixture.jsonl")
+          rows = []
+          languages = ["zh", "en", "zh", "en", "zh", "en"]
+          sources = ["source-a", "source-b", "source-c", "source-a", "source-b", "source-c"]
+          domains = ["general", "science", "history", "general", "science", "history"]
+          for index in range(6):
+              words = [f"topic{(index * 7 + offset) % 31}" for offset in range(45)]
+              if languages[index] == "zh":
+                  text = (f"第{index}篇中文文档讨论科学、历史与日常知识。编号{index}。" + "，".join(words) + "。") * 3
+              else:
+                  text = (f"Document {index} covers science, history and everyday knowledge. Unique marker {index}. "
+                          + " ".join(words) + " " + " ".join(reversed(words))) * 3
+              rows.append({
+                  "id": f"fixture-{index}", "text": text,
+                  "language": languages[index], "domain": domains[index],
+                  "source_id": sources[index], "source_version": "fixture-v1",
+                  "source_document_path": f"fixture/doc-{index}.txt",
+                  "source_content_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                  "source_archive_sha256": hashlib.sha256(b"fixture-archive").hexdigest(),
+                  "acquisition_ref": "https://example.invalid/fixture",
+                  "license_status": "cc_by_sa",
+                  "license_ref": "https://creativecommons.org/licenses/by-sa/4.0/"
+              })
+          path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+          PY
+          PYTHONPATH=. python scripts/audit_base_pretraining_corpus.py \
+            --data /tmp/adgi-pretrain-fixture.jsonl \
+            --output /tmp/adgi-pretrain-fixture-report.json \
+            --max-seq-len 128 \
+            --vocab-size 260 \
+            --minimum-tokens-per-parameter 0 \
+            --minimum-source-count 2 \
+            --minimum-domain-count 2 \
+            --minimum-language-share 0.01 \
+            --required-languages zh,en
+          python -c "import json; r=json.load(open('/tmp/adgi-pretrain-fixture-report.json')); assert r['readiness']=='READY_FOR_RIGHTS_GATED_PRETRAINING'"
 
   pretrain-48l:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.compute_target == 'self-hosted-gpu' && fromJSON('["self-hosted","linux","x64","gpu"]') || 'ubuntu-latest' }}
     timeout-minutes: 360
     env:
       PYTHONPATH: ${{ github.workspace }}
-      OMP_NUM_THREADS: "2"
-      MKL_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install CPU PyTorch
+      - name: Install PyTorch for selected compute target
+        env:
+          COMPUTE_TARGET: ${{ inputs.compute_target }}
         run: |
           python -m pip install --upgrade pip
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          if [ "$COMPUTE_TARGET" = "self-hosted-gpu" ]; then
+            python -m pip install torch
+          else
+            python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          fi
+      - name: Verify the selected compute device
+        env:
+          COMPUTE_TARGET: ${{ inputs.compute_target }}
+        run: |
+          python - <<'PY'
+          import os, torch
+          target = os.environ["COMPUTE_TARGET"]
+          if target == "self-hosted-gpu":
+              if not torch.cuda.is_available():
+                  raise SystemExit("self-hosted-gpu was selected but CUDA is unavailable")
+              print("CUDA device:", torch.cuda.get_device_name(0))
+          else:
+              print("WARNING: github-hosted-cpu is an engineering fallback, not the intended full-scale pretraining target")
+          PY
       - name: Validate inputs and locate the reviewer-supplied rights manifest
         env:
           CORPUS_URL: ${{ inputs.corpus_url }}
@@ -95,6 +191,10 @@ jobs:
           EPOCHS: ${{ inputs.epochs }}
           BATCH_SIZE: ${{ inputs.batch_size }}
           MAX_SEQ_LEN: ${{ inputs.max_seq_len }}
+          MIN_TOKENS_PER_PARAMETER: ${{ inputs.minimum_tokens_per_parameter }}
+          MIN_SOURCE_COUNT: ${{ inputs.minimum_source_count }}
+          MIN_DOMAIN_COUNT: ${{ inputs.minimum_domain_count }}
+          MIN_LANGUAGE_SHARE: ${{ inputs.minimum_language_share }}
         run: |
           python - <<'PY'
           import os, re
@@ -108,6 +208,15 @@ jobs:
               value = int(os.environ[key])
               if not low <= value <= high:
                   raise SystemExit(f"{key} must be between {low} and {high}")
+          for key in ("MIN_TOKENS_PER_PARAMETER", "MIN_LANGUAGE_SHARE"):
+              value = float(os.environ[key])
+              if value < 0:
+                  raise SystemExit(f"{key} must be non-negative")
+          if float(os.environ["MIN_LANGUAGE_SHARE"]) > 1:
+              raise SystemExit("MIN_LANGUAGE_SHARE must be at most 1")
+          for key in ("MIN_SOURCE_COUNT", "MIN_DOMAIN_COUNT"):
+              if int(os.environ[key]) < 1:
+                  raise SystemExit(f"{key} must be positive")
           approval = Path(os.environ["APPROVAL_PATH"])
           if approval.is_absolute() or ".." in approval.parts or not approval.is_file():
               raise SystemExit("approval_manifest_path must identify an existing repository file")
@@ -121,13 +230,43 @@ jobs:
           mkdir -p build/native-pretrain
           curl --fail --location --retry 3 --retry-all-errors "$CORPUS_URL" --output build/native-pretrain/corpus.jsonl
           echo "$CORPUS_SHA256  build/native-pretrain/corpus.jsonl" | sha256sum --check
+      - name: Audit token budget, source diversity and language coverage before training
+        env:
+          MAX_SEQ_LEN: ${{ inputs.max_seq_len }}
+          MIN_TOKENS_PER_PARAMETER: ${{ inputs.minimum_tokens_per_parameter }}
+          MIN_SOURCE_COUNT: ${{ inputs.minimum_source_count }}
+          MIN_DOMAIN_COUNT: ${{ inputs.minimum_domain_count }}
+          MIN_LANGUAGE_SHARE: ${{ inputs.minimum_language_share }}
+          REQUIRED_LANGUAGES: ${{ inputs.required_languages }}
+        run: |
+          PYTHONPATH=. python scripts/audit_base_pretraining_corpus.py \
+            --data build/native-pretrain/corpus.jsonl \
+            --output build/native-pretrain/corpus-preflight-report.json \
+            --max-seq-len "$MAX_SEQ_LEN" \
+            --vocab-size 512 \
+            --minimum-tokens-per-parameter "$MIN_TOKENS_PER_PARAMETER" \
+            --minimum-source-count "$MIN_SOURCE_COUNT" \
+            --minimum-domain-count "$MIN_DOMAIN_COUNT" \
+            --minimum-language-share "$MIN_LANGUAGE_SHARE" \
+            --required-languages "$REQUIRED_LANGUAGES"
+      - name: Preserve the corpus preflight result, including blocked runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-base-corpus-preflight-${{ github.sha }}
+          path: build/native-pretrain/corpus-preflight-report.json
+          if-no-files-found: warn
+          retention-days: 90
       - name: Train ADGI from random initialization with mandatory per-document rights approval
         env:
           APPROVAL_PATH: ${{ inputs.approval_manifest_path }}
           EPOCHS: ${{ inputs.epochs }}
           BATCH_SIZE: ${{ inputs.batch_size }}
           MAX_SEQ_LEN: ${{ inputs.max_seq_len }}
+          COMPUTE_TARGET: ${{ inputs.compute_target }}
         run: |
+          DEVICE=cpu
+          if [ "$COMPUTE_TARGET" = "self-hosted-gpu" ]; then DEVICE=cuda; fi
           python -m adgi.native_pretrain \
             --data build/native-pretrain/corpus.jsonl \
             --output build/native-pretrain/adgi-48l-base.pt \
@@ -135,7 +274,8 @@ jobs:
             --epochs "$EPOCHS" \
             --batch-size "$BATCH_SIZE" \
             --max-seq-len "$MAX_SEQ_LEN" \
-            --device cpu \
+            --activation-checkpointing \
+            --device "$DEVICE" \
             --require-provenance \
             --require-rights-approval \
             --approved-corpus-manifest "$APPROVAL_PATH" \
@@ -151,6 +291,7 @@ jobs:
           assert report["status"] == "training_completed", report["status"]
           assert report["run_classification"] == "CANONICAL_48L_PROFILE"
           assert report["model_config"]["n_layers"] == 48
+          assert report["model_config"]["activation_checkpointing"] is True
           assert report["parameter_count"] > 0
           assert checkpoint.is_file() and checkpoint.stat().st_size > 0
           print(json.dumps({
@@ -169,6 +310,7 @@ jobs:
           name: adgi-native-48l-base-pretraining-${{ github.sha }}
           path: |
             build/native-pretrain/corpus.jsonl
+            build/native-pretrain/corpus-preflight-report.json
             build/native-pretrain/training-report.json
             build/native-pretrain/adgi-48l-base.pt
           if-no-files-found: error
