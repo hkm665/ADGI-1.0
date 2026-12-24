@@ -354,6 +354,20 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
         self.assertFalse(train_ids & validation_ids)
 
+    def test_exact_duplicate_heavy_corpus_uses_one_near_duplicate_representative(self):
+        repeated = "This exact document is intentionally repeated across source records. " * 3
+        docs = [TextDocument(f"copy-{i}", repeated, f"source-{i}") for i in range(260)]
+        docs.extend([
+            TextDocument("independent-a", "An independent source with different content.", "a"),
+            TextDocument("independent-b", "A second independent source on another topic.", "b"),
+        ])
+        train, validation = split_text_documents(docs, seed=41, validation_fraction=0.25)
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        copies = {f"copy-{i}" for i in range(260)}
+        self.assertTrue(copies <= train_ids or copies <= validation_ids)
+        self.assertFalse(train_ids & validation_ids)
+
     def test_near_duplicate_index_fails_closed_on_pathological_common_shingle(self):
         common = "shared boilerplate " * 8
         docs = [
