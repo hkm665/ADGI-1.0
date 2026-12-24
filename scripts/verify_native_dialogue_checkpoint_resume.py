@@ -30,6 +30,6 @@ def main():
  if not steps or max(steps)<=0:
   raise RuntimeError("optimizer state contains no positive update step")
  report={"schema":"adgi-dialogue-checkpoint-restore-v1","status":"restored","checkpoint_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"optimizer_state_restored":True,"optimizer_parameter_states":len(optimizer.state),"max_optimizer_step":max(steps),"model_parameter_count":sum(p.numel() for p in model.parameters()),"model_config":config.to_dict()}
- out=Path(a.output); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8")
+ out=Path(a.output); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
  print(json.dumps(report,indent=2))
 if __name__=="__main__": main()
