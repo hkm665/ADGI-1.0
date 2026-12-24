@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -42,6 +43,20 @@ class NativeTextCorpusTests(unittest.TestCase):
             "jurisdictions": ["EU", "US"],
             "permitted_uses": ["model_training"],
             "corpus_fingerprint": corpus_fingerprint(documents),
+            "document_approvals": [
+                {
+                    "document_id": document.document_id,
+                    "approval_status": "approved",
+                    "training_rights_approved": True,
+                    "reviewer": "independent-reviewer",
+                    "reviewed_at": "2026-12-23T12:00:00Z",
+                    "evidence_reference": f"review-ticket-42/{document.document_id}",
+                    "license_status": document.license_status,
+                    "license_ref": document.license_ref,
+                    "content_sha256": hashlib.sha256(document.text.encode("utf-8")).hexdigest(),
+                }
+                for document in documents
+            ],
         }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rights.json"
@@ -50,6 +65,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertTrue(result["training_rights_approved"])
             self.assertEqual(result["corpus_fingerprint"], corpus_fingerprint(documents))
             self.assertEqual(result["jurisdictions"], ["EU", "US"])
+            self.assertEqual(result["document_approval_count"], 2)
             self.assertEqual(len(result["approval_manifest_sha256"]), 64)
 
             altered = dict(approval, corpus_fingerprint="0" * 64)
