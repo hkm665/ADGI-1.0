@@ -16,7 +16,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dialogue-48l:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -33,12 +32,15 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Download pinned Apache-2.0 OASST1 archive and verify SHA-256
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output /tmp/oasst1-ready.trees.jsonl.gz
           echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
       - name: Prepare privacy-filtered real conversations and tree-isolated splits
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: python scripts/prepare_oasst1_dialogue.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-dialogue
       - name: Train 48-layer model on expanded real bilingual dialogue sample
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           python scripts/train_native_dialogue_sft.py \
             --initialization random_from_scratch \
@@ -51,6 +53,7 @@ jobs:
             --max-train-examples 1024 --max-validation-examples 256 \
             --tokenizer-vocab-size 512 --device cpu
       - name: Verify the trained checkpoint is truly the canonical 48-layer profile
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           python - <<'PY'
           import json
@@ -69,11 +72,13 @@ jobs:
           print(json.dumps({k:r[k] for k in ("model_config","parameter_count","train_examples","validation_examples","global_step","history","checkpoint_sha256")},indent=2))
           PY
       - name: Restore 48-layer model and optimizer state in a fresh process
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           python scripts/verify_native_dialogue_checkpoint_resume.py \
             --checkpoint build/oasst1-dialogue/dialogue-48l.pt \
             --output build/oasst1-dialogue/checkpoint-restore-48l.json
       - name: Generate held-out Chinese and English conversations from the trained 48-layer checkpoint
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           python scripts/evaluate_native_dialogue_sft.py \
             --checkpoint build/oasst1-dialogue/dialogue-48l.pt \
@@ -81,6 +86,7 @@ jobs:
             --output build/oasst1-dialogue/generated-samples-48l.jsonl \
             --samples 16 --max-new-tokens 64 --device cpu
       - name: Verify generated outputs and record mechanical triage without claiming semantic quality
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           python scripts/audit_native_dialogue_outputs.py \
             --input build/oasst1-dialogue/generated-samples-48l.jsonl \
@@ -101,6 +107,7 @@ jobs:
           print(json.dumps({"checkpoint_sha256":r["checkpoint_sha256"],"restore_status":restore["status"],"generated_samples":len(rows),"flagged_samples":audit["flagged_sample_count"],"semantic_quality":"NOT_AUTOMATICALLY_ACCEPTED; HUMAN REVIEW REQUIRED"},ensure_ascii=False,indent=2))
           PY
       - name: Upload canonical 48-layer training evidence and checkpoint
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         uses: actions/upload-artifact@v4
         with:
           name: adgi-oasst1-dialogue-48l-${{ github.sha }}
