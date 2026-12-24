@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import random
+from pathlib import Path
 from datetime import datetime
 
 import torch
@@ -38,6 +39,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
     parser.add_argument("--output", required=True, help="checkpoint destination")
+    parser.add_argument(
+        "--token-cache-dir",
+        help="directory for disk-backed uint32 token blocks (defaults beside checkpoint)",
+    )
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
     parser.add_argument("--checkpoint-store", help="durable checkpoint object-store directory")
     parser.add_argument("--session-id", help="checkpoint-store training session ID")
@@ -502,6 +507,10 @@ def main(argv=None) -> int:
         seed=args.seed,
         tokenizer=tokenizer,
         documents=documents,
+        disk_cache_dir=(
+            args.token_cache_dir
+            or str(Path(args.output).resolve().parent / (Path(args.output).name + ".token-cache"))
+        ),
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,

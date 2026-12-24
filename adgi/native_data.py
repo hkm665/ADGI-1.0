@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import copy
+import array
+import mmap
+import tempfile
 import hashlib
 import json
 import math
@@ -459,6 +462,96 @@ if torch is not None:
             self.set_epoch(state.get("epoch"))
 
 
+    class DiskTokenBlockDataset(Dataset):
+        """Disk-backed uint32 token blocks with a compact in-memory block index.
+
+        Text documents are tokenized one at a time. Token IDs are appended to a
+        temporary binary file; only block offsets, lengths, and document IDs stay
+        in memory. Each item materializes just one block as a torch.long tensor.
+        """
+
+        def __init__(
+            self,
+            documents: Sequence[TextDocument],
+            *,
+            tokenizer: ByteTokenizer,
+            max_seq_len: int,
+            cache_dir: str | Path | None = None,
+        ) -> None:
+            if max_seq_len < 2:
+                raise ValueError("max_seq_len must be at least two")
+            if array.array("I").itemsize != 4:
+                raise RuntimeError("disk token cache requires 32-bit unsigned integers")
+            root = Path(cache_dir) if cache_dir is not None else None
+            if root is not None:
+                root.mkdir(parents=True, exist_ok=True)
+            self._cache_owner = tempfile.TemporaryDirectory(
+                prefix="adgi-token-blocks-", dir=str(root) if root is not None else None
+            )
+            self.token_path = Path(self._cache_owner.name) / "tokens.u32"
+            self._block_offsets = array.array("Q")
+            self._block_lengths = array.array("I")
+            self.document_ids: list[str] = []
+            token_offset = 0
+            with self.token_path.open("wb") as stream:
+                for document in documents:
+                    token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                    start = 0
+                    while start < len(token_ids) - 1:
+                        block = token_ids[start : start + max_seq_len]
+                        if len(block) >= 2:
+                            if any(token < 0 or token > 0xFFFFFFFF for token in block):
+                                raise ValueError("token ID is outside uint32 cache range")
+                            encoded = array.array("I", block)
+                            self._block_offsets.append(token_offset)
+                            self._block_lengths.append(len(encoded))
+                            self.document_ids.append(document.document_id)
+                            encoded.tofile(stream)
+                            token_offset += len(encoded)
+                        start += max_seq_len - 1
+            if not self._block_lengths:
+                self._cache_owner.cleanup()
+                raise ValueError("documents produced no next-token training blocks")
+            self._mapped_file = None
+            self._mapped_tokens = None
+
+        def __len__(self) -> int:
+            return len(self._block_lengths)
+
+        def _ensure_mapped(self):
+            if self._mapped_tokens is None:
+                self._mapped_file = self.token_path.open("rb")
+                self._mapped_tokens = mmap.mmap(
+                    self._mapped_file.fileno(), 0, access=mmap.ACCESS_READ
+                )
+
+        def __getitem__(self, index: int):
+            self._ensure_mapped()
+            offset = int(self._block_offsets[index]) * 4
+            length = int(self._block_lengths[index])
+            tokens = array.array("I")
+            tokens.frombytes(self._mapped_tokens[offset : offset + length * 4])
+            return torch.tensor(tokens.tolist(), dtype=torch.long)
+
+        def close(self):
+            if self._mapped_tokens is not None:
+                self._mapped_tokens.close()
+                self._mapped_tokens = None
+            if self._mapped_file is not None:
+                self._mapped_file.close()
+                self._mapped_file = None
+            owner = getattr(self, "_cache_owner", None)
+            if owner is not None:
+                owner.cleanup()
+                self._cache_owner = None
+
+        def __del__(self):
+            try:
+                self.close()
+            except Exception:
+                pass
+
+
     class TokenBlockDataset(Dataset):
         """Overlapping token blocks; one-token overlap preserves boundary targets."""
 
@@ -686,6 +779,7 @@ if torch is not None:
         max_context_tokens: int = 0,
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
+        disk_cache_dir: str | Path | None = None,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -720,10 +814,20 @@ if torch is not None:
             )
             collator = collate_packed_token_blocks
         else:
-            train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
-            validation_dataset = TokenBlockDataset(
-                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
-            )
+            if disk_cache_dir is not None:
+                train_dataset = DiskTokenBlockDataset(
+                    train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                    cache_dir=Path(disk_cache_dir) / "train",
+                )
+                validation_dataset = DiskTokenBlockDataset(
+                    validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                    cache_dir=Path(disk_cache_dir) / "validation",
+                )
+            else:
+                train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
+                validation_dataset = TokenBlockDataset(
+                    validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
+                )
             collator = collate_token_blocks
         train_sampler = DeterministicEpochSampler(train_dataset, seed=seed)
         train_loader = DataLoader(
@@ -902,6 +1006,7 @@ if torch is not None:
         max_context_tokens: int = 0,
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
+        disk_cache_dir: str | Path | None = None,
     ):
         """Build alpha.89 corpus loaders with deterministic epoch-boundary resume."""
         options = {
@@ -909,7 +1014,7 @@ if torch is not None:
             "validation_fraction": validation_fraction, "seed": seed,
             "tokenizer": tokenizer, "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens, "packing": packing,
-            "documents": documents,
+            "documents": documents, "disk_cache_dir": disk_cache_dir,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(source, **options)
         canonical_manifest = json.dumps(
