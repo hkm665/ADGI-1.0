@@ -17,7 +17,7 @@ concurrency:
 jobs:
   dialogue-48l:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       PYTHONPATH: ${{ github.workspace }}
       OMP_NUM_THREADS: "2"
@@ -37,7 +37,7 @@ jobs:
           echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
       - name: Prepare privacy-filtered real conversations and tree-isolated splits
         run: python scripts/prepare_oasst1_dialogue.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-dialogue
-      - name: Train canonical 48-layer model on bounded real dialogue subset
+      - name: Train 48-layer model on expanded real bilingual dialogue sample
         run: |
           python scripts/train_native_dialogue_sft.py \
             --train-jsonl build/oasst1-dialogue/train.jsonl \
@@ -45,8 +45,8 @@ jobs:
             --output build/oasst1-dialogue/dialogue-48l.pt \
             --report build/oasst1-dialogue/training-report-48l.json \
             --layers 48 --d-model 256 --heads 8 --kv-heads 4 --ffn-dim 704 \
-            --max-seq-len 128 --batch-size 1 --epochs 1 \
-            --max-train-examples 32 --max-validation-examples 16 \
+            --max-seq-len 128 --batch-size 4 --epochs 1 \
+            --max-train-examples 1024 --max-validation-examples 256 \
             --tokenizer-vocab-size 512 --device cpu
       - name: Verify the trained checkpoint is truly the canonical 48-layer profile
         run: |
@@ -59,7 +59,8 @@ jobs:
           assert r["model_config"]["d_model"] == 256
           assert r["parameter_count"] >= 30_000_000
           assert r["initialization"] == "random_from_scratch"
-          assert r["train_examples"] > 0 and r["validation_examples"] > 0
+          assert r["train_original_examples"] == 1024 and r["validation_original_examples"] == 256
+          assert r["train_target_tokens"] >= 250_000 and r["validation_target_tokens"] >= 40_000
           assert r["train_target_tokens"] == r["train_supervised_target_tokens"]
           assert r["validation_target_tokens"] == r["validation_supervised_target_tokens"]
           assert len(r["checkpoint_sha256"]) == 64
@@ -76,7 +77,7 @@ jobs:
             --checkpoint build/oasst1-dialogue/dialogue-48l.pt \
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/generated-samples-48l.jsonl \
-            --samples 8 --max-new-tokens 64 --device cpu
+            --samples 16 --max-new-tokens 64 --device cpu
       - name: Verify generated outputs and record mechanical triage without claiming semantic quality
         run: |
           python scripts/audit_native_dialogue_outputs.py \
@@ -91,9 +92,9 @@ jobs:
           audit=json.loads((root/"generation-audit-48l.json").read_text())
           assert restore["status"] == "restored"
           assert restore["checkpoint_sha256"] == r["checkpoint_sha256"]
-          assert audit["sample_count"] == 8 and audit["human_review_required"] is True
+          assert audit["sample_count"] == 16 and audit["human_review_required"] is True
           rows=[json.loads(line) for line in (root/"generated-samples-48l.jsonl").read_text().splitlines() if line.strip()]
-          assert len(rows) == 8 and {x["language"] for x in rows} == {"zh","en"}
+          assert len(rows) == 16 and {x["language"] for x in rows} == {"zh","en"}
           assert all(x["generated"] is not None for x in rows)
           print(json.dumps({"checkpoint_sha256":r["checkpoint_sha256"],"restore_status":restore["status"],"generated_samples":len(rows),"flagged_samples":audit["flagged_sample_count"],"semantic_quality":"NOT_AUTOMATICALLY_ACCEPTED; HUMAN REVIEW REQUIRED"},ensure_ascii=False,indent=2))
           PY
