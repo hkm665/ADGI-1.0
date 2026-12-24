@@ -105,7 +105,9 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
                 manifest, source_model.config, model=source_model,
                 tokenizer_metadata=updated,
             )
-            self.assertNotEqual(updated["corpus"]["train_jsonl_sha256"], metadata["corpus"]["digest"])
+            self.assertEqual(updated["corpus"]["kind"], "dialogue_sft")
+            self.assertEqual(updated["adgi_training_identity"]["base_corpus_rights_approval"], metadata["corpus"]["rights_approval"])
+            self.assertEqual(updated["adgi_training_identity"]["base_corpus_fingerprint"], metadata["corpus"]["corpus_fingerprint"])
 
 
     def test_base_checkpoint_without_explicit_training_rights_is_rejected(self):
