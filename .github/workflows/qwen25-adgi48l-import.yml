@@ -24,6 +24,8 @@ jobs:
           python -m pip install "transformers==4.44.2" "huggingface_hub==0.26.2" "safetensors==0.4.5"
       - name: Compile ADGI Qwen import path
         run: python -m compileall -q adgi scripts/verify_qwen25_adgi48l_import.py
+      - name: QKV-bias architecture and legacy checkpoint compatibility tests
+        run: python -m unittest tests.test_native_qwen_import -v
       - name: Download pinned Apache-2.0 Qwen2.5-0.5B-Instruct checkpoint
         env:
           HF_HUB_DISABLE_TELEMETRY: "1"
