@@ -14,7 +14,9 @@ on:
   pull_request:
     paths:
       - "scripts/acquire_approved_technical_sources.py"
+      - "scripts/normalize_approved_technical_sources.py"
       - "tests/test_approved_source_acquisition.py"
+      - "tests/test_approved_source_normalization.py"
       - "knowledge/foundation/technical_foundation_source_catalog_v2.json"
       - ".github/workflows/approved-source-acquisition.yml"
   workflow_dispatch:
