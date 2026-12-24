@@ -6,6 +6,7 @@ on:
       - "scripts/prepare_oasst1_dialogue.py"
       - "scripts/train_native_dialogue_sft.py"
       - "scripts/evaluate_native_dialogue_sft.py"
+      - "scripts/diagnose_native_dialogue_sft.py"
       - "scripts/audit_native_dialogue_outputs.py"
       - "tests/test_native_dialogue*.py"
       - ".github/workflows/native-dialogue-sft.yml"
@@ -60,6 +61,13 @@ jobs:
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/generated-samples.jsonl \
             --samples 12 --max-new-tokens 96
+      - name: Diagnose held-out token prediction and distribution collapse
+        run: |
+          python scripts/diagnose_native_dialogue_sft.py \\
+            --checkpoint build/oasst1-dialogue/dialogue-pilot.pt \\
+            --validation-jsonl build/oasst1-dialogue/validation.jsonl \\
+            --output build/oasst1-dialogue/token-diagnostic.json \\
+            --max-examples 256 --batch-size 8
       - name: Audit generated response integrity and degeneration
         run: |
           python scripts/audit_native_dialogue_outputs.py \
@@ -111,5 +119,6 @@ jobs:
             build/oasst1-dialogue/dialogue-pilot.pt
             build/oasst1-dialogue/generated-samples.jsonl
             build/oasst1-dialogue/generation-quality-audit.json
+            build/oasst1-dialogue/token-diagnostic.json
           if-no-files-found: error
           retention-days: 30
