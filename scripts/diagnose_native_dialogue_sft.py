@@ -56,8 +56,11 @@ def main():
     rows, languages = [], []
     dropped = 0
     for example in examples:
-        dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=config.max_seq_len)
-        if not dataset.rows:
+        try:
+            dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=config.max_seq_len)
+        except ValueError as error:
+            if "no dialogue examples fit configured context length" not in str(error):
+                raise
             dropped += 1
             continue
         rows.append(dataset[0])
