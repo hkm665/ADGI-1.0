@@ -19,6 +19,31 @@ from adgi.native_training import NativeTrainingConfig, train_native_transformer
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
+def _independent_training_rows(prefix):
+    topics = [
+        "Astronomy observations compare stellar spectra, orbital periods, and telescope calibration.",
+        "Database indexing evaluates query plans, transaction isolation, and recovery checkpoints.",
+        "Network routing studies packet loss, congestion windows, and redundant path selection.",
+        "Compiler analysis examines type inference, control flow, and optimization boundaries.",
+        "Distributed storage checks replica consistency, quorum reads, and partition recovery.",
+        "Robotics planning combines sensor calibration, obstacle maps, and actuator constraints.",
+        "Numerical analysis compares matrix conditioning, iterative solvers, and error bounds.",
+        "Operating systems coordinate process scheduling, virtual memory, and device interrupts.",
+        "Security engineering reviews authentication protocols, key rotation, and audit evidence.",
+        "Data engineering validates schema evolution, columnar layouts, and incremental ingestion.",
+    ]
+    return [
+        {
+            "id": f"{prefix}-{index}",
+            "text": (
+                f"Independent ADGI training record {index}. {topic} "
+                "This fixture represents a separate source document for split validation."
+            ),
+        }
+        for index, topic in enumerate(topics)
+    ]
+
+
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeCheckpointStoreTrainerTests(unittest.TestCase):
     def test_writer_renews_lease_during_long_epoch_and_releases_it(self):
@@ -85,14 +110,7 @@ class NativeCheckpointStoreTrainerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             corpus = root / "corpus.jsonl"
-            rows = [
-                {
-                    "id": f"document-{index}",
-                    "text": ("ADGI object store checkpoint resume preserves training state. " * 8)
-                    + f"record {index}",
-                }
-                for index in range(10)
-            ]
+            rows = _independent_training_rows("checkpoint-document")
             import json
             corpus.write_text(
                 "".join(json.dumps(row) + "\n" for row in rows),
