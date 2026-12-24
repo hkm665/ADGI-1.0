@@ -137,27 +137,11 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                             or not 0.0 <= float(quality_score) <= 1.0):
                         raise ValueError(f"quality_score at {relative}:{line_number} must be finite in [0, 1]")
                     quality_score = float(quality_score)
-                raw_provenance = record.get("provenance", {})
-                if not isinstance(raw_provenance, dict):
-                    raise ValueError(f"provenance at {relative}:{line_number} must be an object")
-
-                def optional_provenance_text(field: str) -> str | None:
-                    value = raw_provenance.get(field)
-                    if value is None:
-                        return None
-                    if not isinstance(value, str) or not value.strip():
-                        raise ValueError(f"provenance.{field} at {relative}:{line_number} must be a non-empty string")
-                    return value.strip()
-
-                source_id = optional_metadata_text("source_id") or optional_provenance_text("source_id")
-                source_version = optional_metadata_text("source_version") or optional_provenance_text("source_version")
+                source_id = optional_metadata_text("source_id")
+                source_version = optional_metadata_text("source_version")
                 source_document_path = optional_metadata_text("source_document_path")
-                source_content_sha256 = (
-                    optional_metadata_text("source_content_sha256") or optional_provenance_text("content_hash")
-                )
-                source_archive_sha256 = (
-                    optional_metadata_text("source_archive_sha256") or optional_provenance_text("archive_hash")
-                )
+                source_content_sha256 = optional_metadata_text("source_content_sha256")
+                source_archive_sha256 = optional_metadata_text("source_archive_sha256")
                 source_metadata = (
                     source_id, source_version, source_document_path,
                     source_content_sha256, source_archive_sha256,
