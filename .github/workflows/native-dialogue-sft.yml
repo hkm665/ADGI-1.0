@@ -61,6 +61,11 @@ jobs:
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/generated-samples.jsonl \
             --samples 12 --max-new-tokens 96
+      - name: Audit seeded sampling responses independently
+        run: |
+          python scripts/audit_native_dialogue_outputs.py \\\\
+            --input build/oasst1-dialogue/generated-samples-sampling.jsonl \\\\
+            --output build/oasst1-dialogue/generation-quality-audit-sampling.json
       - name: Diagnose held-out token prediction and distribution collapse
         run: |
           python scripts/diagnose_native_dialogue_sft.py \
@@ -85,11 +90,16 @@ jobs:
           assert len(r["checkpoint_sha256"]) == 64 and r["history"]
           samples=[json.loads(x) for x in Path("build/oasst1-dialogue/generated-samples.jsonl").read_text().splitlines() if x.strip()]
           assert len(samples) == 12 and all("generated" in x for x in samples)
+          sampled=[json.loads(x) for x in Path("build/oasst1-dialogue/generated-samples-sampling.jsonl").read_text().splitlines() if x.strip()]
+          assert len(sampled) == 12 and all(x.get("decoding") == "seeded_top_k_top_p" for x in sampled)
+          assert [(x["id"],x["tree_id"]) for x in samples] == [(x["id"],x["tree_id"]) for x in sampled]
+          sampling_audit=json.loads(Path("build/oasst1-dialogue/generation-quality-audit-sampling.json").read_text())
+          assert sampling_audit["sample_count"] == 12 and sampling_audit["human_review_required"] is True
           audit=json.loads(Path("build/oasst1-dialogue/generation-quality-audit.json").read_text())
           assert audit["sample_count"] == 12
           assert audit["overall_status"] in ("REVIEW_REQUIRED","HUMAN_REVIEW_REQUIRED")
           assert audit["human_review_required"] is True
-          print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"generation_audit":audit["overall_status"],"flagged_samples":audit["flagged_sample_count"],"history":r["history"]},indent=2))
+          print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"generation_audit":audit["overall_status"],"flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"history":r["history"]},indent=2))
           PY
       - name: Bind training, restore and evaluation evidence to corpus manifest
         run: |
@@ -109,6 +119,8 @@ jobs:
           manifest["checkpoint_restore_report_sha256"]=hashlib.sha256((root/"checkpoint-restore-report.json").read_bytes()).hexdigest()
           manifest["generated_samples_sha256"]=hashlib.sha256((root/"generated-samples.jsonl").read_bytes()).hexdigest()
           manifest["generation_quality_audit_sha256"]=hashlib.sha256((root/"generation-quality-audit.json").read_bytes()).hexdigest()
+          manifest["generated_samples_sampling_sha256"]=hashlib.sha256((root/"generated-samples-sampling.jsonl").read_bytes()).hexdigest()
+          manifest["generation_quality_audit_sampling_sha256"]=hashlib.sha256((root/"generation-quality-audit-sampling.json").read_bytes()).hexdigest()
           (root/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
           PY
       - name: Upload source manifest, split data, checkpoint, report and generated responses
@@ -123,7 +135,9 @@ jobs:
             build/oasst1-dialogue/checkpoint-restore-report.json
             build/oasst1-dialogue/dialogue-pilot.pt
             build/oasst1-dialogue/generated-samples.jsonl
+            build/oasst1-dialogue/generated-samples-sampling.jsonl
             build/oasst1-dialogue/generation-quality-audit.json
+            build/oasst1-dialogue/generation-quality-audit-sampling.json
             build/oasst1-dialogue/token-diagnostic.json
           if-no-files-found: error
           retention-days: 30
