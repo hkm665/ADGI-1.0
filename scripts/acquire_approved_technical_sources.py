@@ -193,11 +193,15 @@ def acquire_sources(
             raise AcquisitionError("SQLite source catalog URL does not match the pinned official source")
         if spec["source_id"] == "SRC-POSTGRESQL" and "postgresql.org" not in entry["url"]:
             raise AcquisitionError("PostgreSQL source catalog URL does not match the approved source")
+        if entry.get("license_url") != spec["license_ref"]:
+            raise AcquisitionError(f"pinned license evidence URL differs from catalog for {spec['source_id']}")
         archive = downloader(spec["archive_url"])
         if len(archive) > MAX_ARCHIVE_BYTES:
             raise AcquisitionError(f"archive exceeds {MAX_ARCHIVE_BYTES} byte limit")
         source_root = output_dir / spec["source_id"]
         source_root.mkdir(parents=True, exist_ok=True)
+        archive_name = "source-archive.zip" if spec["archive_format"] == "zip" else "source-archive.tar.gz"
+        (source_root / archive_name).write_bytes(archive)
         if spec["archive_format"] == "zip":
             files = _extract_sqlite(archive, source_root)
         else:
@@ -209,6 +213,7 @@ def acquire_sources(
             "source_version": spec["source_version"],
             "source_ref": spec["source_ref"],
             "archive_url": spec["archive_url"],
+            "archive_relative_path": f"{spec['source_id']}/{archive_name}",
             "archive_sha256": sha256(archive),
             "archive_bytes": len(archive),
             "license_name": spec["license_name"],
