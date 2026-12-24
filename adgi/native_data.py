@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import threading
+import unicodedata
 from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
@@ -158,8 +159,13 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
     return documents
 
 
+def _normalize_document_text(text: str) -> str:
+    """Canonical comparison form; original document text remains untouched."""
+    return unicodedata.normalize("NFC", " ".join(text.split()).casefold())
+
+
 def _near_duplicate_shingles(text: str, *, width: int = 7) -> set[str]:
-    normalized = " ".join(text.split()).casefold()
+    normalized = _normalize_document_text(text)
     if len(normalized) < 80:
         return set()
     return {normalized[index:index + width] for index in range(len(normalized) - width + 1)}
@@ -205,7 +211,7 @@ def split_text_documents(
 
     owners: dict[str, int] = {}
     for index, document in enumerate(documents):
-        normalized = " ".join(document.text.split()).casefold()
+        normalized = _normalize_document_text(document.text)
         keys = ["content:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()]
         if document.split_family_id:
             keys.append("family:" + document.split_family_id)
