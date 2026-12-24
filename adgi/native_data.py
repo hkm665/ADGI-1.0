@@ -920,6 +920,7 @@ if torch is not None:
         max_context_tokens: int = 0,
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
+        token_cache_dir: str | Path | None = None,
     ):
         """Build alpha.89 corpus loaders with deterministic epoch-boundary resume."""
         options = {
@@ -927,7 +928,7 @@ if torch is not None:
             "validation_fraction": validation_fraction, "seed": seed,
             "tokenizer": tokenizer, "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens, "packing": packing,
-            "documents": documents,
+            "documents": documents, "token_cache_dir": token_cache_dir,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(source, **options)
         canonical_manifest = json.dumps(
