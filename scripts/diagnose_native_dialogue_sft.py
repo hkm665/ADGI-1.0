@@ -22,10 +22,17 @@ def select_balanced(examples, limit):
     selected = []
     quota = None if limit is None else limit // 2
     for language in ("zh", "en"):
-        rows = sorted(groups[language], key=lambda row: (row.tree_id, row.example_id))
-        if quota is not None:
-            rows = rows[:quota]
-        selected.extend(rows)
+        candidates = sorted(groups[language], key=lambda row: (row.tree_id, row.example_id))
+        seen_trees = set()
+        language_rows = []
+        for row in candidates:
+            if row.tree_id in seen_trees:
+                continue
+            seen_trees.add(row.tree_id)
+            language_rows.append(row)
+            if quota is not None and len(language_rows) >= quota:
+                break
+        selected.extend(language_rows)
     return selected
 
 
