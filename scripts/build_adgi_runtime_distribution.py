@@ -12,7 +12,7 @@ RUNTIME_MODULES = (
     "language_understanding", "native_evidence", "native_evidence_answerer",
     "native_inference_checkpoint", "native_language_provider", "native_rag",
     "native_retrieval", "native_semantic_prompt", "native_semantic_retrieval",
-    "native_tokenizer", "native_transformer", "nlp_system",
+    "native_moe", "native_tokenizer", "native_transformer", "nlp_system",
 )
 FORBIDDEN_MODULES = (
     "native_training", "native_pretrain", "native_checkpoint_store",

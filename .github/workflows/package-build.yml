@@ -95,7 +95,7 @@ jobs:
               raise SystemExit(f"forbidden internal modules leaked: {leaked}")
           if "adgi_runtime/native_language_provider.py" not in names:
               raise SystemExit("inference provider missing from runtime distribution")
-          if len(modules) != 21:
+          if len(modules) != 22:
               raise SystemExit(f"unexpected runtime module count: {len(modules)}")
           print(f"runtime package audited: {len(modules)} modules; forbidden modules absent")
           PY

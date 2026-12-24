@@ -15,11 +15,11 @@ class RuntimeDistributionBuildTests(unittest.TestCase):
                 check=True, capture_output=True, text=True,
             )
             package = output / "adgi_runtime"
-            self.assertIn("runtime package modules: 21", result.stdout)
+            self.assertIn("runtime package modules: 22", result.stdout)
             self.assertTrue((output / "pyproject.toml").is_file())
             self.assertTrue((output / "README.md").is_file())
             for required in ("native_language_provider.py", "native_transformer.py",
-                             "native_inference_checkpoint.py", "nlp_system.py"):
+                             "native_inference_checkpoint.py", "native_moe.py", "nlp_system.py"):
                 self.assertTrue((package / required).is_file())
             for forbidden in ("native_training", "native_pretrain", "native_checkpoint_store",
                               "checkpoint_store", "native_evidence_sft_data", "native_sft_data",
