@@ -19,7 +19,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeCheckpointStoreTrainerTests(unittest.TestCase):
-    def test_writer_acknowledges_lost_response_after_lease_release(self):
+    def test_writer_recovers_lost_commit_response_after_lease_release(self):
         with tempfile.TemporaryDirectory() as directory:
             store = CheckpointStore(Path(directory) / "checkpoint-store")
             model_config = NativeTransformerConfig(
@@ -37,16 +37,34 @@ class NativeCheckpointStoreTrainerTests(unittest.TestCase):
                 "training_state": {"completed_epochs": 1, "global_step": 2},
                 "tokenizer_metadata": {"fingerprint": "retry-test"},
             }
-            first = writer(**checkpoint)
-            store.release_lease(
-                "retry-session", "retry-writer", writer.fencing_token,
-            )
-            replayed = writer(**checkpoint)
-            self.assertEqual(replayed["generation"], first["generation"])
-            self.assertEqual(replayed["object_digest"], first["object_digest"])
-            self.assertTrue(replayed["replayed"])
-            self.assertEqual(store.get_head("retry-session")["generation"], 1)
-            writer.close()
+            original_commit = store.commit_checkpoint
+            calls = {"count": 0}
+
+            def commit_then_lose_response(*args, **kwargs):
+                committed = original_commit(*args, **kwargs)
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    raise RuntimeError("injected lost commit response")
+                return committed
+
+            from unittest.mock import patch
+            try:
+                with patch.object(
+                    store, "commit_checkpoint", side_effect=commit_then_lose_response,
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "lost commit response"):
+                        writer(**checkpoint)
+                self.assertEqual(store.get_head("retry-session")["generation"], 1)
+                store.release_lease(
+                    "retry-session", "retry-writer", writer.fencing_token,
+                )
+                replayed = writer(**checkpoint)
+                self.assertEqual(replayed["generation"], 1)
+                self.assertTrue(replayed["replayed"])
+                self.assertEqual(store.get_head("retry-session")["generation"], 1)
+                self.assertEqual(calls["count"], 1)
+            finally:
+                writer.close()
 
     def test_epoch_commit_and_store_resume_run_on_isolated_candidate(self):
         with tempfile.TemporaryDirectory() as directory:
