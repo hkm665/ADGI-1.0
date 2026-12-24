@@ -49,7 +49,7 @@ class NativeQwenImportArchitectureTests(unittest.TestCase):
             torch.save(payload, path)
             restored_model = build_model(model.config)
             result = load_native_checkpoint(path, restored_model)
-            self.assertEqual(result["model_config"]["qkv_bias"], False)
+            self.assertEqual(result["schema"], "adgi-native-checkpoint-v1")
             for name, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored_model.state_dict()[name]), name)
 
