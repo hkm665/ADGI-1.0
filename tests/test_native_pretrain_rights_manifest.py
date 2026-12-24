@@ -69,6 +69,9 @@ class NativePretrainRightsManifestTests(unittest.TestCase):
         self.assertTrue(result["training_rights_approved"])
         self.assertEqual(result["document_approval_count"], 1)
         self.assertEqual(result["approval_status"], "approved")
+        self.assertEqual(result["approval_manifest"], approval)
+        canonical = json.dumps(approval, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        self.assertEqual(result["approval_manifest_sha256"], hashlib.sha256(canonical.encode("utf-8")).hexdigest())
 
     def test_missing_document_approval_is_rejected(self):
         _, approval = fixture()
