@@ -19,3 +19,28 @@ class DialogueTreeTests(unittest.TestCase):
    p=Path(d)/"x.jsonl"; p.write_text(json.dumps({"id":"x","tree_id":"t","language":"en","turns":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"},{"role":"assistant","content":"again"}]})+"\n")
    with self.assertRaisesRegex(ValueError,"alternate"): load_dialogue_jsonl(p)
 if __name__=="__main__": unittest.main()
+
+
+class DialogueDatasetLengthBudgetTests(unittest.TestCase):
+ def test_target_longer_than_half_window_is_retained_when_full_sequence_fits(self):
+  from adgi.native_dialogue_sft_data import DialogueExample,DialogueSFTDataset
+  class FixedLengthTokenizer:
+   BOS=1; PAD=0; EOS=2
+   def encode(self,text,add_bos=False,add_eos=False):
+    ids=[3]*len(text)
+    if add_eos: ids.append(self.EOS)
+    return ids
+  examples=[
+   DialogueExample("valid","tree-valid","en",(("user","hi"),("assistant","x"*40))),
+   DialogueExample("too-long","tree-long","en",(("user","hi"),("assistant","y"*60))),
+  ]
+  dataset=DialogueSFTDataset(examples,tokenizer=FixedLengthTokenizer(),max_seq_len=64)
+  self.assertEqual(len(dataset),1)
+  self.assertEqual(dataset.dropped_long_target_count,1)
+  row=dataset[0]
+  self.assertLessEqual(row["input_ids"].numel(),64)
+  supervised=int((row["labels"]!=-100).sum().item())
+  self.assertGreater(supervised,32)
+  self.assertEqual(supervised,41)
+
+if __name__=="__main__": unittest.main()

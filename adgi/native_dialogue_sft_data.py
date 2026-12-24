@@ -87,7 +87,10 @@ if torch is not None:
    marker=self.tokenizer.encode("\nassistant:",add_bos=False)
    for ex in examples:
     target=self.tokenizer.encode(ex.turns[-1][1],add_bos=False,add_eos=True)
-    if len(target)>max_seq_len//2: self.dropped_long_target_count+=1; continue
+    # Keep every complete target that fits while reserving BOS, the assistant marker,
+    # and at least one context token. A fixed half-window cap discards valid replies.
+    max_target_tokens=max_seq_len-len(marker)-2
+    if len(target)>max_target_tokens: self.dropped_long_target_count+=1; continue
     budget=max_seq_len-len(target)-1-len(marker); selected=[]; used=0
     for role,content in reversed(ex.turns[:-1]):
      part=self.tokenizer.encode(f"\n{role}: {content}\n",add_bos=False)
