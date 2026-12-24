@@ -77,10 +77,14 @@ def build_review_queue(raw_dir: Path, normalized_dir: Path, output_dir: Path) ->
         if sid not in manifests:
             raise ReviewQueueError("unknown source for " + rid)
         sm = manifests[sid]
+        if record.get("source_id") != sid:
+            raise ReviewQueueError("top-level source ID mismatch for " + rid)
         if record.get("source_version") != sm.get("source_version"):
             raise ReviewQueueError("version mismatch for " + rid)
         if record.get("source_archive_sha256") != sm.get("archive_sha256"):
             raise ReviewQueueError("archive provenance mismatch for " + rid)
+        if not record.get("acquisition_ref") or not record.get("source_corpus_id") or not record.get("split_family_id"):
+            raise ReviewQueueError("normalized record lacks stable source lineage for " + rid)
         if record.get("license_status") != "unknown" or record.get("training_eligibility") != "not_approved":
             raise ReviewQueueError("unsafe rights/training state for " + rid)
         rel = PurePosixPath(record.get("source_document_path", ""))
