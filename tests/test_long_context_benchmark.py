@@ -133,8 +133,8 @@ def test_benchmark_round_trip_rejects_identity_mismatch_before_mutation(tmp_path
     # This test verifies checkpoint identity guards, not 48-layer capacity.
     # The canonical 48-layer forward/backward and runtime tests are separate CI steps.
     report = run_benchmark(
-        byte_count=1024,
-        chunk_size=128,
+        byte_count=64,
+        chunk_size=64,
         checkpoint_path=str(checkpoint),
         model_config=_small_checkpoint_profile(),
     )
