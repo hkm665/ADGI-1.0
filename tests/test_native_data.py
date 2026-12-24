@@ -354,6 +354,15 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
         self.assertFalse(train_ids & validation_ids)
 
+    def test_near_duplicate_index_fails_closed_on_pathological_common_shingle(self):
+        common = "shared boilerplate " * 8
+        docs = [
+            TextDocument(f"doc-{i}", common + f" unique tail {i} " + ("x" * 100), f"src-{i}")
+            for i in range(260)
+        ]
+        with self.assertRaisesRegex(ValueError, "overly common character shingle"):
+            split_text_documents(docs)
+
     def test_near_duplicate_threshold_is_validated(self):
         docs = [
             TextDocument("a", "a" * 100, "a"),
