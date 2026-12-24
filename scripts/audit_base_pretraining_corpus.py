@@ -70,14 +70,14 @@ def build_audit_report(
     train_tokens_by_language: Counter[str] = Counter()
     train_tokens = 0
     for document in train_documents:
-        count = len(tokenizer.encode(document.text, add_bos=True, add_eos=True))
+        count = max(0, len(tokenizer.encode(document.text, add_bos=True, add_eos=True)) - 1)
         train_tokens += count
         bucket = _language_bucket(document.language)
         if bucket:
             train_tokens_by_language[bucket] += count
 
     validation_tokens = sum(
-        len(tokenizer.encode(document.text, add_bos=True, add_eos=True))
+        max(0, len(tokenizer.encode(document.text, add_bos=True, add_eos=True)) - 1)
         for document in validation_documents
     )
     parameter_count = _parameter_count(tokenizer.vocab_size, max_seq_len)
