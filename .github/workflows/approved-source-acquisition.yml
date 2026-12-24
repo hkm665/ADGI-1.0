@@ -7,16 +7,20 @@ on:
     paths:
       - "scripts/acquire_approved_technical_sources.py"
       - "scripts/normalize_approved_technical_sources.py"
+      - "scripts/build_technical_source_review_queue.py"
       - "tests/test_approved_source_acquisition.py"
       - "tests/test_approved_source_normalization.py"
+      - "tests/test_technical_source_review_queue.py"
       - "knowledge/foundation/technical_foundation_source_catalog_v2.json"
       - ".github/workflows/approved-source-acquisition.yml"
   pull_request:
     paths:
       - "scripts/acquire_approved_technical_sources.py"
       - "scripts/normalize_approved_technical_sources.py"
+      - "scripts/build_technical_source_review_queue.py"
       - "tests/test_approved_source_acquisition.py"
       - "tests/test_approved_source_normalization.py"
+      - "tests/test_technical_source_review_queue.py"
       - "knowledge/foundation/technical_foundation_source_catalog_v2.json"
       - ".github/workflows/approved-source-acquisition.yml"
   workflow_dispatch:
@@ -51,6 +55,14 @@ jobs:
           python scripts/normalize_approved_technical_sources.py \
             --input-dir build/approved-technical-sources/raw \
             --output-dir build/approved-technical-sources/normalized
+      - name: Test per-document rights and content review queue
+        run: python -m unittest discover -s tests -p 'test_technical_source_review_queue.py' -v
+      - name: Build pending per-document rights and content review queue
+        run: |
+          python scripts/build_technical_source_review_queue.py \
+            --raw-dir build/approved-technical-sources/raw \
+            --normalized-dir build/approved-technical-sources/normalized \
+            --output-dir build/approved-technical-sources/review
       - name: Verify acquisition manifest fail-closed status
         run: |
           python - <<'PY'
@@ -72,7 +84,18 @@ jobs:
               for item in source["files"]:
                   assert len(item["sha256"]) == 64
                   assert item["bytes"] > 0
+          review_path = Path("build/approved-technical-sources/review/technical_source_review_manifest.json")
+          review = json.loads(review_path.read_text(encoding="utf-8"))
+          assert review["status"] == "pending_human_rights_and_content_review"
+          assert review["document_count"] > 0
+          assert review["training_eligibility"] == "NOT_APPROVED"
+          assert review["training_status"] == "NOT_TRAINED"
+          assert review["model_checkpoint"] is None
           print(json.dumps({
+              "review_documents": review["document_count"],
+              "exact_duplicate_groups": review["exact_duplicate_group_count"],
+              "exact_duplicate_documents": review["exact_duplicate_document_count"],
+              "quality_flag_counts": review["quality_flag_counts"],
               "status": manifest["status"],
               "sources": manifest["source_count"],
               "files": manifest["file_count"],
