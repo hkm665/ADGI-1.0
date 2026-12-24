@@ -1,12 +1,15 @@
 """Document-level text ingestion and causal next-token batches for ADGI."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
+import threading
+import unicodedata
 from datetime import datetime
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable, Sequence
 
 try:
@@ -38,6 +41,11 @@ class TextDocument:
     quality_score: float | None = None
     split_family_id: str | None = None
     source_corpus_id: str | None = None
+    source_id: str | None = None
+    source_version: str | None = None
+    source_document_path: str | None = None
+    source_content_sha256: str | None = None
+    source_archive_sha256: str | None = None
 
 
 def _require_torch() -> None:
@@ -129,8 +137,36 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                             or not 0.0 <= float(quality_score) <= 1.0):
                         raise ValueError(f"quality_score at {relative}:{line_number} must be finite in [0, 1]")
                     quality_score = float(quality_score)
+                source_id = optional_metadata_text("source_id")
+                source_version = optional_metadata_text("source_version")
+                source_document_path = optional_metadata_text("source_document_path")
+                source_content_sha256 = optional_metadata_text("source_content_sha256")
+                source_archive_sha256 = optional_metadata_text("source_archive_sha256")
+                source_metadata = (
+                    source_id, source_version, source_document_path,
+                    source_content_sha256, source_archive_sha256,
+                )
+                if any(value is not None for value in source_metadata):
+                    if any(value is None for value in source_metadata):
+                        raise ValueError(f"incomplete source identity metadata at {relative}:{line_number}")
+                    source_path = PurePosixPath(source_document_path)
+                    if (source_path.is_absolute() or not source_path.parts
+                            or any(part in {"", ".", ".."} for part in source_path.parts)
+                            or "\\" in source_document_path or "\x00" in source_document_path):
+                        raise ValueError(f"unsafe source_document_path at {relative}:{line_number}")
+                    for field, digest in (
+                        ("source_content_sha256", source_content_sha256),
+                        ("source_archive_sha256", source_archive_sha256),
+                    ):
+                        if (len(digest) != 64
+                                or any(char not in "0123456789abcdef" for char in digest.lower())):
+                            raise ValueError(f"{field} at {relative}:{line_number} must be a SHA-256 hex digest")
+                    if not optional_metadata_text("acquisition_ref"):
+                        raise ValueError(f"source identity at {relative}:{line_number} requires acquisition_ref")
+
                 documents.append(TextDocument(
-                    document_id=document_id.strip(), text=text_value, source=relative,
+                    document_id=document_id.strip(), text=text_value,
+                    source=source_document_path or relative,
                     context=tuple(context_items),
                     acquisition_ref=optional_metadata_text("acquisition_ref"),
                     license_status=license_status.strip(),
@@ -141,6 +177,11 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     quality_score=quality_score,
                     split_family_id=optional_metadata_text("split_family_id"),
                     source_corpus_id=optional_metadata_text("source_corpus_id"),
+                    source_id=source_id,
+                    source_version=source_version,
+                    source_document_path=source_document_path,
+                    source_content_sha256=source_content_sha256,
+                    source_archive_sha256=source_archive_sha256,
                 ))
         else:
             # Plain-text documents remain contiguous byte streams: preserve leading/trailing
@@ -156,17 +197,40 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
     return documents
 
 
+def _normalize_document_text(text: str) -> str:
+    """Canonical comparison form; original document text remains untouched."""
+    return unicodedata.normalize("NFC", " ".join(text.split()).casefold())
+
+
+def _near_duplicate_shingles(text: str, *, width: int = 7) -> set[str]:
+    normalized = _normalize_document_text(text)
+    if len(normalized) < 80:
+        return set()
+    return {normalized[index:index + width] for index in range(len(normalized) - width + 1)}
+
+
 def split_text_documents(
     documents: Sequence[TextDocument],
     *,
     validation_fraction: float = 0.1,
     seed: int = 17,
+    near_duplicate_threshold: float = 0.92,
 ) -> tuple[list[TextDocument], list[TextDocument]]:
-    """Deterministic split; exact duplicates and declared source families stay together."""
+    """Deterministic split; exact, near-duplicate and declared source families stay together.
+
+    Near-duplicate grouping uses conservative character-shingle Jaccard similarity.
+    Documents shorter than 80 normalized characters are excluded from this heuristic;
+    exact-content and declared-family grouping still apply to them.
+    """
     if len(documents) < 2:
         raise ValueError("at least two documents are required for a train/validation split")
     if not 0.0 < validation_fraction < 1.0:
         raise ValueError("validation_fraction must be strictly between zero and one")
+    if (isinstance(near_duplicate_threshold, bool)
+            or not isinstance(near_duplicate_threshold, (int, float))
+            or not math.isfinite(float(near_duplicate_threshold))
+            or not 0.0 < float(near_duplicate_threshold) <= 1.0):
+        raise ValueError("near_duplicate_threshold must be finite and in (0, 1]")
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
@@ -185,7 +249,7 @@ def split_text_documents(
 
     owners: dict[str, int] = {}
     for index, document in enumerate(documents):
-        normalized = " ".join(document.text.split()).casefold()
+        normalized = _normalize_document_text(document.text)
         keys = ["content:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()]
         if document.split_family_id:
             keys.append("family:" + document.split_family_id)
@@ -194,6 +258,60 @@ def split_text_documents(
                 union(index, owners[key])
             else:
                 owners[key] = index
+
+    # Candidate generation through an inverted shingle index avoids all-pairs
+    # comparisons for ordinary corpora. Similarity is verified with exact Jaccard.
+    representative_indices: list[int] = []
+    seen_normalized_content: set[str] = set()
+    for index, document in enumerate(documents):
+        normalized = " ".join(document.text.split()).casefold()
+        if normalized not in seen_normalized_content:
+            seen_normalized_content.add(normalized)
+            representative_indices.append(index)
+    shingle_sets = {
+        index: _near_duplicate_shingles(documents[index].text)
+        for index in representative_indices
+    }
+    postings: dict[str, list[int]] = {}
+    for index, shingles in shingle_sets.items():
+        for shingle in shingles:
+            postings.setdefault(shingle, []).append(index)
+    candidate_pairs: set[tuple[int, int]] = set()
+    max_posting_size = 256
+    for members in postings.values():
+        if len(members) < 2:
+            continue
+        if len(members) > max_posting_size:
+            raise ValueError(
+                "near-duplicate index contains an overly common character shingle; "
+                "split the corpus into provenance/domain shards before partitioning"
+            )
+        for offset, left in enumerate(members):
+            for right in members[offset + 1:]:
+                candidate_pairs.add((left, right))
+    # Boilerplate shared by many otherwise independent documents must not dominate
+    # Jaccard similarity. Keep the high-frequency posting guard above (fail closed
+    # for pathological corpora), then exclude shingles present in more than one
+    # third of distinct documents from the similarity denominator.
+    document_count = len(shingle_sets)
+    common_shingle_limit = max(2, document_count // 3)
+    common_shingles = {
+        shingle for shingle, members in postings.items()
+        if len(members) > common_shingle_limit
+    }
+    informative_shingles = {
+        index: shingles - common_shingles
+        for index, shingles in shingle_sets.items()
+    }
+    threshold = float(near_duplicate_threshold)
+    for left, right in sorted(candidate_pairs):
+        left_shingles = informative_shingles[left]
+        right_shingles = informative_shingles[right]
+        if not left_shingles or not right_shingles:
+            continue
+        similarity = len(left_shingles & right_shingles) / len(left_shingles | right_shingles)
+        if similarity >= threshold:
+            union(left, right)
 
     grouped: dict[int, list[TextDocument]] = {}
     for index, document in enumerate(documents):
@@ -235,6 +353,11 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
             "quality_score": doc.quality_score,
             "split_family_id": doc.split_family_id,
             **({"source_corpus_id": doc.source_corpus_id} if doc.source_corpus_id is not None else {}),
+            **({"source_id": doc.source_id} if doc.source_id is not None else {}),
+            **({"source_version": doc.source_version} if doc.source_version is not None else {}),
+            **({"source_document_path": doc.source_document_path} if doc.source_document_path is not None else {}),
+            **({"source_content_sha256": doc.source_content_sha256} if doc.source_content_sha256 is not None else {}),
+            **({"source_archive_sha256": doc.source_archive_sha256} if doc.source_archive_sha256 is not None else {}),
         }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
         digest.update(b"\0")
         for item in doc.context:
@@ -277,6 +400,11 @@ def round_source_corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
             "source_group_id": doc.split_family_id,
             "source_corpus_id": doc.source_corpus_id.strip(),
             "text_sha256": hashlib.sha256(doc.text.encode("utf-8")).hexdigest(),
+            **({"source_id": doc.source_id} if doc.source_id is not None else {}),
+            **({"source_version": doc.source_version} if doc.source_version is not None else {}),
+            **({"source_document_path": doc.source_document_path} if doc.source_document_path is not None else {}),
+            **({"source_content_sha256": doc.source_content_sha256} if doc.source_content_sha256 is not None else {}),
+            **({"source_archive_sha256": doc.source_archive_sha256} if doc.source_archive_sha256 is not None else {}),
             "evidence": evidence,
         })
     if not rows:
@@ -653,6 +781,159 @@ if torch is not None:
         }
         return train_loader, validation_loader, manifest
 
+
+    class StatefulDataLoaderSource:
+        """Epoch-boundary stateful wrapper for alpha.89's deterministic sampler.
+
+        This deliberately reuses DeterministicEpochSampler rather than the
+        RandomSampler/Generator implementation from the older branch. Mid-epoch
+        snapshots are rejected; workers/prefetch replay is not claimed.
+        """
+        def __init__(self, loader, *, loader_factory, source_fingerprint, sampler_fingerprint):
+            if not callable(loader_factory):
+                raise TypeError("loader_factory must be callable")
+            if not isinstance(loader.sampler, DeterministicEpochSampler):
+                raise TypeError("stateful loader requires DeterministicEpochSampler")
+            self._loader = loader
+            self._loader_factory = loader_factory
+            self.source_fingerprint = source_fingerprint
+            self.sampler_fingerprint = sampler_fingerprint
+            self.epoch = int(loader.sampler.epoch)
+            self.cursor = 0
+            self._active_iterator = False
+            self._lock = threading.RLock()
+
+        def iter_batches(self):
+            with self._lock:
+                if self._active_iterator:
+                    raise RuntimeError("a DataLoader epoch iterator is already active")
+                if self.cursor != 0:
+                    raise RuntimeError("cannot restart an incomplete DataLoader epoch")
+                self._active_iterator = True
+                self._loader.sampler.set_epoch(self.epoch)
+            completed = False
+            try:
+                for batch in self._loader:
+                    with self._lock:
+                        self.cursor += 1
+                    yield batch
+                completed = True
+            finally:
+                with self._lock:
+                    self._active_iterator = False
+                    if completed:
+                        self.epoch += 1
+                        self.cursor = 0
+                        self._loader.sampler.set_epoch(self.epoch)
+
+        def state_dict(self):
+            with self._lock:
+                if self._active_iterator or self.cursor != 0:
+                    raise RuntimeError("stateful DataLoader snapshots are supported only at epoch boundaries")
+                return {
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": self.source_fingerprint,
+                    "sampler_fingerprint": self.sampler_fingerprint,
+                    "epoch": self.epoch,
+                    "cursor": self.cursor,
+                    "sampler_state": self._loader.sampler.state_dict(),
+                }
+
+        def validate_state_dict(self, state):
+            if not isinstance(state, dict) or state.get("schema") != "adgi-data-source-state-v1":
+                raise ValueError("unsupported stateful DataLoader checkpoint schema")
+            if state.get("source_fingerprint") != self.source_fingerprint:
+                raise ValueError("DataLoader source fingerprint mismatch")
+            if state.get("sampler_fingerprint") != self.sampler_fingerprint:
+                raise ValueError("DataLoader sampler fingerprint mismatch")
+            for key in ("epoch", "cursor"):
+                value = state.get(key)
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ValueError(f"DataLoader {key} must be a non-negative integer")
+            if state["cursor"] != 0:
+                raise ValueError("DataLoader restore supports epoch-boundary cursor zero only")
+            sampler_state = state.get("sampler_state")
+            if not isinstance(sampler_state, dict):
+                raise ValueError("DataLoader checkpoint is missing deterministic sampler state")
+            probe = copy.deepcopy(self._loader.sampler)
+            probe.load_state_dict(sampler_state)
+            if probe.epoch != state["epoch"]:
+                raise ValueError("DataLoader epoch and deterministic sampler epoch disagree")
+            return True
+
+        def load_state_dict(self, state):
+            self.validate_state_dict(state)
+            with self._lock:
+                if self._active_iterator:
+                    raise RuntimeError("cannot restore DataLoader state during an active epoch")
+                self._loader.sampler.load_state_dict(copy.deepcopy(state["sampler_state"]))
+                self.epoch = state["epoch"]
+                self.cursor = state["cursor"]
+
+        def clone_for_restore(self):
+            with self._lock:
+                if self._active_iterator or self.cursor != 0:
+                    raise RuntimeError("cannot clone DataLoader provider away from an epoch boundary")
+            loader, manifest = self._loader_factory()
+            if loader is self._loader:
+                raise ValueError("loader_factory must return an independent DataLoader")
+            return StatefulDataLoaderSource(
+                loader, loader_factory=self._loader_factory,
+                source_fingerprint=self.source_fingerprint,
+                sampler_fingerprint=self.sampler_fingerprint,
+            )
+
+
+    def build_stateful_text_dataloaders(
+        source: str | Path,
+        *,
+        batch_size: int,
+        max_seq_len: int,
+        validation_fraction: float = 0.1,
+        seed: int = 17,
+        tokenizer: ByteTokenizer | None = None,
+        include_cognitive_context: bool = False,
+        max_context_tokens: int = 0,
+        packing: bool = False,
+    ):
+        """Build alpha.89 corpus loaders with deterministic epoch-boundary resume."""
+        options = {
+            "batch_size": batch_size, "max_seq_len": max_seq_len,
+            "validation_fraction": validation_fraction, "seed": seed,
+            "tokenizer": tokenizer, "include_cognitive_context": include_cognitive_context,
+            "max_context_tokens": max_context_tokens, "packing": packing,
+        }
+        train_loader, validation_loader, manifest = build_text_dataloaders(source, **options)
+        canonical_manifest = json.dumps(
+            manifest, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+        source_fingerprint = hashlib.sha256(canonical_manifest).hexdigest()
+        sampler_contract = {
+            "schema": DeterministicEpochSampler.SCHEMA,
+            "seed": seed,
+            "torch_version": torch.__version__,
+            "batch_size": batch_size,
+            "max_seq_len": max_seq_len,
+            "packing": packing,
+            "cognitive_context": include_cognitive_context,
+        }
+        sampler_fingerprint = hashlib.sha256(json.dumps(
+            sampler_contract, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")).hexdigest()
+
+        def loader_factory():
+            rebuilt, _, rebuilt_manifest = build_text_dataloaders(source, **options)
+            if rebuilt_manifest != manifest:
+                raise ValueError("text corpus or loader manifest changed since provider creation")
+            return rebuilt, rebuilt_manifest
+
+        train_source = StatefulDataLoaderSource(
+            train_loader, loader_factory=loader_factory,
+            source_fingerprint=source_fingerprint,
+            sampler_fingerprint=sampler_fingerprint,
+        )
+        return train_source, validation_loader, manifest
+
     def build_knowledge_candidate_dataloaders(
         atoms, *, batch_size: int, max_seq_len: int,
         authorize_training: bool = False, validation_fraction: float = 0.1,
@@ -795,6 +1076,9 @@ else:
         _require_torch()
 
     def build_text_dataloaders(*args, **kwargs):
+        _require_torch()
+
+    def build_stateful_text_dataloaders(*args, **kwargs):
         _require_torch()
 
     def build_knowledge_candidate_dataloaders(*args, **kwargs):

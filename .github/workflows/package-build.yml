@@ -68,10 +68,73 @@ jobs:
           PY
       - name: Validate installed native pretraining CLI
         run: /tmp/adgi-clean-install/bin/python -m adgi.native_pretrain --help
-      - name: Preserve installable distribution artifacts
+      - name: Preserve internal developer distribution
         uses: actions/upload-artifact@v4
         with:
-          name: adgi-python-distributions
+          name: adgi-internal-python-distributions
           path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build curated inference-only runtime distribution
+        run: |
+          python scripts/build_adgi_runtime_distribution.py --output /tmp/adgi-runtime-dist
+          python -m build --wheel --sdist --outdir runtime-dist /tmp/adgi-runtime-dist
+          python -m twine check --strict runtime-dist/*
+      - name: Audit inference-only runtime package contents
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel = next(Path("runtime-dist").glob("*.whl"))
+          with ZipFile(wheel) as archive:
+              names = archive.namelist()
+          modules = {Path(name).stem for name in names if name.startswith("adgi_runtime/") and name.endswith(".py")}
+          forbidden = {"native_training", "native_pretrain", "native_checkpoint_store", "checkpoint_store", "native_evidence_sft_data", "native_sft_data", "long_context_benchmark", "native_execution_profile"}
+          leaked = sorted(modules & forbidden)
+          if leaked:
+              raise SystemExit(f"forbidden internal modules leaked: {leaked}")
+          if "adgi_runtime/native_language_provider.py" not in names:
+              raise SystemExit("inference provider missing from runtime distribution")
+          if len(modules) != 22:
+              raise SystemExit(f"unexpected runtime module count: {len(modules)}")
+          print(f"runtime package audited: {len(modules)} modules; forbidden modules absent")
+          PY
+      - name: Install inference-only wheel in a separate clean environment
+        run: |
+          python -m venv /tmp/adgi-runtime-install
+          /tmp/adgi-runtime-install/bin/python -m pip install --upgrade pip
+          /tmp/adgi-runtime-install/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          wheel="$(find runtime-dist -maxdepth 1 -name '*.whl' -print -quit)"
+          test -n "$wheel"
+          /tmp/adgi-runtime-install/bin/python -m pip install "$wheel"
+          /tmp/adgi-runtime-install/bin/python -m pip check
+      - name: Smoke-test inference checkpoint load and generation
+        run: |
+          /tmp/adgi-runtime-install/bin/python - <<'PY'
+          import importlib.util
+          import tempfile
+          from pathlib import Path
+          import torch
+          from adgi_runtime.native_language_provider import NativeTransformerLanguageProvider
+          from adgi_runtime.native_transformer import NativeTransformerConfig, build_model
+          from adgi_runtime.native_inference_checkpoint import CHECKPOINT_SCHEMA
+          config = NativeTransformerConfig(vocab_size=260, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=64)
+          model = build_model(config)
+          payload = {"schema": CHECKPOINT_SCHEMA, "model_config": config.to_dict(), "model_state": model.state_dict(), "training_state": {"model_version": "runtime-smoke"}, "tokenizer_metadata": {"tokenizer": "utf8-byte-v1"}}
+          with tempfile.TemporaryDirectory() as directory:
+              checkpoint = Path(directory) / "smoke.pt"
+              torch.save(payload, checkpoint)
+              provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
+              tokens = provider.model.generate(torch.tensor([[1, 68, 69]]), max_new_tokens=2)
+              assert tokens.shape[1] >= 4
+          forbidden = ("native_training", "native_pretrain", "native_checkpoint_store", "checkpoint_store", "native_evidence_sft_data", "native_sft_data", "long_context_benchmark", "native_execution_profile")
+          assert all(importlib.util.find_spec(f"adgi_runtime.{name}") is None for name in forbidden)
+          print("inference-only checkpoint load and generation smoke passed")
+          PY
+      - name: Preserve inference-only candidate distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-inference-runtime-candidate
+          path: runtime-dist/*
           if-no-files-found: error
           retention-days: 14

@@ -1,0 +1,167 @@
+name: ADGI Foundation Scenario Corpus Audit
+
+on:
+  push:
+    branches:
+      - "chatgpt/alpha90-integration-20261223"
+    paths:
+      - "knowledge/foundation/scenario_corpus/**"
+      - "scripts/audit_foundation_scenario_corpus.py"
+      - "scripts/build_foundation_scenario_review_queue.py"
+      - "scripts/build_foundation_cognitive_task_proposals.py"
+      - "scripts/validate_foundation_scenario_reviews.py"
+      - "scripts/build_foundation_scenario_remediation.py"
+      - "tests/test_foundation_scenario_review_validation.py"
+      - "tests/test_foundation_scenario_remediation.py"
+      - "tests/test_foundation_scenario_corpus_audit.py"
+      - "tests/test_foundation_scenario_review_queue.py"
+      - "tests/test_foundation_cognitive_task_proposals.py"
+      - ".github/workflows/foundation-scenario-audit.yml"
+  pull_request:
+    paths:
+      - "knowledge/foundation/scenario_corpus/**"
+      - "scripts/audit_foundation_scenario_corpus.py"
+      - "scripts/build_foundation_scenario_review_queue.py"
+      - "scripts/build_foundation_cognitive_task_proposals.py"
+      - "scripts/validate_foundation_scenario_reviews.py"
+      - "scripts/build_foundation_scenario_remediation.py"
+      - "tests/test_foundation_scenario_review_validation.py"
+      - "tests/test_foundation_scenario_remediation.py"
+      - "tests/test_foundation_scenario_corpus_audit.py"
+      - "tests/test_foundation_scenario_review_queue.py"
+      - "tests/test_foundation_cognitive_task_proposals.py"
+      - ".github/workflows/foundation-scenario-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foundation-scenario-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run existing scenario-audit unit tests
+        run: python -m unittest discover -s tests -p 'test_foundation_scenario_*.py' -v
+      - name: Validate fail-closed human review evidence gate
+        run: python -m unittest discover -s tests -p 'test_foundation_scenario_review_validation.py' -v
+      - name: Produce auditable Batch 01 quality report
+        run: |
+          mkdir -p build/foundation-scenario-audit
+          python scripts/audit_foundation_scenario_corpus.py \
+            knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \
+            --output build/foundation-scenario-audit/report.json
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          source = Path("knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json")
+          report_path = Path("build/foundation-scenario-audit/report.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          assert report["record_count"] == 74, report["record_count"]
+          assert report["unique_id_count"] == 74, report["unique_id_count"]
+          assert report["status"] != "failed", report["issues"]
+          report["source_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+          report["source_commit"] = os.environ["GITHUB_SHA"]
+          report["review_boundary"] = "STRUCTURAL_AUDIT_ONLY"
+          report["training_eligibility"] = "NOT_APPROVED_PENDING_EXPERT_REVIEW_AND_INDEPENDENT_VERIFICATION"
+          report["assurance"] = (
+              "This report checks record structure and diversity only. It does not "
+              "certify answer truth, legal training rights, expert approval, executable "
+              "verification, training eligibility, model training, or mastery."
+          )
+          report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps({
+              "status": report["status"],
+              "record_count": report["record_count"],
+              "unique_id_count": report["unique_id_count"],
+              "errors": report["error_count"],
+              "warnings": report["warning_count"],
+              "near_duplicate_prompt_pairs": report["near_duplicate_prompt_pair_count"],
+              "source_sha256": report["source_sha256"],
+              "training_eligibility": report["training_eligibility"],
+          }, ensure_ascii=False))
+          PY
+      - name: Build evidence-linked human remediation queue
+        run: |
+          python -m unittest discover -s tests -p 'test_foundation_scenario_remediation.py' -v
+          python scripts/build_foundation_scenario_remediation.py \
+            knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \
+            --output build/foundation-scenario-audit/remediation-queue.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("build/foundation-scenario-audit/remediation-queue.json").read_text(encoding="utf-8"))
+          assert result["record_count"] == 74
+          assert result["remediation_item_count"] == 74
+          assert all(row["training_eligibility"] == "not_approved" for row in result["records"])
+          assert all(row["remediation_status"] == "pending_expert_action" for row in result["records"])
+          assert result["policy"]["source_records_modified"] is False
+          assert result["policy"]["difficulty_labels_changed"] is False
+          print("74 evidence-linked remediation items generated; all remain pending expert action and training-ineligible.")
+          PY
+      - name: Build pending-only expert review and verification queue
+        run: |
+          python scripts/build_foundation_scenario_review_queue.py \
+            knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \
+            --output build/foundation-scenario-audit/review-queue.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          queue = json.loads(Path("build/foundation-scenario-audit/review-queue.json").read_text(encoding="utf-8"))
+          assert queue["queue_record_count"] == 74
+          assert all(row["review"]["decision"] == "pending" for row in queue["records"])
+          assert all(row["independent_verification"]["status"] == "not_run" for row in queue["records"])
+          assert all(row["training_eligibility"] == "not_approved" for row in queue["records"])
+          print("74 review items generated; zero approvals or verification results inferred.")
+          PY
+      - name: Assert generated queue fails closed at the human evidence gate
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.validate_foundation_scenario_reviews import validate_review_packet
+
+          queue = json.loads(Path("build/foundation-scenario-audit/review-queue.json").read_text(encoding="utf-8"))
+          result = validate_review_packet(queue)
+          assert not result["review_evidence_valid"]
+          assert len(result["errors"]) == 74
+          assert result["review_approved_ids"] == []
+          assert result["review_rejected_ids"] == []
+          assert result["training_eligible_ids"] == []
+          assert result["training_eligibility"] == "NOT_GRANTED_BY_REVIEW_VALIDATOR"
+          print("Generated 74-item queue correctly remains blocked: pending human decisions, zero approvals, zero training eligibility.")
+          PY
+      - name: Build pending-only cognitive task proposal matrix
+        run: |
+          python -m unittest discover -s tests -p 'test_foundation_cognitive_task_proposals.py' -v
+          python scripts/build_foundation_cognitive_task_proposals.py \
+            knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json \
+            --output build/foundation-scenario-audit/cognitive-task-proposals.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("build/foundation-scenario-audit/cognitive-task-proposals.json").read_text(encoding="utf-8"))
+          assert result["proposal_record_count"] == 74
+          assert all(row["review"]["status"] == "pending" for row in result["records"])
+          assert all(row["training_eligibility"] == "not_approved" for row in result["records"])
+          assert all(row["difficulty_review"]["proposed_level"] is None for row in result["records"])
+          print("74 proposal records generated; expert review pending; no difficulty levels or training approvals inferred.")
+          PY
+      - name: Upload immutable audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-foundation-scenario-audit-${{ github.sha }}
+          path: build/foundation-scenario-audit/
+          if-no-files-found: error
+          retention-days: 90

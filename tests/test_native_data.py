@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from adgi.native_data import (
     TextDocument,
     DeterministicEpochSampler,
     build_text_dataloaders,
+    build_stateful_text_dataloaders,
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
     corpus_fingerprint,
@@ -24,6 +26,74 @@ from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
 
 class NativeTextCorpusTests(unittest.TestCase):
+    def test_rights_approval_requires_explicit_scope_and_exact_corpus_fingerprint(self):
+        from adgi.native_pretrain import _load_approved_corpus_manifest
+
+        documents = [
+            TextDocument("a", "source A", "a.jsonl", license_status="cc_by_nc", license_ref="license-a"),
+            TextDocument("b", "source B", "b.jsonl", license_status="cc_by", license_ref="license-b"),
+        ]
+        approval = {
+            "schema": "adgi-corpus-rights-approval-v1",
+            "approval_status": "approved",
+            "training_rights_approved": True,
+            "approved_by": "independent-reviewer",
+            "approval_ref": "review-ticket-42",
+            "approved_at": "2026-12-23T12:00:00Z",
+            "jurisdictions": ["EU", "US"],
+            "permitted_uses": ["model_training"],
+            "corpus_fingerprint": corpus_fingerprint(documents),
+            "document_approvals": [
+                {
+                    "document_id": document.document_id,
+                    "approval_status": "approved",
+                    "training_rights_approved": True,
+                    "reviewer": "independent-reviewer",
+                    "reviewed_at": "2026-12-23T12:00:00Z",
+                    "evidence_reference": f"review-ticket-42/{document.document_id}",
+                    "license_status": document.license_status,
+                    "license_ref": document.license_ref,
+                    "content_sha256": hashlib.sha256(document.text.encode("utf-8")).hexdigest(),
+                }
+                for document in documents
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rights.json"
+            path.write_text(json.dumps(approval), encoding="utf-8")
+            result = _load_approved_corpus_manifest(path, documents)
+            self.assertTrue(result["training_rights_approved"])
+            self.assertEqual(result["corpus_fingerprint"], corpus_fingerprint(documents))
+            self.assertEqual(result["jurisdictions"], ["EU", "US"])
+            self.assertEqual(result["document_approval_count"], 2)
+            self.assertEqual(len(result["approval_manifest_sha256"]), 64)
+
+            altered = dict(approval, corpus_fingerprint="0" * 64)
+            path.write_text(json.dumps(altered), encoding="utf-8")
+            with self.assertRaisesRegex(PermissionError, "fingerprint"):
+                _load_approved_corpus_manifest(path, documents)
+
+    def test_rights_approval_rejects_license_label_without_training_scope(self):
+        from adgi.native_pretrain import _load_approved_corpus_manifest
+
+        documents = [TextDocument("a", "source A", "a", license_status="cc_by", license_ref="license-a")]
+        approval = {
+            "schema": "adgi-corpus-rights-approval-v1",
+            "approval_status": "approved",
+            "training_rights_approved": True,
+            "approved_by": "reviewer",
+            "approval_ref": "review-1",
+            "approved_at": "2026-12-23T12:00:00Z",
+            "jurisdictions": ["EU"],
+            "permitted_uses": ["redistribution"],
+            "corpus_fingerprint": corpus_fingerprint(documents),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rights.json"
+            path.write_text(json.dumps(approval), encoding="utf-8")
+            with self.assertRaisesRegex(PermissionError, "model_training"):
+                _load_approved_corpus_manifest(path, documents)
+
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
@@ -128,6 +198,79 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(guarded_optimizer.param_groups[0]["lr"], 0.25)
             self.assertEqual(guarded_optimizer.state, {})
 
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_loader_resume_matches_uninterrupted_alpha89_sampler_order(self):
+        import copy
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "stateful-resume.jsonl"
+            self.write_jsonl(path, [
+                {"id": f"stateful-{i}", "text": f"ADGI stateful training example {i}"}
+                for i in range(16)
+            ])
+            config = NativeTransformerConfig(
+                vocab_size=260, d_model=16, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=32, max_seq_len=12, dropout=0.0,
+            )
+            def source():
+                return build_stateful_text_dataloaders(
+                    path, batch_size=2, max_seq_len=12, seed=29,
+                    validation_fraction=0.25,
+                )
+
+            torch.manual_seed(404)
+            full_model = build_model(config)
+            split_model = build_model(config)
+            split_model.load_state_dict(copy.deepcopy(full_model.state_dict()))
+
+            full_source, full_validation, _ = source()
+            full_result = train_native_transformer(
+                full_model, None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=full_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=2, learning_rate=1e-3, seed=7),
+                validation_batches=full_validation,
+            )
+            self.assertEqual(full_result["completed_epochs"], 2)
+
+            checkpoint = Path(directory) / "stateful-checkpoint.pt"
+            first_source, first_validation, _ = source()
+            train_native_transformer(
+                split_model, None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=first_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                validation_batches=first_validation,
+                checkpoint_path=checkpoint,
+            )
+
+            resumed_model = build_model(config)
+            resumed_source, resumed_validation, _ = source()
+            resumed_result = train_native_transformer(
+                resumed_model, None,
+                train_batch_factory=lambda provider: provider.iter_batches(),
+                data_stateful=resumed_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                validation_batches=resumed_validation,
+                checkpoint_path=checkpoint,
+                resume_from=checkpoint,
+            )
+            self.assertTrue(resumed_result["data_source_state_restored"])
+            self.assertTrue(resumed_result["data_source_preflight_performed"])
+            self.assertEqual(resumed_source.epoch, 2)
+            for name, expected in full_model.state_dict().items():
+                self.assertTrue(
+                    torch.equal(expected, resumed_model.state_dict()[name]),
+                    msg=f"stateful resume diverged from uninterrupted run: {name}",
+                )
+
     def test_jsonl_ingestion_preserves_leading_trailing_whitespace(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "whitespace.jsonl"
@@ -205,6 +348,113 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.write_jsonl(path, [{"id": "bad-license", "text": "text", "license_status": "not-a-license-class"}])
             with self.assertRaisesRegex(ValueError, "license_status"):
                 load_text_documents(path)
+
+    def test_unicode_canonical_equivalents_are_grouped_before_split(self):
+        composed = ("Café transaction integrity and distributed recovery semantics. " * 3)
+        decomposed = composed.replace("é", "e\u0301")
+        docs = [
+            TextDocument("unicode-a", composed, "source-a"),
+            TextDocument("unicode-b", decomposed, "source-b"),
+            TextDocument("independent-c", "A different long document about astronomy and telescopes. " * 2, "source-c"),
+            TextDocument("independent-d", "Another unrelated document about database indexing. " * 2, "source-d"),
+        ]
+        train, validation = split_text_documents(
+            docs, seed=43, validation_fraction=0.25,
+        )
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        self.assertTrue(
+            ({"unicode-a", "unicode-b"} <= train_ids)
+            or ({"unicode-a", "unicode-b"} <= validation_ids)
+        )
+        self.assertFalse(train_ids & validation_ids)
+
+    def test_near_duplicate_documents_never_cross_partitions(self):
+        base = ("The distributed transaction coordinator must preserve atomicity "
+                "across service boundaries while handling retries and partial failure. " * 4)
+        near = base.replace("coordinator", "controller", 1)
+        docs = [
+            TextDocument("near-a", base, "source-a"),
+            TextDocument("near-b", near, "source-b"),
+            TextDocument("independent-c", "A completely unrelated short note.", "source-c"),
+            TextDocument("independent-d", "Another distinct document about astronomy.", "source-d"),
+        ]
+        train, validation = split_text_documents(
+            docs, seed=29, validation_fraction=0.25, near_duplicate_threshold=0.90,
+        )
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        self.assertTrue(
+            ({"near-a", "near-b"} <= train_ids)
+            or ({"near-a", "near-b"} <= validation_ids)
+        )
+        self.assertFalse(train_ids & validation_ids)
+
+    def test_shared_boilerplate_does_not_merge_independent_training_documents(self):
+        boilerplate = (
+            "Independent ADGI training record {index}. "
+            "This fixture represents a separate source document for split validation. "
+        )
+        topics = [
+            "Astronomy observations compare stellar spectra, orbital periods, and telescope calibration.",
+            "Database indexing evaluates query plans, transaction isolation, and recovery checkpoints.",
+            "Network routing studies packet loss, congestion windows, and redundant path selection.",
+            "Compiler analysis examines type inference, control flow, and optimization boundaries.",
+            "Distributed storage checks replica consistency, quorum reads, and partition recovery.",
+            "Robotics planning combines sensor calibration, obstacle maps, and actuator constraints.",
+            "Numerical analysis compares matrix conditioning, iterative solvers, and error bounds.",
+            "Operating systems coordinate process scheduling, virtual memory, and device interrupts.",
+            "Security engineering reviews authentication protocols, key rotation, and audit evidence.",
+            "Data engineering validates schema evolution, columnar layouts, and incremental ingestion.",
+        ]
+        docs = [
+            TextDocument(
+                f"template-{index}",
+                boilerplate.format(index=index) + topic,
+                f"source-{index}",
+            )
+            for index, topic in enumerate(topics)
+        ]
+        train, validation = split_text_documents(
+            docs, seed=29, validation_fraction=0.2,
+        )
+        self.assertTrue(train)
+        self.assertTrue(validation)
+        self.assertEqual(len(train) + len(validation), len(docs))
+        self.assertFalse({doc.document_id for doc in train} & {
+            doc.document_id for doc in validation
+        })
+
+    def test_exact_duplicate_heavy_corpus_uses_one_near_duplicate_representative(self):
+        repeated = "This exact document is intentionally repeated across source records. " * 3
+        docs = [TextDocument(f"copy-{i}", repeated, f"source-{i}") for i in range(260)]
+        docs.extend([
+            TextDocument("independent-a", "An independent source with different content.", "a"),
+            TextDocument("independent-b", "A second independent source on another topic.", "b"),
+        ])
+        train, validation = split_text_documents(docs, seed=41, validation_fraction=0.25)
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        copies = {f"copy-{i}" for i in range(260)}
+        self.assertTrue(copies <= train_ids or copies <= validation_ids)
+        self.assertFalse(train_ids & validation_ids)
+
+    def test_near_duplicate_index_fails_closed_on_pathological_common_shingle(self):
+        common = "shared boilerplate " * 8
+        docs = [
+            TextDocument(f"doc-{i}", common + f" unique tail {i} " + ("x" * 100), f"src-{i}")
+            for i in range(260)
+        ]
+        with self.assertRaisesRegex(ValueError, "overly common character shingle"):
+            split_text_documents(docs)
+
+    def test_near_duplicate_threshold_is_validated(self):
+        docs = [
+            TextDocument("a", "a" * 100, "a"),
+            TextDocument("b", "b" * 100, "b"),
+        ]
+        with self.assertRaisesRegex(ValueError, "near_duplicate_threshold"):
+            split_text_documents(docs, near_duplicate_threshold=1.5)
 
     def test_source_family_groups_never_cross_train_validation(self):
         docs = [

@@ -1,0 +1,113 @@
+name: ADGI 48-Layer Dialogue Tokenizer Ablation
+on:
+  pull_request:
+    paths:
+      - "adgi/native_dialogue_sft_data.py"
+      - "adgi/native_tokenizer.py"
+      - "adgi/native_transformer.py"
+      - "adgi/native_training.py"
+      - "scripts/prepare_oasst1_dialogue.py"
+      - "scripts/train_native_dialogue_sft.py"
+      - "scripts/evaluate_native_dialogue_sft.py"
+      - "scripts/verify_native_dialogue_checkpoint_resume.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-dialogue-48l-tokenizer-ablation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  dialogue-48l-tokenizer-ablation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Download pinned Apache-2.0 OASST1 archive and verify SHA-256
+        run: |
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output /tmp/oasst1-ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
+      - name: Prepare identical privacy-filtered real conversations and tree-isolated splits
+        run: python scripts/prepare_oasst1_dialogue.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-dialogue
+      - name: Train 48-layer model with 2048-token ByteBPE vocabulary (single-variable ablation)
+        run: |
+          python scripts/train_native_dialogue_sft.py \
+            --train-jsonl build/oasst1-dialogue/train.jsonl \
+            --validation-jsonl build/oasst1-dialogue/validation.jsonl \
+            --output build/oasst1-dialogue/dialogue-48l-vocab2048.pt \
+            --report build/oasst1-dialogue/training-report-48l-vocab2048.json \
+            --layers 48 --d-model 256 --heads 8 --kv-heads 4 --ffn-dim 704 \
+            --max-seq-len 128 --batch-size 4 --epochs 1 \
+            --max-train-examples 1024 --max-validation-examples 256 \
+            --tokenizer-vocab-size 2048 --device cpu
+      - name: Verify the canonical 48-layer profile and exact target coverage
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("build/oasst1-dialogue/training-report-48l-vocab2048.json").read_text())
+          assert r["status"] == "completed" and r["global_step"] > 0
+          assert r["model_config"]["n_layers"] == 48 and r["parameter_count"] >= 30_000_000
+          assert r["initialization"] == "random_from_scratch"
+          assert r["train_original_examples"] == 1024 and r["validation_original_examples"] == 256
+          assert r["train_target_tokens"] == r["train_supervised_target_tokens"]
+          assert r["validation_target_tokens"] == r["validation_supervised_target_tokens"]
+          assert r["tokenizer"]["vocab_size"] > 512
+          print(json.dumps({k:r[k] for k in ("model_config","parameter_count","train_examples","validation_examples","global_step","history","checkpoint_sha256")},indent=2))
+          PY
+      - name: Restore model and optimizer in a fresh process
+        run: |
+          python scripts/verify_native_dialogue_checkpoint_resume.py \
+            --checkpoint build/oasst1-dialogue/dialogue-48l-vocab2048.pt \
+            --output build/oasst1-dialogue/checkpoint-restore-48l-vocab2048.json
+      - name: Generate the same deterministic held-out Chinese and English prompt set
+        run: |
+          python scripts/evaluate_native_dialogue_sft.py \
+            --checkpoint build/oasst1-dialogue/dialogue-48l-vocab2048.pt \
+            --validation-jsonl build/oasst1-dialogue/validation.jsonl \
+            --output build/oasst1-dialogue/generated-samples-48l-vocab2048.jsonl \
+            --samples 16 --max-new-tokens 64 --device cpu
+      - name: Audit generated outputs without claiming semantic acceptance
+        run: |
+          python scripts/audit_native_dialogue_outputs.py \
+            --input build/oasst1-dialogue/generated-samples-48l-vocab2048.jsonl \
+            --output build/oasst1-dialogue/generation-audit-48l-vocab2048.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/oasst1-dialogue")
+          r=json.loads((root/"training-report-48l-vocab2048.json").read_text())
+          restore=json.loads((root/"checkpoint-restore-48l-vocab2048.json").read_text())
+          audit=json.loads((root/"generation-audit-48l-vocab2048.json").read_text())
+          rows=[json.loads(line) for line in (root/"generated-samples-48l-vocab2048.jsonl").read_text().splitlines() if line.strip()]
+          assert restore["status"] == "restored" and restore["checkpoint_sha256"] == r["checkpoint_sha256"]
+          assert len(rows) == 16 and {x["language"] for x in rows} == {"zh","en"}
+          assert audit["human_review_required"] is True
+          print(json.dumps({"vocab_size":r["tokenizer"]["vocab_size"],"checkpoint_sha256":r["checkpoint_sha256"],"generated_samples":len(rows),"flagged_samples":audit["flagged_sample_count"],"semantic_quality":"HUMAN REVIEW REQUIRED"},ensure_ascii=False,indent=2))
+          PY
+      - name: Upload tokenizer ablation evidence and checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-dialogue-48l-vocab2048-${{ github.sha }}
+          path: |
+            build/oasst1-dialogue/manifest.json
+            build/oasst1-dialogue/train.jsonl
+            build/oasst1-dialogue/validation.jsonl
+            build/oasst1-dialogue/training-report-48l-vocab2048.json
+            build/oasst1-dialogue/checkpoint-restore-48l-vocab2048.json
+            build/oasst1-dialogue/dialogue-48l-vocab2048.pt
+            build/oasst1-dialogue/generated-samples-48l-vocab2048.jsonl
+            build/oasst1-dialogue/generated-samples-48l-vocab2048-sampling.jsonl
+            build/oasst1-dialogue/generation-audit-48l-vocab2048.json
+          if-no-files-found: error
+          retention-days: 30

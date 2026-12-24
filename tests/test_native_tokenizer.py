@@ -78,6 +78,68 @@ class ByteBPETokenizerTests(unittest.TestCase):
         for text in cases:
             self.assertEqual(tokenizer.encode(text, add_eos=True), reference(text))
 
+    def test_incremental_trainer_matches_reference_merge_sequence(self):
+        from collections import Counter
+        import random
+
+        def reference_train(texts, vocab_size, min_frequency=2):
+            sequences = [
+                [byte + 4 for byte in text.encode("utf-8")]
+                for text in texts if text
+            ]
+            merges = []
+            while 260 + len(merges) < vocab_size:
+                counts = Counter()
+                for sequence in sequences:
+                    counts.update(zip(sequence, sequence[1:]))
+                if not counts:
+                    break
+                pair, frequency = min(
+                    counts.items(),
+                    key=lambda item: (-item[1], item[0][0], item[0][1]),
+                )
+                if frequency < min_frequency:
+                    break
+                merges.append(pair)
+                new_id = 260 + len(merges) - 1
+                updated = []
+                for sequence in sequences:
+                    merged = []
+                    index = 0
+                    while index < len(sequence):
+                        if (index + 1 < len(sequence)
+                                and sequence[index] == pair[0]
+                                and sequence[index + 1] == pair[1]):
+                            merged.append(new_id)
+                            index += 2
+                        else:
+                            merged.append(sequence[index])
+                            index += 1
+                    updated.append(merged)
+                sequences = updated
+            return merges
+
+        rng = random.Random(20261224)
+        alphabet = "abc中文{}[] 012"
+        cases = [
+            ["aaaaaa", "aaaaa", "abababab", "abab", "中文中文中文"] * 4,
+            ["A" * 100, "A" * 99, "AAABAAA", "BAAAB"] * 3,
+            ["", "single", "single", "different", "不同", "不同"],
+        ]
+        for _ in range(12):
+            cases.append([
+                "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 120)))
+                for _ in range(8)
+            ])
+
+        for corpus in cases:
+            for vocab_size in (260, 275, 320, 420):
+                actual = ByteBPETokenizer.train(
+                    corpus, vocab_size=vocab_size
+                ).merges
+                expected = reference_train(corpus, vocab_size)
+                self.assertEqual(actual, expected)
+
     def test_checkpoint_loader_restores_matching_bpe_tokenizer(self):
         tokenizer = ByteBPETokenizer.train(
             ["查询员工部门", "查询员工历史部门"] * 4,

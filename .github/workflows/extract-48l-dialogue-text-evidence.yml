@@ -1,0 +1,67 @@
+name: Extract 48L Dialogue Text Evidence
+
+on:
+  push:
+    paths:
+      - ".github/workflows/extract-48l-dialogue-text-evidence.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact 48-layer training artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-dialogue-48l-17bd4719f285ad9d0e90faa4ac163058cd4bd617
+          run-id: 51545536271
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: source-artifact
+
+      - name: Extract small text evidence without checkpoint weights
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import json, shutil
+          src = Path("source-artifact")
+          dst = Path("text-evidence")
+          dst.mkdir(parents=True, exist_ok=True)
+          names = [
+              "manifest.json",
+              "training-report-48l.json",
+              "checkpoint-restore-48l.json",
+              "generation-audit-48l.json",
+              "generated-samples-48l.jsonl",
+              "generated-samples-48l-sampling.jsonl",
+          ]
+          for name in names:
+              path = src / name
+              if not path.is_file():
+                  raise SystemExit(f"missing expected evidence file: {name}")
+              shutil.copy2(path, dst / name)
+          report = json.loads((dst / "training-report-48l.json").read_text())
+          restore = json.loads((dst / "checkpoint-restore-48l.json").read_text())
+          audit = json.loads((dst / "generation-audit-48l.json").read_text())
+          assert report["model_config"]["n_layers"] == 48
+          assert report["checkpoint_sha256"] == restore["checkpoint_sha256"]
+          assert restore["status"] == "restored"
+          assert audit["sample_count"] == 8
+          print(json.dumps({
+              "checkpoint_sha256": report["checkpoint_sha256"],
+              "global_step": report["global_step"],
+              "train_examples": report["train_examples"],
+              "validation_examples": report["validation_examples"],
+              "flagged_samples": audit["flagged_sample_count"],
+              "text_files_extracted": names,
+          }, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Upload inspectable text evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-dialogue-48l-text-evidence
+          path: text-evidence/
+          retention-days: 30

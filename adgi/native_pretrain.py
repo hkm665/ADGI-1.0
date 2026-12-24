@@ -4,12 +4,20 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
+from datetime import datetime
 
 import torch
 
+from .checkpoint_store import CheckpointStore
+from .native_checkpoint_store import (
+    NativeCheckpointStoreWriter,
+    resume_native_training_from_store,
+)
 from .native_data import (
-    build_text_dataloaders,
+    build_stateful_text_dataloaders,
+    corpus_fingerprint,
     load_text_documents,
     split_text_documents,
     round_source_corpus_fingerprint,
@@ -31,6 +39,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
     parser.add_argument("--output", required=True, help="checkpoint destination")
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
+    parser.add_argument("--checkpoint-store", help="durable checkpoint object-store directory")
+    parser.add_argument("--session-id", help="checkpoint-store training session ID")
+    parser.add_argument("--lease-owner", help="unique checkpoint writer identity")
+    parser.add_argument("--lease-seconds", type=float, default=3600.0)
     parser.add_argument("--round-manifest", help="JSON MRKE round identity manifest")
     parser.add_argument("--allow-multi-round-transition", action="store_true", help="explicitly authorize loading the exact parent-round checkpoint")
     parser.add_argument("--epochs", type=int, default=1)
@@ -53,8 +65,136 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
+    parser.add_argument("--approved-corpus-manifest", help="reviewed JSON rights-approval manifest bound to the exact corpus fingerprint")
+    parser.add_argument("--require-rights-approval", action="store_true", help="fail closed unless an explicit training-rights approval manifest matches this corpus")
     parser.add_argument("--device", default="cpu")
     return parser
+
+
+def _load_approved_corpus_manifest(path, documents):
+    """Validate global and per-document human rights approval for this exact corpus.
+
+    License labels and URLs are evidence references only; this function never
+    infers training permission from a license name or public-domain assertion.
+    Every loaded document must have a matching, explicit, evidence-backed
+    training-rights decision in the approval manifest.
+    """
+    if not path:
+        raise PermissionError("--require-rights-approval requires --approved-corpus-manifest")
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            approval = json.load(stream)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PermissionError(f"cannot read approved corpus rights manifest: {exc}") from exc
+    if not isinstance(approval, dict):
+        raise PermissionError("approved corpus rights manifest must be a JSON object")
+
+    required_text = ("approved_by", "approval_ref", "corpus_fingerprint")
+    for field in required_text:
+        if not isinstance(approval.get(field), str) or not approval[field].strip():
+            raise PermissionError(f"approved corpus rights manifest requires non-empty {field}")
+    if approval.get("schema") != "adgi-corpus-rights-approval-v1":
+        raise PermissionError("unsupported approved corpus rights manifest schema")
+    if approval.get("approval_status") != "approved" or approval.get("training_rights_approved") is not True:
+        raise PermissionError("corpus rights manifest does not explicitly approve model training")
+    if approval["corpus_fingerprint"] != corpus_fingerprint(documents):
+        raise PermissionError("approved corpus rights manifest fingerprint does not match the loaded corpus")
+    uses = approval.get("permitted_uses")
+    if (not isinstance(uses, list) or any(not isinstance(item, str) for item in uses)
+            or "model_training" not in uses):
+        raise PermissionError("corpus rights manifest must explicitly include permitted_uses=model_training")
+    jurisdictions = approval.get("jurisdictions")
+    if (not isinstance(jurisdictions, list) or not jurisdictions
+            or any(not isinstance(item, str) or not item.strip() for item in jurisdictions)):
+        raise PermissionError("corpus rights manifest requires explicit jurisdictions")
+
+    def require_aware_timestamp(value, field):
+        if not isinstance(value, str) or not value.strip():
+            raise PermissionError(f"{field} must be a non-empty ISO-8601 timestamp")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise PermissionError(f"{field} must be an ISO-8601 timestamp") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise PermissionError(f"{field} must include a timezone")
+
+    require_aware_timestamp(approval.get("approved_at"), "approved_at")
+
+    if not isinstance(documents, (list, tuple)) or not documents:
+        raise PermissionError("rights approval requires a non-empty loaded corpus")
+    expected = {}
+    for document in documents:
+        document_id = getattr(document, "document_id", None)
+        if not isinstance(document_id, str) or not document_id.strip() or document_id in expected:
+            raise PermissionError("loaded corpus requires unique non-empty document IDs")
+        expected[document_id] = document
+
+    rows = approval.get("document_approvals")
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise PermissionError("rights manifest must contain exactly one document_approvals entry per loaded document")
+    approved_documents = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise PermissionError("each document rights approval must be an object")
+        document_id = row.get("document_id")
+        if not isinstance(document_id, str) or document_id not in expected:
+            raise PermissionError("document rights approval contains an unknown document_id")
+        if document_id in approved_documents:
+            raise PermissionError(f"duplicate document rights approval: {document_id}")
+        document = expected[document_id]
+        if row.get("approval_status") != "approved" or row.get("training_rights_approved") is not True:
+            raise PermissionError(f"document {document_id} is not explicitly approved for model training")
+        if not isinstance(row.get("reviewer"), str) or not row["reviewer"].strip():
+            raise PermissionError(f"document {document_id} requires a named rights reviewer")
+        if not isinstance(row.get("evidence_reference"), str) or not row["evidence_reference"].strip():
+            raise PermissionError(f"document {document_id} requires a rights evidence reference")
+        require_aware_timestamp(row.get("reviewed_at"), f"document {document_id} reviewed_at")
+        license_status = getattr(document, "license_status", "unknown")
+        license_ref = getattr(document, "license_ref", None)
+        if not isinstance(license_status, str) or license_status == "unknown":
+            raise PermissionError(f"document {document_id} has unknown license status")
+        if not isinstance(license_ref, str) or not license_ref.strip():
+            raise PermissionError(f"document {document_id} lacks license evidence")
+        if row.get("license_status") != license_status:
+            raise PermissionError(f"document {document_id} license status differs from reviewed corpus metadata")
+        if row.get("license_ref") != license_ref:
+            raise PermissionError(f"document {document_id} license reference differs from reviewed corpus metadata")
+        content_sha256 = hashlib.sha256(document.text.encode("utf-8")).hexdigest()
+        if row.get("content_sha256") != content_sha256:
+            raise PermissionError(f"document {document_id} content hash differs from rights review")
+        source_identity_fields = (
+            "source_id", "source_version", "source_document_path",
+            "source_content_sha256", "source_archive_sha256",
+        )
+        if getattr(document, "source_id", None) is not None:
+            for field in source_identity_fields:
+                expected_value = getattr(document, field, None)
+                if not isinstance(expected_value, str) or not expected_value.strip():
+                    raise PermissionError(f"document {document_id} lacks required {field}")
+                if row.get(field) != expected_value:
+                    raise PermissionError(f"document {document_id} {field} differs from rights review")
+        approved_documents[document_id] = row
+
+    missing = sorted(set(expected) - set(approved_documents))
+    if missing:
+        raise PermissionError(f"rights manifest omits {len(missing)} loaded document(s): {', '.join(missing[:10])}")
+
+    canonical = json.dumps(approval, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {
+        "schema": approval["schema"],
+        "approval_status": approval["approval_status"],
+        "training_rights_approved": True,
+        "approved_by": approval["approved_by"].strip(),
+        "approval_ref": approval["approval_ref"].strip(),
+        "approved_at": approval["approved_at"],
+        "jurisdictions": sorted(set(item.strip() for item in jurisdictions)),
+        "permitted_uses": sorted(set(uses)),
+        "corpus_fingerprint": approval["corpus_fingerprint"],
+        "document_approval_count": len(approved_documents),
+        "approval_manifest_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        # Preserve the exact reviewer-supplied manifest for downstream checkpoint consumers.
+        "approval_manifest": approval,
+    }
 
 
 def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
@@ -211,31 +351,79 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_seq_len is None:
         args.max_seq_len = 768 if args.profile == "smoke" else 4096
-    random.seed(args.seed)
-    torch.manual_seed(args.seed)
+    if args.checkpoint_store:
+        if args.resume:
+            raise ValueError("--resume and --checkpoint-store cannot be used together")
+        if not args.session_id:
+            raise ValueError("--checkpoint-store requires --session-id")
+        if args.lease_seconds <= 0:
+            raise ValueError("--lease-seconds must be positive")
+        store = CheckpointStore(args.checkpoint_store)
+        store_head = store.get_head_metadata(args.session_id)
+        lease_owner = args.lease_owner or f"native-pretrain:{os.getpid()}"
+    else:
+        if args.session_id or args.lease_owner:
+            raise ValueError("--session-id/--lease-owner require --checkpoint-store")
+        store = None
+        store_head = None
+        lease_owner = None
+
     documents = load_text_documents(args.data)
     round_metadata = _load_round_manifest(args.round_manifest)
     if args.allow_multi_round_transition and (
         round_metadata is None or round_metadata.get("round_index", 1) <= 1
     ):
         raise ValueError("--allow-multi-round-transition requires a later-round manifest")
-    if round_metadata is not None and round_metadata["round_index"] > 1 and not args.resume:
-        raise ValueError("later MRKE rounds require --resume with the declared parent checkpoint")
+    if round_metadata is not None and round_metadata["round_index"] > 1 and not (
+        args.resume or store_head is not None
+    ):
+        raise ValueError("later MRKE rounds require resuming from the declared parent checkpoint")
     if round_metadata is not None and not args.use_cognitive_context:
         raise ValueError("--round-manifest requires --use-cognitive-context")
     _validate_round_context(documents, round_metadata)
+    if args.require_rights_approval and not args.require_provenance:
+        raise PermissionError("--require-rights-approval also requires --require-provenance")
+    rights_approval = (
+        _load_approved_corpus_manifest(args.approved_corpus_manifest, documents)
+        if args.require_rights_approval else None
+    )
+    if args.approved_corpus_manifest and rights_approval is None:
+        # Supplying an approval manifest is meaningful only when strict validation is enabled.
+        raise ValueError("--approved-corpus-manifest requires --require-rights-approval")
     if args.require_provenance:
-        missing = [doc.document_id for doc in documents if doc.license_status == "unknown" or not doc.license_ref]
+        missing = [
+            doc.document_id for doc in documents
+            if doc.license_status == "unknown" or not doc.license_ref
+        ]
         if missing:
             preview = ", ".join(missing[:10])
-            raise PermissionError(f"training corpus is missing license evidence for {len(missing)} document(s): {preview}")
+            raise PermissionError(
+                f"training corpus is missing license evidence for {len(missing)} document(s): {preview}"
+            )
     train_documents, _ = split_text_documents(
         documents,
         validation_fraction=args.validation_fraction,
         seed=args.seed,
     )
+
     resume_payload = None
-    if args.resume:
+    saved_metadata = None
+    if store_head is not None:
+        store_metadata = store_head["manifest"]["metadata"]
+        saved_metadata = store_metadata.get("tokenizer_metadata")
+        model_config_data = store_metadata.get("model_config")
+        if not isinstance(saved_metadata, dict) or not isinstance(model_config_data, dict):
+            raise ValueError("checkpoint-store head is missing tokenizer/model metadata")
+        tokenizer_name = saved_metadata.get("tokenizer")
+        if tokenizer_name == ByteBPETokenizer.tokenizer_id:
+            tokenizer = ByteBPETokenizer.from_metadata(saved_metadata)
+        elif saved_metadata.get("kind") == "byte-utf8-v1":
+            tokenizer = ByteTokenizer()
+        else:
+            raise ValueError("checkpoint-store head has unsupported tokenizer metadata")
+        model_config = NativeTransformerConfig(**model_config_data)
+        tokenizer_metadata = dict(saved_metadata)
+    elif args.resume:
         resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
         if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
             raise ValueError("resume checkpoint has an unsupported schema")
@@ -247,6 +435,8 @@ def main(argv=None) -> int:
             tokenizer = ByteTokenizer()
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
+        model_config = NativeTransformerConfig(**resume_payload["model_config"])
+        tokenizer_metadata = dict(saved_metadata)
     else:
         samples = _build_tokenizer_corpus(
             train_documents,
@@ -257,7 +447,10 @@ def main(argv=None) -> int:
             samples,
             vocab_size=args.tokenizer_vocab_size,
         )
-    train_loader, validation_loader, manifest = build_text_dataloaders(
+        model_config = None
+        tokenizer_metadata = None
+
+    train_source, validation_loader, manifest = build_stateful_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
         max_seq_len=args.max_seq_len,
@@ -268,26 +461,35 @@ def main(argv=None) -> int:
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,
     )
-    if resume_payload is not None:
-        tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
+    if rights_approval is not None:
+        manifest["rights_approval"] = rights_approval
+
+    if store_head is not None or resume_payload is not None:
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
-        model_config = NativeTransformerConfig(**resume_payload["model_config"])
         if bool(args.activation_checkpointing) != model_config.activation_checkpointing:
-            raise ValueError("resume activation-checkpointing setting does not match checkpoint; pass --activation-checkpointing to resume an enabled run")
+            raise ValueError(
+                "resume activation-checkpointing setting does not match checkpoint; "
+                "pass --activation-checkpointing to resume an enabled run"
+            )
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
-        expected_seq_len = args.max_seq_len or (768 if args.profile == "smoke" else 4096)
-        expected_seq_len += args.max_context_tokens if args.use_cognitive_context else 0
+        expected_seq_len = args.max_seq_len + (
+            args.max_context_tokens if args.use_cognitive_context else 0
+        )
         if model_config.max_seq_len != expected_seq_len:
             raise ValueError("resume sequence/context configuration does not match checkpoint")
         saved_identity = saved_metadata.get("adgi_training_identity")
         if not isinstance(saved_identity, dict):
-            raise ValueError("resume checkpoint is missing ADGI training identity; legacy checkpoint cannot be promoted")
-        expected_identity = _training_identity(args.profile, model_config, saved_metadata, manifest)
+            raise ValueError(
+                "resume checkpoint is missing ADGI training identity; "
+                "legacy checkpoint cannot be promoted"
+            )
+        expected_identity = _training_identity(
+            args.profile, model_config, saved_metadata, manifest
+        )
         if saved_identity != expected_identity:
             raise ValueError("resume profile/model/tokenizer/data/objective identity does not match checkpoint")
-        tokenizer_metadata = dict(saved_metadata)
     else:
         model_config = _build_model_config(args, vocab_size=tokenizer.vocab_size)
         tokenizer_metadata = {
@@ -297,33 +499,102 @@ def main(argv=None) -> int:
         tokenizer_metadata["adgi_training_identity"] = _training_identity(
             args.profile, model_config, tokenizer_metadata, manifest
         )
+
+    # Seed only after corpus, provenance, tokenizer, and resume identity preflight.
+    # Rejected inputs must not mutate the caller process RNG streams.
+    # All corpus/license/identity preflight gates have passed. Only now mutate
+    # process RNG state for deterministic model initialization and training.
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
+
     model = build_model(model_config)
     base_fingerprint_manifest = build_base_fingerprint_manifest(
         model_config, model=model, tokenizer_metadata=tokenizer_metadata,
     )
-    result = train_native_transformer(
-        model,
-        train_loader,
-        config=NativeTrainingConfig(
-            epochs=args.epochs,
-            learning_rate=args.learning_rate,
-            max_steps=args.max_steps,
-            seed=args.seed,
-            activation_checkpointing=args.activation_checkpointing,
-        ),
-        validation_batches=validation_loader,
-        checkpoint_path=args.output,
-        resume_from=args.resume,
-        tokenizer_metadata=tokenizer_metadata,
-        base_fingerprint_manifest=base_fingerprint_manifest,
-        device=args.device,
-        multi_round_metadata=round_metadata,
-        allow_multi_round_transition=args.allow_multi_round_transition,
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
+        activation_checkpointing=args.activation_checkpointing,
     )
+    batch_factory = lambda provider: provider.iter_batches()
+
+    if store is not None and store_head is not None:
+        result = resume_native_training_from_store(
+            store,
+            args.session_id,
+            model,
+            owner=lease_owner,
+            data_stateful=train_source,
+            train_batch_factory=batch_factory,
+            config=training_config,
+            tokenizer_metadata=tokenizer_metadata,
+            validation_batches=validation_loader,
+            device=args.device,
+            lease_seconds=args.lease_seconds,
+            checkpoint_path=args.output,
+            base_fingerprint_manifest=base_fingerprint_manifest,
+            multi_round_metadata=round_metadata,
+            allow_multi_round_transition=args.allow_multi_round_transition,
+        )
+        model = result["model"]
+        store_head_report = result["checkpoint_store_head"]
+    elif store is not None:
+        writer = NativeCheckpointStoreWriter(
+            store, args.session_id, lease_owner, lease_seconds=args.lease_seconds,
+        )
+        try:
+            result = train_native_transformer(
+                model,
+                None,
+                train_batch_factory=batch_factory,
+                data_stateful=train_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=training_config,
+                validation_batches=validation_loader,
+                checkpoint_path=args.output,
+                checkpoint_callback=writer,
+                tokenizer_metadata=tokenizer_metadata,
+                base_fingerprint_manifest=base_fingerprint_manifest,
+                device=args.device,
+                multi_round_metadata=round_metadata,
+                allow_multi_round_transition=args.allow_multi_round_transition,
+            )
+            store_head_report = writer.head
+        finally:
+            writer.close()
+    else:
+        result = train_native_transformer(
+            model,
+            None,
+            train_batch_factory=batch_factory,
+            data_stateful=train_source,
+            require_data_source_state=True,
+            require_data_source_preflight=True,
+            config=training_config,
+            validation_batches=validation_loader,
+            checkpoint_path=args.output,
+            resume_from=args.resume,
+            tokenizer_metadata=tokenizer_metadata,
+            base_fingerprint_manifest=base_fingerprint_manifest,
+            device=args.device,
+            multi_round_metadata=round_metadata,
+            allow_multi_round_transition=args.allow_multi_round_transition,
+        )
+        store_head_report = None
+
     report = {
-        "status": "training_completed",
+        "status": (
+            "training_interrupted"
+            if result["stopped_at_max_steps"] else "training_completed"
+        ),
         "checkpoint": args.output,
         "global_step": result["global_step"],
+        "completed_epochs": result["completed_epochs"],
+        "stopped_at_max_steps": result["stopped_at_max_steps"],
+        "checkpoint_may_be_stale": result["checkpoint_may_be_stale"],
         "history": result["history"],
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
@@ -331,10 +602,23 @@ def main(argv=None) -> int:
         "profile_id": args.profile,
         "training_identity": tokenizer_metadata.get("adgi_training_identity"),
         "multi_round": result.get("multi_round", {"round_aware": False}),
-        "run_classification": "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke" else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l" else "CANONICAL_48L_PROFILE"),
+        "run_classification": (
+            "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke"
+            else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l"
+                  else "CANONICAL_48L_PROFILE")
+        ),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
+        "data_source_state_restored": result.get("data_source_state_restored", False),
+        "data_source_preflight_performed": result.get("data_source_preflight_performed", False),
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
+    if store is not None:
+        report["checkpoint_store"] = {
+            "path": args.checkpoint_store,
+            "session_id": args.session_id,
+            "generation": store_head_report["generation"],
+            "object_digest": store_head_report["object_digest"],
+        }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
 
