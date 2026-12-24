@@ -178,15 +178,16 @@ class DialogueSFTBaseCheckpointTests(unittest.TestCase):
 
     def test_vocab_config_mismatch_is_rejected_before_training(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "bad-vocab.pt"
-            tokenizer = ByteBPETokenizer([(101, 102)])
+            root = Path(directory)
+            path = root / "bad-vocab.pt"
+            _base_path = root / "valid-base.pt"
+            _source_model, tokenizer, metadata, _manifest = self._write_base(_base_path)
             config = NativeTransformerConfig(
                 vocab_size=tokenizer.vocab_size + 1,
                 d_model=16, n_layers=1, n_heads=2, n_kv_heads=1,
                 d_ff=32, max_seq_len=16, dropout=0.0,
             )
             model = build_model(config)
-            metadata = tokenizer.to_metadata()
             manifest = build_base_fingerprint_manifest(
                 config, model=model, tokenizer_metadata=metadata,
             )
