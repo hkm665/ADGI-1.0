@@ -23,6 +23,7 @@ else:
     _TORCH_IMPORT_ERROR = None
 
 from .native_transformer import ByteTokenizer
+from .disk_token_blocks import DiskBackedTokenBlockDataset
 from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 
 
@@ -686,6 +687,7 @@ if torch is not None:
         max_context_tokens: int = 0,
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
+        token_cache_dir: str | Path | None = None,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -714,11 +716,26 @@ if torch is not None:
             )
             collator = collate_cognitive_token_blocks
         elif packing:
+            if token_cache_dir is not None:
+                raise ValueError("disk token cache currently supports unpacked, non-cognitive token blocks only")
             train_dataset = PackedTokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
             validation_dataset = PackedTokenBlockDataset(
                 validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
             )
             collator = collate_packed_token_blocks
+        elif token_cache_dir is not None:
+            cache_root = Path(token_cache_dir)
+            train_dataset = DiskBackedTokenBlockDataset(
+                train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                cache_dir=cache_root / "train",
+                corpus_fingerprint=corpus_fingerprint(train_docs),
+            )
+            validation_dataset = DiskBackedTokenBlockDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                cache_dir=cache_root / "validation",
+                corpus_fingerprint=corpus_fingerprint(validation_docs),
+            )
+            collator = collate_token_blocks
         else:
             train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
             validation_dataset = TokenBlockDataset(
@@ -757,6 +774,7 @@ if torch is not None:
             "validation_fraction": validation_fraction,
             "cognitive_context_enabled": include_cognitive_context,
             "packing_enabled": packing,
+            "token_storage": "disk_mmap_int32_v1" if token_cache_dir is not None else "python_memory_v1",
             "packing_attention_contract": "segment_isolated_causal_v1" if packing else "none",
             "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
             "context_document_count": sum(bool(doc.context) for doc in documents),
