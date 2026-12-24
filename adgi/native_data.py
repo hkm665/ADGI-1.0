@@ -346,13 +346,13 @@ def split_text_documents(
                             ((shingle, index) for shingle in shingles),
                         )
 
-            representative_count = connection.execute(
-                "SELECT COUNT(*) FROM representatives"
+            shingle_document_count = connection.execute(
+                "SELECT COUNT(DISTINCT idx) FROM postings"
             ).fetchone()[0]
             max_posting_size = 256
             excessive = connection.execute(
                 "SELECT shingle, COUNT(*) AS n FROM postings "
-                "GROUP BY shingle HAVING COUNT(*) > ? LIMIT 1",
+                "GROUP BY shingle HAVING n > ? LIMIT 1",
                 (max_posting_size,),
             ).fetchone()
             if excessive is not None:
@@ -369,7 +369,7 @@ def split_text_documents(
                   ON p1.shingle = p2.shingle AND p1.idx < p2.idx
                 GROUP BY p1.idx, p2.idx
             """)
-            common_shingle_limit = max(2, representative_count // 3)
+            common_shingle_limit = max(2, shingle_document_count // 3)
             connection.execute("""
                 INSERT INTO common_shingles(shingle)
                 SELECT shingle FROM postings
