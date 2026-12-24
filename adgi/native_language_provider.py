@@ -26,7 +26,10 @@ from .language_provider import (
     ProviderResponse,
     validate_intent_draft,
 )
-from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
+from .native_inference_checkpoint import (
+    read_inference_checkpoint,
+    restore_inference_checkpoint,
+)
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_tokenizer import ByteBPETokenizer
 from .cmr_lcsi_adapter import build_cmr_cognitive_state
@@ -81,23 +84,19 @@ class NativeTransformerLanguageProvider:
 
     @classmethod
     def from_checkpoint(cls, path: str | os.PathLike[str], *, device: str = "cpu"):
-        """Load a versioned native checkpoint using the restricted weights-only loader."""
+        """Load an inference checkpoint without importing training or optimizer code."""
         if torch is None:
             raise RuntimeError("PyTorch is required for the native language provider") from _TORCH_IMPORT_ERROR
         checkpoint = Path(path)
         if not checkpoint.is_file():
             raise FileNotFoundError(f"native checkpoint does not exist: {checkpoint}")
-        payload = torch.load(checkpoint, map_location=device, weights_only=True)
-        if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
-            raise NativeLanguageProviderError("unsupported native checkpoint schema")
-        config_payload = payload.get("model_config")
-        if not isinstance(config_payload, dict):
-            raise NativeLanguageProviderError("checkpoint model_config must be an object")
         try:
+            payload, digest = read_inference_checkpoint(checkpoint, map_location=device)
+            config_payload = payload["model_config"]
             config = NativeTransformerConfig(**config_payload)
             config.validate()
             model = build_model(config)
-            metadata = load_native_checkpoint(checkpoint, model, map_location=device)
+            metadata = restore_inference_checkpoint(payload, model)
             tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
             prompt_contract_version = tokenizer_metadata.get(
                 "prompt_contract_version", SEMANTIC_FRAME_PROMPT_V1
@@ -119,25 +118,22 @@ class NativeTransformerLanguageProvider:
                 raise NativeLanguageProviderError(
                     "checkpoint model vocabulary does not match tokenizer metadata"
                 )
+            training_state = metadata.get("training_state") or {}
+            training_config = training_state.get("training_config", {})
+            cognitive_state_mode = training_config.get("cognitive_state_mode", "pooled")
+            if cognitive_state_mode not in ("pooled", "cross_attention"):
+                raise NativeLanguageProviderError("checkpoint cognitive_state_mode is unsupported")
+            if cognitive_state_mode == "cross_attention" and not config.enable_lcsi:
+                raise NativeLanguageProviderError(
+                    "cross_attention checkpoint mode requires an LCSI-enabled model"
+                )
+            version = str(training_state.get("model_version") or digest[:16])
         except Exception as exc:
+            if isinstance(exc, NativeLanguageProviderError):
+                raise
             raise NativeLanguageProviderError(
                 f"native checkpoint could not be loaded: {type(exc).__name__}"
             ) from exc
-        digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-        training_state = metadata.get("training_state") or {}
-        if not isinstance(training_state, Mapping):
-            raise NativeLanguageProviderError("checkpoint training_state must be an object")
-        training_config = training_state.get("training_config", {})
-        if not isinstance(training_config, Mapping):
-            raise NativeLanguageProviderError("checkpoint training_config must be an object")
-        cognitive_state_mode = training_config.get("cognitive_state_mode", "pooled")
-        if cognitive_state_mode not in ("pooled", "cross_attention"):
-            raise NativeLanguageProviderError("checkpoint cognitive_state_mode is unsupported")
-        if cognitive_state_mode == "cross_attention" and not config.enable_lcsi:
-            raise NativeLanguageProviderError(
-                "cross_attention checkpoint mode requires an LCSI-enabled model"
-            )
-        version = str(training_state.get("model_version") or digest[:16])
         return cls(
             model,
             tokenizer=tokenizer,
