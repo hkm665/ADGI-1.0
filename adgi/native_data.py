@@ -9,7 +9,7 @@ import threading
 import unicodedata
 from datetime import datetime
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable, Sequence
 
 try:
@@ -41,6 +41,11 @@ class TextDocument:
     quality_score: float | None = None
     split_family_id: str | None = None
     source_corpus_id: str | None = None
+    source_id: str | None = None
+    source_version: str | None = None
+    source_document_path: str | None = None
+    source_content_sha256: str | None = None
+    source_archive_sha256: str | None = None
 
 
 def _require_torch() -> None:
@@ -132,8 +137,52 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                             or not 0.0 <= float(quality_score) <= 1.0):
                         raise ValueError(f"quality_score at {relative}:{line_number} must be finite in [0, 1]")
                     quality_score = float(quality_score)
+                raw_provenance = record.get("provenance", {})
+                if not isinstance(raw_provenance, dict):
+                    raise ValueError(f"provenance at {relative}:{line_number} must be an object")
+
+                def optional_provenance_text(field: str) -> str | None:
+                    value = raw_provenance.get(field)
+                    if value is None:
+                        return None
+                    if not isinstance(value, str) or not value.strip():
+                        raise ValueError(f"provenance.{field} at {relative}:{line_number} must be a non-empty string")
+                    return value.strip()
+
+                source_id = optional_metadata_text("source_id") or optional_provenance_text("source_id")
+                source_version = optional_metadata_text("source_version") or optional_provenance_text("source_version")
+                source_document_path = optional_metadata_text("source_document_path")
+                source_content_sha256 = (
+                    optional_metadata_text("source_content_sha256") or optional_provenance_text("content_hash")
+                )
+                source_archive_sha256 = (
+                    optional_metadata_text("source_archive_sha256") or optional_provenance_text("archive_hash")
+                )
+                source_metadata = (
+                    source_id, source_version, source_document_path,
+                    source_content_sha256, source_archive_sha256,
+                )
+                if any(value is not None for value in source_metadata):
+                    if any(value is None for value in source_metadata):
+                        raise ValueError(f"incomplete source identity metadata at {relative}:{line_number}")
+                    source_path = PurePosixPath(source_document_path)
+                    if (source_path.is_absolute() or not source_path.parts
+                            or any(part in {"", ".", ".."} for part in source_path.parts)
+                            or "\\" in source_document_path or "\x00" in source_document_path):
+                        raise ValueError(f"unsafe source_document_path at {relative}:{line_number}")
+                    for field, digest in (
+                        ("source_content_sha256", source_content_sha256),
+                        ("source_archive_sha256", source_archive_sha256),
+                    ):
+                        if (len(digest) != 64
+                                or any(char not in "0123456789abcdef" for char in digest.lower())):
+                            raise ValueError(f"{field} at {relative}:{line_number} must be a SHA-256 hex digest")
+                    if not optional_metadata_text("acquisition_ref"):
+                        raise ValueError(f"source identity at {relative}:{line_number} requires acquisition_ref")
+
                 documents.append(TextDocument(
-                    document_id=document_id.strip(), text=text_value, source=relative,
+                    document_id=document_id.strip(), text=text_value,
+                    source=source_document_path or relative,
                     context=tuple(context_items),
                     acquisition_ref=optional_metadata_text("acquisition_ref"),
                     license_status=license_status.strip(),
@@ -144,6 +193,11 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     quality_score=quality_score,
                     split_family_id=optional_metadata_text("split_family_id"),
                     source_corpus_id=optional_metadata_text("source_corpus_id"),
+                    source_id=source_id,
+                    source_version=source_version,
+                    source_document_path=source_document_path,
+                    source_content_sha256=source_content_sha256,
+                    source_archive_sha256=source_archive_sha256,
                 ))
         else:
             # Plain-text documents remain contiguous byte streams: preserve leading/trailing
@@ -315,6 +369,11 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
             "quality_score": doc.quality_score,
             "split_family_id": doc.split_family_id,
             **({"source_corpus_id": doc.source_corpus_id} if doc.source_corpus_id is not None else {}),
+            **({"source_id": doc.source_id} if doc.source_id is not None else {}),
+            **({"source_version": doc.source_version} if doc.source_version is not None else {}),
+            **({"source_document_path": doc.source_document_path} if doc.source_document_path is not None else {}),
+            **({"source_content_sha256": doc.source_content_sha256} if doc.source_content_sha256 is not None else {}),
+            **({"source_archive_sha256": doc.source_archive_sha256} if doc.source_archive_sha256 is not None else {}),
         }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
         digest.update(b"\0")
         for item in doc.context:
@@ -357,6 +416,11 @@ def round_source_corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
             "source_group_id": doc.split_family_id,
             "source_corpus_id": doc.source_corpus_id.strip(),
             "text_sha256": hashlib.sha256(doc.text.encode("utf-8")).hexdigest(),
+            **({"source_id": doc.source_id} if doc.source_id is not None else {}),
+            **({"source_version": doc.source_version} if doc.source_version is not None else {}),
+            **({"source_document_path": doc.source_document_path} if doc.source_document_path is not None else {}),
+            **({"source_content_sha256": doc.source_content_sha256} if doc.source_content_sha256 is not None else {}),
+            **({"source_archive_sha256": doc.source_archive_sha256} if doc.source_archive_sha256 is not None else {}),
             "evidence": evidence,
         })
     if not rows:
