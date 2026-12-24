@@ -40,6 +40,7 @@ def write_fixture(root: Path, payload: bytes = b"<html><body><h1>SQLite SELECT</
         json.dumps(source_manifest), encoding="utf-8"
     )
     acquisition = {
+        "created_at": "2026-12-24T00:00:00+00:00",
         "status": "acquired_pending_normalization_review",
         "sources": [{
             "source_id": source_id,
@@ -97,6 +98,13 @@ class ApprovedSourceNormalizationTests(unittest.TestCase):
             self.assertEqual(record["verification_status"], "not_run")
             self.assertEqual(record["split_assignment_status"], "not_assigned")
             self.assertEqual(record["training_eligibility"], "not_approved")
+            self.assertEqual(record["source_id"], "SRC-SQLITE")
+            self.assertEqual(record["source_version"], "3.50.4")
+            self.assertEqual(record["source_document_path"], "docs/select.html")
+            self.assertEqual(record["source_corpus_id"], "ADGI-TECH-DOCS-SQLITE-3.50.4-POSTGRESQL-REL_18_1")
+            self.assertEqual(record["split_family_id"], "SRC-SQLITE:docs/select.html")
+            self.assertEqual(record["acquisition_ref"], "SRC-SQLITE@3.50.4:docs/select.html")
+            self.assertEqual(record["collected_at"], "2026-12-24T00:00:00+00:00")
             self.assertEqual(record["provenance"]["content_hash"],
                              hashlib.sha256((root / "SRC-SQLITE/docs/select.html").read_bytes()).hexdigest())
 
