@@ -10,6 +10,7 @@ on:
       - "adgi/native_tokenizer.py"
       - "scripts/audit_base_pretraining_corpus.py"
       - "tests/test_audit_base_pretraining_corpus.py"
+      - "tests/test_native_pretrain_tokenizer_sampling.py"
       - "docs/NATIVE_TEXT_PRETRAINING.md"
   workflow_dispatch:
     inputs:
@@ -104,6 +105,8 @@ jobs:
           grep -q -- "--require-rights-approval" /tmp/native-pretrain-help.txt
           grep -q -- "--approved-corpus-manifest" /tmp/native-pretrain-help.txt
           grep -q -- "adgi_48l" /tmp/native-pretrain-help.txt
+      - name: Verify deterministic stratified tokenizer sampling across the training corpus
+        run: python -m unittest discover -s tests -p 'test_native_pretrain_tokenizer_sampling.py' -v
       - name: Exercise the 48-layer corpus audit with a tiny bilingual fixture
         run: |
           python - <<'PY'

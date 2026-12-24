@@ -39,7 +39,7 @@ def build_audit_report(
     *,
     max_seq_len: int = 4096,
     vocab_size: int = 512,
-    tokenizer_sample_bytes: int = 200_000,
+    tokenizer_sample_bytes: int = 1_000_000,
     minimum_tokens_per_parameter: float = 20.0,
     minimum_source_count: int = 3,
     minimum_domain_count: int = 3,
@@ -143,6 +143,7 @@ def build_audit_report(
             "required_train_token_floor": required_token_floor,
             "train_tokens_per_parameter": ratio,
             "tokenizer_sample_bytes": tokenizer_sample_bytes,
+            "tokenizer_sampling_policy": "stratified_round_robin_language_domain_source_deterministic_window_v1",
             "distinct_train_source_count": len(source_ids),
             "distinct_train_domain_count": len(domains),
             "missing_train_source_id_count": missing_source_ids,
@@ -175,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", required=True)
     parser.add_argument("--max-seq-len", type=int, default=4096)
     parser.add_argument("--vocab-size", type=int, default=512)
-    parser.add_argument("--tokenizer-sample-bytes", type=int, default=200_000)
+    parser.add_argument("--tokenizer-sample-bytes", type=int, default=1_000_000)
     parser.add_argument("--minimum-tokens-per-parameter", type=float, default=20.0)
     parser.add_argument("--minimum-source-count", type=int, default=3)
     parser.add_argument("--minimum-domain-count", type=int, default=3)

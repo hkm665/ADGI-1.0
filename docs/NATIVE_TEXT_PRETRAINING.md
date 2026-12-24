@@ -93,3 +93,16 @@ The canonical workflow defaults to a registered self-hosted GPU runner
 (labels: `self-hosted, linux, x64, gpu`). The GitHub-hosted CPU option is
 only an engineering fallback. A 48-layer run is not considered a useful
 base-pretraining run merely because a short CPU job completes.
+
+
+## Tokenizer sample coverage
+
+The native pretraining tokenizer is trained only from the training partition, but
+its sample must represent that partition rather than the first files encountered.
+The current sampler uses deterministic round-robin selection across language,
+domain and source-ID buckets, then takes a stable byte-bounded window from each
+selected document. Its default budget is 1 MB (configurable with
+`--tokenizer-sample-bytes`). The exact sample budget and policy are included in
+the corpus audit report. This bounded tokenizer-training sample is not a
+substitute for exposing the model to the complete approved corpus during causal
+pretraining.
