@@ -1,0 +1,58 @@
+name: ADGI Qwen2.5 48-block pretrained import verification
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: qwen25-import-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qwen25-adgi-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pinned HF import dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "transformers==4.44.2" "huggingface_hub==0.26.2" "safetensors==0.4.5"
+      - name: Compile ADGI Qwen import path
+        run: python -m compileall -q adgi scripts/verify_qwen25_adgi48l_import.py
+      - name: Download pinned Apache-2.0 Qwen2.5-0.5B-Instruct checkpoint
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download(
+              repo_id="Qwen/Qwen2.5-0.5B-Instruct",
+              revision="7ae557604adf67be50417f59c2c2f167def9a775",
+              local_dir="artifacts/qwen25-source",
+              local_dir_use_symlinks=False,
+          )
+          PY
+      - name: Convert 24 source layers into 48 ADGI blocks and verify exact logits
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          python scripts/verify_qwen25_adgi48l_import.py \
+            --model-dir artifacts/qwen25-source \
+            --output artifacts/qwen25-adgi48l-inference-only.pt \
+            --report artifacts/qwen25-adgi48l-import-report.json
+      - name: Upload imported checkpoint and exact parity evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-qwen25-0.5b-instruct-48l-import
+          path: |
+            artifacts/qwen25-adgi48l-inference-only.pt
+            artifacts/qwen25-adgi48l-import-report.json
+          if-no-files-found: error
+          retention-days: 30
