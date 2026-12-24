@@ -69,6 +69,9 @@ def _architecture_payload(config: Any, model: Any | None) -> dict:
     # Activation checkpointing is an execution policy, not an architecture
     # dimension; keep it out of the immutable base-model fingerprint.
     config_data.pop("activation_checkpointing", None)
+    # False is the historical no-bias architecture; omit it to preserve old fingerprints.
+    if config_data.get("qkv_bias") is False:
+        config_data.pop("qkv_bias", None)
     payload = {
         "schema": ARCHITECTURE_SCHEMA,
         "config": config_data,
