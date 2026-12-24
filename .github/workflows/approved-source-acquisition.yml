@@ -6,7 +6,9 @@ on:
       - "chatgpt/alpha90-integration-20261223"
     paths:
       - "scripts/acquire_approved_technical_sources.py"
+      - "scripts/normalize_approved_technical_sources.py"
       - "tests/test_approved_source_acquisition.py"
+      - "tests/test_approved_source_normalization.py"
       - "knowledge/foundation/technical_foundation_source_catalog_v2.json"
       - ".github/workflows/approved-source-acquisition.yml"
   pull_request:
@@ -35,18 +37,25 @@ jobs:
           python-version: "3.12"
       - name: Test pinned source acquisition and archive safety
         run: python -m unittest discover -s tests -p 'test_approved_source_acquisition.py' -v
+      - name: Test review-only source normalization and provenance preservation
+        run: python -m unittest discover -s tests -p 'test_approved_source_normalization.py' -v
       - name: Acquire catalog-approved pinned technical documentation
         run: |
           python scripts/acquire_approved_technical_sources.py \
             --catalog knowledge/foundation/technical_foundation_source_catalog_v2.json \
-            --output-dir build/approved-technical-sources
+            --output-dir build/approved-technical-sources/raw
+      - name: Normalize documents into review-only text candidates
+        run: |
+          python scripts/normalize_approved_technical_sources.py \
+            --input-dir build/approved-technical-sources/raw \
+            --output-dir build/approved-technical-sources/normalized
       - name: Verify acquisition manifest fail-closed status
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
 
-          path = Path("build/approved-technical-sources/acquisition-manifest.json")
+          path = Path("build/approved-technical-sources/raw/acquisition-manifest.json")
           manifest = json.loads(path.read_text(encoding="utf-8"))
           assert manifest["status"] == "acquired_pending_normalization_review"
           assert manifest["source_count"] == 2
