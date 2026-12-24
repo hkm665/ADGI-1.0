@@ -43,7 +43,10 @@ def make_fixture(root: Path, texts: list[str] | None = None):
         sources.append({"source_id": sid, "source_version": version, "archive_sha256": archive_hash})
         records.append({
             "id": f"{sid}:doc{index}", "text": texts[index],
-            "source_document_path": "docs/topic.txt", "source_version": version,
+            "source_id": sid, "source_document_path": "docs/topic.txt", "source_version": version,
+            "acquisition_ref": f"{sid}@{version}:docs/topic.txt",
+            "source_corpus_id": "ADGI-TECH-DOCS-TEST",
+            "split_family_id": f"{sid}:docs/topic.txt",
             "source_archive_sha256": archive_hash, "source_content_sha256": digest,
             "license_status": "unknown", "license_ref": "https://example.test/license",
             "training_eligibility": "not_approved",
