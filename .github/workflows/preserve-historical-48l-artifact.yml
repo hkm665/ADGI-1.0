@@ -1,0 +1,61 @@
+name: Preserve Historical 48L Compute Evidence
+
+on:
+  push:
+    branches:
+      - chatgpt/alpha90-integration-20261223
+    paths:
+      - .github/workflows/preserve-historical-48l-artifact.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  preserve:
+    if: github.repository == 'hkm665/ADGI-1.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download original historical artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-48l-600k-compute-evidence
+          repository: hkm665/ADGI-1.0
+          run-id: 49956351695
+          github-token: ${{ github.token }}
+          path: preserved/adgi-48l-600k-compute-evidence
+
+      - name: Verify original checkpoint and write preservation manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkpoint="$(find preserved -type f -name 'adgi_48l_600k_checkpoint.pt' -print -quit)"
+          test -n "$checkpoint"
+          test -s "$checkpoint"
+          sha256sum "$checkpoint" | tee preserved/CHECKPOINT_SHA256.txt
+          {
+            echo "preservation_status=downloaded_and_hash_verified"
+            echo "source_repository=hkm665/ADGI-1.0"
+            echo "source_run_id=49956351695"
+            echo "source_commit=cdffd1281d7bdf8196149b80581b7ab922324ba2"
+            echo "source_artifact_id=17075875643"
+            echo "source_artifact_name=adgi-48l-600k-compute-evidence"
+            echo "checkpoint_relative_path=$checkpoint"
+            echo "checkpoint_bytes=$(wc -c < "$checkpoint" | tr -d ' ')"
+            echo "checkpoint_sha256=$(sha256sum "$checkpoint" | cut -d ' ' -f 1)"
+            echo "classification=synthetic_compute_control_only_not_production_pretrained_weights"
+            echo "source_kind=synthetic_compute_control"
+            echo "semantic_corpus_evidence=false"
+            echo "objective_id=LONG_CONTEXT_CAUSAL_LM_V2"
+            echo "native_alpha89_checkpoint=false"
+          } > preserved/PRESERVATION_MANIFEST.txt
+
+      - name: Re-upload byte-preserved historical evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: preserved-adgi-48l-600k-compute-evidence
+          path: preserved/
+          if-no-files-found: error
+          retention-days: 90
