@@ -69,9 +69,23 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
                 "\n".join(json.dumps(row, ensure_ascii=False) for row in rows),
                 encoding="utf-8",
             )
+            approval_path = root / "approval.json"
+            approval = {
+                "schema": "adgi-evidence-sft-approval-v1",
+                "approval_status": "approved",
+                "training_rights_approved": True,
+                "approved_by": "test-review-board",
+                "approval_ref": "review://dataset-approval",
+                "approved_at": "2026-12-24T00:00:00+00:00",
+                "jurisdictions": ["NL"],
+                "permitted_uses": ["model_training"],
+                "dataset_sha256": "0" * 64,
+            }
+            approval_path.write_text(json.dumps(approval), encoding="utf-8")
             command = [
                 sys.executable, "scripts/train_native_evidence_sft.py",
                 "--data", str(data_path),
+                "--approval-manifest", str(approval_path),
                 "--pretrained", str(base_path),
                 "--output", str(output_path),
                 "--epochs", "1",
@@ -80,6 +94,15 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
                 "--learning-rate", "0.001",
                 "--seed", "7",
             ]
+            rejected = subprocess.run(
+                command, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("SHA-256 does not match", rejected.stderr)
+            self.assertFalse(output_path.exists())
+
+            approval["dataset_sha256"] = hashlib.sha256(data_path.read_bytes()).hexdigest()
+            approval_path.write_text(json.dumps(approval), encoding="utf-8")
             completed = subprocess.run(
                 command, capture_output=True, text=True, check=False,
             )
