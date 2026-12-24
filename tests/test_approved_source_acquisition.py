@@ -127,6 +127,12 @@ class ApprovedSourceAcquisitionTests(unittest.TestCase):
             self.assertTrue(all(len(row["archive_sha256"]) == 64 for row in result["sources"]))
             self.assertTrue((output / "acquisition-manifest.json").is_file())
             self.assertTrue((output / "SRC-POSTGRESQL/source-manifest.json").is_file())
+            self.assertTrue((output / "SRC-SQLITE/source-archive.zip").is_file())
+            self.assertTrue((output / "SRC-POSTGRESQL/source-archive.tar.gz").is_file())
+            self.assertEqual(
+                result["sources"][0]["archive_relative_path"],
+                "SRC-SQLITE/source-archive.zip",
+            )
 
     def test_unapproved_source_is_rejected_before_download(self):
         source_catalog = catalog()
@@ -141,6 +147,16 @@ class ApprovedSourceAcquisitionTests(unittest.TestCase):
             with self.assertRaises(AcquisitionError):
                 acquire_sources(Path(temp) / "out", catalog_path=catalog_path, downloader=downloader)
         self.assertEqual(calls, [])
+
+    def test_license_evidence_url_must_match_catalog_exactly(self):
+        source_catalog = catalog()
+        source_catalog["sources"][0]["license_url"] = "https://example.invalid/license"
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps(source_catalog), encoding="utf-8")
+            with self.assertRaises(AcquisitionError):
+                acquire_sources(Path(temp) / "out", catalog_path=catalog_path,
+                                downloader=lambda _: sqlite_zip())
 
     def test_catalog_must_contain_unique_source_identity(self):
         source_catalog = catalog()
