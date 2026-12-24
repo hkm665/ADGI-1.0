@@ -1,0 +1,115 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    import torch
+except ImportError:
+    raise unittest.SkipTest("dialogue SFT checkpoint handoff requires PyTorch")
+
+from adgi.native_dialogue_sft_checkpoint import (
+    build_dialogue_sft_checkpoint_metadata,
+    load_dialogue_sft_base_checkpoint,
+)
+from adgi.native_fingerprints import (
+    build_base_fingerprint_manifest,
+    validate_base_fingerprint_manifest,
+)
+from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.native_training import save_native_checkpoint
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
+
+class DialogueSFTBaseCheckpointTests(unittest.TestCase):
+    def _write_base(self, path, *, include_manifest=True):
+        tokenizer = ByteBPETokenizer([(101, 102)])
+        config = NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size,
+            d_model=16,
+            n_layers=1,
+            n_heads=2,
+            n_kv_heads=1,
+            d_ff=32,
+            max_seq_len=16,
+            dropout=0.0,
+        )
+        model = build_model(config)
+        metadata = {
+            **tokenizer.to_metadata(),
+            "corpus": {"digest": "a" * 64},
+            "adgi_training_identity": {"data_manifest_sha256": "a" * 64},
+        }
+        manifest = build_base_fingerprint_manifest(
+            config, model=model, tokenizer_metadata=metadata,
+        )
+        save_native_checkpoint(
+            path,
+            model,
+            tokenizer_metadata=metadata,
+            base_fingerprint_manifest=manifest if include_manifest else None,
+        )
+        return model, tokenizer, metadata, manifest
+
+    def test_loads_exact_model_and_tokenizer_without_optimizer_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "base.pt"
+            source_model, source_tokenizer, metadata, manifest = self._write_base(path)
+            loaded = load_dialogue_sft_base_checkpoint(path)
+            self.assertEqual(loaded["initialization"], "base_checkpoint")
+            self.assertEqual(loaded["config"], source_model.config)
+            self.assertEqual(loaded["tokenizer"].to_metadata(), source_tokenizer.to_metadata())
+            self.assertEqual(loaded["tokenizer_metadata"], metadata)
+            self.assertEqual(loaded["base_fingerprint_manifest"], manifest)
+            self.assertEqual(len(loaded["parent_checkpoint_sha256"]), 64)
+            self.assertNotIn("optimizer", loaded)
+            for name, value in source_model.state_dict().items():
+                self.assertTrue(torch.equal(value, loaded["model"].state_dict()[name]))
+
+    def test_sft_lineage_changes_do_not_change_frozen_base_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "base.pt"
+            source_model, _tokenizer, metadata, manifest = self._write_base(path)
+            updated = build_dialogue_sft_checkpoint_metadata(
+                metadata,
+                train_jsonl_sha256="b" * 64,
+                validation_jsonl_sha256="c" * 64,
+                train_tree_ids_sha256="d" * 64,
+                validation_tree_ids_sha256="e" * 64,
+            )
+            validate_base_fingerprint_manifest(
+                manifest, source_model.config, model=source_model,
+                tokenizer_metadata=updated,
+            )
+            self.assertNotEqual(updated["corpus"]["train_jsonl_sha256"], metadata["corpus"]["digest"])
+
+    def test_missing_frozen_fingerprint_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy.pt"
+            self._write_base(path, include_manifest=False)
+            with self.assertRaisesRegex(ValueError, "missing the frozen base fingerprint"):
+                load_dialogue_sft_base_checkpoint(path)
+
+    def test_vocab_config_mismatch_is_rejected_before_training(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad-vocab.pt"
+            tokenizer = ByteBPETokenizer([(101, 102)])
+            config = NativeTransformerConfig(
+                vocab_size=tokenizer.vocab_size + 1,
+                d_model=16, n_layers=1, n_heads=2, n_kv_heads=1,
+                d_ff=32, max_seq_len=16, dropout=0.0,
+            )
+            model = build_model(config)
+            metadata = tokenizer.to_metadata()
+            manifest = build_base_fingerprint_manifest(
+                config, model=model, tokenizer_metadata=metadata,
+            )
+            save_native_checkpoint(
+                path, model, tokenizer_metadata=metadata,
+                base_fingerprint_manifest=manifest,
+            )
+            with self.assertRaisesRegex(ValueError, "vocabulary does not match"):
+                load_dialogue_sft_base_checkpoint(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
