@@ -62,8 +62,8 @@ jobs:
             --samples 12 --max-new-tokens 96
       - name: Audit generated response integrity and degeneration
         run: |
-          python scripts/audit_native_dialogue_outputs.py \\
-            --input build/oasst1-dialogue/generated-samples.jsonl \\
+          python scripts/audit_native_dialogue_outputs.py \
+            --input build/oasst1-dialogue/generated-samples.jsonl \
             --output build/oasst1-dialogue/generation-quality-audit.json
       - name: Verify optimizer updates and checkpoint evidence
         run: |
