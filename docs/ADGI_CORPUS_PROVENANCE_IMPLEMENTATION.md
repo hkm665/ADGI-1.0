@@ -58,8 +58,13 @@ fixtures; production corpus training should use it.
   permission record.
 - Plain `.txt`/`.md` sources do not carry per-document license metadata yet;
   use JSONL records for strict provenance-gated training.
-- Near-duplicate detection beyond normalized exact duplicates and explicit
-  source-family grouping is not implemented yet.
+- Train/validation splitting now groups conservative near-duplicates using
+  character-shingle Jaccard similarity (default threshold 0.92; documents shorter
+  than 80 normalized characters are excluded from this heuristic). To avoid
+  unbounded candidate-pair growth from boilerplate, a shingle occurring in more
+  than 256 documents fails closed; split large corpora into provenance/domain
+  shards before partitioning. This is a leakage guard, not a semantic duplicate
+  detector; embedding/AST clustering and human adjudication remain separate work.
 - Quality scores are recorded and fingerprinted but do not yet drive sampling.
 - The current packer still chunks each document independently; boundary-safe
   multi-document packing is a separate implementation task.
