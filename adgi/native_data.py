@@ -223,9 +223,15 @@ def split_text_documents(
         for shingle in shingles:
             postings.setdefault(shingle, []).append(index)
     candidate_pairs: set[tuple[int, int]] = set()
+    max_posting_size = 256
     for members in postings.values():
         if len(members) < 2:
             continue
+        if len(members) > max_posting_size:
+            raise ValueError(
+                "near-duplicate index contains an overly common character shingle; "
+                "split the corpus into provenance/domain shards before partitioning"
+            )
         for offset, left in enumerate(members):
             for right in members[offset + 1:]:
                 candidate_pairs.add((left, right))
