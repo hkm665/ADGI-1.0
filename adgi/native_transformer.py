@@ -30,6 +30,7 @@ class NativeTransformerConfig:
  context_types:int=6
  enable_lcsi:bool=False
  activation_checkpointing:bool=False
+ qkv_bias:bool=False
  ffn_type:str="swiglu"
  moe_num_experts:int=4
  moe_top_k:int=2
@@ -47,6 +48,7 @@ class NativeTransformerConfig:
   if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
   if not isinstance(self.enable_lcsi,bool): raise ValueError("enable_lcsi must be a boolean")
   if not isinstance(self.activation_checkpointing,bool): raise ValueError("activation_checkpointing must be a boolean")
+  if not isinstance(self.qkv_bias,bool): raise ValueError("qkv_bias must be a boolean")
   if self.activation_checkpointing and self.ffn_type != "swiglu":
    raise ValueError("activation checkpointing currently supports only dense SwiGLU; MoE requires a separately validated checkpoint contract")
   if self.ffn_type not in ("swiglu","moe"): raise ValueError("ffn_type must be 'swiglu' or 'moe'")
@@ -135,9 +137,9 @@ if torch is not None:
   def __init__(self,c):
    super().__init__(); self.n_heads=c.n_heads; self.n_kv_heads=c.n_kv_heads
    self.head_dim=c.d_model//c.n_heads; self.groups=self.n_heads//self.n_kv_heads
-   self.q_proj=nn.Linear(c.d_model,self.n_heads*self.head_dim,bias=False)
-   self.k_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
-   self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
+   self.q_proj=nn.Linear(c.d_model,self.n_heads*self.head_dim,bias=c.qkv_bias)
+   self.k_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=c.qkv_bias)
+   self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=c.qkv_bias)
    self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
    self.rope=RotaryEmbedding(self.head_dim,c.max_position_embeddings or c.max_seq_len,c.rope_theta); self.dropout=c.dropout
   def forward(self,x,*,position_offset=0,position_ids=None,position_ids_validated=False,attention_mask=None,segment_ids=None,past_key_value=None,use_cache=False):
