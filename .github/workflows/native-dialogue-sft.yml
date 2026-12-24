@@ -7,7 +7,7 @@ on:
       - "scripts/train_native_dialogue_sft.py"
       - "scripts/evaluate_native_dialogue_sft.py"
       - "scripts/audit_native_dialogue_outputs.py"
-      - "tests/test_native_dialogue_sft*.py"
+      - "tests/test_native_dialogue*.py"
       - ".github/workflows/native-dialogue-sft.yml"
   workflow_dispatch:
 permissions:
