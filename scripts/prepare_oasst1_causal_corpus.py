@@ -37,7 +37,7 @@ def usable(node: dict) -> bool:
             None,
         )
     else:
-        pii = None
+        pii = object()
 
     if pii is None:
         pii_positive = False
