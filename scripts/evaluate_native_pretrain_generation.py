@@ -52,12 +52,31 @@ def _utf8_safe_token_prefix(tokenizer, token_ids, max_tokens: int):
         except UnicodeDecodeError:
             continue
         return prefix
-    raise ValueError("no UTF-8-safe token prefix is available")
+    # An empty prefix is valid UTF-8 too. Callers decide whether it provides
+    # enough usable reference text for an evaluation sample.
+    return []
 
 
 def _utf8_safe_prompt_prefix(tokenizer, token_ids, max_tokens: int):
     """Use the longest prompt prefix that ends on a valid UTF-8 boundary."""
     return _utf8_safe_token_prefix(tokenizer, token_ids, max_tokens)
+
+
+def _heldout_generation_prefixes(
+    document, tokenizer, *, prompt_tokens: int, max_new_tokens: int,
+    min_expected_continuation_tokens: int,
+):
+    """Return UTF-8-safe prompt/reference prefixes only when the target is usable."""
+    tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+    prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, prompt_tokens)
+    continuation = _utf8_safe_token_prefix(
+        tokenizer, tokens[len(prompt):], max_new_tokens
+    )
+    if len(continuation) < min_expected_continuation_tokens:
+        return None
+    if not tokenizer.decode(continuation, errors="strict").strip():
+        return None
+    return prompt, continuation
 
 
 def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
@@ -261,8 +280,11 @@ def main(argv=None):
     rows = []
     eligible_validation = [
         document for document in validation
-        if len(tokenizer.encode(document.text, add_bos=True, add_eos=True))
-        >= args.prompt_tokens + args.min_expected_continuation_tokens
+        if _heldout_generation_prefixes(
+            document, tokenizer, prompt_tokens=args.prompt_tokens,
+            max_new_tokens=args.max_new_tokens,
+            min_expected_continuation_tokens=args.min_expected_continuation_tokens,
+        ) is not None
     ]
     generation_language_by_document_id = {
         document.document_id: _generation_language_bucket(
@@ -277,13 +299,14 @@ def main(argv=None):
         min_per_language=args.min_samples_per_language,
     )
     for document in selected_documents:
-        tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
-        if len(tokens) <= args.prompt_tokens:
-            continue
-        prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, args.prompt_tokens)
-        expected = _utf8_safe_token_prefix(
-            tokenizer, tokens[len(prompt):], args.max_new_tokens
+        prefixes = _heldout_generation_prefixes(
+            document, tokenizer, prompt_tokens=args.prompt_tokens,
+            max_new_tokens=args.max_new_tokens,
+            min_expected_continuation_tokens=args.min_expected_continuation_tokens,
         )
+        if prefixes is None:
+            continue
+        prompt, expected = prefixes
         input_ids = torch.tensor([prompt], dtype=torch.long)
         greedy = model.generate(
             input_ids,
