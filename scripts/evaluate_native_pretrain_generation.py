@@ -170,7 +170,10 @@ def main(argv=None):
     payload = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
         raise ValueError("checkpoint is missing native model configuration")
-    config = NativeTransformerConfig(**payload["model_config"])
+    model_config_data = payload["model_config"]
+    del payload
+    config = NativeTransformerConfig(**model_config_data)
+    del model_config_data
     _validate_prompt_window(args.prompt_tokens, config.max_seq_len)
     model = build_model(config)
     restored = load_native_checkpoint(args.checkpoint, model, map_location="cpu")
