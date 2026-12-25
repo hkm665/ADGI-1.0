@@ -14,7 +14,7 @@ K0 routing baseline is extended with the first executable K1/K2 bridge:
 - `adgi/native_evidence.py` converts already-authorized retrieval records into the existing `evidence` cognitive-context channel. It carries source/version/scope/validity/observation metadata, excludes expired/future/out-of-scope records, supports caller-defined freshness windows, refuses contradicted evidence and refuses to truncate provenance silently.
 - The evidence context is directly consumable by `ADGINativeTransformer.forward(context_input_ids, context_type_ids, context_attention_mask)`; the test suite includes a forward-pass integration test.
 
-These additions prove data-path and context-path compatibility, not that the model has learned retrieval planning or can answer correctly from evidence. The retrieval provider, semantic query planner, ACL enforcement implementation, domain-specific freshness policies and natural-language evidence-use training/evaluation remain future work. The loader's `authorize_training=True` is an explicit caller gate, not a legal determination or an approval to train on arbitrary data. No production corpus or checkpoint was modified in this change.
+These additions prove data-path and context-path compatibility, not that the model has learned retrieval planning or can answer correctly from evidence. Production-grade retrieval infrastructure, a quality-validated semantic query planner, a tenant-wide ACL policy engine, domain-specific freshness policies and natural-language evidence-use training/evaluation remain future work. Strict retrieval-plan parsing, caller-supplied per-record ACL callbacks, BM25/dense/hybrid in-memory retrieval adapters and provenance-aware evidence encoding are implemented, but remain caller-policy-dependent and quality-unverified; no production-scale index or accepted evidence-use model is established. The loader's `authorize_training=True` is an explicit caller gate, not a legal determination or an approval to train on arbitrary data. No production corpus or checkpoint was modified in this change.
 
 
 ## 1B. Native retrieval planning (K2 implementation increment)
@@ -229,7 +229,7 @@ Acceptance must be pre-registered per benchmark. Aggregate averages cannot conce
 | Learning controller | Dataset build, train/evaluate/promote/rollback | later stage on native_data/native_training |
 | Lifecycle manager | supersede, expire, archive, conflict and provenance | later stage; preserve history |
 
-The initial code intentionally implements only the deterministic atom validation, routing decision and parameter-candidate manifest. It does not claim semantic atomization, persistent stores, automated training promotion, or model capability gain.
+The K0 atom-validation/router baseline intentionally implements deterministic routing and parameter-candidate manifests only. Later K1/K2 increments in this document add guarded dataset construction, retrieval-plan parsing, BM25/dense/hybrid providers and evidence-context wiring. Those components remain subject to caller authorization and held-out quality evaluation; the presence of an adapter or training smoke test is not a capability-gain claim.
 
 ## 9. Delivery stages and gates
 
