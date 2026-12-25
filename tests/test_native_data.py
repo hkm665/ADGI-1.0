@@ -393,6 +393,17 @@ class NativeTextCorpusTests(unittest.TestCase):
                 language_sampling="token_balanced",
             )
             self.assertEqual(manifest["language_sampling"], "token_balanced")
+            source_exposure = manifest["source_text_exposure"]
+            self.assertGreater(source_exposure["train"]["utf8_bytes_by_language"]["zh"], 0)
+            self.assertGreater(source_exposure["train"]["utf8_bytes_by_language"]["en"], 0)
+            self.assertEqual(
+                source_exposure["train"]["total_utf8_bytes"],
+                sum(source_exposure["train"]["utf8_bytes_by_language"].values()),
+            )
+            self.assertEqual(
+                source_exposure["validation"]["total_codepoints"],
+                sum(source_exposure["validation"]["codepoints_by_language"].values()),
+            )
             self.assertIn("zh", manifest["train_target_tokens_by_language"])
             self.assertIn("en", manifest["train_target_tokens_by_language"])
             first_epoch = [batch["input_ids"].clone() for batch in source.iter_batches()]
