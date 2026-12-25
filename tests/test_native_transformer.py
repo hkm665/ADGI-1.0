@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 try: import torch
 except ImportError: torch=None
 from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_model,count_parameters
@@ -343,6 +344,29 @@ class NativeTransformerTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,"only be supplied during cache prefill"):
     m(tokens[:,2:],context_input_ids=context,context_type_ids=types,
       past_key_values=prefill["past_key_values"],use_cache=True)
+
+ def test_generate_keeps_each_batch_row_stopped_after_eos(self):
+  model=build_model(self.config()).eval()
+  input_ids=torch.tensor([[1,5,6],[1,7,8]],dtype=torch.long)
+  eos=self.config().vocab_size-1
+  calls={"count":0}
+  def fake_forward(current_ids,*,past_key_values=None,use_cache=False,**kwargs):
+   batch,sequence=current_ids.shape
+   past_length=0 if past_key_values is None else past_key_values[0][0].shape[2]
+   logits=torch.full((batch,sequence,self.config().vocab_size),-100.0)
+   if calls["count"]==0:
+    logits[0,-1,eos]=100.0
+    logits[1,-1,5]=100.0
+   else:
+    logits[0,-1,6]=100.0
+    logits[1,-1,eos]=100.0
+   calls["count"]+=1
+   key=torch.zeros((batch,self.config().n_kv_heads,past_length+sequence,self.config().d_model//self.config().n_heads))
+   return {"logits":logits,"past_key_values":((key,key),)}
+  with patch.object(model,"forward",side_effect=fake_forward):
+   output=model.generate(input_ids,max_new_tokens=3,eos_token_id=eos)
+  self.assertEqual(output[0,-2:].tolist(),[eos,eos])
+  self.assertEqual(output[1,-2:].tolist(),[5,eos])
 
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
