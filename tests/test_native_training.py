@@ -1641,6 +1641,30 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(payload["training_state"]["completed_epochs"], 1)
             self.assertEqual(payload["training_state"]["global_step"], 1)
 
+    def test_resume_at_global_max_steps_does_not_take_an_extra_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "max-steps-resume.pt"
+            config = NativeTrainingConfig(
+                epochs=1, gradient_accumulation_steps=2, max_steps=1, seed=107,
+            )
+            first_model = build_model(self.config())
+            first = train_native_transformer(
+                first_model, [self.batches()[0]],
+                config=config, checkpoint_path=checkpoint,
+            )
+            self.assertEqual(first["global_step"], 1)
+            self.assertEqual(first["completed_epochs"], 1)
+            self.assertTrue(first["stopped_at_max_steps"])
+
+            resumed_model = build_model(self.config())
+            resumed = train_native_transformer(
+                resumed_model, [self.batches()[0]],
+                config=config, resume_from=checkpoint,
+            )
+            self.assertEqual(resumed["global_step"], 1)
+            self.assertEqual(resumed["completed_epochs"], 1)
+            self.assertTrue(resumed["stopped_at_max_steps"])
+
     def test_partial_epoch_stop_skips_checkpoint_callback_and_marks_store_stale(self):
         model = build_model(self.config())
         committed = []
