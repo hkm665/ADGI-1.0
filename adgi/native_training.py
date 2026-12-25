@@ -593,6 +593,9 @@ def load_native_checkpoint(
         }
     for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
         saved_config.setdefault(key, defaults[key])
+    # Older checkpoints predate explicit sparse LCSI placement; None preserves
+    # their historical all-layer reader topology.
+    saved_config.setdefault("lcsi_layer_indices", defaults["lcsi_layer_indices"])
     # max_position_embeddings is a non-parametric RoPE capacity. Old configs
     # did not store it, so infer their historical capacity from max_seq_len.
     saved_config.setdefault(
