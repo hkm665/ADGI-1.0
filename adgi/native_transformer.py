@@ -17,7 +17,7 @@ else:
 class NativeTransformerConfig:
  vocab_size:int=260
  d_model:int=256
- n_layers:int=6
+ n_layers:int=12
  n_heads:int=8
  n_kv_heads:int=4
  d_ff:int=704
