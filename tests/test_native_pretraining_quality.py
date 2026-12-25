@@ -26,6 +26,12 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
 class NativePretrainingQualityTests(unittest.TestCase):
+    def test_pretraining_cli_defaults_to_twelve_layer_embryo_baseline(self):
+        from adgi.native_pretrain import build_parser
+
+        args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
+        self.assertEqual(args.layers, 12)
+
     def test_tokenizer_sample_is_deterministic_and_language_stratified(self):
         docs = [
             TextDocument(f"zh-{i}", "中文自然语言样本" * 40, "test")
