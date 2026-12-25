@@ -233,12 +233,12 @@ The K0 atom-validation/router baseline intentionally implements deterministic ro
 
 ## 9. Delivery stages and gates
 
-- **K0 — Contract and router:** schema validation, deterministic routing, fail-closed behavior, unit tests.
-- **K1 — Corpus curation:** source/license evidence, atomization workflow, duplicate and contradiction review, split-family protection.
-- **K2 — Native training bridge:** build a separate eligible dataset manifest and pass it to the existing native data loader; no change to default corpus until reviewed.
-- **K3 — Retrieval integration:** versioned/dynamic stores with current ACL, validity and freshness checks; OGM reuse for working memory.
-- **K4 — Learning controller:** candidate checkpoint, controlled training, held-out evaluation, regression comparison, rollback and promotion.
-- **K5 — Continual evolution:** scheduled review and learning cycles; no unreviewed live weight writes.
+- **K0 — Contract and router: `IMPLEMENTED_AND_TESTED`.** Deterministic atom schema validation, routing and parameter-candidate manifests.
+- **K1 — Corpus curation: `PARTIAL`.** Provenance/license gates, split-family isolation and review fields exist; automated semantic atomization, contradiction adjudication and large reviewed corpus coverage remain incomplete.
+- **K2 — Native training bridge: `IMPLEMENTED_NOT_LIVE`.** Guarded dataset construction, retrieval-plan SFT, dense projection training and checkpoint-bound loaders exist. They do not alter the default pretraining corpus and have not established broad knowledge-learning capability.
+- **K3 — Retrieval integration: `PARTIAL`.** BM25/dense/hybrid in-memory providers, per-record caller ACL callbacks, validity/freshness filters and evidence encoding are implemented; production-scale storage and independent answer-quality evaluation remain missing.
+- **K4 — Learning controller: `PARTIAL`.** Separate candidate checkpoints and guarded training/evaluation CLIs exist; a complete automated promotion/rollback controller with approved corpus lineage and sealed regression gates is not established.
+- **K5 — Continual evolution: `NOT_IMPLEMENTED_AS_A_LIVE_AUTOMATIC_CYCLE`.** Replay/EWC components exist elsewhere in the Native Transformer path, but scheduled review/learning/promotion cycles are not enabled; no unreviewed live weight writes.
 
 A stage is complete only with exact commit identity, reproducible artifacts, tests, and clearly scoped capability claims.
 
