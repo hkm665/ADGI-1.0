@@ -44,6 +44,25 @@ def _cap_tree_ids(ids,limit,seed,partition):
     ranked=sorted(ids,key=lambda tid:hashlib.sha256(f"{seed}|{partition}|{tid}".encode()).hexdigest())
     return sorted(ranked[:limit])
 
+def _cap_tree_ids_stratified(ids,trees,limit,seed,partition):
+    """Cap complete trees while reserving half the budget for each language."""
+    if limit is None or len(ids)<=limit:
+        selected=list(ids)
+    else:
+        quota=max(1,limit//2)
+        zh=sorted((tid for tid in ids if trees[tid]["zh"]),
+                  key=lambda tid:hashlib.sha256(f"{seed}|{partition}|zh|{tid}".encode()).hexdigest())
+        en=sorted((tid for tid in ids if trees[tid]["en"]),
+                  key=lambda tid:hashlib.sha256(f"{seed}|{partition}|en|{tid}".encode()).hexdigest())
+        selected_set=set(zh[:quota]) | set(en[:quota])
+        remaining=sorted((tid for tid in ids if tid not in selected_set),
+                         key=lambda tid:hashlib.sha256(f"{seed}|{partition}|fill|{tid}".encode()).hexdigest())
+        selected_set.update(remaining[:max(0,limit-len(selected_set))])
+        selected=sorted(selected_set)
+    if not any(trees[tid]["zh"] for tid in selected) or not any(trees[tid]["en"] for tid in selected):
+        raise ValueError(f"{partition} tree cap cannot retain both zh and en")
+    return selected
+
 def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,max_train_trees=32,max_validation_trees=16):
     archive=Path(archive); out=Path(out_dir); out.mkdir(parents=True,exist_ok=True)
     digest=hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -58,8 +77,8 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,ma
                 for lang in counts: counts[lang]+=len(items[lang])
     usable=sorted(t for t,x in trees.items() if x["zh"] or x["en"])
     train_ids,val_ids=split_tree_ids(usable,validation_fraction=validation_fraction,seed=seed)
-    train_ids=_cap_tree_ids(train_ids,max_train_trees,seed,"train")
-    val_ids=_cap_tree_ids(val_ids,max_validation_trees,seed,"validation")
+    train_ids=_cap_tree_ids_stratified(train_ids,trees,max_train_trees,seed,"train")
+    val_ids=_cap_tree_ids_stratified(val_ids,trees,max_validation_trees,seed,"validation")
     records=[]; partition_counts={}
     for part,ids in (("train",train_ids),("validation",val_ids)):
         texts={}; part_counts={}
