@@ -197,7 +197,7 @@ class NativePretrainingQualityTests(unittest.TestCase):
         tokenizer = ByteBPETokenizer.train(["simple test"], vocab_size=260)
         text, valid = _decode_with_utf8_status(tokenizer, [4 + 0xE4])
         self.assertFalse(valid)
-        self.assertIn("\\ufffd", text)
+        self.assertIn("\ufffd", text)
         valid_text, valid_flag = _decode_with_utf8_status(tokenizer, [4 + ord("a")])
         self.assertTrue(valid_flag)
         self.assertEqual(valid_text, "a")
