@@ -203,7 +203,7 @@ def main(argv=None) -> int:
         model_config = NativeTransformerConfig(**model_config_data)
         tokenizer_metadata = store_tokenizer_metadata
     elif args.resume:
-        resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
+        resume_payload = torch.load(args.resume, map_location="cpu", weights_only=True)
         if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
             raise ValueError("resume checkpoint has an unsupported schema")
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
@@ -215,6 +215,10 @@ def main(argv=None) -> int:
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
         model_config = NativeTransformerConfig(**resume_payload["model_config"])
+        # The full checkpoint is loaded again by load_native_checkpoint below.
+        # Drop this metadata-inspection copy before constructing the model so
+        # large optimizer/model tensors do not remain resident during restore.
+        del resume_payload
     else:
         samples = _build_tokenizer_corpus(
             train_documents,
@@ -240,7 +244,7 @@ def main(argv=None) -> int:
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         language_sampling=args.language_sampling,
     )
-    if store_head is not None or resume_payload is not None:
+    if store_head is not None or args.resume:
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
         if model_config.vocab_size != tokenizer.vocab_size:
