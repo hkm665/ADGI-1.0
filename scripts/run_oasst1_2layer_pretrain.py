@@ -117,14 +117,14 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,ma
     (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
 
-def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=32,max_validation_trees=16,max_steps=128):
+def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validation_trees=64,epochs=3,max_steps=1024):
     out=Path(out_dir); manifest=prepare_corpus(archive,out,seed=seed,
         max_train_trees=max_train_trees,max_validation_trees=max_validation_trees)
     checkpoint=out/"adgi-2layer-base.pt"; report_path=out/"pretraining-report.json"
     command=[sys.executable,"-m","adgi.native_pretrain","--data",str(out/"corpus.jsonl"),
         "--output",str(checkpoint),"--profile","smoke","--layers","2","--d-model","128",
         "--heads","4","--kv-heads","2","--d-ff","352","--max-seq-len","256",
-        "--batch-size","16","--epochs","1","--tokenizer-vocab-size","2048",
+        "--batch-size","16","--epochs",str(epochs),"--tokenizer-vocab-size","2048",
         "--tokenizer-sample-bytes","1000000","--learning-rate","3e-4","--seed",str(seed),
         "--device","cpu","--require-provenance","--max-steps",str(max_steps)]
     # Mirror native-pretrain output to Actions while preserving its JSON report.
@@ -162,14 +162,21 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=32,max_validation
                 eos_token_id=tokenizer.EOS)
             generated.append({"language":lang,"prompt":prompt,
                 "generated":tokenizer.decode(output[0,ids.shape[1]:].tolist()),
-                "decoding":"greedy"})
+                "generated_token_ids":output[0,ids.shape[1]:].tolist(),"decoding":"greedy"})
+            sample_output=model.generate(ids,max_new_tokens=min(96,config.max_seq_len-ids.shape[1]),
+                eos_token_id=tokenizer.EOS,do_sample=True,temperature=0.8,top_k=40,
+                generator=torch.Generator(device=ids.device).manual_seed(seed+len(generated)))
+            generated.append({"language":lang,"prompt":prompt,
+                "generated":tokenizer.decode(sample_output[0,ids.shape[1]:].tolist()),
+                "generated_token_ids":sample_output[0,ids.shape[1]:].tolist(),
+                "decoding":"seeded_top_k_temperature"})
     samples=out/"heldout-continuations.jsonl"
     with samples.open("w",encoding="utf-8",newline="\n") as f:
         for row in generated: f.write(json.dumps(row,ensure_ascii=False)+"\n")
     result={"run_classification":report["run_classification"],"model_config":report["model_config"],
         "parameter_count":report["parameter_count"],"global_step":report["global_step"],
         "history":report["history"],"heldout_samples":len(generated),
-        "heldout_language_counts":{"zh":6,"en":6},"checkpoint_sha256":hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+        "heldout_language_counts":{"zh":6,"en":6},"decoding_counts":{"greedy":12,"seeded_top_k_temperature":12},"checkpoint_sha256":hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         "corpus_manifest_sha256":hashlib.sha256((out/"manifest.json").read_bytes()).hexdigest()}
     (out/"pilot-summary.json").write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(result,ensure_ascii=False,indent=2))
