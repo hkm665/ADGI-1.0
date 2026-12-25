@@ -80,6 +80,25 @@ class NativeTextCorpusTests(unittest.TestCase):
             plain_docs = load_text_documents(text_path)
             self.assertEqual(plain_docs[0].text, plain_text)
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_text_loader_rejects_non_integer_sizes_and_non_boolean_flags(self):
+        invalid_calls = (
+            {"batch_size": 1.5, "max_seq_len": 16},
+            {"batch_size": 2, "max_seq_len": 16.5},
+            {"batch_size": 2, "max_seq_len": 16, "seed": True},
+            {"batch_size": 2, "max_seq_len": 16, "include_cognitive_context": "false"},
+        )
+        for overrides in invalid_calls:
+            kwargs = {"batch_size": 2, "max_seq_len": 16}
+            kwargs.update(overrides)
+            with self.assertRaises(TypeError):
+                build_text_dataloaders("unused.jsonl", **kwargs)
+        with self.assertRaisesRegex(ValueError, "finite"):
+            build_text_dataloaders(
+                "unused.jsonl", batch_size=2, max_seq_len=16,
+                validation_fraction=float("nan"),
+            )
+
     def test_document_split_is_deterministic_and_disjoint(self):
         docs = [TextDocument(f"d{i}", f"text {i}", "fixture") for i in range(10)]
         train_a, validation_a = split_text_documents(docs, seed=31)
