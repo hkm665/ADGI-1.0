@@ -1,0 +1,206 @@
+import unittest
+
+try:
+    import torch
+except ImportError:
+    raise unittest.SkipTest("native ADGI Transformer tests require PyTorch")
+
+from adgi.natural_language_codec import (
+    DICTIONARY_CODE_BASE,
+    FixedWidthNaturalLanguageCodec,
+    InformationUnit,
+    PAD_CODE,
+    RAW_UNICODE_BASE,
+)
+from adgi.native_code_transformer import (
+    ADGINativeCodeLanguageModel,
+    ADGINativeContextEncoder,
+)
+
+
+class ADGINativeContextEncoderTests(unittest.TestCase):
+    def setUp(self):
+        self.code = DICTIONARY_CODE_BASE + 101
+        self.codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("bank", self.code, language="en", kind="word"),
+            InformationUnit("river bank", self.code + 1, language="en", kind="phrase"),
+        ])
+        self.model = ADGINativeContextEncoder(
+            [self.code, self.code + 1],
+            d_model=16,
+            n_heads=4,
+            n_layers=2,
+            ff_dim=32,
+            dropout=0.0,
+            max_sequence_length=32,
+            causal=True,
+        )
+        self.model.eval()
+
+    def test_native_model_consumes_adgi_codes_and_preserves_positions(self):
+        encoded = self.codec.encode("bank by the river")
+        codes = torch.tensor([encoded], dtype=torch.long)
+        hidden = self.model(codes)
+        self.assertEqual(tuple(hidden.shape), (1, len(encoded), 16))
+        self.assertTrue(torch.isfinite(hidden).all())
+
+    def test_causal_context_does_not_depend_on_future_codes(self):
+        left = torch.tensor([[1, self.code, self.code + 1, 2]])
+        right = torch.tensor([[1, self.code, 0x00110000 + ord("x"), 2]])
+        with torch.no_grad():
+            first = self.model(left)
+            second = self.model(right)
+        self.assertTrue(torch.allclose(first[:, :2], second[:, :2], atol=1e-6, rtol=1e-6))
+
+    def test_same_stable_code_gets_context_dependent_hidden_states(self):
+        river_context = torch.tensor([[
+            1,
+            0x00110000 + ord("r"),
+            self.code,
+            2,
+        ]])
+        money_context = torch.tensor([[
+            1,
+            0x00110000 + ord("m"),
+            self.code,
+            2,
+        ]])
+        with torch.no_grad():
+            river_hidden = self.model(river_context)
+            money_hidden = self.model(money_context)
+        self.assertFalse(torch.allclose(river_hidden[:, 2], money_hidden[:, 2]))
+
+    def test_padding_is_masked_and_zeroed(self):
+        codes = torch.tensor([
+            [1, self.code, 2, PAD_CODE],
+            [1, self.code + 1, self.code, 2],
+        ])
+        hidden = self.model(codes)
+        self.assertTrue(torch.equal(hidden[0, 3], torch.zeros(16)))
+        self.assertTrue(torch.isfinite(hidden).all())
+
+    def test_encode_texts_returns_original_character_offsets(self):
+        result = self.model.encode_texts(self.codec, ["bank", "river bank", "bank x"])
+        self.assertEqual(tuple(result["hidden_states"].shape), (3, 5, 16))
+        self.assertEqual(result["offsets"][0][1], (self.code, 0, 4))
+        self.assertEqual(result["offsets"][1][1], (self.code + 1, 0, 10))
+        self.assertFalse(bool(result["valid_mask"][0, 3]))
+        pooled = self.model.pool_character_span(
+            result["hidden_states"], result["offsets"], 1, 0, 10
+        )
+        self.assertEqual(tuple(pooled.shape), (16,))
+        self.assertTrue(torch.isfinite(pooled).all())
+
+    def test_encode_texts_is_deterministic_and_restores_training_mode(self):
+        model = ADGINativeContextEncoder(
+            [self.code, self.code + 1],
+            d_model=16,
+            n_heads=4,
+            n_layers=2,
+            ff_dim=32,
+            dropout=0.8,
+            max_sequence_length=32,
+            causal=True,
+        )
+        model.train()
+        first = model.encode_texts(self.codec, ["bank by the river"])["hidden_states"]
+        second = model.encode_texts(self.codec, ["bank by the river"])["hidden_states"]
+        self.assertTrue(model.training, "encode_texts must restore the caller's training mode")
+        self.assertTrue(torch.equal(first, second), "inference vectors must not vary due to dropout")
+
+    def test_encode_texts_rejects_mismatched_codebook(self):
+        other = FixedWidthNaturalLanguageCodec([
+            InformationUnit("other", DICTIONARY_CODE_BASE + 999, language="en")
+        ])
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            self.model.encode_texts(other, ["other"])
+
+    def test_rejects_all_padding_rows_and_invalid_masks(self):
+        with self.assertRaisesRegex(ValueError, "at least one"):
+            self.model(torch.zeros((1, 3), dtype=torch.long))
+        with self.assertRaisesRegex(TypeError, "boolean tensor"):
+            self.model(torch.tensor([[1, self.code]]), valid_mask=torch.ones((1, 2)))
+
+    def test_legacy_model_state_without_activation_mask_loads_strictly(self):
+        codes = [DICTIONARY_CODE_BASE + 201, DICTIONARY_CODE_BASE + 202]
+        model = ADGINativeCodeLanguageModel(
+            codes, d_model=8, n_heads=2, n_layers=1,
+            ff_dim=16, dropout=0.0, max_sequence_length=16,
+        )
+        legacy_state = dict(model.state_dict())
+        legacy_state.pop("objective.active_dictionary_mask")
+        restored = ADGINativeCodeLanguageModel(
+            codes, d_model=8, n_heads=2, n_layers=1,
+            ff_dim=16, dropout=0.0, max_sequence_length=16,
+        )
+        restored.load_state_dict(legacy_state, strict=True)
+        self.assertEqual(restored.objective.active_dictionary_mask.tolist(), [True, True])
+
+    def test_native_language_model_runs_joint_next_code_objective(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code, self.code + 1],
+            d_model=16,
+            n_heads=4,
+            n_layers=1,
+            ff_dim=32,
+            dropout=0.0,
+            max_sequence_length=16,
+        )
+        input_codes = torch.tensor([[1, self.code]], dtype=torch.long)
+        target_codes = torch.tensor([[self.code, 2]], dtype=torch.long)
+        result = model(input_codes, target_codes)
+        self.assertTrue(torch.isfinite(result["loss"]))
+        self.assertEqual(result["active_count"].item(), 2)
+        result["loss"].backward()
+        self.assertIsNotNone(model.encoder.code_embedding.dictionary_embedding.weight.grad)
+        self.assertIsNotNone(model.objective.dictionary.weight.grad)
+        self.assertIsNotNone(model.objective.kind.weight.grad)
+
+    def test_native_language_model_rejects_target_on_masked_input_position(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code],
+            d_model=8,
+            n_heads=2,
+            n_layers=1,
+            dropout=0.0,
+            max_sequence_length=8,
+        )
+        input_codes = torch.tensor([[1, PAD_CODE]])
+        target_codes = torch.tensor([[PAD_CODE, self.code]])
+        with self.assertRaisesRegex(ValueError, "masked input positions"):
+            model(input_codes, target_codes)
+
+    def test_next_code_language_model_requires_causal_encoder(self):
+        with self.assertRaisesRegex(ValueError, "causal=True"):
+            ADGINativeCodeLanguageModel([self.code], d_model=8, n_heads=2, n_layers=1, causal=False)
+
+
+    def test_native_objective_masks_codepoints_above_unicode_maximum(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        input_codes = torch.tensor([[1]], dtype=torch.long)
+        invalid_target = torch.tensor([[RAW_UNICODE_BASE + 0x110000]], dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "unknown or invalid ADGI target code"):
+            model(input_codes, invalid_target)
+
+    def test_native_objective_keeps_maximum_unicode_scalar_trainable(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        hidden = torch.zeros((1, 1, 8), requires_grad=True)
+        target = torch.tensor([[RAW_UNICODE_BASE + 0x10FFFF]], dtype=torch.long)
+        loss = model.objective(hidden, target)["loss"]
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+        self.assertGreater(abs(float(model.objective.middle.bias.grad[0xFF])), 0.0)
+
+    def test_rejects_sequences_longer_than_position_table(self):
+        with self.assertRaisesRegex(ValueError, "exceeds max_sequence_length"):
+            self.model(torch.tensor([[1] * 33]))
+
+
+if __name__ == "__main__":
+    unittest.main()

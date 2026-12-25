@@ -1,0 +1,262 @@
+name: ADGI native code model tests
+
+on:
+  push:
+    paths:
+      - "adgi/native_code_*.py"
+      - "adgi/compact_symbol_codec.py"
+      - "adgi/natural_language_codec.py"
+      - "adgi/streaming_jsonl.py"
+      - "adgi/streaming_normalization.py"
+      - "adgi/disk_backed_identity.py"
+      - "adgi/native_corpus_grouping.py"
+      - "adgi/generation_lifecycle.py"
+      - "adgi/codebook_registry.py"
+      - "tests/test_adgi_codebook_registry.py"
+      - "tests/test_adgi_native_code_checkpoint_bundle.py"
+      - "adgi/natural_language_model_interface.py"
+      - "adgi/induced_language_grounding.py"
+      - "experiments/adgi_model_output/**"
+      - "tests/test_compact_symbol_benchmark.py"
+      - "tests/test_sequence_length_benchmark.py"
+      - "tests/test_native_code_transformer.py"
+      - "tests/test_natural_language_model_interface.py"
+      - "tests/test_context_prototype_evaluation.py"
+      - "tests/test_native_context_export.py"
+      - "tests/test_induced_language_grounding.py"
+      - "tests/test_native_code_training.py"
+      - "tests/test_incremental_natural_language_codec.py"
+      - "tests/test_native_corpus_shard_preparation.py"
+      - "tests/test_native_corpus_shard_verifier.py"
+      - "tests/test_native_corpus_grouping.py"
+      - "adgi/native_corpus_residual_split.py"
+      - "adgi/native_corpus_residual_sqlite.py"
+      - "tests/test_native_corpus_residual_split.py"
+      - "tests/test_native_corpus_residual_comparison.py"
+      - "tests/test_native_corpus_group_aware_shards.py"
+      - "tests/test_native_corpus_residual_sharding_scale.py"
+      - "tests/test_native_corpus_scale_benchmark.py"
+      - "tests/test_native_corpus_near_duplicate_audit.py"
+      - "tests/test_native_corpus_source_provenance_audit.py"
+      - "tests/test_generation_lifecycle_lock.py"
+      - "tests/test_generation_gc.py"
+      - "tests/test_streaming_jsonl.py"
+      - "tests/test_streaming_normalization.py"
+      - "tests/test_disk_backed_identity.py"
+      - "tests/test_native_shard_iterator.py"
+      - "tests/test_native_streaming_training.py"
+      - "tests/test_native_code_checkpoint.py"
+      - "tests/test_native_training_report_verifier.py"
+      - "tests/test_compact_symbol_codec.py"
+      - ".github/workflows/adgi-native-code-tests.yml"
+  workflow_dispatch:
+
+  pull_request:
+    paths:
+      - "adgi/native_code_*.py"
+      - "adgi/native_corpus_residual_split.py"
+      - "adgi/compact_symbol_codec.py"
+      - "adgi/natural_language_codec.py"
+      - "adgi/streaming_jsonl.py"
+      - "adgi/streaming_normalization.py"
+      - "adgi/disk_backed_identity.py"
+      - "adgi/native_corpus_grouping.py"
+      - "adgi/generation_lifecycle.py"
+      - "adgi/codebook_registry.py"
+      - "tests/test_adgi_codebook_registry.py"
+      - "tests/test_adgi_native_code_checkpoint_bundle.py"
+      - "tests/test_generation_lifecycle_lock.py"
+      - "tests/test_generation_gc.py"
+      - "adgi/natural_language_model_interface.py"
+      - "adgi/induced_language_grounding.py"
+      - "experiments/adgi_model_output/**"
+      - "tests/test_compact_symbol_benchmark.py"
+      - "tests/test_native_code_transformer.py"
+      - "tests/test_natural_language_model_interface.py"
+      - "tests/test_context_prototype_evaluation.py"
+      - "tests/test_native_context_export.py"
+      - "tests/test_induced_language_grounding.py"
+      - "tests/test_native_code_training.py"
+      - "tests/test_incremental_natural_language_codec.py"
+      - "tests/test_native_shard_iterator.py"
+      - "tests/test_native_streaming_training.py"
+      - "tests/test_native_corpus_shard_preparation.py"
+      - "tests/test_native_corpus_shard_verifier.py"
+      - "tests/test_native_corpus_group_aware_shards.py"
+      - "tests/test_native_corpus_residual_sharding_scale.py"
+      - "tests/test_native_corpus_residual_split.py"
+      - "tests/test_native_corpus_residual_comparison.py"
+      - "tests/test_native_corpus_scale_benchmark.py"
+      - "tests/test_native_corpus_near_duplicate_audit.py"
+      - "tests/test_native_corpus_source_provenance_audit.py"
+      - "tests/test_streaming_jsonl.py"
+      - "tests/test_streaming_normalization.py"
+      - "tests/test_disk_backed_identity.py"
+      - "tests/test_native_code_checkpoint.py"
+      - "tests/test_native_training_report_verifier.py"
+      - "tests/test_compact_symbol_codec.py"
+      - ".github/workflows/adgi-native-code-tests.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-generation-lock:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Windows generation lifecycle tests
+        run: python -m unittest discover -s tests -p "test_generation_lifecycle_lock.py" -v
+      - name: Run Windows generation GC tests
+        run: python -m unittest discover -s tests -p "test_generation_gc.py" -v
+
+  native-code-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install pytest && python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+      - name: Run POSIX generation lock and process identity tests
+        run: python -m unittest discover -s tests -p "test_generation_lifecycle_lock.py" -v
+      - name: Run POSIX generation GC tests
+        run: python -m unittest discover -s tests -p "test_generation_gc.py" -v
+      - name: Run native ADGI Transformer tests
+        run: python -m unittest discover -s tests -p "test_native_code_transformer.py" -v
+      - name: Run incremental exact codec equivalence tests
+        run: python -m unittest discover -s tests -p "test_incremental_natural_language_codec.py" -v
+      - name: Run existing model-interface tests
+        run: python -m unittest discover -s tests -p "test_natural_language_model_interface.py" -v
+      - name: Run append-only codebook registry and optimizer migration tests
+        run: python -m unittest discover -s tests -p "test_adgi_codebook_registry.py" -v
+      - name: Run durable native checkpoint bundle and migration tests
+        run: python -m unittest discover -s tests -p "test_adgi_native_code_checkpoint_bundle.py" -v
+      - name: Validate native checkpoint migration CLI contract
+        run: python experiments/adgi_model_output/migrate_native_code_checkpoint.py --help
+      - name: Run document-disjoint context evaluation tests
+        run: python -m unittest discover -s tests -p "test_context_prototype_evaluation.py" -v
+      - name: Run native context-vector export tests
+        run: python -m unittest discover -s tests -p "test_native_context_export.py" -v
+      - name: Run language-grounding import regression tests
+        run: python -m unittest discover -s tests -p "test_induced_language_grounding.py" -v
+      - name: Run native ADGI corpus training tests
+        run: python -m unittest discover -s tests -p "test_native_code_training.py" -v
+      - name: Run disk-backed streaming corpus shard preparation tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_shard_preparation.py" -v
+      - name: Run source-to-shard replay, provenance binding, and legacy compatibility tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_shard_verifier.py" -v
+      - name: Run disk-backed connected-component grouping tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_grouping.py" -v
+      - name: Run group-aware v5 shard preparation and independent replay tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_group_aware_shards.py" -v
+      - name: Run experimental residual-aware indivisible component allocation tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_residual_split.py" -v
+      - name: Run synthetic hash versus residual split comparison tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_residual_comparison.py" -v
+      - name: Run synthetic hash versus residual split comparison benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_split.py --output "$RUNNER_TEMP/adgi-residual-split-comparison.json"
+      - name: Upload residual split comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-residual-split-comparison
+          path: ${{ runner.temp }}/adgi-residual-split-comparison.json
+          if-no-files-found: warn
+      - name: Run integrated SQLite residual sharding benchmark tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_residual_sharding_scale.py" -v
+      - name: Run 10k-document integrated residual sharding and independent replay benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 10000 --output-dir "$RUNNER_TEMP/adgi-residual-scale-10k"
+      - name: Run 50k-document integrated residual sharding and independent replay benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 50000 --output-dir "$RUNNER_TEMP/adgi-residual-scale-50k"
+      - name: Run 100k-document integrated residual sharding and independent replay benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 100000 --output-dir "$RUNNER_TEMP/adgi-residual-scale-100k"
+      - name: Run 100k-document integrated residual sharding with 5% giant component
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 100000 --giant-component-fraction 0.05 --output-dir "$RUNNER_TEMP/adgi-residual-scale-100k-5pct-giant"
+      - name: Run 100k-document integrated residual sharding with 5% giant component and sampler disabled
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 100000 --giant-component-fraction 0.05 --disable-resource-sampler --output-dir "$RUNNER_TEMP/adgi-residual-scale-100k-5pct-giant-no-sampler"
+      - name: Verify integrated residual allocator fails closed for one giant component
+        run: python experiments/adgi_model_output/benchmark_native_corpus_residual_sharding.py --documents 1000 --giant-component-fraction 1.0 --expect-fail-closed --output-dir "$RUNNER_TEMP/adgi-residual-one-giant"
+      - name: Upload integrated residual sharding scale reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-integrated-residual-sharding-scale
+          path: |
+            ${{ runner.temp }}/adgi-residual-scale-10k/residual_benchmark_report.json
+            ${{ runner.temp }}/adgi-residual-scale-50k/residual_benchmark_report.json
+            ${{ runner.temp }}/adgi-residual-scale-100k/residual_benchmark_report.json
+            ${{ runner.temp }}/adgi-residual-scale-100k-5pct-giant/residual_benchmark_report.json
+            ${{ runner.temp }}/adgi-residual-scale-100k-5pct-giant-no-sampler/residual_benchmark_report.json
+            ${{ runner.temp }}/adgi-residual-one-giant/residual_benchmark_report.json
+          if-no-files-found: warn
+      - name: Run v5 corpus scale benchmark contract tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_scale_benchmark.py" -v
+      - name: Run disk-backed near-duplicate corpus audit tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_near_duplicate_audit.py" -v
+      - name: Run cross-split source provenance leakage audit tests
+        run: python -m unittest discover -s tests -p "test_native_corpus_source_provenance_audit.py" -v
+      - name: Run chunk-fed JSONL and disk-backed long-document tests
+        run: python -m unittest discover -s tests -p "test_streaming_jsonl.py" -v
+      - name: Run streaming Unicode normalization tests
+        run: python -m unittest discover -s tests -p "test_streaming_normalization.py" -v
+      - name: Run disk-backed exact identity tests
+        run: python -m unittest discover -s tests -p "test_disk_backed_identity.py" -v
+      - name: Run bounded-memory native shard iterator tests
+        run: python -m unittest discover -s tests -p "test_native_shard_iterator.py" -v
+      - name: Run bounded-memory streaming trainer and resume tests
+        run: python -m unittest discover -s tests -p "test_native_streaming_training.py" -v
+      - name: Run strict native checkpoint loading tests
+        run: python -m unittest discover -s tests -p "test_native_code_checkpoint.py" -v
+      - name: Run independent native training report verification tests
+        run: python -m unittest discover -s tests -p "test_native_training_report_verifier.py" -v
+      - name: Run compact one-/two-character symbol codec tests
+        run: python -m unittest discover -s tests -p "test_compact_symbol_codec.py" -v
+      - name: Run compact symbol corpus benchmark tests
+        run: python -m unittest discover -s tests -p "test_compact_symbol_benchmark.py" -v
+      - name: Run native sequence-length baseline tests
+        run: python -m unittest discover -s tests -p "test_sequence_length_benchmark.py" -v
+      - name: Run joint-objective and output-head experiment checks
+        working-directory: experiments/adgi_model_output
+        run: python run_all.py
+      - name: Run 10k-document synthetic v5 scale and independent replay benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 10000 --output-dir "$RUNNER_TEMP/adgi-v5-scale-10k"
+      - name: Run 50k-document synthetic v5 scale and independent replay benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 50000 --output-dir "$RUNNER_TEMP/adgi-v5-scale-50k"
+      - name: Run 100k-document synthetic v5 scale and independent replay benchmark
+        run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 100000 --output-dir "$RUNNER_TEMP/adgi-v5-scale-100k"
+      - name: Run 100k-document v5 mixed-component skew benchmark (5% giant component)
+        run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 100000 --giant-component-fraction 0.05 --output-dir "$RUNNER_TEMP/adgi-v5-scale-100k-5pct-giant"
+      - name: Verify giant-component fail-closed behavior at scale
+        run: python experiments/adgi_model_output/benchmark_native_corpus_group_aware_scale.py --documents 1000 --giant-component-fraction 1.0 --expect-fail-closed --output-dir "$RUNNER_TEMP/adgi-v5-giant-component"
+      - name: Upload v5 scale benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-v5-corpus-scale-benchmark
+          path: |
+            ${{ runner.temp }}/adgi-v5-scale-10k/benchmark_report.json
+            ${{ runner.temp }}/adgi-v5-scale-50k/benchmark_report.json
+            ${{ runner.temp }}/adgi-v5-scale-100k/benchmark_report.json
+            ${{ runner.temp }}/adgi-v5-scale-100k-5pct-giant/benchmark_report.json
+            ${{ runner.temp }}/adgi-v5-giant-component/benchmark_report.json
+          if-no-files-found: warn
+# Source-provenance leakage audit is part of the native corpus quality gate.
