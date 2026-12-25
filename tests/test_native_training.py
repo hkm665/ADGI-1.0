@@ -940,6 +940,43 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(result["global_step"], 4)
             self.assertEqual(result["history"][-1]["epoch"], 2)
 
+    def test_schedule_mismatch_rejects_resume_without_mutating_live_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "schedule-mismatch.pt"
+            source_model = build_model(self.config())
+            source_optimizer = torch.optim.AdamW(source_model.parameters(), lr=1e-3)
+            train_native_transformer(
+                source_model,
+                self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=29),
+                optimizer=source_optimizer,
+                checkpoint_path=path,
+            )
+
+            target_model = build_model(self.config())
+            target_optimizer = torch.optim.AdamW(target_model.parameters(), lr=5e-3)
+            before_parameters = {
+                name: value.detach().clone()
+                for name, value in target_model.state_dict().items()
+            }
+            torch.manual_seed(24680)
+            rng_before = torch.get_rng_state().clone()
+
+            with self.assertRaisesRegex(ValueError, "checkpoint learning_rate"):
+                train_native_transformer(
+                    target_model,
+                    self.batches(),
+                    config=NativeTrainingConfig(epochs=1, learning_rate=5e-3, seed=29),
+                    resume_from=path,
+                    optimizer=target_optimizer,
+                )
+
+            for name, value in target_model.state_dict().items():
+                self.assertTrue(torch.equal(value, before_parameters[name]))
+            self.assertEqual(target_optimizer.param_groups[0]["lr"], 5e-3)
+            self.assertEqual(len(target_optimizer.state), 0)
+            self.assertTrue(torch.equal(torch.get_rng_state(), rng_before))
+
     def test_non_finite_training_metadata_is_rejected(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:

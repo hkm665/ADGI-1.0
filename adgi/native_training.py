@@ -470,6 +470,7 @@ def load_native_checkpoint(
     expected_training_stage: Optional[str] = None,
     require_matching_execution_profile: bool = False,
     require_rng_state: bool = False,
+    expected_training_config: Optional[Mapping[str, Any]] = None,
     require_data_source_state: bool = False,
     expected_data_source_identity: Optional[Mapping[str, Any]] = None,
     expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
@@ -619,6 +620,27 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    if expected_training_config is not None:
+        if not isinstance(expected_training_config, Mapping):
+            raise TypeError("expected_training_config must be a mapping")
+        saved_training_config = training_metadata.get("training_config", {})
+        if not isinstance(saved_training_config, Mapping):
+            raise ValueError("checkpoint training_config must be a mapping")
+        # Validate schedule compatibility before loading model weights, optimizer
+        # slots, or RNG state into caller-owned objects. A rejected resume must
+        # leave the caller's live training state untouched.
+        for field in (
+            "learning_rate",
+            "weight_decay",
+            "warmup_steps",
+            "gradient_accumulation_steps",
+            "grad_clip_norm",
+        ):
+            if field in saved_training_config and field in expected_training_config:
+                if saved_training_config[field] != expected_training_config[field]:
+                    raise ValueError(
+                        f"checkpoint {field} does not match requested training schedule"
+                    )
     if not isinstance(require_trainability_state, bool):
         raise TypeError("require_trainability_state must be a boolean")
     if expected_training_stage is not None and (
@@ -1184,6 +1206,7 @@ def train_native_transformer(
             require_replay_state=replay_count > 0,
             require_matching_execution_profile=require_matching_execution_profile,
             require_rng_state=require_rng_state,
+            expected_training_config=asdict(config),
             require_data_source_state=require_data_source_state,
             expected_data_source_identity=expected_data_source_identity,
             expected_tokenizer_metadata=tokenizer_metadata,
