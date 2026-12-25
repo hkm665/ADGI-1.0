@@ -233,12 +233,15 @@ if torch is not None:
                     "token_balanced sampling requires both zh and en target tokens; "
                     "use language_sampling='none' for a monolingual corpus"
                 )
+            bilingual_total = totals["zh"] + totals["en"]
             weights = []
             for label in labels:
-                if bilingual and label in ("zh", "en"):
-                    weights.append(1.0 / totals[label])
+                if label == "zh":
+                    weights.append(bilingual_total / (2.0 * totals["zh"]))
+                elif label == "en":
+                    weights.append(bilingual_total / (2.0 * totals["en"]))
                 else:
-                    weights.append(1.0 / total_target_tokens)
+                    weights.append(1.0)
             self.weights = torch.tensor(weights, dtype=torch.double)
             self.generator = generator
             self.num_samples = num_samples
@@ -654,7 +657,7 @@ if torch is not None:
             "train_block_count_by_language": manifest["train_block_count_by_language"],
             "train_target_tokens_by_language": manifest["train_target_tokens_by_language"],
             "weight_formula": (
-                "inverse_total_target_tokens_for_zh_en;other_natural"
+                "zh_en_equal_expected_target_tokens;other_natural"
                 if language_sampling == "token_balanced" else "uniform_without_replacement"
             ),
             "batch_size": batch_size,
