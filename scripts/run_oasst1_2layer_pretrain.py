@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Run a 2-layer ADGI from-scratch causal-LM pilot on pinned OASST1 text."""
+import argparse, gzip, hashlib, json, random, subprocess, sys
+from pathlib import Path
+from adgi.native_dialogue_sft_data import split_tree_ids
+from adgi.native_data import load_text_documents, split_text_documents
+from adgi.native_training import load_native_checkpoint
+from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_tokenizer import ByteBPETokenizer
+import torch
+
+REV="a2c461b87baf5f2c581c20ca75d13e4d7b21c5cb"
+ARCHIVE_SHA="2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7"
+ARCHIVE_URL=f"https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/{REV}/2023-04-12_oasst_ready.trees.jsonl.gz"
+LICENSE_URL="https://huggingface.co/datasets/OpenAssistant/oasst1"
+
+def is_usable(node):
+    labels=node.get("labels") or {}
+    if isinstance(labels,dict): pii=labels.get("pii",{})
+    elif isinstance(labels,list): pii=next((x for x in labels if isinstance(x,dict) and x.get("name")=="pii"),{})
+    else: pii={}
+    value=pii.get("value",0) if isinstance(pii,dict) else 0
+    return (node.get("deleted") is not True and node.get("review_result") is not False
+        and node.get("synthetic") is not True and not (isinstance(value,(int,float)) and value>0)
+        and node.get("role") in ("prompter","assistant") and node.get("lang") in ("zh","en")
+        and isinstance(node.get("text"),str) and bool(node["text"].strip()))
+
+def collect_tree(tree):
+    tid=tree.get("message_tree_id"); root=tree.get("prompt")
+    if not isinstance(tid,str) or not tid or not isinstance(root,dict): return tid,{"zh":[],"en":[]}
+    out={"zh":[],"en":[]}; seen=set()
+    def walk(node):
+        if not isinstance(node,dict) or not is_usable(node): return
+        mid=node.get("message_id")
+        if not isinstance(mid,str) or not mid or mid in seen: return
+        seen.add(mid); role="user" if node["role"]=="prompter" else "assistant"
+        out[node["lang"]].append((mid,role,node["text"].strip()))
+        for child in node.get("replies") or []: walk(child)
+    walk(root)
+    return tid,out
+
+def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4):
+    archive=Path(archive); out=Path(out_dir); out.mkdir(parents=True,exist_ok=True)
+    digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest!=ARCHIVE_SHA: raise ValueError("pinned OASST1 archive SHA-256 mismatch")
+    trees={}; counts={"zh":0,"en":0}
+    with gzip.open(archive,"rt",encoding="utf-8") as stream:
+        for line in stream:
+            if not line.strip(): continue
+            tid,items=collect_tree(json.loads(line))
+            if tid:
+                trees[tid]=items
+                for lang in counts: counts[lang]+=len(items[lang])
+    usable=sorted(t for t,x in trees.items() if x["zh"] or x["en"])
+    train_ids,val_ids=split_tree_ids(usable,validation_fraction=validation_fraction,seed=seed)
+    records=[]; partition_counts={}
+    for part,ids in (("train",train_ids),("validation",val_ids)):
+        texts={}; part_counts={}
+        for lang in ("zh","en"):
+            chunks=[f"\n{role}: {content}\n" for tid in sorted(ids) for _,role,content in trees[tid][lang]]
+            texts[lang]="\n".join(chunks); part_counts[lang]=len(chunks)
+        if not texts["zh"] or not texts["en"]: raise ValueError(f"{part} split lacks zh or en")
+        partition_counts[part]=part_counts
+        for lang in ("en","zh"):
+            for copy_index in range(zh_repeat if lang=="zh" else 1):
+                content=texts[lang]; doc_id=f"oasst1-{part}-{lang}-{copy_index}"
+                records.append({"id":doc_id,"text":content,"language":lang,"domain":"general_conversation",
+                    "split_family_id":f"oasst1-tree-partition-{part}","source_corpus_id":f"oasst1-{REV}",
+                    "source_id":"OpenAssistant/oasst1","source_version":REV,
+                    "source_document_path":f"derived/{part}/{lang}-{copy_index}.txt",
+                    "source_content_sha256":hashlib.sha256(content.encode()).hexdigest(),
+                    "source_archive_sha256":digest,"acquisition_ref":ARCHIVE_URL,
+                    "license_status":"licensed","license_ref":LICENSE_URL})
+    corpus=out/"corpus.jsonl"
+    with corpus.open("w",encoding="utf-8",newline="\n") as f:
+        for row in records: f.write(json.dumps(row,ensure_ascii=False,separators=(",",":"))+"\n")
+    manifest={"schema":"adgi-oasst1-2layer-causal-pretrain-v1","source":"OpenAssistant/oasst1",
+        "source_revision":REV,"archive_sha256":digest,"declared_license":"Apache-2.0",
+        "training_eligibility":"INTERNAL_RESEARCH_PILOT_ONLY","production_training_eligibility":"NOT_APPROVED",
+        "training_status":"PRETRAINING_PENDING","initialization":"random_from_scratch",
+        "objective":"causal_next_token_prediction_on_user_and_assistant_messages",
+        "filters":{"languages":["zh","en"],"exclude_deleted":True,"exclude_rejected":True,
+            "exclude_synthetic":True,"exclude_positive_pii":True},
+        "tree_split":{"seed":seed,"validation_fraction":validation_fraction,
+            "train_tree_count":len(train_ids),"validation_tree_count":len(val_ids)},
+        "message_counts":counts,"partition_message_counts":partition_counts,
+        "zh_oversampling_factor":zh_repeat,"document_count":len(records),
+        "corpus_sha256":hashlib.sha256(corpus.read_bytes()).hexdigest(),
+        "warning":"Dataset-card license declaration only; internal pilot, not legal or production-rights approval."}
+    (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    return manifest
+
+def train_and_evaluate(archive,out_dir,seed=17):
+    out=Path(out_dir); manifest=prepare_corpus(archive,out,seed=seed)
+    checkpoint=out/"adgi-2layer-base.pt"; report_path=out/"pretraining-report.json"
+    command=[sys.executable,"-m","adgi.native_pretrain","--data",str(out/"corpus.jsonl"),
+        "--output",str(checkpoint),"--profile","smoke","--layers","2","--d-model","128",
+        "--heads","4","--kv-heads","2","--d-ff","352","--max-seq-len","256",
+        "--batch-size","16","--epochs","1","--tokenizer-vocab-size","2048",
+        "--tokenizer-sample-bytes","1000000","--learning-rate","3e-4","--seed",str(seed),
+        "--device","cpu","--require-provenance"]
+    with report_path.open("w",encoding="utf-8") as f: subprocess.run(command,check=True,stdout=f)
+    report=json.loads(report_path.read_text(encoding="utf-8"))
+    docs=load_text_documents(out/"corpus.jsonl")
+    _,val_docs=split_text_documents(docs,validation_fraction=.1,seed=seed)
+    payload=torch.load(checkpoint,map_location="cpu",weights_only=True)
+    config=NativeTransformerConfig(**payload["model_config"]); model=build_model(config)
+    restored=load_native_checkpoint(checkpoint,model,map_location="cpu")
+    tokenizer=ByteBPETokenizer.from_metadata(restored.get("tokenizer_metadata") or {})
+    model.eval(); rng=random.Random(seed); generated=[]
+    for lang in ("zh","en"):
+        candidates=[line.strip() for doc in val_docs if doc.language==lang
+                    for line in doc.text.splitlines() if len(line.strip())>=32]
+        if not candidates: raise RuntimeError(f"no held-out {lang} prompts")
+        rng.shuffle(candidates)
+        for prompt in candidates[:6]:
+            prompt=prompt[:40]
+            ids=torch.tensor([tokenizer.encode(prompt,add_bos=True)],dtype=torch.long)
+            output=model.generate(ids,max_new_tokens=min(96,config.max_seq_len-ids.shape[1]),
+                eos_token_id=tokenizer.EOS)
+            generated.append({"language":lang,"prompt":prompt,
+                "generated":tokenizer.decode(output[0,ids.shape[1]:].tolist()),
+                "decoding":"greedy"})
+    samples=out/"heldout-continuations.jsonl"
+    with samples.open("w",encoding="utf-8",newline="\n") as f:
+        for row in generated: f.write(json.dumps(row,ensure_ascii=False)+"\n")
+    result={"run_classification":report["run_classification"],"model_config":report["model_config"],
+        "parameter_count":report["parameter_count"],"global_step":report["global_step"],
+        "history":report["history"],"heldout_samples":len(generated),
+        "heldout_language_counts":{"zh":6,"en":6},"checkpoint_sha256":hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+        "corpus_manifest_sha256":hashlib.sha256((out/"manifest.json").read_bytes()).hexdigest()}
+    (out/"pilot-summary.json").write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+    return result
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument("--archive",required=True)
+    p.add_argument("--output-dir",required=True); p.add_argument("--seed",type=int,default=17)
+    a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed)
+if __name__=="__main__": main()

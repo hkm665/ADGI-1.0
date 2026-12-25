@@ -1,0 +1,70 @@
+name: ADGI 2-layer OASST1 from-scratch causal pretraining
+on:
+  pull_request:
+    paths:
+      - "scripts/run_oasst1_2layer_pretrain.py"
+      - "tests/test_oasst1_pretrain.py"
+      - "adgi/native_pretrain.py"
+      - "adgi/native_data.py"
+      - "adgi/native_tokenizer.py"
+      - ".github/workflows/native-oasst1-2layer-pretrain.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-oasst1-2layer-pretrain-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  from-scratch-2layer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Test corpus privacy filters and tree isolation helpers
+        run: python -m unittest discover -s tests -p 'test_oasst1_pretrain.py' -v
+      - name: Download pinned OASST1 archive and verify SHA-256
+        run: |
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output /tmp/oasst1-ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
+      - name: Train and generate from a 2-layer model initialized from scratch
+        run: python scripts/run_oasst1_2layer_pretrain.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-2layer
+      - name: Verify genuine 2-layer run and archive outputs
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/oasst1-2layer")
+          m=json.loads((root/"manifest.json").read_text())
+          r=json.loads((root/"pilot-summary.json").read_text())
+          rows=[json.loads(x) for x in (root/"heldout-continuations.jsonl").read_text().splitlines() if x.strip()]
+          assert m["training_eligibility"]=="INTERNAL_RESEARCH_PILOT_ONLY"
+          assert r["model_config"]["n_layers"]==2
+          assert r["global_step"]>0 and len(rows)==12
+          assert {x["language"] for x in rows}=={"zh","en"}
+          print(json.dumps({"steps":r["global_step"],"layers":r["model_config"]["n_layers"],
+            "loss_history":r["history"],"heldout_samples":len(rows)},ensure_ascii=False,indent=2))
+          PY
+      - name: Upload complete small-model training evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-2layer-from-scratch-${{ github.sha }}
+          path: |
+            build/oasst1-2layer/manifest.json
+            build/oasst1-2layer/corpus.jsonl
+            build/oasst1-2layer/pretraining-report.json
+            build/oasst1-2layer/adgi-2layer-base.pt
+            build/oasst1-2layer/heldout-continuations.jsonl
+            build/oasst1-2layer/pilot-summary.json
+          if-no-files-found: error
+          retention-days: 30
