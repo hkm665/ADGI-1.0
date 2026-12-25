@@ -54,8 +54,16 @@ class NativeTransformerConfig:
    raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
  @classmethod
+ def adgi_12l_bootstrap_profile(cls, **overrides):
+  """Return the 12-layer natural-language bootstrap profile."""
+  values={"n_layers":12}
+  values.update(overrides)
+  config=cls(**values)
+  config.validate()
+  return config
+ @classmethod
  def adgi_48l_profile(cls, **overrides):
-  """Return the canonical 48-layer ADGI base-model profile.
+  """Return a future 48-layer scaling research profile, not the bootstrap baseline.
 
   Raw requests are losslessly ingested by the hierarchical context pipeline.
   max_seq_len is the bounded active token window per Transformer pass; it is
@@ -69,7 +77,7 @@ class NativeTransformerConfig:
   return config
  @classmethod
  def adgi_80l_profile(cls, **overrides):
-  """Return the 80-layer bounded-context research profile.
+  """Return an 80-layer exploratory scaling profile, not the bootstrap baseline.
 
   Long raw requests are ingested by the separate hierarchical context
   pipeline; max_seq_len here is the model's bounded active evidence window,
