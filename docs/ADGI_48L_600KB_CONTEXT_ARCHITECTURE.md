@@ -3,11 +3,11 @@
 > **Current decision notice (2026-12-25): historical scaling proposal, not the current bootstrap baseline.** The current natural-language model baseline is 12 Transformer layers; 16 layers is the comparison candidate. The 48-layer profile is a later scaling direction, not the starting point for the first competent language model. The 600 KiB payload proposal in this document is not a pretraining-corpus size target or a mandatory training-context minimum. Keep this document as a record of the earlier full-context architecture proposal; do not treat its "canonical base" wording or release rule as current.
 
 
-**Status:** canonical architecture profile proposal with executable 48-layer forward/backward contract. This document does not claim that a 600 KiB full-scale optimizer run has passed.
+**Historical status:** architecture profile proposal for the alpha.89 research line, with an executable 48-layer forward/backward contract. It is not the current bootstrap architecture. This document does not claim that a 600 KiB full-scale optimizer run has passed.
 
 ## Architecture decision
 
-- Canonical ADGI base profile: **48 Transformer blocks**.
+- Historical profile in this proposal: **48 Transformer blocks**; current bootstrap baseline is 12 layers.
 - 80-layer profile: optional research comparison only; not the default and not a release acceptance target.
 - Generic small configurations remain available for fast unit tests and development.
 - The 48-layer profile uses the existing Native Transformer implementation: pre-normalized residual blocks, RoPE, grouped-query attention and SwiGLU by default. MoE remains opt-in.
@@ -60,4 +60,4 @@ Passing the small 48-layer unit test does not imply passing the 600 KiB resource
 
 ## Release rule
 
-The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 600 KiB requirement complete until the full-scale resource and quality gates pass on named target hardware.
+The alpha.89 candidate historically used the 48-layer profile as its base. This release rule is retained for historical traceability only; current bootstrap decisions are governed by the 12-layer natural-language baseline and its quality gates. The 600 KiB proposal is not an active bootstrap release gate.
