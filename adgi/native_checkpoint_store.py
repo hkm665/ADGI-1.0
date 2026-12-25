@@ -141,9 +141,9 @@ def save_native_checkpoint_to_store(
         try:
             if torch is None:
                 raise RuntimeError("PyTorch is required to inspect native checkpoint state")
-            # Memory-map tensor storages while computing the logical digest. This
-            # avoids retaining both a full serialized byte copy and a fully
-            # materialized checkpoint tree at the same time.
+            # Memory-map tensor storages while computing the logical digest.
+            # The immutable object store then streams this file directly; do not
+            # materialize another full checkpoint-sized bytes object in RAM.
             checkpoint_payload = torch.load(
                 path, map_location="cpu", weights_only=True, mmap=True
             )
@@ -153,32 +153,31 @@ def save_native_checkpoint_to_store(
             raise ValueError(
                 f"unable to inspect serialized native checkpoint state: {exc}"
             ) from exc
-        payload = path.read_bytes()
-    metadata = {
-        "native_checkpoint_schema": CHECKPOINT_SCHEMA,
-        "model_config": model.config.to_dict(),
-        "tokenizer_metadata": dict(tokenizer_metadata or {}),
-        "checkpoint_state_sha256": checkpoint_state_sha256,
-    }
-    prior = store.get_commit(session_id, idempotency_key)
-    if prior is not None:
-        if prior["manifest"]["metadata"] != metadata:
-            from .checkpoint_store import IdempotencyConflict
-            raise IdempotencyConflict(
-                "idempotency key was already committed with different native checkpoint state"
-            )
-        prior["replayed"] = True
-        return prior
-    return store.commit_checkpoint(
-        session_id,
-        owner,
-        fencing_token,
-        expected_generation=expected_generation,
-        expected_parent_digest=expected_parent_digest,
-        idempotency_key=idempotency_key,
-        payload=payload,
-        metadata=metadata,
-    )
+        metadata = {
+            "native_checkpoint_schema": CHECKPOINT_SCHEMA,
+            "model_config": model.config.to_dict(),
+            "tokenizer_metadata": dict(tokenizer_metadata or {}),
+            "checkpoint_state_sha256": checkpoint_state_sha256,
+        }
+        prior = store.get_commit(session_id, idempotency_key)
+        if prior is not None:
+            if prior["manifest"]["metadata"] != metadata:
+                from .checkpoint_store import IdempotencyConflict
+                raise IdempotencyConflict(
+                    "idempotency key was already committed with different native checkpoint state"
+                )
+            prior["replayed"] = True
+            return prior
+        return store.commit_checkpoint(
+            session_id,
+            owner,
+            fencing_token,
+            expected_generation=expected_generation,
+            expected_parent_digest=expected_parent_digest,
+            idempotency_key=idempotency_key,
+            payload=path,
+            metadata=metadata,
+        )
 
 
 class NativeCheckpointStoreWriter:
