@@ -10,10 +10,10 @@ from typing import Iterable, Sequence
 
 try:
     import torch
-    from torch.utils.data import DataLoader, Dataset
+    from torch.utils.data import DataLoader, Dataset, Sampler
 except ImportError as exc:
     torch = None
-    DataLoader = Dataset = None
+    DataLoader = Dataset = Sampler = None
     _TORCH_IMPORT_ERROR = exc
 else:
     _TORCH_IMPORT_ERROR = None
@@ -21,6 +21,13 @@ else:
 from .native_transformer import ByteTokenizer
 from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 
+
+def _language_bucket(text: str) -> str:
+    cjk = sum(1 for char in text if chr(0x3400) <= char <= chr(0x9fff))
+    latin = sum(1 for char in text if char.isascii() and char.isalpha())
+    if cjk == 0 and latin == 0:
+        return "other"
+    return "zh" if cjk >= latin else "en"
 
 @dataclass(frozen=True)
 class TextDocument:
@@ -167,6 +174,8 @@ if torch is not None:
                 raise ValueError("max_seq_len must be at least two")
             self.blocks: list[list[int]] = []
             self.document_ids: list[str] = []
+            self.language_labels: list[str] = []
+            self.target_token_counts: list[int] = []
             for document in documents:
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
                 start = 0
@@ -175,6 +184,8 @@ if torch is not None:
                     if len(block) >= 2:
                         self.blocks.append(block)
                         self.document_ids.append(document.document_id)
+                        self.language_labels.append(_language_bucket(tokenizer.decode(block[1:])))
+                        self.target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
@@ -216,6 +227,8 @@ if torch is not None:
             self.blocks = []
             self.contexts = []
             self.document_ids = []
+            self.language_labels = []
+            self.target_token_counts = []
             for document in documents:
                 encoded_context = encode_cognitive_context(document.context, tokenizer)
                 context_ids = encoded_context["input_ids"][:max_context_tokens]
@@ -228,6 +241,8 @@ if torch is not None:
                         self.blocks.append(block)
                         self.contexts.append((context_ids, context_types))
                         self.document_ids.append(document.document_id)
+                        self.language_labels.append(_language_bucket(tokenizer.decode(block[1:])))
+                        self.target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
