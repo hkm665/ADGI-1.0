@@ -84,6 +84,15 @@ def _bilingual_sample_report(eligible_documents, selected_documents, *, samples:
         ),
     }
 
+
+
+def _reference_content_tokens(token_ids, eos_token_id: int):
+    """Drop the terminal EOS marker; it is not readable reference content."""
+    values = list(token_ids)
+    if values and values[-1] == eos_token_id:
+        values.pop()
+    return values
+
 def _canonical_digest(value) -> str:
     encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -156,6 +165,7 @@ def main(argv=None):
     parser.add_argument("--sealed-reference-output", help="Sealed reference JSONL; defaults to OUTPUT.sealed-references.jsonl")
     parser.add_argument("--samples", type=int, default=100)
     parser.add_argument("--prompt-tokens", type=int, default=48)
+    parser.add_argument("--min-reference-tokens", type=int, default=16)
     parser.add_argument("--max-new-tokens", type=int, default=80)
     parser.add_argument("--sampling-temperature", type=float, default=0.8)
     parser.add_argument("--sampling-top-k", type=int, default=50)
@@ -163,7 +173,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     args = parser.parse_args(argv)
-    if min(args.samples, args.prompt_tokens, args.max_new_tokens) <= 0:
+    if min(args.samples, args.prompt_tokens, args.max_new_tokens, args.min_reference_tokens) <= 0:
         parser.error("sample and token counts must be positive")
     if args.sampling_temperature <= 0 or args.sampling_top_k <= 0 or not 0 < args.sampling_top_p <= 1:
         parser.error("sampling temperature/top-k/top-p must be positive and top-p <= 1")
@@ -192,6 +202,7 @@ def main(argv=None):
         "sampling_top_p": args.sampling_top_p,
         "seed": args.seed,
         "prompt_tokens": args.prompt_tokens,
+        "min_reference_tokens": args.min_reference_tokens,
         "validation_fraction": args.validation_fraction,
     }
 
@@ -215,7 +226,10 @@ def main(argv=None):
         prompt_length = _utf8_safe_prompt_length(
             tokenizer, tokens, args.prompt_tokens
         )
-        if prompt_length < len(tokens):
+        reference_tokens = _reference_content_tokens(
+            tokens[prompt_length:], tokenizer.EOS
+        )
+        if prompt_length < len(tokens) and len(reference_tokens) >= args.min_reference_tokens:
             prompt_lengths[document.document_id] = prompt_length
             eligible.append(document)
     skipped_short = len(validation) - len(eligible)
@@ -226,7 +240,7 @@ def main(argv=None):
         tokens = encoded_by_id[document.document_id]
         prompt_length = prompt_lengths[document.document_id]
         prompt = tokens[:prompt_length]
-        expected = tokens[prompt_length:prompt_length + args.max_new_tokens]
+        expected = _reference_content_tokens(tokens[prompt_length:], tokenizer.EOS)[:args.max_new_tokens]
         input_ids = torch.tensor([prompt], dtype=torch.long)
         greedy = model.generate(
             input_ids,
@@ -256,6 +270,7 @@ def main(argv=None):
             "requested_prompt_token_count": args.prompt_tokens,
             "prompt_token_count": len(prompt),
             "expected_token_count": len(expected),
+            "minimum_reference_token_count": args.min_reference_tokens,
             "greedy_token_count": len(greedy),
             "sampled_token_count": len(sampled),
             "greedy_metrics": _generation_metrics(greedy),
