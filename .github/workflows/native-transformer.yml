@@ -363,6 +363,7 @@ jobs:
             --samples 12 --prompt-tokens 48 --max-new-tokens 80 \
             --validation-fraction 0.1 --seed 17
       - name: Upload complete real-corpus pilot evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-oasst1-causal-pretraining-pilot-${{ github.sha }}
