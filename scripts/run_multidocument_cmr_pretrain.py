@@ -545,8 +545,7 @@ def run(args) -> dict:
     }
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2,
-                                            sort_keys=True, allow_nan=False) + "
-",
+                                            sort_keys=True, allow_nan=False) + "\n",
                                  encoding="utf-8")
     return report
 
