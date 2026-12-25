@@ -371,6 +371,22 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_byte_tokenizer_rejects_invalid_scalar_types_and_token_ids(self):
+  tokenizer=ByteTokenizer()
+  with self.assertRaises(TypeError):
+   tokenizer.encode("text",add_bos=1)
+  with self.assertRaises(TypeError):
+   tokenizer.decode([4.5])
+  with self.assertRaises(TypeError):
+   tokenizer.decode([True])
+  with self.assertRaises(ValueError):
+   tokenizer.decode([-1])
+  with self.assertRaises(ValueError):
+   tokenizer.decode([tokenizer.vocab_size])
+  with self.assertRaises(UnicodeDecodeError):
+   tokenizer.decode([4+0xE4],errors="strict")
+  self.assertIn("\\ufffd",tokenizer.decode([4+0xE4]))
+
  def test_generate_rejects_invalid_scalar_types_and_token_ids(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   with self.assertRaisesRegex(ValueError,"non-negative integer"):
