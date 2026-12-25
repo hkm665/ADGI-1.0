@@ -1,5 +1,7 @@
 # ADGI context composition experiment v3
 
+> **Scope:** controlled synthetic-factor experiment. Results here test whether a model uses independent content and channel signals; they do not establish natural-language understanding or generation quality.
+
 This experiment addresses a limitation exposed by the factorial v3 study:
 when token content and channel type carried perfectly correlated copies of the
 same binary task, a combined model could rely on one shortcut and ignore the
