@@ -1,6 +1,7 @@
 name: ADGI 48-Layer Dialogue Tokenizer Ablation
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "adgi/native_dialogue_sft_data.py"
       - "adgi/native_tokenizer.py"
@@ -18,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dialogue-48l-tokenizer-ablation:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-48l'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
