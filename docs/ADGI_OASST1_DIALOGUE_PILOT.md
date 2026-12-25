@@ -15,12 +15,12 @@ The dataset card documents 10,364 ready-for-export trees and 88,838 messages. It
 ## Leakage, language balance and objective
 Train/validation separation is performed by complete `message_tree_id`, before samples are expanded. Sibling branches cannot cross the split. The bounded pilot sample is selected deterministically with Chinese (`zh`) and English (`en`) quotas where both are available. The BPE tokenizer is trained only on selected training conversations; validation text is never used to fit its vocabulary.
 
-Context tokens are masked from loss; only assistant response tokens are supervised after an explicit assistant-response marker. Old context turns are removed from the left to fit the active window. Overlong targets are excluded and counted rather than silently truncated.
+Context tokens are masked from loss; only assistant response tokens are supervised after an explicit assistant-response marker. Long assistant targets are divided into bounded continuation windows so target tokens are covered exactly once. Every continuation window must retain the original user question plus a suffix of the already-seen assistant response; a window without user conditioning is rejected. Context truncation preserves the latest user-role marker and at least one query token. Training and inference share the same prompt serialization, including newline boundaries.
 
 ## Pilot scope
 The GitHub Actions run uses a 2-layer, 128-dimensional model on a deterministic bilingual subset of real OASST1. It starts from random initialization because the previously reported alpha.89 weight file is not currently available in the repository or current CI artifacts.
 
-The workflow checks held-out loss, saves the checkpoint and optimizer, restores both in a fresh process, and generates held-out responses for human review. The generated outputs are not automatically quality-scored.
+The workflow checks held-out loss, saves the checkpoint and optimizer, restores both in a fresh process, and generates held-out responses for human review. Generated outputs receive a mechanical integrity screen only. A mechanical failure is recorded as `MECHANICAL_FAILURE`; a clean mechanical screen remains `PENDING_HUMAN_REVIEW`. No CI result or loss reduction can automatically mark dialogue quality as accepted.
 
 This is an engineering and learning-signal pilot, not proof that the small model can conduct normal conversations and not qualification of the canonical 48-layer model. Full 48-layer training requires recovery of the prior checkpoint or an explicitly approved base-pretraining stage, plus persistent cloud compute and checkpoint storage.
 
