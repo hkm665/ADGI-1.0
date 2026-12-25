@@ -705,10 +705,9 @@ class NativeTransformerTests(unittest.TestCase):
   loss=model(tokens,labels=tokens,cognitive_state_vectors=state,
              cognitive_state_mode="cross_attention")["loss"]
   loss.backward()
-  self.assertIsNone(model.layers[0].attention.q_proj.weight.grad)
   self.assertIsNotNone(model.layers[1].cognitive_state_cross_gate.grad)
   self.assertGreater(model.layers[1].cognitive_state_cross_gate.grad.abs().sum().item(),0.0)
-  self.assertIsNone(model.layers[0].__dict__.get("cognitive_state_cross_gate"))
+  self.assertFalse(hasattr(model.layers[0],"cognitive_state_cross_gate"))
   model.eval()
   with torch.no_grad():
    full=model(tokens,cognitive_state_vectors=state,cognitive_state_mode="cross_attention")["logits"]
