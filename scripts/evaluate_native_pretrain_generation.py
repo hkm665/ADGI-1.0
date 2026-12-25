@@ -43,6 +43,39 @@ def _select_stratified_documents(documents, *, samples: int, seed: int):
     return selected
 
 
+
+def _bilingual_sample_report(eligible_documents, selected_documents, *, samples: int):
+    targets = {"zh": (samples + 1) // 2, "en": samples // 2}
+    eligible_counts = {
+        language: sum(
+            1 for document in eligible_documents
+            if _language_bucket(document.text) == language
+        )
+        for language in ("zh", "en")
+    }
+    selected_counts = {
+        language: sum(
+            1 for document in selected_documents
+            if _language_bucket(document.text) == language
+        )
+        for language in ("zh", "en")
+    }
+    shortfalls = {
+        language: max(0, targets[language] - selected_counts[language])
+        for language in ("zh", "en")
+    }
+    return {
+        "target_sample_count_by_language": targets,
+        "eligible_validation_document_count_by_language": eligible_counts,
+        "sample_count_by_language": selected_counts,
+        "sample_count_shortfall_by_language": shortfalls,
+        "bilingual_sample_gate": (
+            "READY_FOR_HUMAN_REVIEW"
+            if all(value == 0 for value in shortfalls.values())
+            else "INSUFFICIENT_BILINGUAL_SAMPLE_COUNT"
+        ),
+    }
+
 def _utf8_safe_prompt_length(tokenizer, token_ids, max_tokens: int) -> int:
     """Return the longest prefix ending on a complete UTF-8 character boundary."""
     limit = min(max_tokens, len(token_ids) - 1)
@@ -182,10 +215,7 @@ def main(argv=None):
         "skipped_short_document_count": skipped_short,
         "sample_count": len(rows),
         "sample_count_shortfall": max(0, args.samples - len(rows)),
-        "sample_count_by_language": {
-            language: sum(1 for row in rows if row["language_bucket"] == language)
-            for language in ("zh", "en", "other")
-        },
+        **_bilingual_sample_report(eligible, selected_documents, samples=args.samples),
         "mean_greedy_repeated_ngram_ratio": sum(
             row["greedy_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
