@@ -12,6 +12,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _select_stratified_documents,
     _tokenizer_from_metadata,
     _utf8_safe_prompt_prefix,
+    _utf8_safe_token_prefix,
     _validate_checkpoint_corpus_manifest,
     _validate_prompt_window,
     build_parser as build_generation_parser,
@@ -247,6 +248,13 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(len(prompt), 2)
         complete_character_prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, 5)
         self.assertEqual(tokenizer.decode(complete_character_prompt, errors="strict"), "a中")
+
+    def test_heldout_reference_continuation_ends_on_utf8_boundary(self):
+        tokenizer = ByteBPETokenizer()
+        continuation = tokenizer.encode("a中b", add_bos=False)
+        truncated = _utf8_safe_token_prefix(tokenizer, continuation, 2)
+        self.assertEqual(tokenizer.decode(truncated, errors="strict"), "a")
+        self.assertEqual(len(truncated), 1)
 
     def test_generation_language_uses_actual_continuation_not_whole_mixed_document(self):
         tokenizer = ByteBPETokenizer()
