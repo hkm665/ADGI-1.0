@@ -109,9 +109,13 @@ jobs:
           assert sampling_audit["sample_count"] == 12 and sampling_audit["human_review_required"] is True
           audit=json.loads(Path("build/oasst1-dialogue/generation-quality-audit.json").read_text())
           assert audit["sample_count"] == 12
-          assert audit["overall_status"] in ("REVIEW_REQUIRED","HUMAN_REVIEW_REQUIRED")
+          assert audit["overall_status"] == "MECHANICAL_TRIAGE_ONLY"
+          assert audit["semantic_quality_status"] == "NOT_EVALUATED"
+          assert audit["acceptance_status"] == "NOT_EVALUATED"
           assert audit["human_review_required"] is True
-          print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"generation_audit":audit["overall_status"],"flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"history":r["history"]},indent=2))
+          assert sampling_audit["overall_status"] == "MECHANICAL_TRIAGE_ONLY"
+          assert sampling_audit["acceptance_status"] == "NOT_EVALUATED"
+          print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"generation_audit":audit["overall_status"],"acceptance_status":audit["acceptance_status"],"flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"history":r["history"]},indent=2))
           PY
       - name: Bind training, restore and evaluation evidence to corpus manifest
         run: |
