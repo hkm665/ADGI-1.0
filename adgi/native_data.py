@@ -222,6 +222,18 @@ def document_ids_fingerprint(documents: Iterable[TextDocument]) -> str:
     return digest.hexdigest()
 
 
+def ordered_document_ids_fingerprint(documents: Iterable[TextDocument]) -> str:
+    """Hash document IDs in their actual sequence, preserving sampler index order."""
+    digest = hashlib.sha256()
+    ids = [document.document_id for document in documents]
+    digest.update(len(ids).to_bytes(8, "big"))
+    for document_id in ids:
+        encoded = document_id.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return digest.hexdigest()
+
+
 def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
     """Hash canonical document records without delimiter ambiguity."""
     digest = hashlib.sha256()
@@ -701,12 +713,14 @@ if torch is not None:
             num_workers=0,
         )
         manifest = {
-            "schema": "adgi-text-corpus-manifest-v1",
+            "schema": "adgi-text-corpus-manifest-v2",
             "corpus_fingerprint_schema": CORPUS_FINGERPRINT_SCHEMA,
             "corpus_fingerprint": corpus_fingerprint(documents),
             "split_algorithm": TEXT_SPLIT_ALGORITHM,
             "train_document_ids_sha256": document_ids_fingerprint(train_docs),
             "validation_document_ids_sha256": document_ids_fingerprint(validation_docs),
+            "train_document_order_sha256": ordered_document_ids_fingerprint(train_docs),
+            "validation_document_order_sha256": ordered_document_ids_fingerprint(validation_docs),
             "document_count": len(documents),
             "train_document_count": len(train_docs),
             "validation_document_count": len(validation_docs),
