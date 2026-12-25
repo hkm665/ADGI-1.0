@@ -148,6 +148,16 @@ class NativeRetrievalPlanTests(unittest.TestCase):
                     examples, batch_size=2, max_seq_len=2048, validation_fraction=0.2,
                     test_fraction=0.2, seed=13, authorize_training=fake_authorization,
                 )
+        with self.assertRaises(TypeError):
+            build_retrieval_plan_dataloaders(
+                examples, batch_size=2.5, max_seq_len=2048, validation_fraction=0.2,
+                test_fraction=0.2, seed=13, authorize_training=True,
+            )
+        with self.assertRaisesRegex(ValueError, "finite"):
+            build_retrieval_plan_dataloaders(
+                examples, batch_size=2, max_seq_len=2048, validation_fraction=float("nan"),
+                test_fraction=0.2, seed=13, authorize_training=True,
+            )
         train, validation, sealed_test, manifest = build_retrieval_plan_dataloaders(
             examples, batch_size=2, max_seq_len=2048, validation_fraction=0.2,
             test_fraction=0.2, seed=13, authorize_training=True,
