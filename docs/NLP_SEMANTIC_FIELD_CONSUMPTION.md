@@ -1,5 +1,7 @@
 # NLP semantic-field consumption audit
 
+> **Historical snapshot (2026-12-14):** this audit describes the named PR #4 implementation at that revision. It is not a claim that every listed downstream gap remains unchanged in the current repository; re-audit current consumers before using it as a release checklist.
+
 - Contract reviewed: `adgi-task-model-candidate-v1`
 - Scope: current PR #4 implementation on `chatgpt/nlp-system-integrated-20261214`
 - Status: code-path audit; semantic-graph projection is now consumed by task-candidate preparation, but no model-produced field is thereby verified as a world fact or made executable.
