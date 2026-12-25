@@ -587,6 +587,30 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertFalse(manifest["weights_updated"])
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_cognitive_context_blocks_do_not_train_or_count_the_overlap_prefix(self):
+        tokenizer = ByteTokenizer()
+        context = (CognitiveContextItem(
+            channel="memory", text="relevant fact", source_ref="memory:fact-1",
+        ),)
+        document = TextDocument("context-doc", "abcdef", "fixture", context)
+        with self.assertRaises(TypeError):
+            CognitiveTokenBlockDataset(
+                [document], tokenizer=tokenizer, max_seq_len=4.5, max_context_tokens=2,
+            )
+        dataset = CognitiveTokenBlockDataset(
+            [document], tokenizer=tokenizer, max_seq_len=4, max_context_tokens=2,
+        )
+        self.assertEqual(dataset.target_token_counts, [3, 3, 1])
+        batch = collate_cognitive_token_blocks([dataset[index] for index in range(len(dataset))])
+        self.assertTrue(torch.all(batch["labels"][:, 0] == -100).item())
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=6, dropout=0.0,
+        ))
+        result = model(**batch)
+        self.assertEqual(result["loss_token_count"], sum(dataset.target_token_counts))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_six_channel_context_is_loaded_batched_and_trained(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "context.jsonl"
