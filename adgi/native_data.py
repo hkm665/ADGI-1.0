@@ -228,6 +228,11 @@ if torch is not None:
                 blocks[label] = blocks.get(label, 0) + 1
             total_target_tokens = sum(totals.values())
             bilingual = totals.get("zh", 0) > 0 and totals.get("en", 0) > 0
+            if not bilingual:
+                raise ValueError(
+                    "token_balanced sampling requires both zh and en target tokens; "
+                    "use language_sampling='none' for a monolingual corpus"
+                )
             weights = []
             for label in labels:
                 if bilingual and label in ("zh", "en"):
