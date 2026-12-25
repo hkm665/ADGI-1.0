@@ -1,6 +1,6 @@
 # ADGI Cognitive-Neural Fusion Experiment Protocol
 
-Status: executable research specification; not evidence that the proposed neural variants have been implemented or trained.
+Status: executable research protocol. The repository now has a typed cognitive-context prefix path and opt-in cognitive-state interfaces; this protocol's proposed controlled fusion variants and causal ablations have not been fully trained or accepted. A working context path is not evidence of improved natural-language capability.
 
 ## 1. Research question
 
