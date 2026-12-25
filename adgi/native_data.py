@@ -803,7 +803,7 @@ if torch is not None:
         """
         _require_torch()
         from .knowledge_assimilation import KnowledgeAtom, KnowledgeDestination, route_knowledge_atom, POLICY_VERSION
-        if not authorize_training:
+        if authorize_training is not True:
             raise PermissionError("explicit authorize_training=True is required")
         if batch_size <= 0 or max_seq_len < 2:
             raise ValueError("batch_size must be positive and max_seq_len at least two")
