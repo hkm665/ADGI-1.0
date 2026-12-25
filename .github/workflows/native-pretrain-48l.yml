@@ -107,6 +107,8 @@ jobs:
           grep -q -- "adgi_48l" /tmp/native-pretrain-help.txt
       - name: Verify deterministic stratified tokenizer sampling across the training corpus
         run: python -m unittest discover -s tests -p 'test_native_pretrain_tokenizer_sampling.py' -v
+      - name: Exercise disk-backed token block cache and loader integration
+        run: python -m unittest discover -s tests -p 'test_disk_token_blocks.py' -v
       - name: Exercise the 48-layer corpus audit with a tiny bilingual fixture
         run: |
           python - <<'PY'

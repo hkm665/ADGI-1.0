@@ -27,6 +27,33 @@ from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
 
 class NativeTextCorpusTests(unittest.TestCase):
+    def test_stateful_loader_reuses_precomputed_document_split(self):
+        documents = [
+            TextDocument("a", "alpha language training sample", "a"),
+            TextDocument("b", "beta language training sample", "b"),
+            TextDocument("c", "gamma language training sample", "c"),
+            TextDocument("d", "delta language training sample", "d"),
+        ]
+        train_docs, validation_docs = split_text_documents(documents, seed=17)
+        with patch("adgi.native_data.split_text_documents", side_effect=AssertionError("split recomputed")):
+            train_source, validation_loader, manifest = build_stateful_text_dataloaders(
+                ".",
+                batch_size=2,
+                max_seq_len=8,
+                seed=17,
+                tokenizer=ByteTokenizer(),
+                documents=documents,
+                document_split=(train_docs, validation_docs),
+            )
+        self.assertEqual(manifest["document_count"], 4)
+        self.assertEqual(
+            manifest["train_document_count"] + manifest["validation_document_count"],
+            4,
+        )
+        self.assertIsNotNone(validation_loader)
+        restored_source = train_source.clone_for_restore()
+        self.assertIsNot(restored_source, train_source)
+
     def test_rights_approval_requires_explicit_scope_and_exact_corpus_fingerprint(self):
         from adgi.native_pretrain import _load_approved_corpus_manifest
 
@@ -854,6 +881,31 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertGreater(result["global_step"], 0)
             self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["train_loss"])).item())
             self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["validation"]["loss"])).item())
+
+
+    def test_sqlite_backed_duplicate_split_keeps_related_documents_together(self):
+        near_duplicate_base = " ".join(
+            f"training-record-token-{index:04d}" for index in range(120)
+        )
+        documents = [
+            TextDocument("a1", near_duplicate_base, "a1"),
+            TextDocument("a2", near_duplicate_base, "a2"),
+            TextDocument("a3", near_duplicate_base + " additional ending", "a3"),
+            TextDocument("b1", "An unrelated discussion of coastal weather patterns and ocean currents. " * 5, "b1"),
+            TextDocument("b2", "A separate document about botanical classification and forest ecology. " * 5, "b2"),
+            TextDocument("c1", "short item one", "c1", split_family_id="family-c"),
+            TextDocument("c2", "short item two", "c2", split_family_id="family-c"),
+        ]
+        train, validation = split_text_documents(
+            documents, validation_fraction=0.34, seed=71
+        )
+        train_ids = {document.document_id for document in train}
+        validation_ids = {document.document_id for document in validation}
+        self.assertFalse(train_ids & validation_ids)
+        self.assertEqual(train_ids | validation_ids, {d.document_id for d in documents})
+        self.assertEqual(("a1" in train_ids), ("a2" in train_ids))
+        self.assertEqual(("a1" in train_ids), ("a3" in train_ids))
+        self.assertEqual(("c1" in train_ids), ("c2" in train_ids))
 
 
 if __name__ == "__main__":

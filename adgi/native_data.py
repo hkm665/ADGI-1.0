@@ -23,6 +23,7 @@ else:
     _TORCH_IMPORT_ERROR = None
 
 from .native_transformer import ByteTokenizer
+from .disk_token_blocks import DiskBackedTokenBlockDataset
 from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 
 
@@ -216,12 +217,15 @@ def split_text_documents(
     seed: int = 17,
     near_duplicate_threshold: float = 0.92,
 ) -> tuple[list[TextDocument], list[TextDocument]]:
-    """Deterministic split; exact, near-duplicate and declared source families stay together.
+    """Deterministic leakage-safe split with SQLite-backed duplicate indexes.
 
-    Near-duplicate grouping uses conservative character-shingle Jaccard similarity.
-    Documents shorter than 80 normalized characters are excluded from this heuristic;
-    exact-content and declared-family grouping still apply to them.
+    Source documents remain caller-owned, but shingle postings, candidate pairs,
+    common-shingle filtering, and union-find state are disk-backed. This avoids
+    retaining corpus-scale Python sets/dicts for the duplicate index.
     """
+    import sqlite3
+    import tempfile
+
     if len(documents) < 2:
         raise ValueError("at least two documents are required for a train/validation split")
     if not 0.0 < validation_fraction < 1.0:
@@ -231,107 +235,233 @@ def split_text_documents(
             or not math.isfinite(float(near_duplicate_threshold))
             or not 0.0 < float(near_duplicate_threshold) <= 1.0):
         raise ValueError("near_duplicate_threshold must be finite and in (0, 1]")
-    if len({doc.document_id for doc in documents}) != len(documents):
-        raise ValueError("document IDs must be unique before splitting")
 
-    parent = list(range(len(documents)))
+    with tempfile.TemporaryDirectory(prefix="adgi-split-index-") as directory:
+        connection = sqlite3.connect(str(Path(directory) / "split.sqlite3"))
+        try:
+            connection.execute("PRAGMA journal_mode=OFF")
+            connection.execute("PRAGMA synchronous=OFF")
+            connection.execute("PRAGMA temp_store=FILE")
+            connection.execute("PRAGMA cache_size=-4096")
+            connection.executescript("""
+                CREATE TABLE documents (
+                    idx INTEGER PRIMARY KEY,
+                    document_id TEXT NOT NULL UNIQUE
+                );
+                CREATE TABLE parents (idx INTEGER PRIMARY KEY, parent_idx INTEGER NOT NULL);
+                CREATE TABLE owners (owner_key TEXT PRIMARY KEY, idx INTEGER NOT NULL);
+                CREATE TABLE representatives (normalized TEXT PRIMARY KEY, idx INTEGER NOT NULL);
+                CREATE TABLE postings (
+                    shingle TEXT NOT NULL, idx INTEGER NOT NULL,
+                    PRIMARY KEY (shingle, idx)
+                ) WITHOUT ROWID;
+                CREATE INDEX postings_by_document ON postings(idx);
+                CREATE TABLE candidate_pairs (
+                    left_idx INTEGER NOT NULL, right_idx INTEGER NOT NULL,
+                    PRIMARY KEY (left_idx, right_idx)
+                ) WITHOUT ROWID;
+                CREATE TABLE common_shingles (shingle TEXT PRIMARY KEY) WITHOUT ROWID;
+                CREATE TABLE informative_postings (
+                    shingle TEXT NOT NULL, idx INTEGER NOT NULL,
+                    PRIMARY KEY (shingle, idx)
+                ) WITHOUT ROWID;
+                CREATE INDEX informative_by_document ON informative_postings(idx);
+                CREATE TABLE informative_counts (idx INTEGER PRIMARY KEY, item_count INTEGER NOT NULL);
+            """)
 
-    def find(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
+            def find(index: int) -> int:
+                trail = []
+                current = index
+                while True:
+                    row = connection.execute(
+                        "SELECT parent_idx FROM parents WHERE idx=?", (current,)
+                    ).fetchone()
+                    if row is None:
+                        raise ValueError("duplicate index parent state is incomplete")
+                    parent_index = row[0]
+                    if parent_index == current:
+                        break
+                    trail.append(current)
+                    current = parent_index
+                if trail:
+                    connection.executemany(
+                        "UPDATE parents SET parent_idx=? WHERE idx=?",
+                        ((current, item) for item in trail),
+                    )
+                return current
 
-    def union(left: int, right: int) -> None:
-        left_root, right_root = find(left), find(right)
-        if left_root != right_root:
-            parent[right_root] = left_root
+            def union(left: int, right: int) -> None:
+                left_root, right_root = find(left), find(right)
+                if left_root != right_root:
+                    connection.execute(
+                        "UPDATE parents SET parent_idx=? WHERE idx=?",
+                        (left_root, right_root),
+                    )
 
-    owners: dict[str, int] = {}
-    for index, document in enumerate(documents):
-        normalized = _normalize_document_text(document.text)
-        keys = ["content:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()]
-        if document.split_family_id:
-            keys.append("family:" + document.split_family_id)
-        for key in keys:
-            if key in owners:
-                union(index, owners[key])
-            else:
-                owners[key] = index
+            for index, document in enumerate(documents):
+                if not isinstance(document, TextDocument):
+                    raise TypeError("documents must contain TextDocument records")
+                try:
+                    connection.execute(
+                        "INSERT INTO documents(idx, document_id) VALUES (?, ?)",
+                        (index, document.document_id),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError("document IDs must be unique before splitting") from exc
+                connection.execute(
+                    "INSERT INTO parents(idx, parent_idx) VALUES (?, ?)", (index, index)
+                )
 
-    # Candidate generation through an inverted shingle index avoids all-pairs
-    # comparisons for ordinary corpora. Similarity is verified with exact Jaccard.
-    representative_indices: list[int] = []
-    seen_normalized_content: set[str] = set()
-    for index, document in enumerate(documents):
-        normalized = " ".join(document.text.split()).casefold()
-        if normalized not in seen_normalized_content:
-            seen_normalized_content.add(normalized)
-            representative_indices.append(index)
-    shingle_sets = {
-        index: _near_duplicate_shingles(documents[index].text)
-        for index in representative_indices
-    }
-    postings: dict[str, list[int]] = {}
-    for index, shingles in shingle_sets.items():
-        for shingle in shingles:
-            postings.setdefault(shingle, []).append(index)
-    candidate_pairs: set[tuple[int, int]] = set()
-    max_posting_size = 256
-    for members in postings.values():
-        if len(members) < 2:
-            continue
-        if len(members) > max_posting_size:
-            raise ValueError(
-                "near-duplicate index contains an overly common character shingle; "
-                "split the corpus into provenance/domain shards before partitioning"
+                normalized = _normalize_document_text(document.text)
+                owner_keys = [
+                    "content:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+                ]
+                if document.split_family_id:
+                    owner_keys.append("family:" + document.split_family_id)
+                for key in owner_keys:
+                    owner = connection.execute(
+                        "SELECT idx FROM owners WHERE owner_key=?", (key,)
+                    ).fetchone()
+                    if owner is None:
+                        connection.execute(
+                            "INSERT INTO owners(owner_key, idx) VALUES (?, ?)", (key, index)
+                        )
+                    else:
+                        union(index, owner[0])
+
+                representative_text = " ".join(document.text.split()).casefold()
+                representative = connection.execute(
+                    "SELECT idx FROM representatives WHERE normalized=?",
+                    (representative_text,),
+                ).fetchone()
+                if representative is None:
+                    connection.execute(
+                        "INSERT INTO representatives(normalized, idx) VALUES (?, ?)",
+                        (representative_text, index),
+                    )
+                    shingles = _near_duplicate_shingles(document.text)
+                    if shingles:
+                        connection.executemany(
+                            "INSERT OR IGNORE INTO postings(shingle, idx) VALUES (?, ?)",
+                            ((shingle, index) for shingle in shingles),
+                        )
+
+            shingle_document_count = connection.execute(
+                "SELECT COUNT(DISTINCT idx) FROM postings"
+            ).fetchone()[0]
+            max_posting_size = 256
+            excessive = connection.execute(
+                "SELECT shingle, COUNT(*) AS n FROM postings "
+                "GROUP BY shingle HAVING n > ? LIMIT 1",
+                (max_posting_size,),
+            ).fetchone()
+            if excessive is not None:
+                raise ValueError(
+                    "near-duplicate index contains an overly common character shingle; "
+                    "split the corpus into provenance/domain shards before partitioning"
+                )
+
+            connection.execute("""
+                INSERT OR IGNORE INTO candidate_pairs(left_idx, right_idx)
+                SELECT p1.idx, p2.idx
+                FROM postings AS p1
+                JOIN postings AS p2
+                  ON p1.shingle = p2.shingle AND p1.idx < p2.idx
+                GROUP BY p1.idx, p2.idx
+            """)
+            common_shingle_limit = max(2, shingle_document_count // 3)
+            connection.execute("""
+                INSERT INTO common_shingles(shingle)
+                SELECT shingle FROM postings
+                GROUP BY shingle HAVING COUNT(*) > ?
+            """, (common_shingle_limit,))
+            connection.execute("""
+                INSERT INTO informative_postings(shingle, idx)
+                SELECT p.shingle, p.idx
+                FROM postings AS p
+                LEFT JOIN common_shingles AS c ON c.shingle = p.shingle
+                WHERE c.shingle IS NULL
+            """)
+            connection.execute("""
+                INSERT INTO informative_counts(idx, item_count)
+                SELECT idx, COUNT(*) FROM informative_postings GROUP BY idx
+            """)
+            connection.commit()
+
+            intersections = connection.execute("""
+                SELECT c.left_idx, c.right_idx, COUNT(*) AS intersection_count
+                FROM candidate_pairs AS c
+                JOIN informative_postings AS p1 ON p1.idx = c.left_idx
+                JOIN informative_postings AS p2
+                  ON p2.idx = c.right_idx AND p2.shingle = p1.shingle
+                GROUP BY c.left_idx, c.right_idx
+                ORDER BY c.left_idx, c.right_idx
+            """)
+            for left, right, intersection_count in intersections:
+                left_count = connection.execute(
+                    "SELECT item_count FROM informative_counts WHERE idx=?", (left,)
+                ).fetchone()[0]
+                right_count = connection.execute(
+                    "SELECT item_count FROM informative_counts WHERE idx=?", (right,)
+                ).fetchone()[0]
+                union_count = left_count + right_count - intersection_count
+                if union_count and intersection_count / union_count >= float(near_duplicate_threshold):
+                    union(left, right)
+
+            # Compress components and hash each component's sorted document IDs
+            # incrementally; only one component digest is held at a time.
+            for index in range(len(documents)):
+                root = find(index)
+                connection.execute(
+                    "UPDATE parents SET parent_idx=? WHERE idx=?", (root, index)
+                )
+            group_keys = {}
+            rows = connection.execute("""
+                SELECT p.parent_idx, d.document_id FROM documents AS d
+                JOIN parents AS p ON p.idx = d.idx
+                ORDER BY p.parent_idx, d.document_id
+            """)
+            current_root = None
+            group_digest = None
+            first_in_group = True
+            for root, document_id in rows:
+                if root != current_root:
+                    if current_root is not None:
+                        group_keys[current_root] = group_digest.hexdigest()
+                    current_root = root
+                    group_digest = hashlib.sha256()
+                    first_in_group = True
+                if not first_in_group:
+                    group_digest.update(b"\0")
+                group_digest.update(document_id.encode("utf-8"))
+                first_in_group = False
+            if current_root is not None:
+                group_keys[current_root] = group_digest.hexdigest()
+
+            if len(group_keys) < 2:
+                raise ValueError(
+                    "at least two unique content groups or source-family groups are required for a train/validation split"
+                )
+            ranked_group_ids = sorted(
+                group_keys.values(),
+                key=lambda group_id: hashlib.sha256(
+                    f"{seed}\0{group_id}".encode("utf-8")
+                ).digest(),
             )
-        for offset, left in enumerate(members):
-            for right in members[offset + 1:]:
-                candidate_pairs.add((left, right))
-    # Boilerplate shared by many otherwise independent documents must not dominate
-    # Jaccard similarity. Keep the high-frequency posting guard above (fail closed
-    # for pathological corpora), then exclude shingles present in more than one
-    # third of distinct documents from the similarity denominator.
-    document_count = len(shingle_sets)
-    common_shingle_limit = max(2, document_count // 3)
-    common_shingles = {
-        shingle for shingle, members in postings.items()
-        if len(members) > common_shingle_limit
-    }
-    informative_shingles = {
-        index: shingles - common_shingles
-        for index, shingles in shingle_sets.items()
-    }
-    threshold = float(near_duplicate_threshold)
-    for left, right in sorted(candidate_pairs):
-        left_shingles = informative_shingles[left]
-        right_shingles = informative_shingles[right]
-        if not left_shingles or not right_shingles:
-            continue
-        similarity = len(left_shingles & right_shingles) / len(left_shingles | right_shingles)
-        if similarity >= threshold:
-            union(left, right)
-
-    grouped: dict[int, list[TextDocument]] = {}
-    for index, document in enumerate(documents):
-        grouped.setdefault(find(index), []).append(document)
-    if len(grouped) < 2:
-        raise ValueError("at least two unique content groups or source-family groups are required for a train/validation split")
-
-    group_keys = {
-        root: hashlib.sha256("\0".join(sorted(doc.document_id for doc in group)).encode("utf-8")).hexdigest()
-        for root, group in grouped.items()
-    }
-    ranked_group_ids = sorted(
-        group_keys.values(),
-        key=lambda group_id: hashlib.sha256(f"{seed}\0{group_id}".encode("utf-8")).digest(),
-    )
-    validation_group_ids = set(ranked_group_ids[:max(1, min(len(grouped) - 1, round(len(grouped) * validation_fraction)))])
-    validation_roots = {root for root, key in group_keys.items() if key in validation_group_ids}
-    train = [doc for index, doc in enumerate(documents) if find(index) not in validation_roots]
-    validation = [doc for index, doc in enumerate(documents) if find(index) in validation_roots]
-    return train, validation
+            validation_count = max(
+                1, min(len(group_keys) - 1, round(len(group_keys) * validation_fraction))
+            )
+            validation_group_ids = set(ranked_group_ids[:validation_count])
+            validation_roots = {
+                root for root, group_id in group_keys.items()
+                if group_id in validation_group_ids
+            }
+            train, validation = [], []
+            for index, document in enumerate(documents):
+                (validation if find(index) in validation_roots else train).append(document)
+            return train, validation
+        finally:
+            connection.close()
 
 
 def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
@@ -686,6 +816,8 @@ if torch is not None:
         max_context_tokens: int = 0,
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
+        token_cache_dir: str | Path | None = None,
+        document_split: tuple[Sequence[TextDocument], Sequence[TextDocument]] | None = None,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -697,9 +829,20 @@ if torch is not None:
             documents = list(documents)
             if any(not isinstance(document, TextDocument) for document in documents):
                 raise TypeError("documents must contain TextDocument records")
-        train_docs, validation_docs = split_text_documents(
-            documents, validation_fraction=validation_fraction, seed=seed
-        )
+        if document_split is None:
+            train_docs, validation_docs = split_text_documents(
+                documents, validation_fraction=validation_fraction, seed=seed
+            )
+        else:
+            train_docs, validation_docs = (list(part) for part in document_split)
+            if any(not isinstance(doc, TextDocument) for doc in train_docs + validation_docs):
+                raise TypeError("document_split must contain TextDocument records")
+            source_ids = [doc.document_id for doc in documents]
+            split_ids = [doc.document_id for doc in train_docs + validation_docs]
+            if (len(split_ids) != len(source_ids)
+                    or len(set(split_ids)) != len(split_ids)
+                    or set(split_ids) != set(source_ids)):
+                raise ValueError("document_split must partition the supplied corpus exactly once")
         tokenizer = tokenizer or ByteTokenizer()
         if packing and include_cognitive_context:
             raise ValueError("packing with cognitive context is disabled until per-segment context isolation is implemented")
@@ -714,11 +857,26 @@ if torch is not None:
             )
             collator = collate_cognitive_token_blocks
         elif packing:
+            if token_cache_dir is not None:
+                raise ValueError("disk token cache currently supports unpacked, non-cognitive token blocks only")
             train_dataset = PackedTokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
             validation_dataset = PackedTokenBlockDataset(
                 validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
             )
             collator = collate_packed_token_blocks
+        elif token_cache_dir is not None:
+            cache_root = Path(token_cache_dir)
+            train_dataset = DiskBackedTokenBlockDataset(
+                train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                cache_dir=cache_root / "train",
+                corpus_fingerprint=corpus_fingerprint(train_docs),
+            )
+            validation_dataset = DiskBackedTokenBlockDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                cache_dir=cache_root / "validation",
+                corpus_fingerprint=corpus_fingerprint(validation_docs),
+            )
+            collator = collate_token_blocks
         else:
             train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
             validation_dataset = TokenBlockDataset(
@@ -757,6 +915,7 @@ if torch is not None:
             "validation_fraction": validation_fraction,
             "cognitive_context_enabled": include_cognitive_context,
             "packing_enabled": packing,
+            "token_storage": "disk_mmap_int32_v1" if token_cache_dir is not None else "python_memory_v1",
             "packing_attention_contract": "segment_isolated_causal_v1" if packing else "none",
             "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
             "context_document_count": sum(bool(doc.context) for doc in documents),
@@ -902,6 +1061,8 @@ if torch is not None:
         max_context_tokens: int = 0,
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
+        token_cache_dir: str | Path | None = None,
+        document_split: tuple[Sequence[TextDocument], Sequence[TextDocument]] | None = None,
     ):
         """Build alpha.89 corpus loaders with deterministic epoch-boundary resume."""
         options = {
@@ -909,7 +1070,8 @@ if torch is not None:
             "validation_fraction": validation_fraction, "seed": seed,
             "tokenizer": tokenizer, "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens, "packing": packing,
-            "documents": documents,
+            "documents": documents, "token_cache_dir": token_cache_dir,
+            "document_split": document_split,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(source, **options)
         canonical_manifest = json.dumps(

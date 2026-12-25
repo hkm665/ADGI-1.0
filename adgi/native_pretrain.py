@@ -52,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--packing", action="store_true", help="enable opt-in boundary-safe length-aware segment packing; incompatible with cognitive prefix context")
+    parser.add_argument("--token-cache-dir", help="persistent fingerprinted mmap-backed token-block cache (unpacked, non-cognitive path)")
     parser.add_argument("--activation-checkpointing", action="store_true", help="opt in to dense SwiGLU activation checkpointing during training; increases compute and is incompatible with MoE")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
@@ -444,7 +445,7 @@ def main(argv=None) -> int:
             raise PermissionError(
                 f"training corpus is missing license evidence for {len(missing)} document(s): {preview}"
             )
-    train_documents, _ = split_text_documents(
+    train_documents, validation_documents = split_text_documents(
         documents,
         validation_fraction=args.validation_fraction,
         seed=args.seed,
@@ -502,9 +503,11 @@ def main(argv=None) -> int:
         seed=args.seed,
         tokenizer=tokenizer,
         documents=documents,
+        document_split=(train_documents, validation_documents),
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,
+        token_cache_dir=args.token_cache_dir,
     )
     if rights_approval is not None:
         manifest["rights_approval"] = rights_approval
