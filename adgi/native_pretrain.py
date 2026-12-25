@@ -8,6 +8,7 @@ import os
 import random
 
 import torch
+from torch.utils.data import DataLoader, Subset
 
 from .checkpoint_store import CheckpointStore
 from .native_checkpoint_store import (
@@ -24,8 +25,49 @@ from .native_training import (
     CHECKPOINT_SCHEMA,
     NativeTrainingConfig,
     train_native_transformer,
+    evaluate_native_transformer,
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+
+
+
+def _evaluate_validation_by_language(
+    model, validation_loader, *, device: str, cognitive_state_mode: str = "pooled"
+):
+    """Evaluate held-out next-token loss separately by decoded block language."""
+    dataset = getattr(validation_loader, "dataset", None)
+    buckets = getattr(dataset, "block_language_buckets", None)
+    if not isinstance(buckets, list) or len(buckets) != len(dataset):
+        raise ValueError(
+            "validation dataset must expose one block_language_buckets entry per block"
+        )
+    batch_size = getattr(validation_loader, "batch_size", None) or 8
+    collate_fn = getattr(validation_loader, "collate_fn", None)
+    results = {}
+    for language in ("zh", "en", "mixed", "other"):
+        indices = [index for index, bucket in enumerate(buckets) if bucket == language]
+        if not indices:
+            results[language] = {
+                "block_count": 0,
+                "target_token_count": 0,
+                "loss": None,
+            }
+            continue
+        language_loader = DataLoader(
+            Subset(dataset, indices),
+            batch_size=batch_size,
+            shuffle=False,
+            collate_fn=collate_fn,
+            num_workers=0,
+        )
+        metrics = evaluate_native_transformer(
+            model,
+            language_loader,
+            device=device,
+            cognitive_state_mode=cognitive_state_mode,
+        )
+        results[language] = {"block_count": len(indices), **metrics}
+    return results
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -334,7 +376,14 @@ def main(argv=None) -> int:
         )
         store_head_report = None
 
+    validation_by_language = _evaluate_validation_by_language(
+        model,
+        validation_loader,
+        device=args.device,
+        cognitive_state_mode=training_config.cognitive_state_mode,
+    )
     report = {
+        "validation_by_language": validation_by_language,
         "status": (
             "training_interrupted"
             if result["stopped_at_max_steps"] else "training_completed"
