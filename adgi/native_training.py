@@ -1017,7 +1017,9 @@ def evaluate_native_transformer(
     # perturb the stochastic training stream or the RNG snapshot in a checkpoint.
     runtime_state = _capture_runtime_state()
     model.eval()
-    total_loss = 0.0
+    total_language_model_loss = 0.0
+    total_objective_loss = 0.0
+    total_moe_aux_loss = 0.0
     total_tokens = 0
     count = 0
     try:
@@ -1033,13 +1035,24 @@ def evaluate_native_transformer(
                         raise ValueError("evaluation batch LCSI mode does not match requested mode")
                     prepared["cognitive_state_mode"] = cognitive_state_mode
                 output = model(**prepared)
-                loss = output.get("loss")
-                if loss is None or not torch.isfinite(loss).item():
+                language_model_loss = output.get("language_model_loss")
+                objective_loss = output.get("loss")
+                moe_aux_loss = output.get("moe_aux_loss")
+                if (
+                    language_model_loss is None
+                    or objective_loss is None
+                    or not torch.isfinite(language_model_loss).item()
+                    or not torch.isfinite(objective_loss).item()
+                    or (moe_aux_loss is not None and not torch.isfinite(moe_aux_loss).item())
+                ):
                     raise FloatingPointError("evaluation produced a missing or non-finite loss")
                 token_count = int(output.get("loss_token_count", 0))
                 if token_count <= 0:
                     raise ValueError("evaluation batch has no valid next-token targets")
-                total_loss += float(loss.item()) * token_count
+                total_language_model_loss += float(language_model_loss.item()) * token_count
+                total_objective_loss += float(objective_loss.item()) * token_count
+                if moe_aux_loss is not None:
+                    total_moe_aux_loss += float(moe_aux_loss.item()) * token_count
                 total_tokens += token_count
                 count += 1
     finally:
@@ -1049,7 +1062,12 @@ def evaluate_native_transformer(
     if count == 0:
         raise ValueError("evaluation batches must not be empty")
     return {
-        "loss": total_loss / total_tokens,
+        # "loss" is the pure next-token cross-entropy used for perplexity and
+        # language-quality comparisons. Keep the auxiliary training objective
+        # separate so MoE router regularization cannot masquerade as LM loss.
+        "loss": total_language_model_loss / total_tokens,
+        "objective_loss": total_objective_loss / total_tokens,
+        "moe_aux_loss": total_moe_aux_loss / total_tokens,
         "batch_count": count,
         "target_token_count": total_tokens,
     }
