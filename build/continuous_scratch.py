@@ -5,7 +5,7 @@ The stock trainer only flushes stdout at the end, so a multi-day run is a black 
 This keeps one line per 20 steps and a checkpoint every 500 steps, and stops at a
 token budget rather than at an epoch count: 20 tokens/parameter is the target.
 """
-import argparse, json, math, os, sys, time
+import argparse, hashlib, json, math, os, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -129,6 +129,17 @@ def main():
     if device == "cpu":
         torch.set_num_threads(max(1, os.cpu_count() or 2))
     out = Path(a.out_dir); out.mkdir(parents=True, exist_ok=True)
+    training_data_sha256 = hashlib.sha256(
+        Path(a.train_jsonl).read_bytes()
+    ).hexdigest()
+    dataset_contract = {
+        "max_examples": a.max_examples,
+        "max_seq_len": a.max_seq_len,
+        "batch_size": a.batch_size,
+        "seed": a.seed,
+        "tokenizer_examples": a.tokenizer_examples,
+        "vocab_size": a.vocab_size,
+    }
     examples = load_dialogue_jsonl(a.train_jsonl)
     if a.max_examples:
         examples = examples[:a.max_examples]
@@ -157,6 +168,21 @@ def main():
     ckpt = out / "m.pt"
     if ckpt.exists():
         state = torch.load(ckpt, map_location=device, weights_only=False)
+        # Validate data/model contracts before mutating model or optimizer state.
+        if (
+            "training_data_sha256" in state
+            and state["training_data_sha256"] != training_data_sha256
+        ):
+            raise RuntimeError("checkpoint training data fingerprint mismatch")
+        if "dataset_contract" in state and state["dataset_contract"] != dataset_contract:
+            raise RuntimeError("checkpoint dialogue dataset contract mismatch")
+        if "model_config" in state and state["model_config"] != cfg.to_dict():
+            raise RuntimeError("checkpoint model configuration mismatch")
+        if (
+            "tokenizer_metadata" in state
+            and state["tokenizer_metadata"] != tok.to_metadata()
+        ):
+            raise RuntimeError("checkpoint tokenizer metadata mismatch")
         model.load_state_dict(state["model"]); opt.load_state_dict(state["opt"])
         step = state["step"]; tokens = state["tokens"]
         if "sampler" in state:
@@ -259,7 +285,9 @@ def main():
             if step % a.save_every == 0:
                 torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step,
                             "tokens": tokens, "model_config": cfg.to_dict(),
-                            "tokenizer_metadata": tok.to_metadata(), "sampler": sampler.state_dict()}, ckpt)
+                            "tokenizer_metadata": tok.to_metadata(), "sampler": sampler.state_dict(),
+                            "training_data_sha256": training_data_sha256,
+                            "dataset_contract": dataset_contract}, ckpt)
     torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step, "tokens": tokens,
                 "model_config": cfg.to_dict(), "tokenizer_metadata": tok.to_metadata()}, ckpt)
     print(f"DONE steps={step} tokens={tokens:,} elapsed={(time.time()-t0)/3600:.2f}h", flush=True)
