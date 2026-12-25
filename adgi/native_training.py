@@ -98,6 +98,29 @@ def _apply_learning_rate_warmup(optimizer: Any, base_learning_rate: float, warmu
     return learning_rate
 
 
+def _validate_training_optimizer(optimizer: Any, config: NativeTrainingConfig) -> None:
+    """Keep caller-supplied optimizers consistent with the declared AdamW schedule."""
+    if not isinstance(optimizer, torch.optim.AdamW):
+        raise TypeError("native transformer training requires a torch.optim.AdamW optimizer")
+    groups = getattr(optimizer, "param_groups", None)
+    if not isinstance(groups, list) or not groups:
+        raise ValueError("optimizer must contain at least one parameter group")
+    for index, group in enumerate(groups):
+        if not isinstance(group, Mapping):
+            raise TypeError(f"optimizer parameter group {index} must be a mapping")
+        weight_decay = group.get("weight_decay", 0.0)
+        if (
+            isinstance(weight_decay, bool)
+            or not isinstance(weight_decay, (int, float))
+            or not math.isfinite(float(weight_decay))
+            or float(weight_decay) != float(config.weight_decay)
+        ):
+            raise ValueError(
+                f"optimizer parameter group {index} weight_decay does not match "
+                "NativeTrainingConfig.weight_decay"
+            )
+
+
 def _require_torch() -> None:
     if torch is None:
         raise RuntimeError("PyTorch is required for ADGI native training") from _TORCH_IMPORT_ERROR
@@ -1205,6 +1228,7 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
+    _validate_training_optimizer(optimizer, config)
     execution_profile_compatibility = None
     if resume_from is not None:
         current_data_source_state = _read_data_source_state(data_stateful)
