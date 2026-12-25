@@ -32,6 +32,23 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                     "--max-trees", "2",
                 ])
 
+    def test_malformed_tree_and_reply_records_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "tree record must be an object"):
+            tree_document(["not", "an", "object"])
+        for malformed_replies in ("", {}, ["not-an-object"], [None]):
+            tree = {
+                "message_tree_id": "malformed-replies",
+                "prompt": node("root", "prompter", "valid root", replies=malformed_replies),
+            }
+            with self.subTest(replies=malformed_replies):
+                with self.assertRaisesRegex(ValueError, "non-list replies|non-object reply"):
+                    tree_document(tree)
+        accepted_none = {
+            "message_tree_id": "null-replies",
+            "prompt": {"message_id": "root", "role": "prompter", "text": "valid", "lang": "en", "replies": None},
+        }
+        self.assertIsNotNone(tree_document(accepted_none))
+
     def test_cycles_are_rejected_and_unusable_parent_prunes_descendants(self):
         cyclic = node("cycle", "prompter", "root")
         cyclic["replies"] = [node("child", "assistant", "child", replies=[cyclic])]
