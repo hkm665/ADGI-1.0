@@ -181,7 +181,8 @@ def main(argv=None):
 
     checkpoint_digest = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
     tokenizer_metadata = restored.get("tokenizer_metadata") or {}
-    tokenizer_digest = _canonical_digest(tokenizer_metadata) if tokenizer_metadata else None
+    tokenizer_identity = tokenizer.to_metadata()
+    tokenizer_digest = _canonical_digest(tokenizer_identity)
     corpus_manifest = tokenizer_metadata.get("corpus")
     corpus_fingerprint = _canonical_digest(corpus_manifest) if corpus_manifest is not None else None
     generation_config = {
