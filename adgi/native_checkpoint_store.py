@@ -232,6 +232,10 @@ class NativeCheckpointStoreWriter:
         # retry. Re-capturing RNG after a lost commit response would serialize a
         # different logical checkpoint under the same idempotency key.
         self._runtime_state_by_idempotency_key: dict[str, Mapping[str, Any]] = {}
+        # Keep the original compare-and-swap preconditions for each epoch key.
+        # After a successful commit, self.generation/self.parent_digest advance;
+        # a retry of that same key must still be checked against its first attempt.
+        self._preconditions_by_idempotency_key: dict[str, tuple[int, str | None]] = {}
 
     @property
     def head(self) -> dict[str, Any]:
@@ -273,6 +277,10 @@ class NativeCheckpointStoreWriter:
         if runtime_state is None:
             runtime_state = _capture_runtime_state()
             self._runtime_state_by_idempotency_key[idempotency_key] = runtime_state
+        original_preconditions = self._preconditions_by_idempotency_key.get(idempotency_key)
+        if original_preconditions is None:
+            original_preconditions = (self.generation, self.parent_digest)
+            self._preconditions_by_idempotency_key[idempotency_key] = original_preconditions
         # A previous commit may have succeeded even if its response was lost.
         # Check the ledger before renewing: an expired lease must not prevent
         # acknowledging an identical already-committed epoch.
@@ -296,8 +304,8 @@ class NativeCheckpointStoreWriter:
             self.session_id,
             self.owner,
             self.fencing_token,
-            expected_generation=self.generation,
-            expected_parent_digest=self.parent_digest,
+            expected_generation=original_preconditions[0],
+            expected_parent_digest=original_preconditions[1],
             idempotency_key=idempotency_key,
             model=model,
             optimizer=optimizer,
