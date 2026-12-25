@@ -64,6 +64,10 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
             if message_id in seen:
                 raise ValueError(f"cycle or duplicate message ID in tree {tree_id}")
             seen.add(message_id)
+        if not usable(node):
+            # Match the established OASST1 SFT privacy/deletion policy:
+            # an unusable parent makes its descendant branch ineligible too.
+            continue
         replies = node.get("replies") or []
         if not isinstance(replies, list):
             raise ValueError(f"tree {tree_id} has a non-list replies field")
@@ -71,8 +75,6 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
         for child in reversed(replies):
             if isinstance(child, dict):
                 stack.append(child)
-        if not usable(node):
-            continue
         role = node.get("role")
         language = node.get("lang")
         if role not in ("prompter", "assistant") or language not in ("en", "zh"):
