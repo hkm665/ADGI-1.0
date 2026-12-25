@@ -649,9 +649,12 @@ if torch is not None:
    cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
    cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
+   do_sample=False,temperature=1.0,top_k=0,generator=None,
   ):
-   """Greedy generation with a bounded KV cache and optional cognitive prefix."""
+   """Generate with greedy decoding by default or seeded temperature/top-k sampling."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
+   if temperature<=0: raise ValueError("temperature must be positive")
+   if top_k<0: raise ValueError("top_k must be non-negative")
    if cognitive_state_mode not in ("pooled", "cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    record_fields=(cognitive_state_input_ids,cognitive_state_type_ids,cognitive_state_attention_mask)
@@ -723,7 +726,15 @@ if torch is not None:
       )
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
-     nxt=torch.argmax(logits,dim=-1,keepdim=True)
+     if do_sample:
+      scores=logits/temperature
+      if top_k:
+       cutoff=torch.topk(scores,min(top_k,scores.shape[-1]),dim=-1).values[:,-1:]
+       scores=scores.masked_fill(scores<cutoff,float("-inf"))
+      probabilities=torch.softmax(scores,dim=-1)
+      nxt=torch.multinomial(probabilities,num_samples=1,generator=generator)
+     else:
+      nxt=torch.argmax(logits,dim=-1,keepdim=True)
      result=torch.cat((result,nxt),dim=1)
      generated+=1
      if eos_token_id is not None and torch.all(nxt==eos_token_id): break
