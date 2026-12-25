@@ -50,7 +50,9 @@ jobs:
           rows=[json.loads(x) for x in (root/"heldout-continuations.jsonl").read_text().splitlines() if x.strip()]
           assert m["training_eligibility"]=="INTERNAL_RESEARCH_PILOT_ONLY"
           assert r["model_config"]["n_layers"]==2
-          assert r["global_step"]>0 and len(rows)==12
+          assert r["global_step"]>0 and len(rows)==24
+          assert sum(x["decoding"]=="greedy" for x in rows)==12
+          assert sum(x["decoding"]=="seeded_top_k_temperature" for x in rows)==12
           assert {x["language"] for x in rows}=={"zh","en"}
           print(json.dumps({"steps":r["global_step"],"layers":r["model_config"]["n_layers"],
             "loss_history":r["history"],"heldout_samples":len(rows)},ensure_ascii=False,indent=2))
