@@ -104,26 +104,14 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         target = "0123456789" * 12
         example = DialogueExample("long", "tree-long", "en", (("user", "question"), ("assistant", target)))
         dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=64)
-        marker = tokenizer.encode("\nassistant:", add_bos=False)
-        user_header = tokenizer.encode("\nuser: ", add_bos=False)
-        user_body = tokenizer.encode("question", add_bos=False)
+        expected_prompt = tokenizer.encode("\nuser: question\nassistant:", add_bos=False)
         second = dataset[1]["input_ids"].tolist()
         self.assertEqual(second[0], tokenizer.BOS)
-        self.assertEqual(second[1:1 + len(user_header)], user_header)
-        user_start = 1 + len(user_header)
-        chunk_size = max(1, (64 - len(marker) - 2) // 2)
-        prefix_budget = 64 - 1 - len(marker) - chunk_size
-        user_budget = max(len(user_header) + 1, prefix_budget // 2)
-        user_keep = min(len(user_body), user_budget - len(user_header))
-        kept_user = second[user_start:user_start + user_keep]
-        self.assertTrue(kept_user)
-        self.assertEqual(kept_user, user_body[-len(kept_user):])
-        marker_start = user_start + len(kept_user)
-        self.assertEqual(second[marker_start:marker_start + len(marker)], marker)
+        self.assertEqual(second[1:1 + len(expected_prompt)], expected_prompt)
         first_target = [x for x in dataset[0]["labels"].tolist() if x != -100]
         second_labels = dataset[1]["labels"].tolist()
         masked_prefix = [token for token, label in zip(second, second_labels) if label == -100]
-        second_history = masked_prefix[marker_start + len(marker):]
+        second_history = masked_prefix[1 + len(expected_prompt):]
         self.assertTrue(second_history)
         self.assertEqual(second_history, first_target[-len(second_history):])
         self.assertEqual(dataset.continuation_windows_with_user_context, dataset.continuation_window_count)
