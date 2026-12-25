@@ -19,6 +19,7 @@ from adgi.native_data import (
     TextDocument,
     corpus_fingerprint,
     document_ids_fingerprint,
+    ordered_document_ids_fingerprint,
     split_text_documents,
 )
 
@@ -72,12 +73,14 @@ class NativePretrainingQualityTests(unittest.TestCase):
             documents, validation_fraction=0.1, seed=17
         )
         manifest = {
-            "schema": "adgi-text-corpus-manifest-v1",
+            "schema": "adgi-text-corpus-manifest-v2",
             "corpus_fingerprint_schema": CORPUS_FINGERPRINT_SCHEMA,
             "corpus_fingerprint": corpus_fingerprint(documents),
             "split_algorithm": TEXT_SPLIT_ALGORITHM,
             "train_document_ids_sha256": document_ids_fingerprint(train),
             "validation_document_ids_sha256": document_ids_fingerprint(validation),
+            "train_document_order_sha256": ordered_document_ids_fingerprint(train),
+            "validation_document_order_sha256": ordered_document_ids_fingerprint(validation),
             "seed": 17,
             "validation_fraction": 0.1,
         }
@@ -107,6 +110,36 @@ class NativePretrainingQualityTests(unittest.TestCase):
             _validate_checkpoint_corpus_manifest(
                 manifest, documents, validation, train,
                 seed=17, validation_fraction=0.1,
+            )
+
+    def test_generation_evaluator_rejects_document_order_mismatch(self):
+        documents = [
+            TextDocument(f"doc-{index}", f"unique heldout document {index}", "fixture")
+            for index in range(8)
+        ]
+        train, validation = split_text_documents(
+            documents, validation_fraction=0.25, seed=29,
+        )
+        manifest = {
+            "schema": "adgi-text-corpus-manifest-v2",
+            "corpus_fingerprint_schema": CORPUS_FINGERPRINT_SCHEMA,
+            "corpus_fingerprint": corpus_fingerprint(documents),
+            "split_algorithm": TEXT_SPLIT_ALGORITHM,
+            "train_document_ids_sha256": document_ids_fingerprint(train),
+            "validation_document_ids_sha256": document_ids_fingerprint(validation),
+            "train_document_order_sha256": ordered_document_ids_fingerprint(train),
+            "validation_document_order_sha256": ordered_document_ids_fingerprint(validation),
+            "seed": 29,
+            "validation_fraction": 0.25,
+        }
+        reordered = list(reversed(documents))
+        reordered_train, reordered_validation = split_text_documents(
+            reordered, validation_fraction=0.25, seed=29,
+        )
+        with self.assertRaisesRegex(ValueError, "document order does not match"):
+            _validate_checkpoint_corpus_manifest(
+                manifest, reordered, reordered_train, reordered_validation,
+                seed=29, validation_fraction=0.25,
             )
 
     def test_generation_evaluator_rejects_prompts_larger_than_model_window(self):
