@@ -23,7 +23,6 @@ from adgi.long_context_causal import (
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 _READER_KEY = re.compile(r"^model\.layers\.(\d+)\.cognitive_state_")
-_READER_KEY = re.compile(r"^model\\.layers\\.(\\d+)\\.cognitive_state_")
 
 
 def _sha256_file(path: str | Path) -> str:
