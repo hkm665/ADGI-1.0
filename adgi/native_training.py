@@ -28,6 +28,7 @@ CHECKPOINT_SCHEMA = "adgi-native-transformer-checkpoint-v1"
 class NativeTrainingConfig:
     epochs: int = 1
     learning_rate: float = 3e-4
+    warmup_steps: int = 0
     weight_decay: float = 0.01
     grad_clip_norm: float = 1.0
     gradient_accumulation_steps: int = 1
@@ -40,6 +41,8 @@ class NativeTrainingConfig:
             raise ValueError("epochs must be positive")
         if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
             raise ValueError("learning_rate must be finite and positive")
+        if isinstance(self.warmup_steps, bool) or not isinstance(self.warmup_steps, int) or self.warmup_steps < 0:
+            raise ValueError("warmup_steps must be a non-negative integer")
         if not math.isfinite(self.weight_decay) or self.weight_decay < 0:
             raise ValueError("weight_decay must be finite and non-negative")
         if not math.isfinite(self.grad_clip_norm) or self.grad_clip_norm <= 0:
@@ -50,6 +53,15 @@ class NativeTrainingConfig:
             raise ValueError("max_steps must be positive when supplied")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+
+
+def _apply_learning_rate_warmup(optimizer: Any, base_learning_rate: float, warmup_steps: int, next_step: int) -> float:
+    """Apply deterministic linear warmup; the global optimizer step is checkpointed."""
+    scale = 1.0 if warmup_steps == 0 else min(float(next_step) / float(warmup_steps), 1.0)
+    learning_rate = float(base_learning_rate) * scale
+    for group in optimizer.param_groups:
+        group["lr"] = learning_rate
+    return learning_rate
 
 
 def _require_torch() -> None:
@@ -1144,6 +1156,8 @@ def train_native_transformer(
         if isinstance(saved_config, Mapping) and saved_config:
             if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
                 raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+            if saved_config.get("warmup_steps", 0) != config.warmup_steps:
+                raise ValueError("checkpoint warmup_steps does not match requested training schedule")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -1184,6 +1198,7 @@ def train_native_transformer(
                     for key, value in sample["example"].items()
                 })
         replay_batch_count = 0
+        learning_rate_history = []
         epoch_train_batches = (
             train_batch_factory(data_stateful)
             if train_batch_factory is not None else train_batches
@@ -1238,6 +1253,11 @@ def train_native_transformer(
                     if parameter.grad is not None:
                         parameter.grad.div_(pending_target_tokens)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+                learning_rate_history.append(
+                    _apply_learning_rate_warmup(
+                        optimizer, config.learning_rate, config.warmup_steps, global_step + 1
+                    )
+                )
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 global_step += 1
@@ -1253,6 +1273,11 @@ def train_native_transformer(
                 if parameter.grad is not None:
                     parameter.grad.div_(pending_target_tokens)
             torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+            learning_rate_history.append(
+                _apply_learning_rate_warmup(
+                    optimizer, config.learning_rate, config.warmup_steps, global_step + 1
+                )
+            )
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
@@ -1274,6 +1299,7 @@ def train_native_transformer(
             "current_batch_count": current_batch_count,
             "replay_batch_count": replay_batch_count,
             "global_step": global_step,
+            "learning_rate_history": learning_rate_history,
         }
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
