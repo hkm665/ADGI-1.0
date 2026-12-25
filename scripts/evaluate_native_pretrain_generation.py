@@ -64,6 +64,7 @@ def main(argv=None):
     parser.add_argument("--data", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--samples", type=int, default=12)
+    parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--prompt-tokens", type=int, default=48)
     parser.add_argument("--max-new-tokens", type=int, default=80)
     parser.add_argument("--sampling-temperature", type=float, default=0.8)
@@ -73,6 +74,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if min(args.samples, args.prompt_tokens, args.max_new_tokens) <= 0:
         parser.error("sample and token counts must be positive")
+    if not 0.0 < args.validation_fraction < 1.0:
+        parser.error("validation-fraction must be between 0 and 1")
     if args.sampling_temperature <= 0 or args.sampling_top_k <= 0 or not 0 < args.sampling_top_p <= 1:
         parser.error("sampling temperature/top-k/top-p must be positive and top-p <= 1")
 
@@ -89,7 +92,7 @@ def main(argv=None):
 
     documents = load_text_documents(args.data)
     _train, validation = split_text_documents(
-        documents, validation_fraction=0.1, seed=args.seed
+        documents, validation_fraction=args.validation_fraction, seed=args.seed
     )
     if not validation:
         raise ValueError("held-out validation partition is empty")
@@ -142,6 +145,12 @@ def main(argv=None):
         raise ValueError("no held-out document was long enough for generation")
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if len(rows) < args.samples:
+        raise RuntimeError(
+            f"held-out generation produced {len(rows)} valid samples; "
+            f"required {args.samples}. Increase validation data or reduce prompt length."
+        )
+
     summary = {
         "record_type": "evaluation_summary",
         "sample_count": len(rows),
