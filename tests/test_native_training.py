@@ -10,6 +10,7 @@ except ImportError:
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_training import (
     NativeTrainingConfig,
+    _named_tensor_sha256,
     evaluate_native_transformer,
     load_native_checkpoint,
     native_lcsi_parameter_manifest,
@@ -34,6 +35,17 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
+
+    def test_named_tensor_digest_uses_logical_view_not_backing_storage(self):
+        backing = torch.tensor([90.0, 91.0, 2.0, 3.0, 4.0, 5.0, 96.0])
+        view = backing[2:6]
+        standalone = torch.tensor([2.0, 3.0, 4.0, 5.0])
+        self.assertTrue(view.is_contiguous())
+        self.assertNotEqual(view.untyped_storage().nbytes(), view.numel() * view.element_size())
+        self.assertEqual(
+            _named_tensor_sha256({"weight": view}),
+            _named_tensor_sha256({"weight": standalone}),
+        )
 
     def test_training_config_rejects_non_integer_counts_and_invalid_numeric_values(self):
         invalid_counts = (
