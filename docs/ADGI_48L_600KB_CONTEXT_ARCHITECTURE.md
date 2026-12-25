@@ -3,11 +3,11 @@
 > **Status: superseded historical proposal (2026-12-25).** The 48-layer canonical base and 600 KiB acceptance target below are not the current natural-language bootstrap specification. The active bootstrap baseline is 12 Transformer layers; 16 layers are a comparison profile and 48 layers remain a later expansion direction. 600 KiB is only a rough context-capacity reference, not a pretraining-corpus target or minimum. Preserve this document as historical design evidence, not as the current training contract.
 
 
-**Status:** canonical architecture profile proposal with executable 48-layer forward/backward contract. This document does not claim that a 600 KiB full-scale optimizer run has passed.
+**Historical status:** superseded 48-layer architecture proposal with an executable profile contract. It is not the current natural-language bootstrap baseline. This document does not claim that a 600 KiB full-scale optimizer run has passed.
 
 ## Architecture decision
 
-- Canonical ADGI base profile: **48 Transformer blocks**.
+- Historical proposal in this document: **48 Transformer blocks**; not the current canonical base.
 - 80-layer profile: optional research comparison only; not the default and not a release acceptance target.
 - Generic small configurations remain available for fast unit tests and development.
 - The 48-layer profile uses the existing Native Transformer implementation: pre-normalized residual blocks, RoPE, grouped-query attention and SwiGLU by default. MoE remains opt-in.
@@ -60,4 +60,4 @@ Passing the small 48-layer unit test does not imply passing the 600 KiB resource
 
 ## Release rule
 
-The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 600 KiB requirement complete until the full-scale resource and quality gates pass on named target hardware.
+The alpha.89 candidate referenced here used the 48-layer profile as its proposed base. That historical decision is superseded by the 12-layer natural-language bootstrap baseline. Do not promote the 80-layer experiment to the default. The 600 KiB context reference is not a pretraining-corpus target or minimum.
