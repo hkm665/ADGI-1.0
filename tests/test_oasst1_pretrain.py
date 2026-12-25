@@ -1,5 +1,5 @@
 import unittest
-from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree, _cap_tree_ids, _cap_tree_ids_stratified
+from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree, _cap_tree_ids, _cap_tree_ids_stratified, document_repeat_count
 
 class OASST1PretrainTests(unittest.TestCase):
     def node(self, **kw):
@@ -23,6 +23,13 @@ class OASST1PretrainTests(unittest.TestCase):
         self.assertGreaterEqual(sum(bool(trees[x]["zh"]) for x in selected),10)
         self.assertGreaterEqual(sum(bool(trees[x]["en"]) for x in selected),10)
         self.assertEqual(selected,_cap_tree_ids_stratified(list(reversed(ids)),trees,20,17,"train"))
+    def test_zh_oversampling_applies_to_training_only(self):
+        self.assertEqual(document_repeat_count("train","zh",4),4)
+        self.assertEqual(document_repeat_count("validation","zh",4),1)
+        self.assertEqual(document_repeat_count("train","en",4),1)
+        self.assertEqual(document_repeat_count("validation","en",4),1)
+        with self.assertRaisesRegex(ValueError,"positive integer"):
+            document_repeat_count("train","zh",0)
     def test_accepts_zh_and_en(self):
         self.assertTrue(is_usable(self.node()))
         self.assertTrue(is_usable(self.node(lang="en",text="Hello world")))

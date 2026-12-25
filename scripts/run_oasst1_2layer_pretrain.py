@@ -63,6 +63,14 @@ def _cap_tree_ids_stratified(ids,trees,limit,seed,partition):
         raise ValueError(f"{partition} tree cap cannot retain both zh and en")
     return selected
 
+def document_repeat_count(partition,language,zh_repeat):
+    """Oversample Chinese training text only; keep validation at natural weight."""
+    if partition not in ("train","validation"):
+        raise ValueError("partition must be 'train' or 'validation'")
+    if isinstance(zh_repeat,bool) or not isinstance(zh_repeat,int) or zh_repeat < 1:
+        raise ValueError("zh_repeat must be a positive integer")
+    return zh_repeat if partition == "train" and language == "zh" else 1
+
 def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,max_train_trees=32,max_validation_trees=16):
     archive=Path(archive); out=Path(out_dir); out.mkdir(parents=True,exist_ok=True)
     digest=hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -88,7 +96,7 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,ma
         if not texts["zh"] or not texts["en"]: raise ValueError(f"{part} split lacks zh or en")
         partition_counts[part]=part_counts
         for lang in ("en","zh"):
-            for copy_index in range(zh_repeat if lang=="zh" else 1):
+            for copy_index in range(document_repeat_count(part,lang,zh_repeat)):
                 content=texts[lang]; doc_id=f"oasst1-{part}-{lang}-{copy_index}"
                 records.append({"id":doc_id,"text":content,"language":lang,"domain":"general_conversation",
                     "split_family_id":f"oasst1-tree-partition-{part}","source_corpus_id":f"oasst1-{REV}",
@@ -111,7 +119,8 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,ma
             "train_tree_count":len(train_ids),"validation_tree_count":len(val_ids)},
         "message_counts":counts,"partition_message_counts":partition_counts,
         "pilot_tree_caps":{"train":max_train_trees,"validation":max_validation_trees},
-        "zh_oversampling_factor":zh_repeat,"document_count":len(records),
+        "zh_oversampling_factor":zh_repeat,"zh_oversampling_scope":"train_only",
+        "validation_oversampling_factor":1,"document_count":len(records),
         "corpus_sha256":hashlib.sha256(corpus.read_bytes()).hexdigest(),
         "warning":"Dataset-card license declaration only; internal pilot, not legal or production-rights approval."}
     (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
