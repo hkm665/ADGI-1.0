@@ -115,7 +115,7 @@ def main(argv=None) -> int:
                 continue
             tree_id, text, languages = parsed
             message_counts.update(languages)
-            rank = hashlib.sha256(f"{args.seed}\\0{tree_id}".encode("utf-8")).hexdigest()
+            rank = hashlib.sha256(f"{args.seed}\0{tree_id}".encode("utf-8")).hexdigest()
             ranked.append((rank, tree_id, text, dict(languages)))
 
     if len(ranked) < 2:
