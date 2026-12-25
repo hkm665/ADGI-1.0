@@ -598,13 +598,20 @@ if torch is not None:
   @torch.no_grad()
   def generate(
    self,input_ids,*,max_new_tokens,eos_token_id=None,
+   temperature=0.0,top_k=None,top_p=1.0,
    context_input_ids=None,context_type_ids=None,context_attention_mask=None,
    cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
    cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
   ):
-   """Greedy generation with a bounded KV cache and optional cognitive prefix."""
+   """Greedy or temperature/top-k/top-p sampling with bounded KV cache."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
+   if not isinstance(temperature,(int,float)) or not math.isfinite(float(temperature)) or temperature<0:
+    raise ValueError("temperature must be finite and non-negative")
+   if top_k is not None and (isinstance(top_k,bool) or not isinstance(top_k,int) or top_k<=0):
+    raise ValueError("top_k must be a positive integer when supplied")
+   if not isinstance(top_p,(int,float)) or not math.isfinite(float(top_p)) or not 0<float(top_p)<=1:
+    raise ValueError("top_p must be in (0, 1]")
    if cognitive_state_mode not in ("pooled", "cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    record_fields=(cognitive_state_input_ids,cognitive_state_type_ids,cognitive_state_attention_mask)
@@ -676,7 +683,24 @@ if torch is not None:
       )
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
-     nxt=torch.argmax(logits,dim=-1,keepdim=True)
+     if temperature == 0:
+      nxt=torch.argmax(logits,dim=-1,keepdim=True)
+     else:
+      logits=logits/float(temperature)
+      if top_k is not None and top_k<logits.shape[-1]:
+       threshold=torch.topk(logits,top_k,dim=-1).values[:,-1,None]
+       logits=logits.masked_fill(logits<threshold,float("-inf"))
+      if top_p<1.0:
+       sorted_logits,sorted_indices=torch.sort(logits,descending=True,dim=-1)
+       sorted_probs=torch.softmax(sorted_logits,dim=-1)
+       remove=sorted_probs.cumsum(dim=-1)-sorted_probs>float(top_p)
+       remove[...,0]=False
+       sorted_logits=sorted_logits.masked_fill(remove,float("-inf"))
+       filtered=torch.full_like(logits,float("-inf"))
+       filtered.scatter_(dim=-1,index=sorted_indices,src=sorted_logits)
+       logits=filtered
+      probabilities=torch.softmax(logits,dim=-1)
+      nxt=torch.multinomial(probabilities,num_samples=1)
      result=torch.cat((result,nxt),dim=1)
      generated+=1
      if eos_token_id is not None and torch.all(nxt==eos_token_id): break
