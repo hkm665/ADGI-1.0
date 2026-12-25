@@ -250,6 +250,8 @@ jobs:
         run: |
           python -m compileall -q adgi scripts tests
           python -m unittest tests.test_oasst1_causal_corpus -v
+      - name: Native pretraining quality contracts
+        run: python -m unittest tests.test_native_pretraining_quality -v
       - name: Download pinned OASST1 archive and verify source digest
         run: |
           curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output "${OASST1_ARCHIVE}"
