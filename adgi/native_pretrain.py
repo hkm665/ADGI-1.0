@@ -3,10 +3,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 
 import torch
 
+from .checkpoint_store import CheckpointStore
+from .native_checkpoint_store import (
+    NativeCheckpointStoreWriter,
+    resume_native_training_from_store,
+)
 from .native_data import (
     build_stateful_text_dataloaders,
     load_text_documents,
@@ -26,6 +32,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
     parser.add_argument("--output", required=True, help="checkpoint destination")
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
+    parser.add_argument("--checkpoint-store", help="checkpoint object-store directory")
+    parser.add_argument("--session-id", help="checkpoint-store training session ID")
+    parser.add_argument("--lease-owner", help="unique writer identity; defaults to this process ID")
+    parser.add_argument("--lease-seconds", type=float, default=3600.0)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-seq-len", type=int, default=768)
@@ -74,6 +84,22 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     random.seed(args.seed)
     torch.manual_seed(args.seed)
+
+    if args.checkpoint_store:
+        if args.resume:
+            raise ValueError("--resume and --checkpoint-store cannot be used together")
+        if not args.session_id:
+            raise ValueError("--checkpoint-store requires --session-id")
+        store = CheckpointStore(args.checkpoint_store)
+        store_head = store.get_head_metadata(args.session_id)
+        lease_owner = args.lease_owner or f"native-pretrain:{os.getpid()}"
+    else:
+        if args.session_id or args.lease_owner:
+            raise ValueError("--session-id/--lease-owner require --checkpoint-store")
+        store = None
+        store_head = None
+        lease_owner = None
+
     documents = load_text_documents(args.data)
     train_documents, _ = split_text_documents(
         documents,
@@ -81,18 +107,38 @@ def main(argv=None) -> int:
         seed=args.seed,
     )
     resume_payload = None
-    if args.resume:
+    store_tokenizer_metadata = None
+
+    if store_head is not None:
+        store_metadata = store_head["manifest"]["metadata"]
+        store_tokenizer_metadata = store_metadata.get("tokenizer_metadata")
+        if not isinstance(store_tokenizer_metadata, dict):
+            raise ValueError("checkpoint-store head is missing tokenizer metadata")
+        tokenizer_name = store_tokenizer_metadata.get("tokenizer")
+        if tokenizer_name == ByteBPETokenizer.tokenizer_id:
+            tokenizer = ByteBPETokenizer.from_metadata(store_tokenizer_metadata)
+        elif store_tokenizer_metadata.get("kind") == "byte-utf8-v1":
+            tokenizer = ByteTokenizer()
+        else:
+            raise ValueError("checkpoint-store head has unsupported tokenizer metadata")
+        model_config_data = store_metadata.get("model_config")
+        if not isinstance(model_config_data, dict):
+            raise ValueError("checkpoint-store head is missing model configuration")
+        model_config = NativeTransformerConfig(**model_config_data)
+        tokenizer_metadata = store_tokenizer_metadata
+    elif args.resume:
         resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
         if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
             raise ValueError("resume checkpoint has an unsupported schema")
-        saved_metadata = resume_payload.get("tokenizer_metadata") or {}
-        tokenizer_name = saved_metadata.get("tokenizer")
+        tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
+        tokenizer_name = tokenizer_metadata.get("tokenizer")
         if tokenizer_name == ByteBPETokenizer.tokenizer_id:
-            tokenizer = ByteBPETokenizer.from_metadata(saved_metadata)
-        elif saved_metadata.get("kind") == "byte-utf8-v1":
+            tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+        elif tokenizer_metadata.get("kind") == "byte-utf8-v1":
             tokenizer = ByteTokenizer()
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
+        model_config = NativeTransformerConfig(**resume_payload["model_config"])
     else:
         samples = _build_tokenizer_corpus(
             train_documents,
@@ -103,6 +149,9 @@ def main(argv=None) -> int:
             samples,
             vocab_size=args.tokenizer_vocab_size,
         )
+        tokenizer_metadata = None
+        model_config = None
+
     train_source, validation_loader, manifest = build_stateful_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
@@ -113,11 +162,9 @@ def main(argv=None) -> int:
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
     )
-    if resume_payload is not None:
-        tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
+    if store_head is not None or resume_payload is not None:
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
-        model_config = NativeTransformerConfig(**resume_payload["model_config"])
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
         if model_config.max_seq_len != args.max_seq_len + (
@@ -140,30 +187,85 @@ def main(argv=None) -> int:
                 args.max_context_tokens if args.use_cognitive_context else 0
             ),
         )
+
     model = build_model(model_config)
-    result = train_native_transformer(
-        model,
-        None,
-        train_batch_factory=lambda provider: provider.iter_batches(),
-        data_stateful=train_source,
-        require_data_source_state=True,
-        require_data_source_preflight=True,
-        config=NativeTrainingConfig(
-            epochs=args.epochs,
-            learning_rate=args.learning_rate,
-            max_steps=args.max_steps,
-            seed=args.seed,
-        ),
-        validation_batches=validation_loader,
-        checkpoint_path=args.output,
-        resume_from=args.resume,
-        tokenizer_metadata=tokenizer_metadata,
-        device=args.device,
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
     )
+    train_batch_factory = lambda provider: provider.iter_batches()
+
+    if store is not None and store_head is not None:
+        result = resume_native_training_from_store(
+            store,
+            args.session_id,
+            model,
+            owner=lease_owner,
+            data_stateful=train_source,
+            train_batch_factory=train_batch_factory,
+            config=training_config,
+            tokenizer_metadata=tokenizer_metadata,
+            validation_batches=validation_loader,
+            device=args.device,
+            lease_seconds=args.lease_seconds,
+            checkpoint_path=args.output,
+        )
+        model = result["model"]
+        store_head_report = result["checkpoint_store_head"]
+    elif store is not None:
+        writer = NativeCheckpointStoreWriter(
+            store,
+            args.session_id,
+            lease_owner,
+            lease_seconds=args.lease_seconds,
+        )
+        try:
+            result = train_native_transformer(
+                model,
+                None,
+                train_batch_factory=train_batch_factory,
+                data_stateful=train_source,
+                require_data_source_state=True,
+                require_data_source_preflight=True,
+                config=training_config,
+                validation_batches=validation_loader,
+                checkpoint_path=args.output,
+                checkpoint_callback=writer,
+                tokenizer_metadata=tokenizer_metadata,
+                device=args.device,
+            )
+            store_head_report = writer.head
+        finally:
+            writer.close()
+    else:
+        result = train_native_transformer(
+            model,
+            None,
+            train_batch_factory=train_batch_factory,
+            data_stateful=train_source,
+            require_data_source_state=True,
+            require_data_source_preflight=True,
+            config=training_config,
+            validation_batches=validation_loader,
+            checkpoint_path=args.output,
+            resume_from=args.resume,
+            tokenizer_metadata=tokenizer_metadata,
+            device=args.device,
+        )
+        store_head_report = None
+
     report = {
-        "status": "training_completed",
+        "status": (
+            "training_interrupted"
+            if result["stopped_at_max_steps"] else "training_completed"
+        ),
         "checkpoint": args.output,
         "global_step": result["global_step"],
+        "completed_epochs": result["completed_epochs"],
+        "stopped_at_max_steps": result["stopped_at_max_steps"],
+        "checkpoint_may_be_stale": result["checkpoint_may_be_stale"],
         "history": result["history"],
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
@@ -173,6 +275,13 @@ def main(argv=None) -> int:
         "data_source_preflight_performed": result["data_source_preflight_performed"],
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
+    if store is not None:
+        report["checkpoint_store"] = {
+            "path": args.checkpoint_store,
+            "session_id": args.session_id,
+            "generation": store_head_report["generation"],
+            "object_digest": store_head_report["object_digest"],
+        }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
 
