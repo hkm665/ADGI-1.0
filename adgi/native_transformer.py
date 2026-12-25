@@ -753,6 +753,10 @@ if torch is not None:
    elif context_type_ids is not None or context_attention_mask is not None:
     raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
    text_window=self.config.max_seq_len-context_length
+   if input_ids.shape[1] > text_window:
+    raise ValueError(
+     "input prompt exceeds the available text window; truncate it explicitly before generation"
+    )
    was_training=self.training
    self.eval()
    try:
