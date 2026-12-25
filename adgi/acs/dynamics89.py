@@ -108,9 +108,9 @@ def diagnose_transition(
     if switch_lo > margin_nats:
         state = MECHANISM_SWITCH_SUPPORTED
         reason = "competing_mechanism_beats_same_family_refit_on_verified_holdout"
-    elif refit_lo > margin_nats and switch_hi <= margin_nats:
+    elif refit_lo > margin_nats and switch_hi < -margin_nats:
         state = PARAMETER_DRIFT_SUPPORTED
-        reason = "same_mechanism_refit_improves_and_switch_has_no_material_advantage"
+        reason = "same_mechanism_refit_improves_and_competing_mechanism_is_materially_worse"
     elif refit_hi <= margin_nats and switch_hi <= margin_nats:
         state = MECHANISM_STABLE_SUPPORTED
         reason = "neither_parameter_refit_nor_competing_mechanism_improves_materially"
