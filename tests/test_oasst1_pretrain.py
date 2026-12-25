@@ -1,5 +1,5 @@
 import unittest
-from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree, _cap_tree_ids
+from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree, _cap_tree_ids, _cap_tree_ids_stratified
 
 class OASST1PretrainTests(unittest.TestCase):
     def node(self, **kw):
@@ -12,6 +12,17 @@ class OASST1PretrainTests(unittest.TestCase):
         self.assertEqual(a,_cap_tree_ids(list(reversed(ids)),6,17,"train"))
         self.assertEqual(len(a),6)
         self.assertNotEqual(a,_cap_tree_ids(ids,6,17,"validation"))
+    def test_tree_cap_stratifies_rare_languages_without_splitting_trees(self):
+        trees={}
+        for i in range(80):
+            trees[f"tree-{i}"]={"zh":[("z","assistant","中文")] if i<20 else [],
+                               "en":[("e","assistant","English")] if i>=10 else []}
+        ids=list(trees)
+        selected=_cap_tree_ids_stratified(ids,trees,20,17,"train")
+        self.assertEqual(len(selected),20)
+        self.assertGreaterEqual(sum(bool(trees[x]["zh"]) for x in selected),10)
+        self.assertGreaterEqual(sum(bool(trees[x]["en"]) for x in selected),10)
+        self.assertEqual(selected,_cap_tree_ids_stratified(list(reversed(ids)),trees,20,17,"train"))
     def test_accepts_zh_and_en(self):
         self.assertTrue(is_usable(self.node()))
         self.assertTrue(is_usable(self.node(lang="en",text="Hello world")))
