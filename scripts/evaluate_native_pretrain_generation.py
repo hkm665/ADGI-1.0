@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 from pathlib import Path
 
 import torch
 
-from adgi.native_data import load_text_documents, split_text_documents
+from adgi.native_data import corpus_fingerprint, load_text_documents, split_text_documents
 from adgi.native_training import load_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
@@ -65,6 +66,7 @@ def build_parser():
     parser.add_argument("--output", required=True)
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--min-samples-per-language", type=int, default=2)
+    parser.add_argument("--min-expected-continuation-tokens", type=int, default=32)
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--prompt-tokens", type=int, default=48)
     parser.add_argument("--max-new-tokens", type=int, default=80)
@@ -74,6 +76,25 @@ def build_parser():
     parser.add_argument("--seed", type=int, default=17)
     return parser
 
+
+
+def _validate_checkpoint_corpus_manifest(checkpoint_corpus, documents, *, seed, validation_fraction):
+    if not isinstance(checkpoint_corpus, dict):
+        raise ValueError("checkpoint is missing its training corpus/split manifest")
+    actual_fingerprint = corpus_fingerprint(documents)
+    if checkpoint_corpus.get("corpus_fingerprint") != actual_fingerprint:
+        raise ValueError("evaluation corpus fingerprint does not match the checkpoint training corpus")
+    if checkpoint_corpus.get("seed") != seed:
+        raise ValueError("evaluation split seed does not match the checkpoint training split")
+    stored_fraction = checkpoint_corpus.get("validation_fraction")
+    if (
+        isinstance(stored_fraction, bool)
+        or not isinstance(stored_fraction, (int, float))
+        or not math.isfinite(float(stored_fraction))
+        or not math.isclose(float(stored_fraction), validation_fraction, rel_tol=0.0, abs_tol=1e-12)
+    ):
+        raise ValueError("evaluation validation fraction does not match the checkpoint training split")
+    return actual_fingerprint
 
 def main(argv=None):
     parser = build_parser()
