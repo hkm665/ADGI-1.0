@@ -89,6 +89,17 @@ def _clip_gradients_or_raise(model: Any, max_norm: float):
         ) from exc
 
 
+def _validate_finite_model_state(model_state: Mapping[str, Any]) -> None:
+    """Reject non-finite floating model tensors before checkpoint loading."""
+    if not isinstance(model_state, Mapping):
+        raise ValueError("checkpoint model state must be a mapping")
+    for name, value in model_state.items():
+        if not isinstance(name, str) or not isinstance(value, torch.Tensor):
+            raise ValueError("checkpoint model state must contain named tensors")
+        if (value.is_floating_point() or value.is_complex()) and not torch.isfinite(value).all().item():
+            raise ValueError(f"checkpoint model state contains non-finite values for {name}")
+
+
 def _validate_finite_optimizer_state(optimizer_state: Mapping[str, Any]) -> None:
     """Reject corrupted numeric optimizer slots before checkpoint restoration."""
     if not isinstance(optimizer_state, Mapping):
@@ -709,6 +720,7 @@ def load_native_checkpoint(
         raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
+    _validate_finite_model_state(model_state)
     # Older checkpoints predate the optional LCSI and MoE config fields.
     # Infer architecture only from stable state-dict namespaces; fill numeric
     # MoE defaults only after identifying the dense-vs-MoE FFN family.
