@@ -273,6 +273,10 @@ def _validate_cross_artifact_links(
     # exact-resume policy remains enforced by training-state metadata.
     checkpoint_architecture = dict(checkpoint_config)
     checkpoint_architecture.pop("activation_checkpointing", None)
+    # Older checkpoints serialize the optional selector as None, while the
+    # base fingerprint omits None to preserve legacy all-layer LCSI identity.
+    if checkpoint_architecture.get("lcsi_layer_indices") is None:
+        checkpoint_architecture.pop("lcsi_layer_indices", None)
     if checkpoint_architecture != dict(architecture["config"]):
         raise ValueError("model checkpoint architecture does not match the base fingerprint manifest")
     model_state = checkpoint.get("model_state")

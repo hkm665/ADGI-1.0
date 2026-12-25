@@ -87,6 +87,20 @@ class NativeTrainingTests(unittest.TestCase):
             near_miss["reader_parameter_names"],
         )
 
+    def test_legacy_lcsi_training_checkpoint_loads_with_all_layer_default(self):
+        config = self.config(enable_lcsi=True)
+        source = build_model(config)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-lcsi.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("lcsi_layer_indices")
+            torch.save(payload, path)
+            target = build_model(config)
+            load_native_checkpoint(path, target)
+        for key, value in source.state_dict().items():
+            self.assertTrue(torch.equal(value, target.state_dict()[key]), key)
+
     def test_typed_lcsi_replay_metadata_runs_through_training_step(self):
         from adgi.native_replay import ApprovedReplayBuffer
 

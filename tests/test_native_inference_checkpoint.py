@@ -26,6 +26,27 @@ class NativeInferenceCheckpointTests(unittest.TestCase):
             payload,digest=read_inference_checkpoint(path); target=self.make_model(); metadata=restore_inference_checkpoint(payload,target)
         self.assertEqual(len(digest),64); self.assertEqual(metadata["training_state"]["model_version"],"test-v1")
         for key,value in source.state_dict().items(): self.assertTrue(torch.equal(value,target.state_dict()[key]))
+    def test_legacy_checkpoint_without_sparse_lcsi_field_restores_all_layer_model(self):
+        source = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=128, enable_lcsi=True,
+        ))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-lcsi.pt"
+            save_native_checkpoint(
+                path, source, training_state={"model_version": "legacy-lcsi"},
+                tokenizer_metadata={"tokenizer": "utf8-byte-v1"},
+            )
+            payload, _ = read_inference_checkpoint(path)
+            payload["model_config"].pop("lcsi_layer_indices")
+            target = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=128, enable_lcsi=True,
+            ))
+            restore_inference_checkpoint(payload, target)
+        for key, value in source.state_dict().items():
+            self.assertTrue(torch.equal(value, target.state_dict()[key]), key)
+
     def test_rejects_bad_tensor_shape_before_mutation(self):
         def mutate(p):
             k=next(iter(p["model_state"])); p["model_state"][k]=p["model_state"][k].reshape(-1)[:1]

@@ -81,6 +81,18 @@ Channel mapping:
 - Cross-attention is currently applied in each Transformer block. This can add material compute at 80 layers. Add configurable layer placement (all layers vs selected intervals vs final layers) only behind a config flag and compare quality, latency, peak memory and FLOPs. No claim that all-layer LCSI is efficient until measured.
 - Keep a hard cap on R and T. Estimate attention work as proportional to `B × L × H × T_text × R`; profile actual kernel/memory behavior on target hardware.
 - The memory sequence must not be inserted into the text KV cache by accident. It is a separately masked side input; generation must preserve the same state tensors across decoding steps.
+
+### LCSI layer-placement hypothesis (new, experimental)
+
+The research question is whether repeated memory reads at every decoder block are necessary, or whether a sparse set of read points can preserve evidence use while reducing added attention work and reader parameters. This is a model-core ablation, not a retrieval-policy change.
+
+- `lcsi_layer_indices=None` preserves the legacy all-layer behavior.
+- An explicit, strictly increasing list of zero-based physical layer indices creates LCSI readers only at those blocks; unselected blocks have no LCSI reader parameters and receive no side-state tensors.
+- The same selection is applied to ordinary forward, staged `forward_layer_range`, activation-checkpoint recomputation, and KV-cache generation.
+- The selection is part of `NativeTransformerConfig` and therefore must be pinned in checkpoint/version identity. Existing configs that omit it retain the all-layer default.
+- Initial gate values remain zero, preserving exact no-memory baseline logits before learning. This identity property is a compatibility invariant, not a quality result.
+
+The first implementation is deliberately static. It does not claim that the model has learned when to read memory. A later adaptive controller is unjustified until fixed sparse placements are measured.
 - Validate finite tensors, device/dtype compatibility, zero-record and all-masked behavior, and no leakage across batch items.
 - The CMR token budget and model compute budget are different constraints. Report both; a low token count does not guarantee low cross-attention cost.
 - ACL must be rechecked at retrieval/materialization time. The adapter and model must never be treated as an authorization boundary.

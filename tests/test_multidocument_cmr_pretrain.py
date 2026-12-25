@@ -5,11 +5,46 @@ from unittest import mock
 import torch
 
 from adgi.native_tokenizer_artifact import save_tokenizer_artifact
+from adgi.native_data import corpus_fingerprint, load_text_documents
 from adgi.native_transformer import ByteTokenizer
 from adgi.causal_memory_runtime import CausalMemoryState
 from scripts.run_multidocument_cmr_pretrain import (
     run, _memory_state_digest, _memory_state_layout, _tensor_payload_bytes,
 )
+
+
+
+def _write_test_rights_manifest(corpus_path, output_path):
+    documents = load_text_documents(corpus_path)
+    approval = {
+        "schema": "adgi-corpus-rights-approval-v1",
+        "approval_status": "approved",
+        "training_rights_approved": True,
+        "approved_by": "ADGI test fixture reviewer",
+        "approval_ref": "test-fixture-only",
+        "approved_at": "2026-12-25T00:00:00Z",
+        "jurisdictions": ["US"],
+        "permitted_uses": ["model_training"],
+        "corpus_fingerprint": corpus_fingerprint(documents),
+        "document_approvals": [
+            {
+                "document_id": document.document_id,
+                "approval_status": "approved",
+                "training_rights_approved": True,
+                "reviewer": "ADGI test fixture reviewer",
+                "evidence_reference": "test-fixture-only",
+                "reviewed_at": "2026-12-25T00:00:00Z",
+                "license_status": document.license_status,
+                "license_ref": document.license_ref,
+                "content_sha256": __import__("hashlib").sha256(
+                    document.text.encode("utf-8")
+                ).hexdigest(),
+            }
+            for document in documents
+        ],
+    }
+    output_path.write_text(json.dumps(approval), encoding="utf-8")
+    return output_path
 
 
 def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path):
@@ -25,12 +60,14 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
         for i in range(4)
     ]
     corpus.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    rights_path = _write_test_rights_manifest(corpus, tmp_path / "rights.json")
     tokenizer_path = tmp_path / "tokenizer.json"
     save_tokenizer_artifact(ByteTokenizer(), tokenizer_path)
     checkpoint = tmp_path / "cmr.pt"
     report_path = tmp_path / "report.json"
     args = SimpleNamespace(
         data=str(corpus), tokenizer_artifact=str(tokenizer_path),
+        approved_corpus_manifest=str(rights_path),
         output=str(checkpoint), report=str(report_path), profile="smoke",
         chunk_size=8, memory_slots=4, chunk_latents=2,
         memory_backend="latent_reducer", causal_retrieval_slots=8,
@@ -74,6 +111,14 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert saved["schema"] == "adgi-long-context-causal-checkpoint-v4"
     assert saved["global_step"] == result["optimizer_steps"]
+    saved_rights = saved["metadata"]["tokenizer"]["corpus_rights_approval"]
+    assert saved_rights["approval_manifest_sha256"] == result["corpus_rights_approval"]["approval_manifest_sha256"]
+    assert saved_rights["corpus_fingerprint"] == result["corpus_rights_approval"]["corpus_fingerprint"]
+    import hashlib
+    metadata_bytes = json.dumps(
+        saved["metadata"]["tokenizer"], sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    assert saved["identity"]["tokenizer_metadata_sha256"] == hashlib.sha256(metadata_bytes).hexdigest()
     assert all(
         item["target_coverage_exactly_once"]
         for epoch in result["history"]
@@ -100,12 +145,14 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
         for i in range(4)
     ]
     corpus.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    rights_path = _write_test_rights_manifest(corpus, tmp_path / "rights.json")
     tokenizer_path = tmp_path / "tokenizer.json"
     save_tokenizer_artifact(ByteTokenizer(), tokenizer_path)
     checkpoint = tmp_path / "causal-cmr.pt"
     report_path = tmp_path / "causal-report.json"
     args = SimpleNamespace(
         data=str(corpus), tokenizer_artifact=str(tokenizer_path),
+        approved_corpus_manifest=str(rights_path),
         output=str(checkpoint), report=str(report_path), profile="smoke",
         chunk_size=8, memory_slots=32, chunk_latents=2,
         memory_backend="causal_retrieval", causal_retrieval_slots=32,

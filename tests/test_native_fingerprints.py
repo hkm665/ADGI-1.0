@@ -50,6 +50,24 @@ class NativeBaseFingerprintTests(unittest.TestCase):
             checkpointed_manifest["base_fingerprint"],
         )
 
+    def test_default_lcsi_layer_selector_preserves_legacy_base_fingerprint(self):
+        config = self.small_config(enable_lcsi=True)
+        legacy_config = config.to_dict()
+        legacy_config.pop("lcsi_layer_indices")
+        tokenizer = ByteTokenizer()
+        legacy_manifest = build_base_fingerprint_manifest(legacy_config, tokenizer)
+        current_manifest = build_base_fingerprint_manifest(config, tokenizer)
+        self.assertEqual(
+            legacy_manifest["base_fingerprint"],
+            current_manifest["base_fingerprint"],
+        )
+        sparse_config = self.small_config(enable_lcsi=True, lcsi_layer_indices=(1,))
+        sparse_manifest = build_base_fingerprint_manifest(sparse_config, tokenizer)
+        self.assertNotEqual(
+            legacy_manifest["base_fingerprint"],
+            sparse_manifest["base_fingerprint"],
+        )
+
     def test_architecture_change_rejects_frozen_manifest(self):
         config = self.small_config()
         tokenizer = ByteTokenizer()

@@ -76,7 +76,11 @@ def restore_inference_checkpoint(payload: Mapping[str, Any], model: Any) -> dict
     metadata = validate_inference_checkpoint_metadata(payload)
     if not hasattr(model, "config") or not callable(getattr(model, "load_state_dict", None)):
         raise TypeError("model must expose config and load_state_dict()")
-    if payload["model_config"] != model.config.to_dict():
+    saved_config = dict(payload["model_config"])
+    # Backward-compatible migration: absence of the selector means the
+    # historical all-layer LCSI topology, never an implicit sparse topology.
+    saved_config.setdefault("lcsi_layer_indices", None)
+    if saved_config != model.config.to_dict():
         raise ValueError("checkpoint model configuration does not match inference model")
     saved, expected = payload["model_state"], model.state_dict()
     if set(saved) != set(expected):
