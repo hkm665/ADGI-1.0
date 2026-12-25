@@ -46,14 +46,17 @@ jobs:
           from pathlib import Path
           root=Path("build/oasst1-2layer")
           m=json.loads((root/"manifest.json").read_text())
-          r=json.loads((root/"pilot-summary.json").read_text())\n          training=json.loads((root/"pretraining-report.json").read_text())
+          r=json.loads((root/"pilot-summary.json").read_text())
+          training=json.loads((root/"pretraining-report.json").read_text())
           rows=[json.loads(x) for x in (root/"heldout-continuations.jsonl").read_text().splitlines() if x.strip()]
           assert m["training_eligibility"]=="INTERNAL_RESEARCH_PILOT_ONLY"
           assert r["model_config"]["n_layers"]==2
           assert r["model_config"]["d_model"]==192
           assert 0 < m["tree_split"]["train_tree_count"] <= m["pilot_tree_caps"]["train"]
           assert 0 < m["tree_split"]["validation_tree_count"] <= m["pilot_tree_caps"]["validation"]
-          assert training["completed_epochs"]==2 and len(r["history"])==2\n          assert m["training_status"]=="COMPLETED" and m["completed_epochs"]==2\n          assert m["global_step"]==r["global_step"]
+          assert training["completed_epochs"]==2 and len(r["history"])==2
+          assert m["training_status"]=="COMPLETED" and m["completed_epochs"]==2
+          assert m["global_step"]==r["global_step"]
           assert r["global_step"]>0 and len(rows)==24
           assert sum(x["decoding"]=="greedy" for x in rows)==12
           assert sum(x["decoding"]=="seeded_top_k_temperature" for x in rows)==12
