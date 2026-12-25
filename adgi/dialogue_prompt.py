@@ -47,7 +47,10 @@ def dialogue_context_budget(tokenizer, max_seq_len: int, min_context_tokens: int
     usable = max_seq_len - 1 - marker_len
     if usable - min_context_tokens < 2:
         raise ValueError("max_seq_len leaves no room for a supervised target token")
-    return min(usable - 2, max(min_context_tokens, usable // 3))
+    budget = min(usable - 2, max(min_context_tokens, usable // 3))
+    if usable - budget < 4:
+        raise ValueError("max_seq_len leaves no room for target plus reply history")
+    return budget
 
 
 def encode_bounded_context(tokenizer, turns: Sequence[Tuple[str, str]], context_budget: int):
