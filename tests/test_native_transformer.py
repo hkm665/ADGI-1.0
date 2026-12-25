@@ -324,6 +324,23 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_seeded_top_k_sampling_is_reproducible_and_greedy_default_is_unchanged(self):
+  model=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,5,6]])
+  a=model.generate(tokens,max_new_tokens=8,do_sample=True,temperature=0.8,top_k=8,
+                   generator=torch.Generator().manual_seed(123))
+  b=model.generate(tokens,max_new_tokens=8,do_sample=True,temperature=0.8,top_k=8,
+                   generator=torch.Generator().manual_seed(123))
+  self.assertTrue(torch.equal(a,b))
+  greedy=model.generate(tokens,max_new_tokens=3)
+  self.assertTrue(torch.equal(greedy,model.generate(tokens,max_new_tokens=3,do_sample=False)))
+ def test_sampling_rejects_invalid_parameters(self):
+  model=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,5]])
+  with self.assertRaisesRegex(ValueError,"temperature"):
+   model.generate(tokens,max_new_tokens=1,do_sample=True,temperature=0)
+  with self.assertRaisesRegex(ValueError,"top_k"):
+   model.generate(tokens,max_new_tokens=1,do_sample=True,top_k=-1)
  def test_generate_accepts_cognitive_context_and_respects_combined_window(self):
   m=build_model(self.config(max_seq_len=8)).eval()
   x=torch.tensor([[1,5,6,7,8,9,10]])
