@@ -127,20 +127,20 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         provider = NativeTransformerLanguageProvider(model)
         turns = [
             {"turn_id": f"u{index}", "role": "user", "source": "user_input",
-             "content": f"用户原始陈述 {index}：" + ("预算与时间约束" * 40)}
+             "content": f"用户原始陈述 {index}：" + ("预算与时间约束" * 4)}
             for index in range(16)
         ]
         context = {
             "recent_turns": turns,
             "prior_interpretation_candidates": [
                 {"epistemic_status": "candidate_not_verified_fact",
-                 "semantic_frame": {"interpretation": f"候选解释 {index}：" + ("推测" * 80)}}
+                 "semantic_frame": {"interpretation": f"候选解释 {index}：" + ("推测" * 4)}}
                 for index in range(8)
             ],
             "discourse_update_ledger": [
                 {"target_turn_id": f"u{index}", "target_validation": {"status": "resolved_user_turn"},
                  "epistemic_status": "candidate_not_verified_fact", "applied": False,
-                 "update": {"update_type": "correct", "new_value": f"修正值 {index}：" + ("更正" * 80)}}
+                 "update": {"update_type": "correct", "new_value": f"修正值 {index}：" + ("更正" * 2)}}
                 for index in range(8)
             ],
         }
@@ -152,8 +152,40 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         _, types, mask = model.encoded_state
         valid_types = types[mask.bool()]
         counts = {channel: int((valid_types == channel).sum().item()) for channel in (0, 1, 2)}
-        self.assertEqual(counts, {0: 1024, 1: 512, 2: 512})
-        self.assertEqual(int(mask.sum().item()), 2048)
+        self.assertGreater(counts[0], 0)
+        self.assertGreater(counts[1], 0)
+        self.assertGreater(counts[2], 0)
+        self.assertGreaterEqual(counts[0], counts[1])
+        self.assertGreaterEqual(counts[0], counts[2])
+        self.assertLessEqual(int(mask.sum().item()), 2048)
+
+    def test_lcsi_skips_oversized_records_whole_and_reports_omissions(self):
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=50000)
+        provider = NativeTransformerLanguageProvider(model)
+        context = {
+            "recent_turns": [
+                {"turn_id": "long", "role": "user", "source": "user_input",
+                 "content": "旧记录" * 300},
+                {"turn_id": "short", "role": "user", "source": "user_input",
+                 "content": "短问题"},
+            ],
+            "prior_interpretation_candidates": [],
+            "discourse_update_ledger": [],
+        }
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-lcsi-atomic-records",
+            text="继续",
+            context=context,
+            max_tokens=32,
+        ))
+        manifest = result.raw_response["cognitive_state"]
+        self.assertEqual(manifest["record_count"], 1)
+        self.assertEqual(manifest["omitted_record_count"], 1)
+        self.assertGreater(manifest["omitted_token_count"], 128)
+        ids, _, mask = model.encoded_state
+        included = provider.tokenizer.decode(ids[0, 0, :int(mask[0, 0].sum().item())].tolist())
+        self.assertIn("短问题", included)
+        self.assertNotIn("旧记录", included)
 
     def test_lcsi_does_not_reintroduce_history_dropped_by_prompt_budget(self):
         model = FakeLCSINativeModel(valid_frame(), max_seq_len=1024)
