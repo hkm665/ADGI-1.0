@@ -232,8 +232,8 @@ jobs:
       - name: Native text data and trainer regression
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v && python -m unittest discover -s tests -p 'test_native_training.py' -v
 
-  # The long-running corpus pilot is deliberately disabled until the real
-  # token-level bilingual sampler and its exposure gates are implemented.
+  # The long-running corpus pilot remains disabled until the token-balanced sampler's
+  # cloud resume/exposure contracts pass and the data-quality gate is accepted.
   oasst1-causal-pretraining-contract-tests:
     if: (github.event_name == 'push' && github.ref_name == 'chatgpt/oasst1-causal-pretraining-pilot-20261225') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/oasst1-causal-pretraining-pilot-20261225')
     runs-on: ubuntu-latest
