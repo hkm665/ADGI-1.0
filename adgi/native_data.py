@@ -637,8 +637,11 @@ if torch is not None:
         owners = {}
         for i, atom in enumerate(accepted):
             norm = " ".join(atom.content.split()).casefold()
-            keys = ("family:" + (atom.split_family_id or atom.atom_id),
-                    "content:" + hashlib.sha256(norm.encode("utf-8")).hexdigest())
+            keys = (
+                "family:" + (atom.split_family_id or atom.atom_id),
+                "content:" + hashlib.sha256(norm.encode("utf-8")).hexdigest(),
+                "source:" + atom.source_ref,
+            )
             for key in keys:
                 if key in owners:
                     union(i, owners[key])
