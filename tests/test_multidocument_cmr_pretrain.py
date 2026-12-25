@@ -111,6 +111,14 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert saved["schema"] == "adgi-long-context-causal-checkpoint-v4"
     assert saved["global_step"] == result["optimizer_steps"]
+    saved_rights = saved["metadata"]["tokenizer"]["corpus_rights_approval"]
+    assert saved_rights["approval_manifest_sha256"] == result["corpus_rights_approval"]["approval_manifest_sha256"]
+    assert saved_rights["corpus_fingerprint"] == result["corpus_rights_approval"]["corpus_fingerprint"]
+    import hashlib
+    metadata_bytes = json.dumps(
+        saved["metadata"]["tokenizer"], sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    assert saved["identity"]["tokenizer_metadata_sha256"] == hashlib.sha256(metadata_bytes).hexdigest()
     assert all(
         item["target_coverage_exactly_once"]
         for epoch in result["history"]
