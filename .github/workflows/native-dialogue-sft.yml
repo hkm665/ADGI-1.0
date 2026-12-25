@@ -1,6 +1,7 @@
 name: ADGI Real Multi-turn Dialogue SFT Pilot
 on:
   pull_request:
+    types: [opened, synchronize, reopened]
     paths:
       - "adgi/native_dialogue_sft_data.py"
       - "scripts/prepare_oasst1_dialogue.py"
