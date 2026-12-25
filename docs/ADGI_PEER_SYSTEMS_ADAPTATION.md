@@ -1,5 +1,8 @@
 # ADGI Peer Systems Techniques — Adaptation Notes
 
+> **Status: historical design note (2026-12-25).** References below to an 80-layer, 600 KiB+ full-context path belong to an earlier architecture proposal and do not define the current 12-layer natural-language bootstrap baseline or pretraining corpus requirements.
+
+
 **Status:** engineering research baseline for PR #71.  
 **Scope:** adopt proven principles where they fit ADGI's 80-layer, 600 KiB+ full-context path; do not copy a distributed training system into a single-device runtime without evidence.
 
