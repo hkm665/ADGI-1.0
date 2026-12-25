@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.prepare_oasst1_causal_corpus import main, tree_document
+from scripts.prepare_oasst1_causal_corpus import main, tree_document, usable
 
 
 def node(mid, role, text, *, lang="en", replies=None, **extra):
@@ -15,6 +15,20 @@ def node(mid, role, text, *, lang="en", replies=None, **extra):
 
 
 class OASST1CausalCorpusPreparationTests(unittest.TestCase):
+    def test_pii_scores_and_unknown_encodings_fail_closed(self):
+        for value in (0.1, float("nan"), "0.9", "NaN", "unknown"):
+            with self.subTest(pii_value=value):
+                self.assertFalse(usable(node(
+                    "pii-positive", "prompter", "must be excluded",
+                    labels={"pii": {"value": value}},
+                )))
+        for value in (0, 0.0, "0", "false", "no", "negative"):
+            with self.subTest(pii_value=value):
+                self.assertTrue(usable(node(
+                    "pii-negative", "prompter", "may be retained",
+                    labels={"pii": {"value": value}},
+                )))
+
     def test_duplicate_tree_ids_are_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
