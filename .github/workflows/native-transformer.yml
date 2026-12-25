@@ -20,12 +20,13 @@ on:
       - main
       - chatgpt/oasst1-causal-pretraining-pilot-20261225
       - chatgpt/native-language-exposure-eval-20261225
+      - chatgpt/native-12l-language-bootstrap-20261225
   workflow_dispatch:
 jobs:
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
   native-transformer-cpu:
-    if: github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.ref_name != 'chatgpt/native-language-bucket-fix-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-language-bucket-fix-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-language-exposure-eval-20261225'))
+    if: github.ref_name != 'chatgpt/native-12l-language-bootstrap-20261225' && github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.ref_name != 'chatgpt/native-language-bucket-fix-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-language-bucket-fix-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-language-exposure-eval-20261225'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -234,7 +235,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v && python -m unittest discover -s tests -p 'test_native_training.py' -v
 
   oasst1-causal-pretraining-pilot:
-    if: (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'chatgpt/oasst1-causal-pretraining-pilot-20261225' || github.event.pull_request.head.ref == 'chatgpt/native-language-exposure-eval-20261225' || github.event.pull_request.head.ref == 'chatgpt/native-language-bucket-fix-20261225')) || (github.event_name == 'push' && (github.ref_name == 'chatgpt/oasst1-causal-pretraining-pilot-20261225' || github.ref_name == 'chatgpt/native-language-exposure-eval-20261225'))
+    if: github.event_name == 'push' && github.ref_name == 'chatgpt/native-12l-language-bootstrap-20261225'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -266,25 +267,25 @@ jobs:
           echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  ${OASST1_ARCHIVE}" | sha256sum --check
       - name: Prepare deterministic tree-isolated bilingual text corpus
         run: |
-          python scripts/prepare_oasst1_causal_corpus.py --archive "${OASST1_ARCHIVE}" --output-dir "${DATA_DIR}" --max-trees 3000 --seed 17
+          python scripts/prepare_oasst1_causal_corpus.py --archive "${OASST1_ARCHIVE}" --output-dir "${DATA_DIR}" --max-trees 4047 --seed 17
           python - <<'PY'
           import json
           from pathlib import Path
           manifest=json.loads(Path("build/oasst1-causal/source-manifest.json").read_text())
           assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
           assert manifest["production_training_eligibility"] == "NOT_APPROVED"
-          assert manifest["selected_tree_count"] >= 1000
+          assert manifest["selected_tree_count"] >= 3000
           assert manifest["selected_message_counts_by_language"].get("en", 0) > 0
           assert manifest["selected_message_counts_by_language"].get("zh", 0) > 0
           print(json.dumps({k:manifest[k] for k in ("selected_tree_count","selected_message_counts_by_language","documents_sha256","training_eligibility")},indent=2))
           PY
-      - name: Train native 2-layer causal language model from random initialization
+      - name: Train native 12-layer language model from random initialization
         run: |
           python -m adgi.native_pretrain \
             --data "${DATA_DIR}" \
-            --output build/oasst1-causal/native-2l-causal.pt \
-            --layers 2 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
-            --max-seq-len 128 --batch-size 8 --epochs 5 \
+            --output build/oasst1-causal/native-12l-bootstrap.pt \
+            --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
+            --max-seq-len 256 --batch-size 4 --epochs 5 --warmup-steps 100 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
             --validation-fraction 0.1 --language-sampling inverse_sqrt \
             --seed 17 --learning-rate 3e-4 --device cpu \
