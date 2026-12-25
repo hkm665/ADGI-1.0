@@ -66,10 +66,15 @@ def main(argv=None):
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--prompt-tokens", type=int, default=48)
     parser.add_argument("--max-new-tokens", type=int, default=80)
+    parser.add_argument("--sampling-temperature", type=float, default=0.8)
+    parser.add_argument("--sampling-top-k", type=int, default=50)
+    parser.add_argument("--sampling-top-p", type=float, default=0.95)
     parser.add_argument("--seed", type=int, default=17)
     args = parser.parse_args(argv)
     if min(args.samples, args.prompt_tokens, args.max_new_tokens) <= 0:
         parser.error("sample and token counts must be positive")
+    if args.sampling_temperature <= 0 or args.sampling_top_k <= 0 or not 0 < args.sampling_top_p <= 1:
+        parser.error("sampling temperature/top-k/top-p must be positive and top-p <= 1")
 
     payload = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
@@ -99,21 +104,39 @@ def main(argv=None):
         prompt = tokens[:args.prompt_tokens]
         expected = tokens[args.prompt_tokens:args.prompt_tokens + args.max_new_tokens]
         input_ids = torch.tensor([prompt], dtype=torch.long)
-        generated = model.generate(
+        greedy = model.generate(
             input_ids,
             max_new_tokens=args.max_new_tokens,
             eos_token_id=tokenizer.EOS,
+        )[0, len(prompt):].tolist()
+        torch.manual_seed(args.seed + len(rows) + 1)
+        sampled = model.generate(
+            input_ids,
+            max_new_tokens=args.max_new_tokens,
+            eos_token_id=tokenizer.EOS,
+            temperature=args.sampling_temperature,
+            top_k=args.sampling_top_k,
+            top_p=args.sampling_top_p,
         )[0, len(prompt):].tolist()
         rows.append({
             "document_id": document.document_id,
             "language_bucket": _language_bucket(document.text),
             "prompt": tokenizer.decode(prompt),
             "expected_continuation": tokenizer.decode(expected),
-            "generated_continuation": tokenizer.decode(generated),
+            "greedy_continuation": tokenizer.decode(greedy),
+            "sampled_continuation": tokenizer.decode(sampled),
             "prompt_token_count": len(prompt),
             "expected_token_count": len(expected),
-            "generated_token_count": len(generated),
-            "generation_metrics": _generation_metrics(generated),
+            "greedy_token_count": len(greedy),
+            "sampled_token_count": len(sampled),
+            "greedy_metrics": _generation_metrics(greedy),
+            "sampled_metrics": _generation_metrics(sampled),
+            "sampling_config": {
+                "temperature": args.sampling_temperature,
+                "top_k": args.sampling_top_k,
+                "top_p": args.sampling_top_p,
+                "seed": args.seed + len(rows) + 1,
+            },
         })
     if not rows:
         raise ValueError("no held-out document was long enough for generation")
