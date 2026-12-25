@@ -17,6 +17,29 @@ class NativeTransformerTests(unittest.TestCase):
   custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
   self.assertEqual(custom.max_seq_len,8192)
 
+ def test_config_rejects_non_integer_dimensions_and_invalid_numeric_settings(self):
+  invalid_dimensions = (
+   {"n_layers": 12.0},
+   {"d_model": True},
+   {"max_seq_len": 32.5},
+   {"context_types": 6.0},
+  )
+  for overrides in invalid_dimensions:
+   with self.subTest(overrides=overrides):
+    with self.assertRaisesRegex(ValueError, "positive integer"):
+     self.config(**overrides).validate()
+  invalid_numeric = (
+   {"norm_eps": 0.0},
+   {"norm_eps": float("nan")},
+   {"rope_theta": float("inf")},
+   {"dropout": float("nan")},
+   {"tie_embeddings": "false"},
+  )
+  for overrides in invalid_numeric:
+   with self.subTest(overrides=overrides):
+    with self.assertRaises(ValueError):
+     self.config(**overrides).validate()
+
  def test_rope_absolute_positions_can_exceed_active_window(self):
   model=build_model(self.config(max_seq_len=8,max_position_embeddings=8192)).eval()
   hidden=model.token_embedding(torch.tensor([[1,10,11,12,13,14,15,16]]))
