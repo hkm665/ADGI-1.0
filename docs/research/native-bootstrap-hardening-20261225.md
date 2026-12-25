@@ -60,6 +60,8 @@ These changes are code submissions on the hardening branch; their status remains
 
 8. The pretraining CLI default layer count has been corrected from 4 to 12 so a no-override invocation no longer silently launches a 4-layer diagnostic model. This changes only the CLI default; it does not validate the 128-wide configuration as the final capacity choice. Width/compute comparison remains a separate controlled experiment. The lower-level `NativeTransformerConfig` default remains distinct and should not be used as the CLI embryo profile.
 
+9. The held-out generation evaluator now defaults to 100 samples and round-robins across available language buckets, rather than producing only 12 examples. On a bilingual validation set this provides a substantially larger first-pass review set (roughly balanced by language); actual counts remain recorded, and human review is still mandatory.
+
 ## Release gate
 
 The bootstrap is not accepted until a from-scratch 12–16 layer model completes training on an approved corpus, loads independently with its exact tokenizer/config, and passes the frozen held-out bilingual generation gate. No causal-state, LCSI, continual-evolution or depth-growth feature is required to pass this first gate.
