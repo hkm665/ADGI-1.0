@@ -227,6 +227,21 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(set(cognitive_zh.language_labels), {"zh"})
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_invalid_utf8_target_fragment_uses_document_language_fallback(self):
+        # The final Chinese byte and the following ASCII byte share one target
+        # block. Replacement decoding would misclassify that fragment as English.
+        mixed = TextDocument("mixed-boundary", "汉" * 10 + "a", "fixture")
+        plain = TokenBlockDataset(
+            [mixed], tokenizer=ByteTokenizer(), max_seq_len=3
+        )
+        self.assertEqual(plain.language_labels[14], "zh")
+
+        cognitive = CognitiveTokenBlockDataset(
+            [mixed], tokenizer=ByteTokenizer(), max_seq_len=3,
+            max_context_tokens=4,
+        )
+        self.assertEqual(cognitive.language_labels[14], "zh")
+
     def test_mixed_language_document_is_bucketed_per_target_block(self):
         mixed = TextDocument("mixed", "汉" * 80 + "a" * 240, "fixture")
         dataset = TokenBlockDataset(
