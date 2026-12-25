@@ -37,6 +37,42 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                     "--max-trees", "2",
                 ])
 
+    def test_malformed_reply_node_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "bad-reply.jsonl.gz"
+            tree = {
+                "message_tree_id": "bad-reply",
+                "prompt": node("p1", "prompter", "A valid prompt", replies=["not-an-object"]),
+            }
+            with gzip.open(archive, "wt", encoding="utf-8") as stream:
+                stream.write(json.dumps(tree) + "\n")
+            with self.assertRaisesRegex(ValueError, "non-object reply"):
+                main([
+                    "--archive", str(archive),
+                    "--output-dir", str(root / "out"),
+                    "--max-trees", "2",
+                ])
+
+    def test_repeated_ancestor_message_id_is_rejected_as_cycle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "cycle.jsonl.gz"
+            tree = {
+                "message_tree_id": "cycle",
+                "prompt": node("same-id", "prompter", "A valid prompt", replies=[
+                    node("same-id", "assistant", "A repeated node ID"),
+                ]),
+            }
+            with gzip.open(archive, "wt", encoding="utf-8") as stream:
+                stream.write(json.dumps(tree) + "\n")
+            with self.assertRaisesRegex(ValueError, "cycle detected"):
+                main([
+                    "--archive", str(archive),
+                    "--output-dir", str(root / "out"),
+                    "--max-trees", "2",
+                ])
+
     def test_non_object_archive_record_fails_with_line_number(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
