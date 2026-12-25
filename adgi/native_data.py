@@ -432,6 +432,12 @@ if torch is not None:
                         self.epoch += 1
                         self.cursor = 0
 
+        def epoch_stats(self):
+            """Return realized sampler exposure for the last completed epoch."""
+            sampler = getattr(self._loader, "sampler", None)
+            getter = getattr(sampler, "epoch_stats", None)
+            return getter() if callable(getter) else None
+
         def state_dict(self):
             """Capture only a completed epoch boundary, including shuffle RNG."""
             with self._lock:
