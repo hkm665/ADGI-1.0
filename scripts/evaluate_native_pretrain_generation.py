@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -83,6 +84,32 @@ def _bilingual_sample_report(eligible_documents, selected_documents, *, samples:
         ),
     }
 
+def _canonical_digest(value) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _split_review_artifacts(rows):
+    """Separate anonymous blind-review rows from sealed references and internal evidence."""
+    blind_rows = []
+    sealed_reference_rows = []
+    internal_rows = []
+    for row in rows:
+        sample_id = row["sample_id"]
+        blind_rows.append({
+            "sample_id": sample_id,
+            "language_bucket": row["language_bucket"],
+            "prompt": row["prompt"],
+            "continuation": row["sampled_continuation"],
+        })
+        sealed_reference_rows.append({
+            "sample_id": sample_id,
+            "reference_continuation": row["expected_continuation"],
+        })
+        internal_rows.append(row)
+    return blind_rows, sealed_reference_rows, internal_rows
+
+
 def _utf8_safe_prompt_length(tokenizer, token_ids, max_tokens: int) -> int:
     """Return the longest prefix ending on a complete UTF-8 character boundary."""
     limit = min(max_tokens, len(token_ids) - 1)
@@ -117,7 +144,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--data", required=True)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", required=True, help="Internal complete evidence JSONL")
+    parser.add_argument("--blind-output", help="Anonymous reviewer JSONL; defaults to OUTPUT.blind.jsonl")
+    parser.add_argument("--sealed-reference-output", help="Sealed reference JSONL; defaults to OUTPUT.sealed-references.jsonl")
     parser.add_argument("--samples", type=int, default=100)
     parser.add_argument("--prompt-tokens", type=int, default=48)
     parser.add_argument("--max-new-tokens", type=int, default=80)
@@ -142,6 +171,21 @@ def main(argv=None):
     if tokenizer.vocab_size != config.vocab_size:
         raise ValueError("checkpoint tokenizer/model vocabulary mismatch")
     model.eval()
+
+    checkpoint_digest = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
+    tokenizer_metadata = restored.get("tokenizer_metadata") or {}
+    tokenizer_digest = _canonical_digest(tokenizer_metadata) if tokenizer_metadata else None
+    corpus_manifest = tokenizer_metadata.get("corpus")
+    corpus_fingerprint = _canonical_digest(corpus_manifest) if corpus_manifest is not None else None
+    generation_config = {
+        "max_new_tokens": args.max_new_tokens,
+        "sampling_temperature": args.sampling_temperature,
+        "sampling_top_k": args.sampling_top_k,
+        "sampling_top_p": args.sampling_top_p,
+        "seed": args.seed,
+        "prompt_tokens": args.prompt_tokens,
+        "validation_fraction": args.validation_fraction,
+    }
 
     documents = load_text_documents(args.data)
     _train, validation = split_text_documents(
@@ -190,7 +234,11 @@ def main(argv=None):
             top_k=args.sampling_top_k,
             top_p=args.sampling_top_p,
         )[0, len(prompt):].tolist()
+        sample_id = hashlib.sha256(
+            f"{checkpoint_digest}:{args.seed}:{document.document_id}".encode("utf-8")
+        ).hexdigest()[:24]
         rows.append({
+            "sample_id": sample_id,
             "document_id": document.document_id,
             "language_bucket": _language_bucket(document.text),
             "prompt": tokenizer.decode(prompt),
@@ -210,11 +258,26 @@ def main(argv=None):
                 "top_p": args.sampling_top_p,
                 "seed": args.seed + len(rows) + 1,
             },
+            "evidence": {
+                "checkpoint_sha256": checkpoint_digest,
+                "corpus_fingerprint": corpus_fingerprint,
+                "tokenizer_sha256": tokenizer_digest,
+                "generation_config": generation_config,
+            },
         })
     if not rows:
         raise ValueError("no held-out document was long enough for generation")
     output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
+    blind_output = Path(args.blind_output) if args.blind_output else Path(str(output) + ".blind.jsonl")
+    sealed_output = (
+        Path(args.sealed_reference_output)
+        if args.sealed_reference_output
+        else Path(str(output) + ".sealed-references.jsonl")
+    )
+    for path in (output, blind_output, sealed_output):
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    blind_rows, sealed_reference_rows, internal_rows = _split_review_artifacts(rows)
     summary = {
         "record_type": "evaluation_summary",
         "requested_sample_count": args.samples,
@@ -230,10 +293,29 @@ def main(argv=None):
             row["sampled_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
         "human_readability_review": "REQUIRED_NOT_AUTOMATICALLY_PASSED",
+        "artifact_separation": {
+            "blind_review_file": str(blind_output),
+            "sealed_reference_file": str(sealed_output),
+            "internal_evidence_file": str(output),
+        },
+        "evidence": {
+            "checkpoint_sha256": checkpoint_digest,
+            "corpus_fingerprint": corpus_fingerprint,
+            "tokenizer_sha256": tokenizer_digest,
+            "generation_config": generation_config,
+        },
     }
     output.write_text(
         json.dumps(summary, ensure_ascii=False) + "\n"
-        + "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        + "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in internal_rows),
+        encoding="utf-8",
+    )
+    blind_output.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in blind_rows),
+        encoding="utf-8",
+    )
+    sealed_output.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in sealed_reference_rows),
         encoding="utf-8",
     )
     print(json.dumps({**summary, "output": str(output)}, ensure_ascii=False, indent=2))
