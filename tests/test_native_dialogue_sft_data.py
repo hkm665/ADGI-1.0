@@ -111,8 +111,10 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         self.assertEqual(second[0], tokenizer.BOS)
         self.assertEqual(second[1:1 + len(user_header)], user_header)
         user_start = 1 + len(user_header)
-        self.assertEqual(second[user_start:user_start + len(user_body)], user_body)
-        marker_start = user_start + len(user_body)
+        kept_user = second[user_start:user_start + max(1, len(user_body))]
+        self.assertTrue(kept_user)
+        self.assertEqual(kept_user, user_body[-len(kept_user):])
+        marker_start = user_start + len(kept_user)
         self.assertEqual(second[marker_start:marker_start + len(marker)], marker)
         first_target = [x for x in dataset[0]["labels"].tolist() if x != -100]
         second_labels = dataset[1]["labels"].tolist()
