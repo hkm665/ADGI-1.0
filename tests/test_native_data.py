@@ -65,6 +65,21 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
 
+    def test_corpus_loader_preserves_leading_trailing_and_indentation_whitespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            jsonl_path = root / "corpus.jsonl"
+            jsonl_text = "  leading\n  indented\ntrailing  \n"
+            self.write_jsonl(jsonl_path, [{"id": "jsonl", "text": jsonl_text}])
+            jsonl_docs = load_text_documents(jsonl_path)
+            self.assertEqual(jsonl_docs[0].text, jsonl_text)
+
+            text_path = root / "code.txt"
+            plain_text = "  first line\n    indented line\n"
+            text_path.write_text(plain_text, encoding="utf-8")
+            plain_docs = load_text_documents(text_path)
+            self.assertEqual(plain_docs[0].text, plain_text)
+
     def test_document_split_is_deterministic_and_disjoint(self):
         docs = [TextDocument(f"d{i}", f"text {i}", "fixture") for i in range(10)]
         train_a, validation_a = split_text_documents(docs, seed=31)
