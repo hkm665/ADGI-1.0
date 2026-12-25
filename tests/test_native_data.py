@@ -24,6 +24,7 @@ from adgi.native_data import (
     ordered_document_ids_fingerprint,
     load_text_documents,
     language_exposure_counts,
+    diagnose_near_duplicate_documents,
     split_text_documents,
     _target_block_language,
 )
@@ -144,6 +145,55 @@ class NativeTextCorpusTests(unittest.TestCase):
             or ("duplicate-a" in validation_ids and "duplicate-b" in validation_ids)
         )
         self.assertFalse(train_ids & validation_ids)
+
+    def test_near_duplicate_diagnostic_reports_candidates_without_mutating_splits(self):
+        docs = [
+            TextDocument("zh-a", "如何训练一个语言模型？", "fixture"),
+            TextDocument("zh-b", "如何训练语言模型？", "fixture"),
+            TextDocument("en-a", "How do I train a language model?", "fixture"),
+            TextDocument("en-b", "How do I train language models?", "fixture"),
+            TextDocument("unrelated", "天气预报与海洋潮汐", "fixture"),
+        ]
+        report = diagnose_near_duplicate_documents(
+            docs, similarity_threshold=0.55, ngram_size=2
+        )
+        pairs = {
+            (item["left_document_id"], item["right_document_id"])
+            for item in report["matches"]
+        }
+        self.assertIn(("zh-a", "zh-b"), pairs)
+        self.assertIn(("en-a", "en-b"), pairs)
+        self.assertTrue(report["complete"])
+        self.assertFalse(report["split_mutated"])
+        # The diagnostic is observational only; the regular split API remains
+        # responsible for its existing exact-text/context grouping contract.
+        train, validation = split_text_documents(docs, seed=101)
+        self.assertEqual(len(train) + len(validation), len(docs))
+
+    def test_near_duplicate_diagnostic_marks_candidate_cap_as_incomplete(self):
+        docs = [
+            TextDocument(f"doc-{index}", "repetitive shared phrase " + str(index), "fixture")
+            for index in range(6)
+        ]
+        report = diagnose_near_duplicate_documents(
+            docs, similarity_threshold=0.1, ngram_size=2,
+            max_candidate_pairs=1,
+        )
+        self.assertEqual(report["candidate_pair_count"], 1)
+        self.assertTrue(report["truncated"])
+        self.assertFalse(report["complete"])
+
+    def test_near_duplicate_diagnostic_rejects_invalid_configuration(self):
+        docs = [
+            TextDocument("a", "some unique text", "fixture"),
+            TextDocument("b", "another unique text", "fixture"),
+        ]
+        with self.assertRaisesRegex(ValueError, "similarity_threshold"):
+            diagnose_near_duplicate_documents(docs, similarity_threshold=float("nan"))
+        with self.assertRaisesRegex(ValueError, "ngram_size"):
+            diagnose_near_duplicate_documents(docs, ngram_size=0)
+        with self.assertRaisesRegex(ValueError, "max_candidate_pairs"):
+            diagnose_near_duplicate_documents(docs, max_candidate_pairs=0)
 
     def test_repeated_cognitive_context_never_crosses_partitions(self):
         shared = (CognitiveContextItem(
