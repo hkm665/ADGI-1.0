@@ -590,11 +590,16 @@ def save_native_checkpoint(
         },
         "trainability_state",
     )
+    model_state = model.state_dict()
+    _validate_finite_model_state(model_state)
+    optimizer_state = optimizer.state_dict() if optimizer is not None else None
+    if optimizer_state is not None:
+        _validate_finite_optimizer_state(optimizer_state)
     payload = {
         "schema": CHECKPOINT_SCHEMA,
         "model_config": model.config.to_dict(),
-        "model_state": model.state_dict(),
-        "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
+        "model_state": model_state,
+        "optimizer_state": optimizer_state,
         "optimizer_parameter_manifest": (
             _optimizer_parameter_manifest(optimizer, model)
             if optimizer is not None else None
