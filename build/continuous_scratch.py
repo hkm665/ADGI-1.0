@@ -5,8 +5,10 @@ The stock trainer only flushes stdout at the end, so a multi-day run is a black 
 This keeps one line per 20 steps and a checkpoint every 500 steps, and stops at a
 token budget rather than at an epoch count: 20 tokens/parameter is the target.
 """
-import argparse, json, math, os, time
+import argparse, json, math, os, sys, time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import torch
 from torch.utils.data import DataLoader
@@ -36,9 +38,16 @@ def main():
     p.add_argument("--tokenizer-examples", type=int, default=800)
     p.add_argument("--log-every", type=int, default=20)
     p.add_argument("--save-every", type=int, default=500)
+    p.add_argument("--amp", default="auto", choices=("auto","bf16","fp16","none"))
+    p.add_argument("--device", default="auto", choices=("auto","cpu","cuda"))
     a = p.parse_args()
 
-    torch.set_num_threads(2)
+    if a.device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    else:
+        device = a.device
+    if device == "cpu":
+        torch.set_num_threads(max(1, os.cpu_count() or 2))
     out = Path(a.out_dir); out.mkdir(parents=True, exist_ok=True)
     examples = load_dialogue_jsonl(a.train_jsonl)
     if a.max_examples:
@@ -56,42 +65,72 @@ def main():
     cfg = NativeTransformerConfig(vocab_size=tok.vocab_size, d_model=a.d_model, n_layers=a.layers,
                                   n_heads=a.heads, n_kv_heads=a.kv_heads, d_ff=a.ffn_dim,
                                   max_seq_len=a.max_seq_len, context_types=6)
-    model = build_model(cfg)
+    model = build_model(cfg).to(device)
     n_params = sum(x.numel() for x in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, betas=(0.9, 0.95), weight_decay=0.1)
     step, tokens, best = 0, 0, float("inf")
     ckpt = out / "m.pt"
     if ckpt.exists():
-        state = torch.load(ckpt, map_location="cpu", weights_only=False)
+        state = torch.load(ckpt, map_location=device, weights_only=False)
         model.load_state_dict(state["model"]); opt.load_state_dict(state["opt"])
         step = state["step"]; tokens = state["tokens"]
+        del state
+        import gc; gc.collect()
         print(f"resumed at step={step} tokens={tokens:,}", flush=True)
     (out / "config.json").write_text(json.dumps({"parameters": n_params, "rows": len(ds), "args": vars(a)}, indent=1))
     print(f"params={n_params:,} windows={len(ds)} steps/epoch={len(dl)} budget={a.token_budget:,} tokens "
           f"({a.token_budget/n_params:.1f} tokens/param)", flush=True)
 
     model.train()
-    t0 = time.time(); t_last = t0; tok_last = 0
+    amp_dtype = None
+    if a.amp == "bf16" or (a.amp == "auto" and device == "cpu"):
+        amp_dtype = torch.bfloat16
+    elif a.amp == "fp16" or (a.amp == "auto" and device == "cuda"):
+        amp_dtype = torch.float16
+    use_amp = amp_dtype is not None
+    scaler = torch.amp.GradScaler("cuda", enabled=(device == "cuda" and amp_dtype == torch.float16))
+    print(f"device={device} amp={amp_dtype} batch={a.batch_size}", flush=True)
+    t0 = time.time(); t_last = t0; tok_last = tokens  # after a resume, do not count old tokens as throughput
     while tokens < a.token_budget:
         for batch in dl:
             if tokens >= a.token_budget:
                 break
+            # Fixed width: variable batch widths make oneDNN cache kernels/workspaces
+            # per shape and RSS grows until the 4 GB box OOM-kills the run. Windows are
+            # already close to max_seq_len, so padding waste is small.
+            width = batch["input_ids"].size(1)
+            if width < a.max_seq_len:
+                padn = a.max_seq_len - width
+                batch["input_ids"] = torch.nn.functional.pad(batch["input_ids"], (0, padn), value=0)
+                batch["labels"] = torch.nn.functional.pad(batch["labels"], (0, padn), value=-100)
+                batch["attention_mask"] = torch.nn.functional.pad(batch["attention_mask"], (0, padn), value=0)
+            batch = {k: v.to(device) for k, v in batch.items()}
             lr = a.lr * min(1.0, (step + 1) / a.warmup_steps) * (0.1 + 0.9 * (1 - tokens / a.token_budget))
             for g in opt.param_groups:
                 g["lr"] = lr
-            logits = model(batch["input_ids"])["logits"]
-            loss = torch.nn.functional.cross_entropy(
-                logits[:, :-1].reshape(-1, logits.shape[-1]).float(), batch["labels"][:, 1:].reshape(-1),
-                ignore_index=-100)
-            opt.zero_grad(); loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step()
+            with torch.autocast(device_type=device, dtype=amp_dtype, enabled=use_amp):
+                logits = model(batch["input_ids"], attention_mask=batch["attention_mask"])["logits"]
+                loss = torch.nn.functional.cross_entropy(
+                    logits[:, :-1].reshape(-1, logits.shape[-1]).float(), batch["labels"][:, 1:].reshape(-1),
+                    ignore_index=-100)
+            opt.zero_grad()
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(opt); scaler.update()
             step += 1; tokens += int(batch["attention_mask"].sum())
             if step % a.log_every == 0:
                 now = time.time()
                 tps = (tokens - tok_last) / max(now - t_last, 1e-6)
                 eta = (a.token_budget - tokens) / max(tps, 1e-6) / 86400
+                try:
+                    rss_mb = int(open("/proc/self/status").read().split("VmRSS:")[1].split()[0]) // 1024
+                except Exception:
+                    rss_mb = -1
+                vram_mb = int(torch.cuda.max_memory_allocated() / 1e6) if device == "cuda" else -1
                 print(f"step={step} tokens={tokens:,} ({tokens/n_params:.2f}/param) loss={loss.item():.4f} "
-                      f"lr={lr:.2e} {tps:,.0f} tok/s ETA={eta:.1f}d ppl={math.exp(min(loss.item(),20)):.1f}", flush=True)
+                      f"lr={lr:.2e} {tps:,.0f} tok/s ETA={eta:.1f}d ppl={math.exp(min(loss.item(),20)):.1f} "
+                      f"rss={rss_mb}MB vram={vram_mb}MB", flush=True)
                 t_last, tok_last = now, tokens
             if step % a.save_every == 0:
                 torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step,
