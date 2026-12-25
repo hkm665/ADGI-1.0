@@ -1,4 +1,5 @@
 """Command-line entry point for ADGI-native text pretraining."""
+# Keep the pretraining CLI as a source-level trigger for pilot workflow revisions.
 from __future__ import annotations
 
 import argparse
