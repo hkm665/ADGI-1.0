@@ -828,10 +828,20 @@ if torch is not None:
         from .knowledge_assimilation import KnowledgeAtom, KnowledgeDestination, route_knowledge_atom, POLICY_VERSION
         if authorize_training is not True:
             raise PermissionError("explicit authorize_training=True is required")
-        if batch_size <= 0 or max_seq_len < 2:
-            raise ValueError("batch_size must be positive and max_seq_len at least two")
-        if not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
-            raise ValueError("validation/test fractions must be positive and sum to less than one")
+        batch_size = _require_integer(batch_size, "batch_size", minimum=1)
+        max_seq_len = _require_integer(max_seq_len, "max_seq_len", minimum=2)
+        seed = _require_integer(seed, "seed", minimum=0)
+        max_context_tokens = _require_integer(max_context_tokens, "max_context_tokens", minimum=0)
+        if not isinstance(include_cognitive_context, bool):
+            raise TypeError("include_cognitive_context must be bool")
+        fractions = (validation_fraction, test_fraction)
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            for value in fractions
+        ) or not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
+            raise ValueError("validation/test fractions must be finite, positive and sum to less than one")
         if include_cognitive_context and max_context_tokens <= 0:
             raise ValueError("max_context_tokens must be positive when context is enabled")
         accepted, seen = [], set()
