@@ -79,6 +79,31 @@ class NativeTrainingTests(unittest.TestCase):
         actual = torch.rand(4)
         self.assertTrue(torch.equal(actual, expected))
 
+    def test_external_optimizer_must_match_adamw_and_weight_decay_config(self):
+        model = build_model(self.config())
+        batch = self.batches()[0]
+        config = NativeTrainingConfig(
+            epochs=1, learning_rate=1e-3, weight_decay=0.02, max_steps=1
+        )
+
+        mismatched = torch.optim.AdamW(
+            model.parameters(), lr=1e-3, weight_decay=0.01
+        )
+        with self.assertRaisesRegex(ValueError, "weight_decay does not match"):
+            train_native_transformer(model, [batch], config=config, optimizer=mismatched)
+
+        unsupported = torch.optim.SGD(model.parameters(), lr=1e-3)
+        with self.assertRaisesRegex(TypeError, "requires a torch.optim.AdamW"):
+            train_native_transformer(model, [batch], config=config, optimizer=unsupported)
+
+        matching = torch.optim.AdamW(
+            model.parameters(), lr=1e-3, weight_decay=0.02
+        )
+        result = train_native_transformer(
+            model, [batch], config=config, optimizer=matching
+        )
+        self.assertEqual(result["global_step"], 1)
+
     def test_training_config_rejects_non_integer_counts_and_invalid_numeric_values(self):
         invalid_counts = (
             {"epochs": 1.5},
