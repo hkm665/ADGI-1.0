@@ -149,5 +149,34 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         self.assertEqual(supervised.count(tokenizer.EOS), 1)
 
 
+
+    def test_long_user_message_preserves_tail_and_training_inference_context_match(self):
+        from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
+        from adgi.dialogue_prompt import bounded_prompt_ids
+        tokenizer = self.FixedLengthTokenizer()
+        tail = "FINAL-CONSTRAINT-NEEDLE"
+        message = ("EARLY-DETAIL-" * 20) + tail
+        turns = (("user", message),)
+        example = DialogueExample("long-user", "tree-long-user", "en",
+                                  turns + (("assistant", "Understood."),))
+        dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=128)
+        row = dataset[0]
+        training_prefix = [token for token, label in zip(
+            row["input_ids"].tolist(), row["labels"].tolist()
+        ) if label == -100]
+        inference_prefix, metadata = bounded_prompt_ids(tokenizer, turns, 128)
+        self.assertTrue(metadata["context_truncated"])
+        self.assertEqual(training_prefix, inference_prefix)
+        marker_ids = tokenizer.encode(ASSISTANT_MARKER, add_bos=False)
+        encoded_tail = tokenizer.encode(tail, add_bos=False)
+        context_without_marker = inference_prefix[:-len(marker_ids)]
+        self.assertEqual(context_without_marker[-len(encoded_tail):], encoded_tail)
+        encoded_early = tokenizer.encode("EARLY-DETAIL-" * 5, add_bos=False)
+        self.assertNotIn(encoded_early, [
+            inference_prefix[i:i + len(encoded_early)]
+            for i in range(len(inference_prefix) - len(encoded_early) + 1)
+        ])
+        self.assertLessEqual(len(inference_prefix), 128)
+
 if __name__ == "__main__":
     unittest.main()
