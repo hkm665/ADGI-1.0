@@ -1,5 +1,11 @@
 name: ADGI Compositional Dialogue Generalization Probe
 on:
+  push:
+    branches:
+      - "chatgpt/compositional-dialogue-generalization-20261225"
+    paths:
+      - "scripts/run_native_dialogue_compositional_probe.py"
+      - ".github/workflows/compositional-dialogue-probe.yml"
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
