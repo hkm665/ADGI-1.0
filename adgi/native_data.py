@@ -131,11 +131,17 @@ def split_text_documents(
     validation_fraction: float = 0.1,
     seed: int = 17,
 ) -> tuple[list[TextDocument], list[TextDocument]]:
-    """Deterministic content-group split; exact normalized duplicates stay together."""
+    """Deterministic split that keeps normalized text/context-connected groups together."""
+    seed = _require_integer(seed, "seed", minimum=0)
+    if (
+        isinstance(validation_fraction, bool)
+        or not isinstance(validation_fraction, (int, float))
+        or not math.isfinite(float(validation_fraction))
+        or not 0.0 < validation_fraction < 1.0
+    ):
+        raise ValueError("validation_fraction must be finite and strictly between zero and one")
     if len(documents) < 2:
         raise ValueError("at least two documents are required for a train/validation split")
-    if not 0.0 < validation_fraction < 1.0:
-        raise ValueError("validation_fraction must be strictly between zero and one")
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
