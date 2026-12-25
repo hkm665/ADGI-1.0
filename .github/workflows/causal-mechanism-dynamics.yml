@@ -27,6 +27,6 @@ jobs:
       - name: Run causal transition tests
         env:
           PYTHONPATH: .
-        run: python -m unittest tests.test_dynamics89 -v
+        run: python -m unittest discover -s tests -p 'test_dynamics89.py' -v
       - name: Verify preregistration declaration
         run: python -m json.tool experiments/causal-mechanism-dynamics-v1/preregistration.json > /dev/null
