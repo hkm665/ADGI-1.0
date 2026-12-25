@@ -58,7 +58,7 @@ def _generation_metrics(token_ids, *, ngram_size: int = 3):
     }
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--data", required=True)
@@ -72,6 +72,11 @@ def main(argv=None):
     parser.add_argument("--sampling-top-k", type=int, default=50)
     parser.add_argument("--sampling-top-p", type=float, default=0.95)
     parser.add_argument("--seed", type=int, default=17)
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
     args = parser.parse_args(argv)
     if min(args.samples, args.min_samples_per_language, args.prompt_tokens, args.max_new_tokens) <= 0:
         parser.error("sample and token counts must be positive")
