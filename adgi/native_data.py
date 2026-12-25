@@ -60,10 +60,12 @@ def _require_torch() -> None:
 
 
 def load_text_documents(source: str | Path) -> list[TextDocument]:
-    """Load UTF-8 .txt/.md documents or JSONL records with a required text field.
+    """Load UTF-8 documents; JSONL rows are parsed incrementally, one line at a time.
 
     A plain-text file is one document. Each non-empty JSONL row is one document.
-    Directories are traversed recursively in stable path order.
+    Directories are traversed recursively in stable path order. The returned
+    document collection is still materialized; this avoids an additional
+    whole-file JSONL string/splitlines copy but is not a disk-backed corpus index.
     """
     root = Path(source)
     if not root.exists():
@@ -74,47 +76,50 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
     if root.is_file() and root.suffix.lower() not in {".txt", ".md", ".jsonl"}:
         raise ValueError("supported corpus files are .txt, .md, and .jsonl")
     documents: list[TextDocument] = []
-    seen_ids: set[str] = set()
+
+    def append_jsonl_record(line: str, relative: str, line_number: int) -> None:
+        if not line.strip():
+            return
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid JSONL at {relative}:{line_number}") from exc
+        if not isinstance(record, dict) or not isinstance(record.get("text"), str):
+            raise ValueError(f"JSONL record at {relative}:{line_number} requires string field 'text'")
+        text_value = record["text"]
+        if not text_value.strip():
+            raise ValueError(f"empty document at {relative}:{line_number}")
+        document_id = record.get("id", f"{relative}:{line_number}")
+        if not isinstance(document_id, str) or not document_id.strip():
+            raise ValueError(f"invalid document id at {relative}:{line_number}")
+        raw_context = record.get("context", [])
+        if not isinstance(raw_context, list):
+            raise ValueError(f"context at {relative}:{line_number} must be a list")
+        context_items = []
+        for item_index, item in enumerate(raw_context):
+            if not isinstance(item, dict):
+                raise ValueError(f"context item {item_index} at {relative}:{line_number} must be an object")
+            try:
+                context_item = CognitiveContextItem(
+                    channel=item.get("channel"),
+                    text=item.get("text"),
+                    source_ref=item.get("source_ref"),
+                    trust=item.get("trust", "untrusted"),
+                )
+                context_item.validate()
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
+            context_items.append(context_item)
+        documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
+
     for path in files:
         relative = str(path.relative_to(root)) if root.is_dir() else path.name
-        raw = path.read_text(encoding="utf-8")
         if path.suffix.lower() == ".jsonl":
-            for line_number, line in enumerate(raw.splitlines(), start=1):
-                if not line.strip():
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(f"invalid JSONL at {relative}:{line_number}") from exc
-                if not isinstance(record, dict) or not isinstance(record.get("text"), str):
-                    raise ValueError(f"JSONL record at {relative}:{line_number} requires string field 'text'")
-                text_value = record["text"]
-                if not text_value.strip():
-                    raise ValueError(f"empty document at {relative}:{line_number}")
-                document_id = record.get("id", f"{relative}:{line_number}")
-                if not isinstance(document_id, str) or not document_id.strip():
-                    raise ValueError(f"invalid document id at {relative}:{line_number}")
-                raw_context = record.get("context", [])
-                if not isinstance(raw_context, list):
-                    raise ValueError(f"context at {relative}:{line_number} must be a list")
-                context_items = []
-                for item_index, item in enumerate(raw_context):
-                    if not isinstance(item, dict):
-                        raise ValueError(f"context item {item_index} at {relative}:{line_number} must be an object")
-                    try:
-                        context_item = CognitiveContextItem(
-                            channel=item.get("channel"),
-                            text=item.get("text"),
-                            source_ref=item.get("source_ref"),
-                            trust=item.get("trust", "untrusted"),
-                        )
-                        context_item.validate()
-                    except (TypeError, ValueError) as exc:
-                        raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
-                    context_items.append(context_item)
-                documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
+            with path.open("r", encoding="utf-8") as stream:
+                for line_number, line in enumerate(stream, start=1):
+                    append_jsonl_record(line, relative, line_number)
         else:
-            text_value = raw
+            text_value = path.read_text(encoding="utf-8")
             if text_value.strip():
                 documents.append(TextDocument(relative, text_value, relative))
     if not documents:
