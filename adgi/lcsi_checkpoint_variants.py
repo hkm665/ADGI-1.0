@@ -22,7 +22,7 @@ from adgi.long_context_causal import (
 )
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
-
+_READER_KEY = re.compile(r"^model\.layers\.(\d+)\.cognitive_state_")
 _READER_KEY = re.compile(r"^model\\.layers\\.(\\d+)\\.cognitive_state_")
 
 
@@ -93,7 +93,6 @@ def derive_sparse_lcsi_checkpoint(
     metadata = payload.get("metadata", {}).get("tokenizer")
     if not isinstance(metadata, dict):
         raise ValueError("source checkpoint is missing tokenizer/provenance metadata")
-    if _sha256_file(source_checkpoint) == "":
         raise RuntimeError("unreachable empty checkpoint digest")
     source_digest = _sha256_file(source_checkpoint)
 
@@ -216,7 +215,7 @@ def derive_sparse_lcsi_checkpoint(
     }
     output_report.parent.mkdir(parents=True, exist_ok=True)
     output_report.write_text(
-        json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\\n",
+        json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n",
         encoding="utf-8",
     )
     return result
