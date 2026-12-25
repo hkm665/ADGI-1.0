@@ -69,7 +69,7 @@ Additional corrections committed in this repair branch:
 
 - \`split_text_documents()\` now forms transitive split groups across normalized duplicate text and shared cognitive-context \`source_ref\` values. This closes the prior text-only split gap for context-enabled corpora; a regression test checks that shared context sources cannot cross train/validation partitions.
 - The final partial gradient-accumulation flush now uses the same non-finite gradient guard as full accumulation groups. \`max_steps\` is checked after that flush too, so a short epoch cannot silently exceed the requested optimizer-step cap.
-- The pretraining CLI default depth is now 12 layers; explicit diagnostic overrides (such as the 2-layer pilot) remain possible. This aligns the default training entry point with the 12-layer bootstrap baseline; it does not establish that the small default width is a production-capable model.
+- Both `NativeTransformerConfig` and the pretraining CLI now default to the 12-layer bootstrap depth; explicit diagnostic overrides (such as the 2-layer pilot) remain possible. This aligns the model and training entry points with the 12-layer baseline; it does not establish that the small default width is production-capable.
 - OASST1 corpus preparation now rejects malformed non-object JSONL records with a line-specific error and rejects duplicate usable \`message_tree_id\` values rather than silently collapsing them in the selection dictionary.
 
 Outstanding evidence gaps:
