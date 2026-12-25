@@ -132,6 +132,16 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertGreater(counts["en"], 0)
         self.assertLessEqual(sum(counts.values()), 4096)
 
+    def test_tokenizer_sample_rejects_invalid_budget_seed_and_context_flag(self):
+        documents = [TextDocument("sample", "中文 English", "fixture")]
+        for bad_budget in (True, 12.5):
+            with self.assertRaises(TypeError):
+                _build_tokenizer_corpus(documents, include_context=False, max_bytes=bad_budget)
+        with self.assertRaises(TypeError):
+            _build_tokenizer_corpus(documents, include_context=False, max_bytes=12, seed=True)
+        with self.assertRaises(TypeError):
+            _build_tokenizer_corpus(documents, include_context="false", max_bytes=12)
+
     def test_tokenizer_fill_continues_after_consumed_prefix_without_duplicates(self):
         chinese = "".join(chr(0x4E00 + index) for index in range(100))
         english = "abc"
