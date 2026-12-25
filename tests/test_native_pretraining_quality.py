@@ -10,6 +10,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _generation_language_bucket,
     _invalid_special_token_ids,
     _select_stratified_documents,
+    _utf8_safe_prompt_prefix,
     _validate_checkpoint_corpus_manifest,
     _validate_prompt_window,
     build_parser as build_generation_parser,
@@ -224,6 +225,15 @@ class NativePretrainingQualityTests(unittest.TestCase):
         tokenizer = ByteBPETokenizer.train(samples * 3, vocab_size=400)
         for sample in samples:
             self.assertEqual(tokenizer.decode(tokenizer.encode(sample), errors="strict"), sample)
+
+    def test_generation_prompt_is_backed_off_to_a_valid_utf8_boundary(self):
+        tokenizer = ByteBPETokenizer()
+        tokens = tokenizer.encode("a中b", add_bos=True)
+        prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, 3)
+        self.assertEqual(tokenizer.decode(prompt, errors="strict"), "a")
+        self.assertEqual(len(prompt), 2)
+        complete_character_prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, 5)
+        self.assertEqual(tokenizer.decode(complete_character_prompt, errors="strict"), "a中")
 
     def test_generation_language_uses_actual_continuation_not_whole_mixed_document(self):
         tokenizer = ByteBPETokenizer()
