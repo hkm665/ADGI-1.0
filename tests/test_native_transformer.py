@@ -408,7 +408,9 @@ class NativeTransformerTests(unittest.TestCase):
 
  def test_generate_accepts_cognitive_context_and_respects_combined_window(self):
   m=build_model(self.config(max_seq_len=8)).eval()
-  x=torch.tensor([[1,5,6,7,8,9,10]])
+  # Context consumes three positions, leaving five text positions in the
+  # eight-position active window. Keep the prompt inside that combined budget.
+  x=torch.tensor([[1,5,6,7,8]])
   context=torch.tensor([[20,21,22]])
   types=torch.tensor([[0,0,3]])
   mask=torch.tensor([[1,1,1]])
@@ -416,10 +418,10 @@ class NativeTransformerTests(unittest.TestCase):
    x,max_new_tokens=3,context_input_ids=context,
    context_type_ids=types,context_attention_mask=mask,
   )
-  self.assertEqual(tuple(result.shape),(1,10))
-  self.assertTrue(torch.equal(result[:,:7],x))
+  self.assertEqual(tuple(result.shape),(1,8))
+  self.assertTrue(torch.equal(result[:,:5],x))
  def test_generate_rejects_overlong_prompt_instead_of_silently_truncating(self):
-  m=NativeTransformer(self.config(max_seq_len=4))
+  m=build_model(self.config(max_seq_len=4))
   overlong=torch.tensor([[1,5,6,7,8]])
   with self.assertRaisesRegex(ValueError,"truncate it explicitly"):
    m.generate(overlong,max_new_tokens=1)
