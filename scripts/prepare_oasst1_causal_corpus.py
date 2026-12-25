@@ -11,6 +11,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -35,8 +36,18 @@ def _positive_pii_label(value) -> bool:
     if isinstance(value, (int, float)):
         return value > 0
     if isinstance(value, str):
-        return value.strip().casefold() in {"1", "true", "yes", "positive"}
-    return False
+        normalized = value.strip().casefold()
+        if normalized in {"0", "false", "no", "negative"}:
+            return False
+        if normalized in {"1", "true", "yes", "positive"}:
+            return True
+        try:
+            score = float(normalized)
+        except ValueError:
+            # Unknown PII label encodings fail closed instead of becoming negatives.
+            return True
+        return not math.isfinite(score) or score > 0
+    return value is not None
 
 
 def usable(node: dict) -> bool:
