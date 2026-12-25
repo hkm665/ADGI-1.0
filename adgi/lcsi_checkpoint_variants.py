@@ -64,6 +64,10 @@ def derive_sparse_lcsi_checkpoint(
     source_report = Path(source_report)
     output_checkpoint = Path(output_checkpoint)
     output_report = Path(output_report)
+    resolved_sources = {source_checkpoint.resolve(), source_report.resolve()}
+    resolved_outputs = {output_checkpoint.resolve(), output_report.resolve()}
+    if len(resolved_outputs) != 2 or resolved_sources.intersection(resolved_outputs):
+        raise ValueError("output paths must be distinct and must not overwrite either source input")
     if not source_checkpoint.is_file() or not source_report.is_file():
         raise FileNotFoundError("source checkpoint and its matching training report are required")
     report = json.loads(source_report.read_text(encoding="utf-8"))
