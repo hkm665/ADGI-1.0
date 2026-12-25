@@ -2,17 +2,15 @@
 """From-scratch relational join probe with distractor facts and unseen world assignments."""
 import argparse
 import hashlib
-import itertools
 import json
 import random
 import unicodedata
-from collections import Counter
 from pathlib import Path
 
 import torch
 from torch.utils.data import DataLoader
 
-from adgi.dialogue_prompt import bounded_prompt_ids, render_prompt
+from adgi.dialogue_prompt import bounded_prompt_ids
 from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset, collate_dialogue_sft
 from adgi.native_training import NativeTrainingConfig, load_native_checkpoint, train_native_transformer
 from adgi.native_transformer import NativeTransformerConfig, build_model
@@ -92,7 +90,6 @@ def _facts(world, lang, rng):
 def expand_worlds(worlds, split, seed):
     rng = random.Random(seed)
     rows = []
-    queries = EN_QUERIES if False else None
     for world in worlds:
         for person_index, person in enumerate(PEOPLE):
             project = world["person_project"][person]
