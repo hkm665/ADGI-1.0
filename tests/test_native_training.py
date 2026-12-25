@@ -35,6 +35,29 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
 
+    def test_training_config_rejects_non_integer_counts_and_invalid_numeric_values(self):
+        invalid_counts = (
+            {"epochs": 1.5},
+            {"warmup_steps": True},
+            {"gradient_accumulation_steps": 2.5},
+            {"max_steps": False},
+            {"seed": True},
+        )
+        for overrides in invalid_counts:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    NativeTrainingConfig(**overrides).validate()
+        invalid_numeric = (
+            {"learning_rate": float("nan")},
+            {"learning_rate": True},
+            {"weight_decay": float("inf")},
+            {"grad_clip_norm": 0.0},
+        )
+        for overrides in invalid_numeric:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    NativeTrainingConfig(**overrides).validate()
+
     def test_lcsi_manifest_uses_exact_parameter_allowlist_and_covers_all_reader_weights(self):
         model = build_model(self.config(enable_lcsi=True))
         manifest = native_lcsi_parameter_manifest(model)
