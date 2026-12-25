@@ -253,6 +253,7 @@ class NativeTextCorpusTests(unittest.TestCase):
 
             first_source, first_validation, manifest = build_stateful_text_dataloaders(
                 path, batch_size=2, max_seq_len=16, seed=37,
+                language_sampling="token_balanced",
             )
             config = NativeTransformerConfig(
                 vocab_size=260, d_model=32, n_layers=1, n_heads=4,
@@ -272,10 +273,13 @@ class NativeTextCorpusTests(unittest.TestCase):
                 tokenizer_metadata={"corpus": manifest},
             )
             self.assertFalse(first["data_source_state_restored"])
+            self.assertIn("data_exposure", first["history"][0])
+            self.assertEqual(first["history"][0]["data_exposure"]["sampler"], "token_balanced")
             self.assertEqual(first_source.state_dict()["epoch"], 1)
 
             resumed_source, resumed_validation, resumed_manifest = build_stateful_text_dataloaders(
                 path, batch_size=2, max_seq_len=16, seed=37,
+                language_sampling="token_balanced",
             )
             self.assertEqual(resumed_manifest, manifest)
             resumed_model = build_model(config)
