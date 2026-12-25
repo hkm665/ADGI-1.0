@@ -1,13 +1,18 @@
+import importlib.util
+import pathlib
 import unittest
 
-from adgi.acs.dynamics89 import (
-    INSUFFICIENT_EVIDENCE,
-    MECHANISM_STABLE_SUPPORTED,
-    MECHANISM_SWITCH_SUPPORTED,
-    PARAMETER_DRIFT_SUPPORTED,
-    UNDERDETERMINED,
-    diagnose_transition,
-)
+_MODULE_PATH = pathlib.Path(__file__).resolve().parents[1] / "adgi" / "acs" / "dynamics89.py"
+_SPEC = importlib.util.spec_from_file_location("dynamics89_isolated", _MODULE_PATH)
+_DYNAMICS = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_DYNAMICS)
+
+INSUFFICIENT_EVIDENCE = _DYNAMICS.INSUFFICIENT_EVIDENCE
+MECHANISM_STABLE_SUPPORTED = _DYNAMICS.MECHANISM_STABLE_SUPPORTED
+MECHANISM_SWITCH_SUPPORTED = _DYNAMICS.MECHANISM_SWITCH_SUPPORTED
+PARAMETER_DRIFT_SUPPORTED = _DYNAMICS.PARAMETER_DRIFT_SUPPORTED
+UNDERDETERMINED = _DYNAMICS.UNDERDETERMINED
+diagnose_transition = _DYNAMICS.diagnose_transition
 
 
 class DynamicCausalTransitionTests(unittest.TestCase):
