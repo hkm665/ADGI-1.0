@@ -289,6 +289,12 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(stats["codepoints_by_language"], {"zh": 3, "en": 0, "other": 0})
         self.assertEqual(stats["utf8_bytes_by_language"], {"zh": 12, "en": 0, "other": 0})
 
+    def test_language_exposure_does_not_count_unassigned_cjk_block_gaps(self):
+        stats = language_exposure_counts([
+            TextDocument("gap", chr(0x2F000), "fixture")
+        ])
+        self.assertEqual(stats["codepoints_by_language"], {"zh": 0, "en": 0, "other": 1})
+
     def test_language_labels_use_source_text_when_byte_blocks_split_utf8(self):
         chinese = TextDocument("zh", "汉" * 12, "fixture")
         english = TextDocument("en", "a" * 12, "fixture")
