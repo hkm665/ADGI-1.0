@@ -489,11 +489,10 @@ if torch is not None:
 
 
     class TokenBalancedLanguageSampler(Sampler):
-        """Balance bilingual target-token exposure without dropping corpus blocks.
+        """Cover every block, then replay the minority language to realized token parity.
 
-        Default mode visits every dataset block once, then replays blocks from
-        the lower-token language until expected zh/en token exposure is balanced.
-        An explicit num_samples retains fixed-size weighted-with-replacement mode.
+        A deterministic epoch plan is previewed from a cloned RNG so __len__ is exact.
+        Iteration commits the preview RNG state, keeping epoch-boundary resume exact.
         """
 
         def __init__(self, dataset, *, generator, num_samples=None):
@@ -520,79 +519,78 @@ if torch is not None:
                 totals[label] = totals.get(label, 0) + count
                 blocks[label] = blocks.get(label, 0) + 1
                 indices_by_language.setdefault(label, []).append(index)
-            bilingual = totals.get("zh", 0) > 0 and totals.get("en", 0) > 0
-            if not bilingual:
+            if totals.get("zh", 0) <= 0 or totals.get("en", 0) <= 0:
                 raise ValueError(
                     "token_balanced sampling requires both zh and en target tokens; "
                     "use language_sampling='none' for a monolingual corpus"
                 )
-            if num_samples is None:
-                lower = min(("zh", "en"), key=lambda key: totals[key])
-                higher = "en" if lower == "zh" else "zh"
-                average_lower_block_tokens = totals[lower] / blocks[lower]
-                extra = math.ceil(
-                    max(0, totals[higher] - totals[lower]) / average_lower_block_tokens
-                )
-                num_samples = len(dataset) + extra
-                self._coverage_mode = True
-            else:
+            if num_samples is not None:
                 if isinstance(num_samples, bool) or not isinstance(num_samples, int) or num_samples <= 0:
                     raise ValueError("num_samples must be a positive integer")
-                self._coverage_mode = False
-            weights = []
-            bilingual_total = totals["zh"] + totals["en"]
-            for label in labels:
-                if label == "zh":
-                    weights.append(bilingual_total / (2.0 * totals["zh"]))
-                elif label == "en":
-                    weights.append(bilingual_total / (2.0 * totals["en"]))
-                else:
-                    weights.append(1.0)
-            self.weights = torch.tensor(weights, dtype=torch.double)
+            self.weights = torch.tensor([
+                (totals["zh"] + totals["en"]) / (2.0 * totals[label])
+                if label in ("zh", "en") else 1.0
+                for label in labels
+            ], dtype=torch.double)
             self.generator = generator
             self.num_samples = num_samples
+            self._coverage_mode = num_samples is None
             self._labels = labels
             self._target_counts = target_counts
             self._dataset_blocks = blocks
             self._dataset_tokens = totals
             self._indices_by_language = indices_by_language
-            self._bilingual = bilingual
             self._sampled_blocks = {}
             self._sampled_tokens = {}
+            self._sampled_unique_counts = {}
+            self._sampled_seen = bytearray(len(labels))
+            self._cached_plan = None
+            self._cached_post_state = None
+
+        def _preview_plan(self):
+            preview = torch.Generator(device="cpu")
+            preview.set_state(self.generator.get_state().clone())
+            if self._coverage_mode:
+                indices = torch.randperm(len(self._labels), generator=preview).tolist()
+                sampled_tokens = {}
+                for index in indices:
+                    label = self._labels[index]
+                    sampled_tokens[label] = sampled_tokens.get(label, 0) + self._target_counts[index]
+                lower = min(("zh", "en"), key=lambda key: self._dataset_tokens[key])
+                higher = "en" if lower == "zh" else "zh"
+                lower_indices = self._indices_by_language[lower]
+                while sampled_tokens.get(lower, 0) < self._dataset_tokens[higher]:
+                    offset = int(torch.randint(len(lower_indices), (1,), generator=preview).item())
+                    index = lower_indices[offset]
+                    indices.append(index)
+                    sampled_tokens[lower] = sampled_tokens.get(lower, 0) + self._target_counts[index]
+                order = torch.randperm(len(indices), generator=preview).tolist()
+                indices = [indices[offset] for offset in order]
+            else:
+                indices = torch.multinomial(
+                    self.weights, self.num_samples, replacement=True, generator=preview
+                ).tolist()
+            return indices, preview.get_state().clone()
+
+        def _ensure_plan(self):
+            if self._cached_plan is None:
+                self._cached_plan, self._cached_post_state = self._preview_plan()
 
         def __len__(self):
-            return self.num_samples
+            self._ensure_plan()
+            return len(self._cached_plan)
 
         def __iter__(self):
+            self._ensure_plan()
+            indices = self._cached_plan
+            post_state = self._cached_post_state
+            self.generator.set_state(post_state)
+            self._cached_plan = None
+            self._cached_post_state = None
             self._sampled_blocks = {}
             self._sampled_tokens = {}
             self._sampled_seen = bytearray(len(self._labels))
             self._sampled_unique_counts = {}
-            if self._coverage_mode:
-                # Cover every source block before replaying the minority bucket.
-                indices = torch.randperm(
-                    len(self._labels), generator=self.generator
-                ).tolist()
-                lower = min(("zh", "en"), key=lambda key: self._dataset_tokens[key])
-                higher = "en" if lower == "zh" else "zh"
-                deficit = self._dataset_tokens[higher] - self._dataset_tokens[lower]
-                average_lower_block_tokens = (
-                    self._dataset_tokens[lower] / self._dataset_blocks[lower]
-                )
-                extra_count = math.ceil(max(0, deficit) / average_lower_block_tokens)
-                lower_indices = self._indices_by_language[lower]
-                if extra_count:
-                    draws = torch.randint(
-                        len(lower_indices), (extra_count,), generator=self.generator
-                    ).tolist()
-                    indices.extend(lower_indices[offset] for offset in draws)
-                order = torch.randperm(len(indices), generator=self.generator).tolist()
-                indices = [indices[offset] for offset in order]
-            else:
-                indices = torch.multinomial(
-                    self.weights, self.num_samples, replacement=True,
-                    generator=self.generator,
-                ).tolist()
             for index in indices:
                 label = self._labels[index]
                 self._sampled_blocks[label] = self._sampled_blocks.get(label, 0) + 1
@@ -608,18 +606,16 @@ if torch is not None:
             balance_ratio = min(zh_tokens, en_tokens) / max(zh_tokens, en_tokens) if zh_tokens and en_tokens else None
             return {
                 "sampler": "token_balanced",
-                "sampling_mode": "full_coverage_with_minority_replay" if self._coverage_mode else "fixed_size_weighted_with_replacement",
+                "sampling_mode": "full_coverage_with_realized_minority_token_replay" if self._coverage_mode else "fixed_size_weighted_with_replacement",
                 "language_label_granularity": "target_block_majority_with_document_fallback",
                 "samples_drawn": sum(self._sampled_blocks.values()),
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
                 "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
                 "sampled_block_count_by_language": dict(sorted(self._sampled_blocks.items())),
-                "sampled_unique_block_count_by_language": dict(
-                    sorted(self._sampled_unique_counts.items())
-                ),
+                "sampled_unique_block_count_by_language": dict(sorted(self._sampled_unique_counts.items())),
                 "sampled_target_tokens_by_language": dict(sorted(self._sampled_tokens.items())),
                 "zh_en_target_token_balance_ratio": balance_ratio,
-                "expected_zh_en_target_token_balance": self._bilingual,
+                "expected_zh_en_target_token_balance": True,
             }
 
     def collate_token_blocks(blocks, *, pad_token_id: int = ByteTokenizer.PAD):
@@ -1042,7 +1038,7 @@ if torch is not None:
         sampler_contract = {
             "schema": "adgi-stateful-loader-sampler-v1",
             "sampler": (
-                "adgi.TokenBalancedLanguageSampler.full_coverage_v2"
+                "adgi.TokenBalancedLanguageSampler.realized_token_replay_v3"
                 if language_sampling == "token_balanced"
                 else "torch.utils.data.RandomSampler"
             ),
@@ -1051,7 +1047,7 @@ if torch is not None:
             "train_block_count_by_language": manifest["train_block_count_by_language"],
             "train_target_tokens_by_language": manifest["train_target_tokens_by_language"],
             "weight_formula": (
-                "full_coverage_then_minority_replay_to_equal_expected_target_tokens;other_once"
+                "full_coverage_then_replay_minority_blocks_until_realized_target_tokens_reach_majority_total;other_once"
                 if language_sampling == "token_balanced" else "uniform_without_replacement"
             ),
             "batch_size": batch_size,

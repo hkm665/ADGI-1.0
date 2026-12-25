@@ -465,6 +465,44 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_token_balanced_sampler_uses_realized_tokens_for_extreme_block_lengths(self):
+        class UnevenDataset:
+            language_labels = ["zh", "zh", "zh", "en"]
+            target_token_counts = [1, 1, 1, 1000]
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            UnevenDataset(), generator=torch.Generator().manual_seed(901)
+        )
+        planned_length = len(sampler)
+        indices = list(sampler)
+        self.assertEqual(planned_length, len(indices))
+        self.assertEqual(len(indices), len(set(indices[:4])) + len(indices[4:]))
+        stats = sampler.epoch_stats()
+        self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 1, "zh": 3})
+        self.assertGreaterEqual(stats["sampled_target_tokens_by_language"]["zh"], 1000)
+        self.assertGreaterEqual(stats["zh_en_target_token_balance_ratio"], 0.99)
+        self.assertEqual(stats["samples_drawn"], len(indices))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_token_balanced_sampler_length_matches_plan_and_next_epoch_is_reproducible(self):
+        class UnevenDataset:
+            language_labels = ["zh", "zh", "en", "en"]
+            target_token_counts = [2, 7, 3, 80]
+            def __len__(self):
+                return len(self.language_labels)
+
+        gen_a = torch.Generator().manual_seed(902)
+        gen_b = torch.Generator().manual_seed(902)
+        a = TokenBalancedLanguageSampler(UnevenDataset(), generator=gen_a)
+        b = TokenBalancedLanguageSampler(UnevenDataset(), generator=gen_b)
+        for _ in range(2):
+            self.assertEqual(len(a), len(list(a)))
+            self.assertEqual(len(b), len(list(b)))
+            self.assertEqual(a.epoch_stats(), b.epoch_stats())
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_stateful_token_balanced_loader_restores_sampler_rng_and_exposure(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bilingual.jsonl"
