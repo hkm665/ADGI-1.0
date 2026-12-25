@@ -149,3 +149,43 @@ jobs:
             build/oasst1-dialogue/token-diagnostic.json
           if-no-files-found: error
           retention-days: 30
+      - name: Fail closed unless checkpoint-bound human dialogue acceptance exists
+        if: success()
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("build/oasst1-dialogue")
+          review_path = Path("reviews/oasst1-dialogue-pilot.json")
+          if not review_path.is_file():
+              raise SystemExit("NOT_ACCEPTED: no checkpoint-bound human dialogue review record")
+          review = json.loads(review_path.read_text(encoding="utf-8"))
+          report = json.loads((root / "training-report.json").read_text(encoding="utf-8"))
+          files = {
+              "greedy_output_sha256": "generated-samples.jsonl",
+              "sampling_output_sha256": "generated-samples-sampling.jsonl",
+              "greedy_audit_sha256": "generation-quality-audit.json",
+              "sampling_audit_sha256": "generation-quality-audit-sampling.json",
+          }
+          if review.get("schema") != "adgi-dialogue-human-acceptance-v1":
+              raise SystemExit("NOT_ACCEPTED: human review schema is missing or invalid")
+          if review.get("status") != "ACCEPTED":
+              raise SystemExit("NOT_ACCEPTED: human review has not accepted this checkpoint")
+          if not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip():
+              raise SystemExit("NOT_ACCEPTED: reviewer identity is missing")
+          if not isinstance(review.get("reviewed_at"), str) or not review["reviewed_at"].strip():
+              raise SystemExit("NOT_ACCEPTED: review timestamp is missing")
+          if not isinstance(review.get("notes"), str) or not review["notes"].strip():
+              raise SystemExit("NOT_ACCEPTED: review notes are missing")
+          if review.get("reviewed_sample_count") != 24:
+              raise SystemExit("NOT_ACCEPTED: all 24 paired greedy/sampling outputs must be reviewed")
+          if not {"zh", "en"}.issubset(set(review.get("reviewed_languages", []))):
+              raise SystemExit("NOT_ACCEPTED: both Chinese and English outputs must be reviewed")
+          if review.get("checkpoint_sha256") != report["checkpoint_sha256"]:
+              raise SystemExit("NOT_ACCEPTED: review is bound to a different checkpoint")
+          for field, filename in files.items():
+              actual = hashlib.sha256((root / filename).read_bytes()).hexdigest()
+              if review.get(field) != actual:
+                  raise SystemExit(f"NOT_ACCEPTED: review is not bound to {filename}")
+          print("DIALOGUE_QUALITY_ACCEPTANCE=ACCEPTED")
+          PY
