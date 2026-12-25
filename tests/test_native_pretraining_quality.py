@@ -23,7 +23,7 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(first, second)
         counts = {"zh": 0, "en": 0}
         for sample in first:
-            if any("\\u3400" <= c <= "\\u9fff" for c in sample):
+            if any("\u3400" <= c <= "\u9fff" for c in sample):
                 counts["zh"] += len(sample.encode("utf-8"))
             elif any(c.isascii() and c.isalpha() for c in sample):
                 counts["en"] += len(sample.encode("utf-8"))
@@ -53,7 +53,7 @@ class NativePretrainingQualityTests(unittest.TestCase):
         second = _select_stratified_documents(docs, samples=4, seed=7)
         self.assertEqual([d.document_id for d in first], [d.document_id for d in second])
         self.assertEqual({"zh", "en"}, {
-            "zh" if any("\\u3400" <= c <= "\\u9fff" for c in d.text) else "en"
+            "zh" if any("\u3400" <= c <= "\u9fff" for c in d.text) else "en"
             for d in first
         })
 
