@@ -93,34 +93,53 @@ def _build_tokenizer_corpus(
     # unused quota is redistributed deterministically to remaining buckets.
     quotas = {key: max_bytes // len(active) for key in active}
     quotas[active[-1]] += max_bytes - sum(quotas.values())
+    # Track a byte cursor for every candidate. The fill pass must continue
+    # from the unconsumed suffix; restarting at byte zero silently duplicates
+    # tokenizer evidence and changes BPE frequency statistics.
+    offsets = {key: [0] * len(buckets[key]) for key in active}
     selected = []
     used = 0
+
+    def take_valid_utf8(candidate: str, offset: int, budget: int):
+        raw = candidate.encode("utf-8")
+        end = min(len(raw), offset + budget)
+        while end > offset:
+            chunk = raw[offset:end]
+            try:
+                sample = chunk.decode("utf-8", errors="strict")
+                return sample, len(chunk)
+            except UnicodeDecodeError:
+                end -= 1
+        return "", 0
+
     for key in active:
         budget = quotas[key]
-        for candidate in buckets[key]:
+        for index, candidate in enumerate(buckets[key]):
             if budget <= 0:
                 break
-            raw = candidate.encode("utf-8")
-            chunk = raw[:budget]
-            sample = chunk.decode("utf-8", errors="ignore")
-            actual = len(sample.encode("utf-8"))
-            if actual:
+            sample, consumed = take_valid_utf8(candidate, offsets[key][index], budget)
+            if consumed:
                 selected.append(sample)
-                used += actual
-                budget -= actual
-    # Fill any budget left by UTF-8 boundary truncation or sparse buckets.
+                offsets[key][index] += consumed
+                used += consumed
+                budget -= consumed
+
+    # Redistribute unused quota without ever revisiting consumed bytes.
     if used < max_bytes:
         for key in active:
-            for candidate in buckets[key]:
+            for index, candidate in enumerate(buckets[key]):
                 if used >= max_bytes:
                     break
-                raw = candidate.encode("utf-8")
-                take = min(len(raw), max_bytes - used)
-                sample = raw[:take].decode("utf-8", errors="ignore")
-                actual = len(sample.encode("utf-8"))
-                if actual:
+                remaining = len(candidate.encode("utf-8")) - offsets[key][index]
+                if remaining <= 0:
+                    continue
+                sample, consumed = take_valid_utf8(
+                    candidate, offsets[key][index], max_bytes - used
+                )
+                if consumed:
                     selected.append(sample)
-                    used += actual
+                    offsets[key][index] += consumed
+                    used += consumed
             if used >= max_bytes:
                 break
     if not selected:
