@@ -197,6 +197,84 @@ if torch is not None:
             return torch.tensor(self.blocks[index], dtype=torch.long)
 
 
+    class TokenBalancedLanguageSampler(Sampler):
+        """Sample blocks with equal expected target-token exposure for zh/en."""
+
+        def __init__(self, dataset, *, generator, num_samples=None):
+            if not isinstance(generator, torch.Generator) or generator.device.type != "cpu":
+                raise ValueError("language sampler requires an explicit CPU torch.Generator")
+            if num_samples is None:
+                num_samples = len(dataset)
+            if isinstance(num_samples, bool) or not isinstance(num_samples, int) or num_samples <= 0:
+                raise ValueError("num_samples must be a positive integer")
+            labels = getattr(dataset, "language_labels", None)
+            target_counts = getattr(dataset, "target_token_counts", None)
+            if (
+                not isinstance(labels, list)
+                or not isinstance(target_counts, list)
+                or len(labels) != len(dataset)
+                or len(target_counts) != len(dataset)
+                or not labels
+            ):
+                raise ValueError("dataset must expose one language label and target-token count per block")
+            if any(label not in ("zh", "en", "other") for label in labels):
+                raise ValueError("dataset contains an unsupported language bucket")
+            if any(isinstance(count, bool) or not isinstance(count, int) or count <= 0 for count in target_counts):
+                raise ValueError("each block must have a positive integer target-token count")
+            totals = {}
+            blocks = {}
+            for label, count in zip(labels, target_counts):
+                totals[label] = totals.get(label, 0) + count
+                blocks[label] = blocks.get(label, 0) + 1
+            total_target_tokens = sum(totals.values())
+            bilingual = totals.get("zh", 0) > 0 and totals.get("en", 0) > 0
+            weights = []
+            for label in labels:
+                if bilingual and label in ("zh", "en"):
+                    weights.append(1.0 / totals[label])
+                else:
+                    weights.append(1.0 / total_target_tokens)
+            self.weights = torch.tensor(weights, dtype=torch.double)
+            self.generator = generator
+            self.num_samples = num_samples
+            self._labels = tuple(labels)
+            self._target_counts = tuple(target_counts)
+            self._dataset_blocks = blocks
+            self._dataset_tokens = totals
+            self._bilingual = bilingual
+            self._sampled_blocks = {}
+            self._sampled_tokens = {}
+
+        def __len__(self):
+            return self.num_samples
+
+        def __iter__(self):
+            self._sampled_blocks = {}
+            self._sampled_tokens = {}
+            indices = torch.multinomial(
+                self.weights, self.num_samples, replacement=True, generator=self.generator
+            )
+            for index in indices.tolist():
+                label = self._labels[index]
+                self._sampled_blocks[label] = self._sampled_blocks.get(label, 0) + 1
+                self._sampled_tokens[label] = self._sampled_tokens.get(label, 0) + self._target_counts[index]
+                yield index
+
+        def epoch_stats(self):
+            zh_tokens = self._sampled_tokens.get("zh", 0)
+            en_tokens = self._sampled_tokens.get("en", 0)
+            balance_ratio = min(zh_tokens, en_tokens) / max(zh_tokens, en_tokens) if zh_tokens and en_tokens else None
+            return {
+                "sampler": "token_balanced",
+                "samples_drawn": sum(self._sampled_blocks.values()),
+                "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
+                "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
+                "sampled_block_count_by_language": dict(sorted(self._sampled_blocks.items())),
+                "sampled_target_tokens_by_language": dict(sorted(self._sampled_tokens.items())),
+                "zh_en_target_token_balance_ratio": balance_ratio,
+                "expected_zh_en_target_token_balance": self._bilingual,
+            }
+
     def collate_token_blocks(blocks, *, pad_token_id: int = ByteTokenizer.PAD):
         """Right-pad variable blocks; padded positions are excluded from loss and attention."""
         if not blocks:
