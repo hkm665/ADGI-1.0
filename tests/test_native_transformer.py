@@ -684,7 +684,7 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertEqual(config.to_dict()["lcsi_layer_indices"],(1,))
   restored=NativeTransformerConfig(**{**config.to_dict(),"lcsi_layer_indices":[1]})
   restored.validate()
-  self.assertEqual(restored.lcsi_layer_indices,[1])
+  self.assertEqual(restored.lcsi_layer_indices,(1,))
 
  def test_lcsi_selected_layer_is_the_only_reader_that_changes_logits(self):
   torch.manual_seed(1401)
