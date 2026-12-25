@@ -1,5 +1,7 @@
 # ADGI cognitive-context factorial experiment v5
 
+> **Scope:** controlled context-conditioning experiment. Its loss/seed findings are mechanism diagnostics, not evidence that the Native Transformer has acquired general Chinese/English language capability.
+
 ## Why v2 was not accepted
 The five-seed v2 experiment showed strong average loss reduction, but one seed
 failed to learn the task reliably. It also compared losses with different target
