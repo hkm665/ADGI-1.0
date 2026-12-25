@@ -48,6 +48,39 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                     labels=labels,
                 )))
 
+    def test_eligibility_flags_require_boolean_source_types(self):
+        for field, rejected_value in (
+            ("deleted", 1),
+            ("deleted", "true"),
+            ("synthetic", 1),
+            ("synthetic", "false"),
+            ("review_result", 0),
+            ("review_result", "false"),
+            ("review_result", None),
+        ):
+            with self.subTest(field=field, value=rejected_value):
+                self.assertFalse(usable(node(
+                    "malformed-flag", "assistant", "must be excluded",
+                    **{field: rejected_value},
+                )))
+
+        self.assertFalse(usable(node(
+            "deleted-flag", "assistant", "must be excluded", deleted=True,
+        )))
+        self.assertFalse(usable(node(
+            "synthetic-flag", "assistant", "must be excluded", synthetic=True,
+        )))
+        self.assertFalse(usable(node(
+            "review-flag", "assistant", "must be excluded", review_result=False,
+        )))
+        self.assertTrue(usable(node(
+            "valid-flags", "assistant", "may be retained",
+            deleted=False, synthetic=False, review_result=True,
+        )))
+        self.assertTrue(usable(node(
+            "missing-flags", "assistant", "may be retained",
+        )))
+
     def test_duplicate_tree_ids_are_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
