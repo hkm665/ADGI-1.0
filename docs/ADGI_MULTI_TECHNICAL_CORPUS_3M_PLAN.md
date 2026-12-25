@@ -1,5 +1,7 @@
 # ADGI Multi-Technology Capability Corpus (MTC) — 3 Million Record Coverage Plan
 
+> **Scope clarification (2026-12-25):** 3 million records is a long-term task/capability-evaluation coverage target, not a minimum or immediate corpus-size requirement for Native Transformer pretraining. Base language pretraining uses a separately licensed and quality-audited corpus.
+
 **Target:** 3,000,000 records  
 **Current verified capability-evaluation records:** 0  
 **Internal general neural parameter rule synthesis:** NOT_TRAINED  
