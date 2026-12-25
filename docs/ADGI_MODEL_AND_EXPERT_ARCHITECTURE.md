@@ -1,6 +1,6 @@
 # ADGI Model and Expert Architecture
 
-Status: target architecture and staged delivery contract. This document does not claim that ADGI currently owns trained Transformer/MoE weights or a production external-action dispatcher.
+Status: target architecture and staged delivery contract. ADGI now contains an implemented Native Transformer and research-scale trained checkpoint history, but this document does not claim a quality-accepted production Transformer/MoE checkpoint or a production external-action dispatcher.
 
 ## 1. Three distinct layers
 
