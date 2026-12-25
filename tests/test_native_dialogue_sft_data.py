@@ -57,21 +57,20 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
                 ids.append(self.EOS)
             return ids
 
-    def test_short_target_longer_than_half_window_is_retained(self):
+    def test_short_and_long_targets_are_segmented_without_dropping_tokens(self):
         from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
         examples = [
             DialogueExample("valid", "tree-valid", "en", (("user", "hi"), ("assistant", "x" * 40))),
-            DialogueExample("too-long", "tree-long", "en", (("user", "hi"), ("assistant", "y" * 60))),
+            DialogueExample("long", "tree-long", "en", (("user", "hi"), ("assistant", "y" * 60))),
         ]
         dataset = DialogueSFTDataset(examples, tokenizer=self.FixedLengthTokenizer(), max_seq_len=64)
-        self.assertEqual(len(dataset), 4)  # one intact short row plus three continuation chunks
+        self.assertGreater(len(dataset), 4)
         self.assertEqual(dataset.dropped_long_target_count, 0)
-        self.assertEqual(dataset.segmented_target_count, 1)
-        row = dataset[0]
-        self.assertLessEqual(row["input_ids"].numel(), 64)
-        supervised = int((row["labels"] != -100).sum().item())
-        self.assertGreater(supervised, 32)
-        self.assertEqual(supervised, 41)
+        self.assertEqual(dataset.segmented_target_count, 2)
+        self.assertEqual(dataset.supervised_target_token_count, dataset.target_token_count)
+        self.assertTrue(all(row["input_ids"].numel() <= 64 for row in dataset.rows))
+        self.assertTrue(all(int((row["labels"] != -100).sum().item()) <= dataset.max_target_tokens
+                            for row in dataset.rows))
 
     def test_long_target_is_segmented_with_exact_once_coverage(self):
         from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
