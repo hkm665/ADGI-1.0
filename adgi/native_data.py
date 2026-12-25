@@ -434,8 +434,18 @@ if torch is not None:
             for document in documents:
                 document_language = _language_bucket(document.text)
                 encoded_context = encode_cognitive_context(document.context, tokenizer)
-                context_ids = encoded_context["input_ids"][:max_context_tokens]
-                context_types = encoded_context["type_ids"][:max_context_tokens]
+                context_ids = []
+                context_types = []
+                # Keep each typed/provenance-labelled record whole. Slicing the
+                # concatenated stream can cut a channel/trust marker or text span.
+                for record in encoded_context["provenance"]:
+                    start = record["token_start"]
+                    end = record["token_end"]
+                    record_length = end - start
+                    if len(context_ids) + record_length > max_context_tokens:
+                        continue
+                    context_ids.extend(encoded_context["input_ids"][start:end])
+                    context_types.extend(encoded_context["type_ids"][start:end])
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
                 start = 0
                 while start < len(token_ids) - 1:
