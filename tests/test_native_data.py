@@ -235,7 +235,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             n_kv_heads=2, d_ff=64, max_seq_len=12, dropout=0.0,
         ))
         output = model(**batch)
-        self.assertEqual(dataset.target_token_counts[0], len(dataset.blocks[0]))
+        self.assertEqual(dataset.target_token_counts[0], len(dataset.blocks[0]) - 1)
         self.assertEqual(output["loss_token_count"], dataset.target_token_counts[0])
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
