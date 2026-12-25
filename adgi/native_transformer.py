@@ -393,24 +393,23 @@ if torch is not None:
    """
    if not self.config.enable_lcsi:
     raise ValueError("cognitive state encoding requires enable_lcsi=True")
+   if not all(isinstance(value, torch.Tensor) for value in (input_ids, type_ids, attention_mask)):
+    raise TypeError("cognitive state input_ids, type_ids and attention_mask must be tensors")
    if input_ids.ndim!=3 or type_ids.shape!=input_ids.shape or attention_mask.shape!=input_ids.shape:
     raise ValueError("state input_ids, type_ids and attention_mask must share [batch, records, tokens] shape")
    if input_ids.shape[0]<=0 or input_ids.shape[1]<=0 or input_ids.shape[2]<=0:
     raise ValueError("cognitive state record dimensions must be non-empty")
    if input_ids.device!=type_ids.device or input_ids.device!=attention_mask.device:
     raise ValueError("cognitive state tensors must share a device")
-   if input_ids.is_floating_point() or input_ids.is_complex() or input_ids.dtype==torch.bool:
-    raise ValueError("cognitive state input_ids must use an integer dtype")
-   if type_ids.is_floating_point() or type_ids.is_complex() or type_ids.dtype==torch.bool:
-    raise ValueError("cognitive state type_ids must use an integer dtype")
+   if input_ids.dtype not in (torch.int32, torch.int64):
+    raise TypeError("cognitive state input_ids must use int32 or int64")
+   if type_ids.dtype not in (torch.int32, torch.int64):
+    raise TypeError("cognitive state type_ids must use int32 or int64")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
     raise ValueError("cognitive state token ID outside vocabulary")
    if type_ids.numel() and (type_ids.min()<0 or type_ids.max()>=self.config.context_types):
     raise ValueError("cognitive state type ID outside configured channels")
-   if attention_mask.is_floating_point() and not torch.isfinite(attention_mask).all().item():
-    raise ValueError("cognitive state attention mask must be finite")
-   if not torch.all((attention_mask==0)|(attention_mask==1)).item():
-    raise ValueError("cognitive state attention mask must contain only zero/one values")
+   _validate_binary_mask(attention_mask, "cognitive state attention mask", input_ids.device)
    valid=attention_mask.bool()
    embedded=self.token_embedding(input_ids)+self.context_type_embedding(type_ids)
    # Position-conditioned nonlinear residual makes record encoding order-aware.
