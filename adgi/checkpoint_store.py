@@ -263,25 +263,32 @@ class CheckpointStore:
         source = self._object_path(result["object_digest"])
         digest = hashlib.sha256()
         size = 0
+        destination_created = False
         try:
-            with source.open("rb") as source_stream, destination.open("xb") as target_stream:
-                for chunk in iter(lambda: source_stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-                    size += len(chunk)
-                    target_stream.write(chunk)
-                target_stream.flush()
-                os.fsync(target_stream.fileno())
+            with source.open("rb") as source_stream:
+                with destination.open("xb") as target_stream:
+                    destination_created = True
+                    for chunk in iter(lambda: source_stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                        size += len(chunk)
+                        target_stream.write(chunk)
+                    target_stream.flush()
+                    os.fsync(target_stream.fileno())
         except FileNotFoundError as exc:
-            try:
-                destination.unlink()
-            except FileNotFoundError:
-                pass
-            raise CheckpointStoreError("checkpoint object is missing") from exc
+            if destination_created:
+                try:
+                    destination.unlink()
+                except FileNotFoundError:
+                    pass
+            if not source.exists():
+                raise CheckpointStoreError("checkpoint object is missing") from exc
+            raise
         except Exception:
-            try:
-                destination.unlink()
-            except FileNotFoundError:
-                pass
+            if destination_created:
+                try:
+                    destination.unlink()
+                except FileNotFoundError:
+                    pass
             raise
         if size != manifest["payload_size"] or digest.hexdigest() != result["object_digest"]:
             try:
