@@ -15,6 +15,41 @@ def node(mid, role, text, *, lang="en", replies=None, **extra):
 
 
 class OASST1CausalCorpusPreparationTests(unittest.TestCase):
+    def test_duplicate_usable_tree_ids_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "duplicate-trees.jsonl.gz"
+            tree = {
+                "message_tree_id": "duplicate-tree",
+                "prompt": node("p1", "prompter", "A valid prompt"),
+            }
+            with gzip.open(archive, "wt", encoding="utf-8") as stream:
+                stream.write(json.dumps(tree) + "\\n")
+                second = {
+                    "message_tree_id": "duplicate-tree",
+                    "prompt": node("p2", "prompter", "A different valid prompt"),
+                }
+                stream.write(json.dumps(second) + "\\n")
+            with self.assertRaisesRegex(ValueError, "duplicate usable message_tree_id"):
+                main([
+                    "--archive", str(archive),
+                    "--output-dir", str(root / "out"),
+                    "--max-trees", "2",
+                ])
+
+    def test_non_object_archive_record_fails_with_line_number(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "bad-tree.jsonl.gz"
+            with gzip.open(archive, "wt", encoding="utf-8") as stream:
+                stream.write(json.dumps(["not", "an", "object"]) + "\\n")
+            with self.assertRaisesRegex(ValueError, "line 1 must be an object"):
+                main([
+                    "--archive", str(archive),
+                    "--output-dir", str(root / "out"),
+                    "--max-trees", "2",
+                ])
+
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
