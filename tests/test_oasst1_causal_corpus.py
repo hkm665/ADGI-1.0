@@ -24,8 +24,8 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                 "prompt": node("m1", "prompter", "Hello"),
             }
             with gzip.open(archive, "wt", encoding="utf-8") as stream:
-                stream.write(json.dumps(duplicate) + "\\n")
-                stream.write(json.dumps(duplicate) + "\\n")
+                stream.write(json.dumps(duplicate) + "\n")
+                stream.write(json.dumps(duplicate) + "\n")
             with self.assertRaisesRegex(ValueError, "duplicate OASST1 message_tree_id"):
                 main([
                     "--archive", str(archive), "--output-dir", str(root / "out"),
