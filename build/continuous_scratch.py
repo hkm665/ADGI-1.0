@@ -94,7 +94,19 @@ class StatefulRandomSampler(torch.utils.data.Sampler):
 from adgi.native_dialogue_sft_data import DialogueSFTDataset, collate_dialogue_sft, load_dialogue_jsonl
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
-from adgi.native_training import save_native_checkpoint
+def save_checkpoint_atomic(payload, checkpoint_path: Path) -> None:
+    """Write a complete checkpoint before replacing the last known-good file."""
+    temporary_path = checkpoint_path.with_name(
+        f".{checkpoint_path.name}.{os.getpid()}.tmp"
+    )
+    try:
+        torch.save(payload, temporary_path)
+        with temporary_path.open("rb") as stream:
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, checkpoint_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
 
 
 def main():
@@ -282,12 +294,18 @@ def main():
                       f"rss={rss_mb}MB vram={vram_mb}MB", flush=True)
                 t_last, tok_last = now, tokens
             if step % a.save_every == 0:
-                torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step,
-                            "tokens": tokens, "model_config": cfg.to_dict(),
-                            "tokenizer_metadata": tok.to_metadata(), "sampler": sampler.state_dict(),
-                            "training_data_sha256": training_data_sha256,
-                            "dataset_contract": dataset_contract}, ckpt)
-    torch.save({
+                save_checkpoint_atomic({
+                    "model": model.state_dict(),
+                    "opt": opt.state_dict(),
+                    "step": step,
+                    "tokens": tokens,
+                    "model_config": cfg.to_dict(),
+                    "tokenizer_metadata": tok.to_metadata(),
+                    "sampler": sampler.state_dict(),
+                    "training_data_sha256": training_data_sha256,
+                    "dataset_contract": dataset_contract,
+                }, ckpt)
+    save_checkpoint_atomic({
         "model": model.state_dict(),
         "opt": opt.state_dict(),
         "step": step,
