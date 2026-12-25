@@ -27,7 +27,7 @@ class DynamicCausalTransitionTests(unittest.TestCase):
         self.assertEqual(result["state"], MECHANISM_SWITCH_SUPPORTED)
 
     def test_same_family_refit_wins_without_switch_advantage(self):
-        result = self._run([-2.0] * 40, [-0.1] * 40, [-0.11] * 40)
+        result = self._run([-2.0] * 40, [-0.1] * 40, [-1.0] * 40)
         self.assertEqual(result["state"], PARAMETER_DRIFT_SUPPORTED)
 
     def test_no_material_gain_supports_stability(self):
