@@ -16,11 +16,22 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
+    _clip_gradients_or_raise,
 )
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeTrainingTests(unittest.TestCase):
+    def test_non_finite_gradients_are_rejected_before_optimizer_step(self):
+        parameter = torch.nn.Parameter(torch.tensor([1.0, 2.0]))
+        model = torch.nn.Module()
+        model.register_parameter("weight", parameter)
+        before = parameter.detach().clone()
+        parameter.grad = torch.tensor([float("nan"), 1.0])
+        with self.assertRaisesRegex(FloatingPointError, "optimizer step was not applied"):
+            _clip_gradients_or_raise(model, 1.0)
+        self.assertTrue(torch.equal(parameter.detach(), before))
+
     def config(self, **overrides):
         values = dict(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
