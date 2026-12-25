@@ -51,42 +51,57 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
     root = tree.get("prompt")
     if not isinstance(tree_id, str) or not tree_id or not isinstance(root, dict):
         return None
-    stack = [root]
-    seen = set()
-    messages = []
-    languages = Counter()
-    while stack:
-        node = stack.pop()
-        if not isinstance(node, dict):
-            continue
+
+    def longest_valid_path(node, ancestors):
+        if not usable(node):
+            # Match the established OASST1 privacy/deletion policy:
+            # an unusable parent makes its descendant branch ineligible too.
+            return []
         message_id = node.get("message_id")
         if isinstance(message_id, str) and message_id:
-            if message_id in seen:
-                raise ValueError(f"cycle or duplicate message ID in tree {tree_id}")
-            seen.add(message_id)
-        if not usable(node):
-            # Match the established OASST1 SFT privacy/deletion policy:
-            # an unusable parent makes its descendant branch ineligible too.
-            continue
+            if message_id in ancestors:
+                raise ValueError(f"cycle detected in tree {tree_id}")
+            next_ancestors = ancestors | {message_id}
+        else:
+            next_ancestors = ancestors
         replies = node.get("replies") or []
         if not isinstance(replies, list):
             raise ValueError(f"tree {tree_id} has a non-list replies field")
-        # Reverse push preserves the source order in depth-first traversal.
-        for child in reversed(replies):
+        child_paths = []
+        for child in replies:
             if isinstance(child, dict):
-                stack.append(child)
+                path = longest_valid_path(child, next_ancestors)
+                if path:
+                    child_paths.append(path)
+        if not child_paths:
+            return [node]
+        # Pick one real root-to-leaf dialogue path rather than concatenating
+        # mutually exclusive sibling replies into a false continuous document.
+        def tie_break(path):
+            ids = "\\0".join(
+                str(item.get("message_id", "")) for item in path
+            )
+            return hashlib.sha256(ids.encode("utf-8")).hexdigest()
+        best_child = max(child_paths, key=lambda path: (len(path), tie_break(path)))
+        return [node] + best_child
+
+    path = longest_valid_path(root, set())
+    if not path:
+        return None
+    messages = []
+    languages = Counter()
+    for node in path:
         role = node.get("role")
         language = node.get("lang")
         if role not in ("prompter", "assistant") or language not in ("en", "zh"):
             continue
         text = node["text"].strip()
         label = "User" if role == "prompter" else "Assistant"
-        messages.append(f"{label}:\n{text}")
+        messages.append(f"{label}:\\n{text}")
         languages[language] += 1
     if not messages:
         return None
-    return tree_id, "\n\n".join(messages), languages
-
+    return tree_id, "\\n\\n".join(messages), languages
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -179,6 +194,7 @@ def main(argv=None) -> int:
             "languages": ["en", "zh"],
             "split_unit": "whole_conversation_tree",
             "one_document_per_tree": True,
+            "branch_policy": "longest_valid_root_to_leaf_path; sha256_tie_break",
         },
         "license_declared": "Apache-2.0",
         "training_eligibility": "INTERNAL_RESEARCH_PILOT_ONLY",
