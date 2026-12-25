@@ -138,6 +138,70 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         self.assertIn("valid", text)
         self.assertNotIn("must not leak", text)
 
+    def test_non_target_messages_break_dialogue_continuity(self):
+        cases = [
+            (
+                "unsupported-language-middle",
+                node("root", "prompter", "你好", lang="zh", replies=[
+                    node("middle-fr", "assistant", "bonjour", lang="fr", replies=[
+                        node("tail-en", "assistant", "orphaned English continuation", lang="en"),
+                    ]),
+                ]),
+                ("你好", "orphaned English continuation"),
+            ),
+            (
+                "unsupported-role-middle",
+                node("root", "prompter", "Hello", replies=[
+                    node("middle-system", "system", "hidden instruction", replies=[
+                        node("tail-assistant", "assistant", "orphaned answer"),
+                    ]),
+                ]),
+                ("Hello", "orphaned answer"),
+            ),
+        ]
+        for tree_id, root, expected_fragments in cases:
+            with self.subTest(tree_id=tree_id):
+                result = tree_document({"message_tree_id": tree_id, "prompt": root})
+                self.assertIsNotNone(result)
+                _id, document, _languages = result
+                self.assertIn(expected_fragments[0], document)
+                self.assertNotIn(expected_fragments[1], document)
+
+    def test_ineligible_root_prevents_orphaned_descendant_document(self):
+        for root in (
+            node("root-fr", "prompter", "bonjour", lang="fr", replies=[
+                node("child-en", "assistant", "orphaned answer", lang="en"),
+            ]),
+            node("root-system", "system", "hidden system prompt", replies=[
+                node("child-en-2", "assistant", "orphaned answer", lang="en"),
+            ]),
+        ):
+            with self.subTest(root=root["message_id"]):
+                self.assertIsNone(tree_document({
+                    "message_tree_id": root["message_id"], "prompt": root,
+                }))
+
+    def test_branch_selection_only_uses_contiguous_supported_dialogue_paths(self):
+        tree = {
+            "message_tree_id": "contiguous-branch-selection",
+            "prompt": node("root", "prompter", "valid question", replies=[
+                node("broken-middle", "assistant", "français", lang="fr", replies=[
+                    node("broken-long-tail", "assistant", "orphan A", replies=[
+                        node("broken-long-tail-2", "assistant", "orphan B"),
+                    ]),
+                ]),
+                node("valid-answer", "assistant", "valid answer"),
+            ]),
+        }
+        result = tree_document(tree)
+        self.assertIsNotNone(result)
+        _tree_id, document, _languages = result
+        self.assertIn("valid question", document)
+        self.assertIn("valid answer", document)
+        self.assertNotIn("français", document)
+        self.assertNotIn("orphan A", document)
+        self.assertNotIn("orphan B", document)
+
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
