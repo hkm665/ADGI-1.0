@@ -52,7 +52,7 @@ Do not label byte capacity as model context-window capacity.
 
 ### 2.3 The 80-layer target
 
-The architecture target is an 80-layer Native Transformer profile. The existing small/default model configuration remains useful for tests and development. A profile setting is not evidence that an 80-layer model has been trained, fits a target accelerator, or provides better reasoning.
+The historical architecture proposal target was an 80-layer Native Transformer profile. It is not the current bootstrap baseline. A profile setting is not evidence that an 80-layer model has been trained, fits a target accelerator, or provides better reasoning.
 
 ## 3. Full-context computation baseline
 
