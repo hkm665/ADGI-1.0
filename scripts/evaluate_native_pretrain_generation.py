@@ -40,6 +40,18 @@ def _select_stratified_documents(documents, *, samples: int, seed: int):
     return selected
 
 
+def _utf8_safe_prompt_length(tokenizer, token_ids, max_tokens: int) -> int:
+    """Return the longest prefix ending on a complete UTF-8 character boundary."""
+    limit = min(max_tokens, len(token_ids) - 1)
+    for length in range(limit, 0, -1):
+        try:
+            tokenizer.decode(token_ids[:length], errors="strict")
+        except UnicodeDecodeError:
+            continue
+        return length
+    raise ValueError("no non-empty UTF-8-safe prompt prefix is available")
+
+
 def _generation_metrics(token_ids, *, ngram_size: int = 3):
     values = [int(value) for value in token_ids]
     if not values:
@@ -99,16 +111,27 @@ def main(argv=None):
         document.document_id: tokenizer.encode(document.text, add_bos=True, add_eos=True)
         for document in validation
     }
-    eligible = [document for document in validation
-                if len(encoded_by_id[document.document_id]) > args.prompt_tokens]
+    prompt_lengths = {}
+    eligible = []
+    for document in validation:
+        tokens = encoded_by_id[document.document_id]
+        if len(tokens) <= 1:
+            continue
+        prompt_length = _utf8_safe_prompt_length(
+            tokenizer, tokens, args.prompt_tokens
+        )
+        if prompt_length < len(tokens):
+            prompt_lengths[document.document_id] = prompt_length
+            eligible.append(document)
     skipped_short = len(validation) - len(eligible)
     selected_documents = _select_stratified_documents(
         eligible, samples=args.samples, seed=args.seed
     )
     for document in selected_documents:
         tokens = encoded_by_id[document.document_id]
-        prompt = tokens[:args.prompt_tokens]
-        expected = tokens[args.prompt_tokens:args.prompt_tokens + args.max_new_tokens]
+        prompt_length = prompt_lengths[document.document_id]
+        prompt = tokens[:prompt_length]
+        expected = tokens[prompt_length:prompt_length + args.max_new_tokens]
         input_ids = torch.tensor([prompt], dtype=torch.long)
         greedy = model.generate(
             input_ids,
@@ -131,6 +154,7 @@ def main(argv=None):
             "expected_continuation": tokenizer.decode(expected),
             "greedy_continuation": tokenizer.decode(greedy),
             "sampled_continuation": tokenizer.decode(sampled),
+            "requested_prompt_token_count": args.prompt_tokens,
             "prompt_token_count": len(prompt),
             "expected_token_count": len(expected),
             "greedy_token_count": len(greedy),
