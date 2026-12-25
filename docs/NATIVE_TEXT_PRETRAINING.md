@@ -45,11 +45,11 @@ Documents are split before tokenizer training using a deterministic seed. The BP
 Run the generation evaluator against the same source corpus and the exact split settings used for training:
 
 ```bash
-python scripts/evaluate_native_pretrain_generation.py \\
-  --checkpoint ./artifacts/adgi-native.pt \\
-  --data ./corpus \\
-  --output ./artifacts/native-generation-review.json \\
-  --samples 12 --validation-fraction 0.1 --seed 17 \\
+python scripts/evaluate_native_pretrain_generation.py \
+  --checkpoint ./artifacts/adgi-native.pt \
+  --data ./corpus \
+  --output ./artifacts/native-generation-review.json \
+  --samples 12 --validation-fraction 0.1 --seed 17 \
   --min-expected-continuation-tokens 32
 ```
 
