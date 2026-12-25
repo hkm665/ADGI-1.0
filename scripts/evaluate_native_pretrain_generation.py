@@ -99,12 +99,22 @@ def _validate_checkpoint_corpus_manifest(checkpoint_corpus, documents, *, seed, 
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
-    if min(args.samples, args.min_samples_per_language, args.prompt_tokens, args.max_new_tokens) <= 0:
+    if min(args.samples, args.min_samples_per_language, args.prompt_tokens, args.max_new_tokens, args.min_expected_continuation_tokens) <= 0:
         parser.error("sample and token counts must be positive")
-    if not 0.0 < args.validation_fraction < 1.0:
-        parser.error("validation-fraction must be between 0 and 1")
-    if args.sampling_temperature <= 0 or args.sampling_top_k <= 0 or not 0 < args.sampling_top_p <= 1:
-        parser.error("sampling temperature/top-k/top-p must be positive and top-p <= 1")
+    if 2 * args.min_samples_per_language > args.samples:
+        parser.error("samples must be at least twice min-samples-per-language")
+    if args.min_expected_continuation_tokens > args.max_new_tokens:
+        parser.error("min-expected-continuation-tokens cannot exceed max-new-tokens")
+    if not math.isfinite(args.validation_fraction) or not 0.0 < args.validation_fraction < 1.0:
+        parser.error("validation-fraction must be finite and between 0 and 1")
+    if (
+        not math.isfinite(args.sampling_temperature)
+        or args.sampling_temperature <= 0
+        or args.sampling_top_k <= 0
+        or not math.isfinite(args.sampling_top_p)
+        or not 0 < args.sampling_top_p <= 1
+    ):
+        parser.error("sampling temperature/top-k/top-p must be finite and positive, with top-p <= 1")
 
     payload = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
