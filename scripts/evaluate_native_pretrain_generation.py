@@ -10,6 +10,7 @@ from pathlib import Path
 
 import torch
 
+from adgi.cognitive_context import encode_cognitive_context
 from adgi.native_data import (
     CORPUS_FINGERPRINT_SCHEMA,
     TEXT_SPLIT_ALGORITHM,
@@ -77,6 +78,41 @@ def _heldout_generation_prefixes(
     if not tokenizer.decode(continuation, errors="strict").strip():
         return None
     return prompt, continuation
+
+
+
+def _generation_context_kwargs(document, tokenizer, *, max_context_tokens: int, mode: str):
+    """Build the same bounded typed context prefix used by the training dataset."""
+    if mode not in {"none", "all", "verified"}:
+        raise ValueError("context mode must be 'none', 'all', or 'verified'")
+    if isinstance(max_context_tokens, bool) or not isinstance(max_context_tokens, int) or max_context_tokens < 0:
+        raise ValueError("max_context_tokens must be a non-negative integer")
+    if mode == "none" or max_context_tokens == 0:
+        return {}
+    items = tuple(
+        item for item in document.context
+        if mode == "all" or item.trust == "verified"
+    )
+    if not items:
+        return {}
+    encoded = encode_cognitive_context(items, tokenizer)
+    context_ids, context_types = [], []
+    # Match CognitiveTokenBlockDataset: never cut a typed record at the budget.
+    for record in encoded["provenance"]:
+        start, end = record["token_start"], record["token_end"]
+        if len(context_ids) + end - start > max_context_tokens:
+            continue
+        context_ids.extend(encoded["input_ids"][start:end])
+        context_types.extend(encoded["type_ids"][start:end])
+    if not context_ids:
+        return {}
+    ids = torch.tensor([context_ids], dtype=torch.long)
+    types = torch.tensor([context_types], dtype=torch.long)
+    return {
+        "context_input_ids": ids,
+        "context_type_ids": types,
+        "context_attention_mask": torch.ones_like(ids),
+    }
 
 
 def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
@@ -205,6 +241,10 @@ def build_parser():
     parser.add_argument("--sampling-top-p", type=float, default=0.95)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument(
+        "--context-mode", choices=("auto", "none", "all", "verified"), default="auto",
+        help="auto matches checkpoint training context; other modes are evaluation interventions",
+    )
+    parser.add_argument(
         "--allow-invalid-outputs", action="store_true",
         help="diagnostic mode: save and return success even when generated UTF-8, "
              "special-token, or empty-output hard gates fail",
@@ -296,10 +336,20 @@ def main(argv=None):
     train_documents, validation = split_text_documents(
         documents, validation_fraction=args.validation_fraction, seed=args.seed
     )
+    corpus_manifest = tokenizer_metadata.get("corpus")
     actual_corpus_fingerprint = _validate_checkpoint_corpus_manifest(
-        tokenizer_metadata.get("corpus"), documents, train_documents, validation,
+        corpus_manifest, documents, train_documents, validation,
         seed=args.seed, validation_fraction=args.validation_fraction,
     )
+    trained_with_context = bool(corpus_manifest.get("cognitive_context_enabled", False))
+    context_mode = args.context_mode
+    if context_mode == "auto":
+        context_mode = "all" if trained_with_context else "none"
+    if context_mode != "none" and not trained_with_context:
+        raise ValueError("context interventions require a checkpoint trained with cognitive context")
+    max_context_tokens = corpus_manifest.get("max_context_tokens", 0) if trained_with_context else 0
+    if isinstance(max_context_tokens, bool) or not isinstance(max_context_tokens, int) or max_context_tokens < 0:
+        raise ValueError("checkpoint cognitive context token budget is invalid")
     if not validation:
         raise ValueError("held-out validation partition is empty")
     rows = []
@@ -333,10 +383,17 @@ def main(argv=None):
             continue
         prompt, expected = prefixes
         input_ids = torch.tensor([prompt], dtype=torch.long)
+        context_kwargs = _generation_context_kwargs(
+            document, tokenizer, max_context_tokens=max_context_tokens, mode=context_mode,
+        )
+        context_length = context_kwargs.get("context_input_ids", input_ids[:, :0]).shape[1]
+        if len(prompt) + context_length > config.max_seq_len:
+            raise ValueError("held-out prompt plus cognitive context exceeds checkpoint sequence window")
         greedy = model.generate(
             input_ids,
             max_new_tokens=args.max_new_tokens,
             eos_token_id=tokenizer.EOS,
+            **context_kwargs,
         )[0, len(prompt):].tolist()
         torch.manual_seed(args.seed + len(rows) + 1)
         sampled = model.generate(
@@ -346,6 +403,7 @@ def main(argv=None):
             temperature=args.sampling_temperature,
             top_k=args.sampling_top_k,
             top_p=args.sampling_top_p,
+            **context_kwargs,
         )[0, len(prompt):].tolist()
         greedy_text, greedy_utf8_valid = _decode_with_utf8_status(tokenizer, greedy)
         sampled_text, sampled_utf8_valid = _decode_with_utf8_status(tokenizer, sampled)
@@ -365,6 +423,8 @@ def main(argv=None):
             "greedy_output_valid": greedy_utf8_valid and not greedy_invalid_specials and bool(greedy_text.strip()),
             "sampled_output_valid": sampled_utf8_valid and not sampled_invalid_specials and bool(sampled_text.strip()),
             "prompt_token_count": len(prompt),
+            "context_mode": context_mode,
+            "context_token_count": context_length,
             "expected_token_count": len(expected),
             "greedy_token_count": len(greedy),
             "sampled_token_count": len(sampled),
