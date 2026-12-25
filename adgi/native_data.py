@@ -151,6 +151,44 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
     return documents
 
 
+def language_exposure_counts(documents: Iterable[TextDocument]) -> dict:
+    """Count source-text Unicode characters and UTF-8 bytes by coarse language.
+
+    CJK code points and ASCII letters are counted separately; punctuation,
+    digits, whitespace, symbols, and other scripts remain in the other bucket.
+    This describes source text, not block labels or sampled optimizer targets.
+    """
+    codepoints = {"zh": 0, "en": 0, "other": 0}
+    utf8_bytes = {"zh": 0, "en": 0, "other": 0}
+    for document in documents:
+        if not isinstance(document.text, str):
+            raise TypeError("document text must be a string")
+        for char in document.text:
+            codepoint = ord(char)
+            if (
+                0x3400 <= codepoint <= 0x4DBF
+                or 0x4E00 <= codepoint <= 0x9FFF
+                or 0xF900 <= codepoint <= 0xFAFF
+                or 0x20000 <= codepoint <= 0x2FA1F
+            ):
+                bucket = "zh"
+            elif char.isascii() and char.isalpha():
+                bucket = "en"
+            else:
+                bucket = "other"
+            codepoints[bucket] += 1
+            utf8_bytes[bucket] += len(char.encode("utf-8"))
+    total_codepoints = sum(codepoints.values())
+    total_bytes = sum(utf8_bytes.values())
+    return {
+        "classification": "unicode_cjk_vs_ascii_latin;all_else_other",
+        "codepoints_by_language": codepoints,
+        "utf8_bytes_by_language": utf8_bytes,
+        "total_codepoints": total_codepoints,
+        "total_utf8_bytes": total_bytes,
+    }
+
+
 def split_text_documents(
     documents: Sequence[TextDocument],
     *,
@@ -423,6 +461,10 @@ if torch is not None:
             return {
                 "sampler": "token_balanced",
                 "language_label_granularity": "target_block_majority_with_document_fallback",
+            "source_text_exposure": {
+                "train": language_exposure_counts(train_docs),
+                "validation": language_exposure_counts(validation_docs),
+            },
                 "samples_drawn": sum(self._sampled_blocks.values()),
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
                 "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
