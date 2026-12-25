@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Prepare a tree-isolated OASST1 text corpus for a causal-LM research pilot.
+
+This deliberately emits one document per conversation tree so the downstream
+document-level splitter cannot place sibling messages from one tree on both
+sides of the train/validation boundary.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+from collections import Counter
+from pathlib import Path
+
+
+SOURCE_REVISION = "a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb"
+SOURCE_SHA256 = "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7"
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def usable(node: dict) -> bool:
+    labels = node.get("labels") or {}
+    if isinstance(labels, dict):
+        pii = labels.get("pii", {})
+    elif isinstance(labels, list):
+        pii = next((item for item in labels if isinstance(item, dict) and item.get("name") == "pii"), {})
+    else:
+        pii = {}
+    pii_value = pii.get("value", 0) if isinstance(pii, dict) else 0
+    return (
+        node.get("deleted") is not True
+        and node.get("review_result") is not False
+        and node.get("synthetic") is not True
+        and not (isinstance(pii_value, (int, float)) and pii_value > 0)
+        and isinstance(node.get("text"), str)
+        and bool(node["text"].strip())
+    )
+
+
+def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
+    tree_id = tree.get("message_tree_id")
+    root = tree.get("prompt")
+    if not isinstance(tree_id, str) or not tree_id or not isinstance(root, dict):
+        return None
+
+    def longest_valid_path(node, ancestors):
+        if not usable(node):
+            # Match the established OASST1 privacy/deletion policy:
+            # an unusable parent makes its descendant branch ineligible too.
+            return []
+        message_id = node.get("message_id")
+        if isinstance(message_id, str) and message_id:
+            if message_id in ancestors:
+                raise ValueError(f"cycle detected in tree {tree_id}")
+            next_ancestors = ancestors | {message_id}
+        else:
+            next_ancestors = ancestors
+        replies = node.get("replies") or []
+        if not isinstance(replies, list):
+            raise ValueError(f"tree {tree_id} has a non-list replies field")
+        child_paths = []
+        for child in replies:
+            if isinstance(child, dict):
+                path = longest_valid_path(child, next_ancestors)
+                if path:
+                    child_paths.append(path)
+        if not child_paths:
+            return [node]
+        # Pick one real root-to-leaf dialogue path rather than concatenating
+        # mutually exclusive sibling replies into a false continuous document.
+        def tie_break(path):
+            ids = "\0".join(
+                str(item.get("message_id", "")) for item in path
+            )
+            return hashlib.sha256(ids.encode("utf-8")).hexdigest()
+        def path_quality(path):
+            supported = sum(
+                1 for item in path
+                if item.get("role") in ("prompter", "assistant")
+                and item.get("lang") in ("en", "zh")
+            )
+            return (supported, len(path), tie_break(path))
+        best_child = max(child_paths, key=path_quality)
+        return [node] + best_child
+
+    path = longest_valid_path(root, set())
+    if not path:
+        return None
+    messages = []
+    languages = Counter()
+    for node in path:
+        role = node.get("role")
+        language = node.get("lang")
+        if role not in ("prompter", "assistant") or language not in ("en", "zh"):
+            continue
+        text = node["text"].strip()
+        label = "User" if role == "prompter" else "Assistant"
+        messages.append(f"{label}:\n{text}")
+        languages[language] += 1
+    if not messages:
+        return None
+    return tree_id, "\n\n".join(messages), languages
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", required=True)
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--max-trees", type=int, default=3000)
+    parser.add_argument("--seed", type=int, default=17)
+    args = parser.parse_args(argv)
+    if args.max_trees < 2:
+        parser.error("--max-trees must be at least two")
+    archive = Path(args.archive)
+    output = Path(args.output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+
+    ranked = []
+    source_tree_count = 0
+    message_counts = Counter()
+    with gzip.open(archive, "rt", encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            tree = json.loads(line)
+            source_tree_count += 1
+            parsed = tree_document(tree)
+            if parsed is None:
+                continue
+            tree_id, text, languages = parsed
+            message_counts.update(languages)
+            rank = hashlib.sha256(f"{args.seed}\0{tree_id}".encode("utf-8")).hexdigest()
+            ranked.append((rank, tree_id, text, dict(languages)))
+
+    if len(ranked) < 2:
+        raise SystemExit("fewer than two usable bilingual OASST1 trees")
+    ranked.sort(key=lambda row: (row[0], row[1]))
+    # Stratify by language at the conversation-tree level. A tree containing
+    # both languages is counted in both strata but is emitted only once.
+    per_language_quota = {
+        "zh": args.max_trees // 2,
+        "en": args.max_trees - args.max_trees // 2,
+    }
+    selected_by_id = {}
+    for language in ("zh", "en"):
+        candidates = [row for row in ranked if row[3].get(language, 0) > 0]
+        added = 0
+        for row in candidates:
+            if added >= per_language_quota[language]:
+                break
+            if row[1] not in selected_by_id:
+                selected_by_id[row[1]] = row
+            added += 1
+    # Use any remaining capacity for other eligible trees, preserving the
+    # deterministic hash order. The manifest records the realized language mix.
+    for row in ranked:
+        if len(selected_by_id) >= args.max_trees:
+            break
+        selected_by_id.setdefault(row[1], row)
+    selected = sorted(selected_by_id.values(), key=lambda row: (row[0], row[1]))
+    documents_path = output / "documents.jsonl"
+    with documents_path.open("w", encoding="utf-8", newline="\n") as target:
+        for _rank, tree_id, text, _languages in selected:
+            row = {"id": f"oasst1-tree:{tree_id}", "text": text}
+            target.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    selected_language_counts = Counter()
+    selected_tree_counts_by_language = Counter()
+    for _rank, _tree_id, _text, languages in selected:
+        selected_language_counts.update(languages)
+        for language in ("zh", "en"):
+            if languages.get(language, 0) > 0:
+                selected_tree_counts_by_language[language] += 1
+    manifest = {
+        "schema": "adgi-oasst1-causal-pretraining-corpus-v1",
+        "source": "OpenAssistant/oasst1",
+        "source_revision": SOURCE_REVISION,
+        "source_archive_sha256": sha256_file(archive),
+        "source_tree_count": source_tree_count,
+        "usable_tree_count": len(ranked),
+        "selected_tree_count": len(selected),
+        "selected_tree_ids_sha256": hashlib.sha256(
+            "\n".join(sorted(row[1] for row in selected)).encode("utf-8")
+        ).hexdigest(),
+        "documents_sha256": sha256_file(documents_path),
+        "selected_message_counts_by_language": dict(sorted(selected_language_counts.items())),
+        "selected_tree_counts_by_language": dict(sorted(selected_tree_counts_by_language.items())),
+        "filters": {
+            "exclude_deleted": True,
+            "exclude_review_result_false": True,
+            "exclude_synthetic": True,
+            "exclude_positive_pii": True,
+            "languages": ["en", "zh"],
+            "split_unit": "whole_conversation_tree",
+            "one_document_per_tree": True,
+            "branch_policy": "longest_valid_root_to_leaf_path; sha256_tie_break",
+        },
+        "license_declared": "Apache-2.0",
+        "training_eligibility": "INTERNAL_RESEARCH_PILOT_ONLY",
+        "production_training_eligibility": "NOT_APPROVED",
+        "pretraining_objective": "causal_next_token_prediction_over_all_retained_message_text",
+        "seed": args.seed,
+        "max_trees": args.max_trees,
+    }
+    (output / "source-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

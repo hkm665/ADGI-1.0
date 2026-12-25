@@ -1,0 +1,74 @@
+import gzip
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.prepare_oasst1_causal_corpus import main
+
+
+def node(mid, role, text, *, lang="en", replies=None, **extra):
+    return {
+        "message_id": mid, "role": role, "text": text, "lang": lang,
+        "replies": replies or [], **extra,
+    }
+
+
+class OASST1CausalCorpusPreparationTests(unittest.TestCase):
+    def test_emits_one_filtered_document_per_tree_and_manifest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "trees.jsonl.gz"
+            trees = [
+                {
+                    "message_tree_id": "tree-a",
+                    "prompt": node("a1", "prompter", "你好", lang="zh", replies=[
+                        node("a2", "assistant", "你好！", lang="zh"),
+                        node("a3", "assistant", "PII should be removed", lang="en",
+                             labels={"pii": {"value": 1}}),
+                    ]),
+                },
+                {
+                    "message_tree_id": "tree-b",
+                    "prompt": node("b1", "prompter", "Hello", replies=[
+                        node("b2", "assistant", "Hi there"),
+                        node("b3", "assistant", "synthetic", synthetic=True),
+                        node("b4", "assistant", "deleted", deleted=True),
+                        node("b5", "assistant", "rejected", review_result=False),
+                        node("b6", "assistant", "non-target language", lang="fr"),
+                    ]),
+                },
+                {
+                    "message_tree_id": "tree-c",
+                    "prompt": node("c1", "prompter", "Good morning"),
+                },
+            ]
+            with gzip.open(archive, "wt", encoding="utf-8") as stream:
+                for tree in trees:
+                    stream.write(json.dumps(tree) + "\n")
+            output = root / "prepared"
+            self.assertEqual(main([
+                "--archive", str(archive), "--output-dir", str(output),
+                "--max-trees", "3", "--seed", "3",
+            ]), 0)
+            rows = [json.loads(line) for line in (output / "documents.jsonl").read_text().splitlines()]
+            manifest = json.loads((output / "source-manifest.json").read_text())
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(len({row["id"] for row in rows}), 3)
+            joined = "\n".join(row["text"] for row in rows)
+            self.assertIn("你好", joined)
+            self.assertIn("Hello", joined)
+            self.assertIn("Hi there", joined)
+            self.assertNotIn("PII should be removed", joined)
+            self.assertNotIn("synthetic", joined)
+            self.assertNotIn("deleted", joined)
+            self.assertNotIn("rejected", joined)
+            self.assertNotIn("non-target language", joined)
+            self.assertEqual(manifest["training_eligibility"], "INTERNAL_RESEARCH_PILOT_ONLY")
+            self.assertEqual(manifest["production_training_eligibility"], "NOT_APPROVED")
+            self.assertEqual(manifest["filters"]["split_unit"], "whole_conversation_tree")
+            self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()
