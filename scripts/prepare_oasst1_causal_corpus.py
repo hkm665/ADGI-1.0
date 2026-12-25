@@ -121,7 +121,29 @@ def main(argv=None) -> int:
     if len(ranked) < 2:
         raise SystemExit("fewer than two usable bilingual OASST1 trees")
     ranked.sort(key=lambda row: (row[0], row[1]))
-    selected = ranked[:args.max_trees]
+    # Stratify by language at the conversation-tree level. A tree containing
+    # both languages is counted in both strata but is emitted only once.
+    per_language_quota = {
+        "zh": args.max_trees // 2,
+        "en": args.max_trees - args.max_trees // 2,
+    }
+    selected_by_id = {}
+    for language in ("zh", "en"):
+        candidates = [row for row in ranked if row[3].get(language, 0) > 0]
+        added = 0
+        for row in candidates:
+            if added >= per_language_quota[language]:
+                break
+            if row[1] not in selected_by_id:
+                selected_by_id[row[1]] = row
+            added += 1
+    # Use any remaining capacity for other eligible trees, preserving the
+    # deterministic hash order. The manifest records the realized language mix.
+    for row in ranked:
+        if len(selected_by_id) >= args.max_trees:
+            break
+        selected_by_id.setdefault(row[1], row)
+    selected = sorted(selected_by_id.values(), key=lambda row: (row[0], row[1]))
     documents_path = output / "documents.jsonl"
     with documents_path.open("w", encoding="utf-8", newline="\n") as target:
         for _rank, tree_id, text, _languages in selected:
@@ -129,8 +151,12 @@ def main(argv=None) -> int:
             target.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
     selected_language_counts = Counter()
+    selected_tree_counts_by_language = Counter()
     for _rank, _tree_id, _text, languages in selected:
         selected_language_counts.update(languages)
+        for language in ("zh", "en"):
+            if languages.get(language, 0) > 0:
+                selected_tree_counts_by_language[language] += 1
     manifest = {
         "schema": "adgi-oasst1-causal-pretraining-corpus-v1",
         "source": "OpenAssistant/oasst1",
@@ -144,6 +170,7 @@ def main(argv=None) -> int:
         ).hexdigest(),
         "documents_sha256": sha256_file(documents_path),
         "selected_message_counts_by_language": dict(sorted(selected_language_counts.items())),
+        "selected_tree_counts_by_language": dict(sorted(selected_tree_counts_by_language.items())),
         "filters": {
             "exclude_deleted": True,
             "exclude_review_result_false": True,
