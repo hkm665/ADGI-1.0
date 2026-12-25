@@ -1,5 +1,7 @@
 # Native Transformer Evidence-Use Evaluation
 
+> **Status:** controlled evaluation design. No evidence-use capability gain is claimed until the same checkpoint is tested across all arms on held-out reviewed cases.
+
 The evaluator runs the same Native answerer over three controlled arms:
 
 1. **No evidence**: tests whether the model abstains instead of inventing a fact.
