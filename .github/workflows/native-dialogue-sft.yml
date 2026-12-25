@@ -25,6 +25,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: native-dialogue-sft-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -51,7 +52,7 @@ jobs:
               });
               const names = files.map(f => f.filename);
               const factorized = names.includes("scripts/run_native_dialogue_factorized_probe.py");
-              const sft = names.some(n =>
+              const sftPaths = names.some(n =>
                 n.startsWith("adgi/native_dialogue_sft_data.py") ||
                 n.startsWith("scripts/prepare_oasst1_dialogue.py") ||
                 n.startsWith("scripts/train_native_dialogue_sft.py") ||
@@ -59,8 +60,8 @@ jobs:
                 n.startsWith("scripts/diagnose_native_dialogue_sft.py") ||
                 n.startsWith("scripts/audit_native_dialogue_outputs.py") ||
                 n.startsWith("tests/test_native_dialogue") ||
-                n === ".github/workflows/native-dialogue-sft.yml"
               );
+              const sft = sftPaths || (names.includes(".github/workflows/native-dialogue-sft.yml") && !factorized);
               core.setOutput("run_sft", sft ? "true" : "false");
               core.setOutput("run_factorized", factorized ? "true" : "false");
             }
