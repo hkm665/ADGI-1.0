@@ -75,9 +75,7 @@ def _target_block_language(tokenizer, target_token_ids, fallback_language: str) 
         # partial CJK code point is too little evidence to override the document
         # fallback, but a real English fragment must not be hidden by that edge.
         target_text = tokenizer.decode(target_token_ids, errors="replace")
-        has_intact_cjk = any(
-            chr(0x3400) <= char <= chr(0x9fff) for char in target_text
-        )
+        has_intact_cjk = any(_is_cjk_ideograph(char) for char in target_text)
         intact_latin_count = sum(
             1 for char in target_text if char.isascii() and char.isalpha()
         )
