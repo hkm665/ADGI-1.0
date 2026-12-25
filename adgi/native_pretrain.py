@@ -8,6 +8,7 @@ import os
 import random
 
 import torch
+from torch.utils.data import DataLoader, Subset
 
 from .checkpoint_store import CheckpointStore
 from .native_checkpoint_store import (
@@ -24,8 +25,49 @@ from .native_training import (
     CHECKPOINT_SCHEMA,
     NativeTrainingConfig,
     train_native_transformer,
+    evaluate_native_transformer,
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+
+
+
+def _evaluate_validation_by_language(
+    model, validation_loader, *, device: str, cognitive_state_mode: str = "pooled"
+):
+    """Evaluate held-out next-token loss separately by decoded block language."""
+    dataset = getattr(validation_loader, "dataset", None)
+    buckets = getattr(dataset, "block_language_buckets", None)
+    if not isinstance(buckets, list) or len(buckets) != len(dataset):
+        raise ValueError(
+            "validation dataset must expose one block_language_buckets entry per block"
+        )
+    batch_size = getattr(validation_loader, "batch_size", None) or 8
+    collate_fn = getattr(validation_loader, "collate_fn", None)
+    results = {}
+    for language in ("zh", "en", "mixed", "other"):
+        indices = [index for index, bucket in enumerate(buckets) if bucket == language]
+        if not indices:
+            results[language] = {
+                "block_count": 0,
+                "target_token_count": 0,
+                "loss": None,
+            }
+            continue
+        language_loader = DataLoader(
+            Subset(dataset, indices),
+            batch_size=batch_size,
+            shuffle=False,
+            collate_fn=collate_fn,
+            num_workers=0,
+        )
+        metrics = evaluate_native_transformer(
+            model,
+            language_loader,
+            device=device,
+            cognitive_state_mode=cognitive_state_mode,
+        )
+        results[language] = {"block_count": len(indices), **metrics}
+    return results
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,7 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--warmup-steps", type=int, default=0)
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--d-model", type=int, default=128)
-    parser.add_argument("--layers", type=int, default=4)
+    parser.add_argument("--layers", type=int, default=12)
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--kv-heads", type=int, default=2)
     parser.add_argument("--d-ff", type=int, default=352)
@@ -96,11 +138,14 @@ def _build_tokenizer_corpus(
     quotas[active[-1]] += max_bytes - sum(quotas.values())
     selected = []
     used = 0
+    remaining_by_bucket = {}
     for key in active:
         budget = quotas[key]
+        remaining_candidates = []
         for candidate in buckets[key]:
             if budget <= 0:
-                break
+                remaining_candidates.append(candidate)
+                continue
             raw = candidate.encode("utf-8")
             chunk = raw[:budget]
             sample = chunk.decode("utf-8", errors="ignore")
@@ -109,15 +154,24 @@ def _build_tokenizer_corpus(
                 selected.append(sample)
                 used += actual
                 budget -= actual
-    # Fill any budget left by UTF-8 boundary truncation or sparse buckets.
+            # Keep only the unconsumed suffix. The fill pass must never restart
+            # from the beginning of a bucket or duplicate tokenizer evidence.
+            remainder = candidate[len(sample):]
+            if remainder:
+                remaining_candidates.append(remainder)
+        remaining_by_bucket[key] = remaining_candidates
+
+    # Redistribute unused quotas across only the unconsumed suffixes. This
+    # handles sparse language buckets and UTF-8 boundary slack without
+    # repeatedly sampling the same prefix.
     if used < max_bytes:
         for key in active:
-            for candidate in buckets[key]:
-                if used >= max_bytes:
+            for candidate in remaining_by_bucket[key]:
+                remaining = max_bytes - used
+                if remaining <= 0:
                     break
                 raw = candidate.encode("utf-8")
-                take = min(len(raw), max_bytes - used)
-                sample = raw[:take].decode("utf-8", errors="ignore")
+                sample = raw[:remaining].decode("utf-8", errors="ignore")
                 actual = len(sample.encode("utf-8"))
                 if actual:
                     selected.append(sample)
@@ -322,7 +376,14 @@ def main(argv=None) -> int:
         )
         store_head_report = None
 
+    validation_by_language = _evaluate_validation_by_language(
+        model,
+        validation_loader,
+        device=args.device,
+        cognitive_state_mode=training_config.cognitive_state_mode,
+    )
     report = {
+        "validation_by_language": validation_by_language,
         "status": (
             "training_interrupted"
             if result["stopped_at_max_steps"] else "training_completed"
