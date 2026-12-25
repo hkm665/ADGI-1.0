@@ -564,12 +564,15 @@ def load_native_checkpoint(
     expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     data_source_validator: Any = None,
     require_data_source_preflight: bool = False,
+    allow_legacy_optimizer_parameter_order: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
     payload = torch.load(path, map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
+    if not isinstance(allow_legacy_optimizer_parameter_order, bool):
+        raise TypeError("allow_legacy_optimizer_parameter_order must be a boolean")
     if not isinstance(require_matching_execution_profile, bool):
         raise TypeError("require_matching_execution_profile must be a boolean")
     current_execution_profile = build_execution_profile(next(model.parameters()).device)
@@ -951,13 +954,20 @@ def load_native_checkpoint(
         current_optimizer_manifest = _optimizer_parameter_manifest(optimizer, model)
         saved_optimizer_manifest = payload.get("optimizer_parameter_manifest")
         if saved_optimizer_manifest is None:
-            # Legacy checkpoints did not bind optimizer slots to parameter names.
-            # Permit only the historical default layout, whose order is known.
+            # A legacy checkpoint cannot prove the parameter order used when its
+            # optimizer slots were saved. Canonical order on the receiving side
+            # does not establish the historical order; require an explicit opt-in.
             canonical_names = [name for name, _ in model.named_parameters()]
-            if current_optimizer_manifest["parameter_groups"] != [canonical_names]:
+            if not allow_legacy_optimizer_parameter_order:
                 raise ValueError(
                     "legacy checkpoint has no optimizer parameter identity manifest; "
-                    "only the canonical single-group model parameter order is safe"
+                    "set allow_legacy_optimizer_parameter_order=True only when the "
+                    "checkpoint's original optimizer order is independently known"
+                )
+            if current_optimizer_manifest["parameter_groups"] != [canonical_names]:
+                raise ValueError(
+                    "legacy optimizer restoration requires the canonical single-group "
+                    "model parameter order"
                 )
         elif (
             not isinstance(saved_optimizer_manifest, Mapping)
