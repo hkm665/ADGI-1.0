@@ -11,6 +11,7 @@ except ImportError:
 from adgi.native_data import (
     TextDocument,
     TokenBlockDataset,
+    CognitiveTokenBlockDataset,
     TokenBalancedLanguageSampler,
     build_text_dataloaders,
     build_stateful_text_dataloaders,
@@ -111,6 +112,12 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertTrue(zh_dataset.blocks)
         self.assertEqual(set(zh_dataset.language_labels), {"zh"})
         self.assertEqual(set(en_dataset.language_labels), {"en"})
+
+        cognitive_zh = CognitiveTokenBlockDataset(
+            [chinese], tokenizer=ByteTokenizer(), max_seq_len=2,
+            max_context_tokens=4,
+        )
+        self.assertEqual(set(cognitive_zh.language_labels), {"zh"})
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_balanced_sampler_reproducibly_equalizes_zh_en_target_tokens(self):
