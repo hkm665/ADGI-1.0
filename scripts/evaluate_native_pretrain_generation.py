@@ -135,7 +135,20 @@ def _context_contains_expected_continuation(
     expected_text = tokenizer.decode(expected_token_ids, errors="strict")
     normalize = lambda value: " ".join(value.split()).casefold()
     target = normalize(expected_text)
-    return len(target) >= 24 and target in normalize(context_text)
+    context = normalize(context_text)
+    # The held-out continuation can begin with the tail of the prompt (for
+    # example, a question suffix) before reaching the answer text. Requiring
+    # the entire continuation to occur in context misses leakage whenever
+    # that harmless prefix is absent from the stored evidence. Instead reject
+    # when any substantial contiguous window from the expected continuation
+    # is present in the all-context superset.
+    min_overlap_chars = 24
+    if len(target) < min_overlap_chars:
+        return False
+    return any(
+        target[start:start + min_overlap_chars] in context
+        for start in range(len(target) - min_overlap_chars + 1)
+    )
 
 
 def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
