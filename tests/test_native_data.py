@@ -367,6 +367,13 @@ class NativeTextCorpusTests(unittest.TestCase):
             _target_block_language(tokenizer, partial_cjk + [ord("a")], "zh"),
             "zh",
         )
+        supplementary_cjk = list(chr(0x2EBF0).encode("utf-8")[:2])
+        self.assertEqual(
+            _target_block_language(
+                tokenizer, supplementary_cjk + list(b"ab"), "zh"
+            ),
+            "zh",
+        )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_cognitive_block_target_count_matches_model_loss_targets(self):
