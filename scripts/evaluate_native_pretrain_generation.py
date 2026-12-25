@@ -117,11 +117,15 @@ def _generation_context_kwargs(document, tokenizer, *, max_context_tokens: int, 
 
 
 def _context_contains_expected_continuation(
-    document, tokenizer, expected_token_ids, *, max_context_tokens: int, mode: str,
+    document, tokenizer, expected_token_ids, *, max_context_tokens: int,
 ) -> bool:
-    """Reject held-out targets reproduced verbatim inside the conditioning context."""
+    """Reject target leakage against all context, independent of the ablation arm.
+
+    Using the all-context superset keeps the eligible document cohort identical
+    for none/verified/all comparisons, so context-mode results are paired.
+    """
     context_kwargs = _generation_context_kwargs(
-        document, tokenizer, max_context_tokens=max_context_tokens, mode=mode,
+        document, tokenizer, max_context_tokens=max_context_tokens, mode="all",
     )
     if not context_kwargs:
         return False
@@ -415,7 +419,7 @@ def main(argv=None):
         _, expected = prefixes
         if _context_contains_expected_continuation(
             document, tokenizer, expected,
-            max_context_tokens=max_context_tokens, mode=context_mode,
+            max_context_tokens=max_context_tokens,
         ):
             context_target_leakage_document_ids.append(document.document_id)
             continue
