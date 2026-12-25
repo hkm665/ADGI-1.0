@@ -1,5 +1,15 @@
 name: ADGI Real Multi-turn Dialogue SFT Pilot
 on:
+  push:
+    branches:
+      - "chatgpt/reproduce-doubao-alpha90-20261225"
+    paths:
+      - "adgi/native_dialogue_sft_data.py"
+      - "scripts/prepare_oasst1_dialogue.py"
+      - "scripts/train_native_dialogue_sft.py"
+      - "scripts/evaluate_native_dialogue_sft.py"
+      - "tests/test_native_dialogue*.py"
+      - ".github/workflows/native-dialogue-sft.yml"
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
