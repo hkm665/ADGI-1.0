@@ -116,13 +116,14 @@ class NativePretrainingQualityTests(unittest.TestCase):
             model,
             batches,
             config=NativeTrainingConfig(
-                epochs=1, learning_rate=1e-3,
+                epochs=1, learning_rate=1e-3, warmup_steps=2,
                 gradient_accumulation_steps=1, seed=19,
             ),
         )
         self.assertEqual(result["global_step"], 1)
         self.assertEqual(result["completed_epochs"], 1)
         self.assertEqual(result["history"][0]["target_token_count"], 3)
+        self.assertEqual(result["history"][0]["learning_rate_history"], [0.0005])
         self.assertTrue(any(
             not torch.equal(before[name], parameter.detach())
             for name, parameter in model.named_parameters()
