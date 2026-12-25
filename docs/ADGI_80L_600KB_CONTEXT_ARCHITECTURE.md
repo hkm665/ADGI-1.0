@@ -1,5 +1,8 @@
 # ADGI 80-Layer Architecture and 600 KiB+ Context Design
 
+> **Current decision notice (2026-12-25): historical exploratory proposal, not the current model baseline.** The current natural-language model baseline is 12 Transformer layers, with 16 layers as a comparison. The 80-layer profile is not the bootstrap target or release criterion. The 600 KiB payload proposal is not a pretraining-corpus size target or a mandatory training-context minimum. Retain this document for historical research context only; do not interpret its 80-layer target as the active architecture decision.
+
+
 **Document status:** Architecture proposal with an executable research baseline  
 **Implementation locations:** PR #67 (full-context computation) and PR #68 (lossless request intake)  
 **Primary objective:** Ensure a request containing at least 600 KiB of UTF-8 text can be accepted without truncation, processed through a deep shared Transformer backbone, and inspected later at exact source-byte spans—without applying dense global attention to the entire request.
