@@ -31,7 +31,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip pytest
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - name: Test dialogue tree reconstruction, privacy filtering and assistant-only loss masks
+      - name: Test dialogue tree reconstruction, privacy filtering and user-conditioned continuation windows
         run: python -m unittest discover -s tests -p 'test_native_dialogue*.py' -v
       - name: Download pinned OASST1 ready-for-export tree archive
         run: |
@@ -87,6 +87,10 @@ jobs:
           assert r["status"] == "completed" and r["global_step"] > 0
           assert r["checkpoint_resume_supported"] is True
           assert r["train_examples"] > 0 and r["validation_examples"] > 0
+          assert r["train_continuation_windows"] == r["train_continuation_windows_with_user_context"]
+          assert r["validation_continuation_windows"] == r["validation_continuation_windows_with_user_context"]
+          assert r["train_user_conditioned_windows"] == r["train_examples"]
+          assert r["validation_user_conditioned_windows"] == r["validation_examples"]
           assert len(r["checkpoint_sha256"]) == 64 and r["history"]
           samples=[json.loads(x) for x in Path("build/oasst1-dialogue/generated-samples.jsonl").read_text().splitlines() if x.strip()]
           assert len(samples) == 12 and all("generated" in x for x in samples)
@@ -97,9 +101,10 @@ jobs:
           assert sampling_audit["sample_count"] == 12 and sampling_audit["human_review_required"] is True
           audit=json.loads(Path("build/oasst1-dialogue/generation-quality-audit.json").read_text())
           assert audit["sample_count"] == 12
-          assert audit["overall_status"] in ("REVIEW_REQUIRED","HUMAN_REVIEW_REQUIRED")
+          assert audit["acceptance_status"] in ("MECHANICAL_FAILURE","PENDING_HUMAN_REVIEW")
+          assert audit["automatic_acceptance"] is False
           assert audit["human_review_required"] is True
-          print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"generation_audit":audit["overall_status"],"flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"history":r["history"]},indent=2))
+          print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"generation_audit":audit["overall_status"],"quality_acceptance":audit["acceptance_status"],"automatic_acceptance":audit["automatic_acceptance"],"flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"history":r["history"]},indent=2))
           PY
       - name: Bind training, restore and evaluation evidence to corpus manifest
         run: |
@@ -113,6 +118,9 @@ jobs:
           assert restore["status"] == "restored"
           assert restore["checkpoint_sha256"] == report["checkpoint_sha256"]
           manifest["training_status"]="PILOT_COMPLETED"
+          audit=json.loads((root/"generation-quality-audit.json").read_text())
+          manifest["dialogue_quality_acceptance"]=audit["acceptance_status"]
+          manifest["automatic_dialogue_acceptance"]=False
           manifest["checkpoint"]="dialogue-pilot.pt"
           manifest["checkpoint_sha256"]=report["checkpoint_sha256"]
           manifest["training_report_sha256"]=hashlib.sha256((root/"training-report.json").read_bytes()).hexdigest()
