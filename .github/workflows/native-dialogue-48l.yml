@@ -91,8 +91,8 @@ jobs:
           python scripts/audit_native_dialogue_outputs.py \
             --input build/oasst1-dialogue/generated-samples-48l.jsonl \
             --output build/oasst1-dialogue/generation-audit-48l.json
-          python scripts/audit_native_dialogue_outputs.py \\
-            --input build/oasst1-dialogue/generated-samples-48l-sampling.jsonl \\
+          python scripts/audit_native_dialogue_outputs.py \
+            --input build/oasst1-dialogue/generated-samples-48l-sampling.jsonl \
             --output build/oasst1-dialogue/generation-audit-48l-sampling.json
           python - <<'PY'
           import json
