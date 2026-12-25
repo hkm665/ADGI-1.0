@@ -10,7 +10,14 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_data import corpus_fingerprint, load_text_documents, split_text_documents
+from adgi.native_data import (
+    CORPUS_FINGERPRINT_SCHEMA,
+    TEXT_SPLIT_ALGORITHM,
+    corpus_fingerprint,
+    document_ids_fingerprint,
+    load_text_documents,
+    split_text_documents,
+)
 from adgi.native_training import load_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
@@ -78,9 +85,16 @@ def build_parser():
 
 
 
-def _validate_checkpoint_corpus_manifest(checkpoint_corpus, documents, *, seed, validation_fraction):
+def _validate_checkpoint_corpus_manifest(
+    checkpoint_corpus, documents, train_documents, validation_documents,
+    *, seed, validation_fraction,
+):
     if not isinstance(checkpoint_corpus, dict):
         raise ValueError("checkpoint is missing its training corpus/split manifest")
+    if checkpoint_corpus.get("corpus_fingerprint_schema") != CORPUS_FINGERPRINT_SCHEMA:
+        raise ValueError("checkpoint corpus fingerprint schema is missing or unsupported")
+    if checkpoint_corpus.get("split_algorithm") != TEXT_SPLIT_ALGORITHM:
+        raise ValueError("checkpoint train/validation split algorithm is missing or unsupported")
     actual_fingerprint = corpus_fingerprint(documents)
     if checkpoint_corpus.get("corpus_fingerprint") != actual_fingerprint:
         raise ValueError("evaluation corpus fingerprint does not match the checkpoint training corpus")
@@ -94,7 +108,19 @@ def _validate_checkpoint_corpus_manifest(checkpoint_corpus, documents, *, seed, 
         or not math.isclose(float(stored_fraction), validation_fraction, rel_tol=0.0, abs_tol=1e-12)
     ):
         raise ValueError("evaluation validation fraction does not match the checkpoint training split")
+    if checkpoint_corpus.get("train_document_ids_sha256") != document_ids_fingerprint(train_documents):
+        raise ValueError("evaluation train split membership does not match the checkpoint")
+    if checkpoint_corpus.get("validation_document_ids_sha256") != document_ids_fingerprint(validation_documents):
+        raise ValueError("evaluation validation split membership does not match the checkpoint")
     return actual_fingerprint
+
+
+def _validate_prompt_window(prompt_tokens: int, model_max_seq_len: int) -> None:
+    if prompt_tokens > model_max_seq_len:
+        raise ValueError(
+            f"prompt_tokens ({prompt_tokens}) exceeds checkpoint max_seq_len "
+            f"({model_max_seq_len}); evaluation prompts must not be silently truncated"
+        )
 
 def main(argv=None):
     parser = build_parser()
@@ -120,6 +146,7 @@ def main(argv=None):
     if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
         raise ValueError("checkpoint is missing native model configuration")
     config = NativeTransformerConfig(**payload["model_config"])
+    _validate_prompt_window(args.prompt_tokens, config.max_seq_len)
     model = build_model(config)
     restored = load_native_checkpoint(args.checkpoint, model, map_location="cpu")
     tokenizer_metadata = restored.get("tokenizer_metadata")
@@ -131,12 +158,12 @@ def main(argv=None):
     model.eval()
 
     documents = load_text_documents(args.data)
-    actual_corpus_fingerprint = _validate_checkpoint_corpus_manifest(
-        tokenizer_metadata.get("corpus"), documents,
-        seed=args.seed, validation_fraction=args.validation_fraction,
-    )
-    _train, validation = split_text_documents(
+    train_documents, validation = split_text_documents(
         documents, validation_fraction=args.validation_fraction, seed=args.seed
+    )
+    actual_corpus_fingerprint = _validate_checkpoint_corpus_manifest(
+        tokenizer_metadata.get("corpus"), documents, train_documents, validation,
+        seed=args.seed, validation_fraction=args.validation_fraction,
     )
     if not validation:
         raise ValueError("held-out validation partition is empty")
