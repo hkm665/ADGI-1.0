@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import ctypes
 import hashlib
 import math
 import os
@@ -132,7 +133,11 @@ def _named_tensor_sha256(items: Mapping[str, Any]) -> str:
         digest.update(name.encode("utf-8"))
         digest.update(str(value.dtype).encode("ascii"))
         digest.update(str(tuple(value.shape)).encode("ascii"))
-        digest.update(bytes(tensor.view(torch.uint8).untyped_storage()))
+        byte_count = tensor.numel() * tensor.element_size()
+        pointer = tensor.data_ptr()
+        for offset in range(0, byte_count, 1024 * 1024):
+            chunk_size = min(1024 * 1024, byte_count - offset)
+            digest.update(ctypes.string_at(pointer + offset, chunk_size))
     return digest.hexdigest()
 
 
