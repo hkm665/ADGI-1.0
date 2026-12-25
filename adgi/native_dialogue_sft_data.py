@@ -170,7 +170,7 @@ if torch is not None:
             remaining = usable - self.context_budget
             if remaining < 4:
                 raise ValueError("max_seq_len leaves no room for target plus reply history")
-            self.max_target_tokens = max(2, (remaining * 2) // 3)
+            self.max_target_tokens = max(2, (remaining * 2) // 3)  # includes the final EOS token
             self.history_cap = remaining - self.max_target_tokens
             if self.history_cap < 1:
                 raise ValueError("max_seq_len leaves no room for reply continuation history")
@@ -196,7 +196,7 @@ if torch is not None:
                 if len(windows) > 1:
                     self.segmented_target_count += 1
                 for start in windows:
-                    supervised = list(body[start:start + self.max_target_tokens])
+                    supervised = list(body[start:start + self.max_target_tokens - 1])
                     if start + len(supervised) >= len(body):
                         supervised.append(eos)
                     history = []
@@ -227,7 +227,10 @@ if torch is not None:
                 raise ValueError("no dialogue examples fit configured context length")
 
         def _reply_windows(self, body):
-            stride = self.max_target_tokens
+            # Reserve one slot in every target window for EOS.  Without this, a
+            # final chunk exactly equal to max_target_tokens grows by one when
+            # EOS is appended and violates max_seq_len.
+            stride = self.max_target_tokens - 1
             return [start for start in range(0, len(body), stride)]
 
         def _context_ids(self, turns, budget):
