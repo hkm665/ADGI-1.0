@@ -150,7 +150,7 @@ def split_text_documents(
     for index in range(len(documents)):
         grouped_indices.setdefault(find(index), []).append(index)
     if len(grouped_indices) < 2:
-        raise ValueError("at least two unique content/source groups are required for a train/validation split")
+        raise ValueError("at least two unique content groups or source groups are required for a train/validation split")
 
     group_ids = {
         root: hashlib.sha256(
