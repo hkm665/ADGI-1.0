@@ -142,6 +142,12 @@ class NativeRetrievalPlanTests(unittest.TestCase):
                 examples, batch_size=2, max_seq_len=2048, validation_fraction=0.2,
                 test_fraction=0.2, seed=13,
             )
+        for fake_authorization in ("false", 1, object()):
+            with self.assertRaises(PermissionError):
+                build_retrieval_plan_dataloaders(
+                    examples, batch_size=2, max_seq_len=2048, validation_fraction=0.2,
+                    test_fraction=0.2, seed=13, authorize_training=fake_authorization,
+                )
         train, validation, sealed_test, manifest = build_retrieval_plan_dataloaders(
             examples, batch_size=2, max_seq_len=2048, validation_fraction=0.2,
             test_fraction=0.2, seed=13, authorize_training=True,
