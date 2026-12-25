@@ -82,7 +82,14 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
                 str(item.get("message_id", "")) for item in path
             )
             return hashlib.sha256(ids.encode("utf-8")).hexdigest()
-        best_child = max(child_paths, key=lambda path: (len(path), tie_break(path)))
+        def path_quality(path):
+            supported = sum(
+                1 for item in path
+                if item.get("role") in ("prompter", "assistant")
+                and item.get("lang") in ("en", "zh")
+            )
+            return (supported, len(path), tie_break(path))
+        best_child = max(child_paths, key=path_quality)
         return [node] + best_child
 
     path = longest_valid_path(root, set())
