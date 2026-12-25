@@ -73,7 +73,7 @@ def encode_bounded_context(tokenizer, turns: Sequence[Tuple[str, str]], context_
         remaining = context_budget - used
         if remaining > 0 and index == nearest_index:
             content = turns[index][1]
-            role_prefix = f"\\n{role}: "
+            role_prefix = f"\n{role}: "
             prefix_ids = tokenizer.encode(role_prefix, add_bos=False)
             if len(prefix_ids) > remaining:
                 raise ValueError("context budget cannot preserve the latest role marker")
