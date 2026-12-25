@@ -157,39 +157,43 @@ if torch is not None:
             self.continuation_window_count = 0
             self.continuation_windows_with_user_context = 0
             self.user_conditioned_window_count = 0
-            marker = self.tokenizer.encode("\nassistant:", add_bos=False)
-            max_target_tokens = max_seq_len - len(marker) - 2
+            marker_text = "\nassistant:"
+            max_target_tokens = max_seq_len - len(self.tokenizer.encode(marker_text, add_bos=False)) - 2
             continuation_chunk_size = max(1, max_target_tokens // 2)
 
-            def encode_turn(role, content, budget):
-                header = self.tokenizer.encode(f"\n{role}: ", add_bos=False)
-                body = self.tokenizer.encode(content, add_bos=False)
-                if budget < len(header) + 1 or not body:
-                    return None
-                keep = min(len(body), budget - len(header))
-                return header + body[-keep:]
-
-            def initial_context(turns, budget):
+            def encode_prompt_context(turns, budget):
                 if not turns or turns[-1][0] != "user":
                     raise ValueError("every assistant target must retain a preceding user turn")
-                latest_user = encode_turn("user", turns[-1][1], budget)
-                if latest_user is None:
+                selected = list(turns)
+                truncated = False
+                while selected:
+                    prompt_text = format_dialogue_context(selected) + marker_text
+                    prompt_ids = self.tokenizer.encode(prompt_text, add_bos=False)
+                    if len(prompt_ids) <= budget:
+                        if truncated:
+                            self.truncated_context_count += 1
+                        return prompt_ids
+                    if len(selected) > 1:
+                        selected = selected[1:]
+                        truncated = True
+                        continue
+                    # Keep the role marker and a non-empty suffix of the latest
+                    # user question. Tokenize the complete prompt string in one
+                    # pass so BPE merges match inference exactly.
+                    content = selected[-1][1]
+                    keep = len(content)
+                    while keep > 0:
+                        candidate = [("user", content[-keep:])]
+                        candidate_ids = self.tokenizer.encode(
+                            format_dialogue_context(candidate) + marker_text,
+                            add_bos=False,
+                        )
+                        if len(candidate_ids) <= budget:
+                            self.truncated_context_count += 1
+                            return candidate_ids
+                        keep = max(keep - 1, keep * 3 // 4)
                     raise ValueError("context budget cannot preserve a user marker and query token")
-                reverse_parts = [latest_user]
-                used = len(latest_user)
-                for role, content in reversed(turns[:-1]):
-                    remaining = budget - used
-                    if remaining <= 0:
-                        break
-                    full = self.tokenizer.encode(f"\n{role}: {content}", add_bos=False)
-                    part = encode_turn(role, content, remaining)
-                    if part is None:
-                        break
-                    reverse_parts.append(part)
-                    used += len(part)
-                    if len(part) < len(full):
-                        break
-                return list(reversed(reverse_parts))
+                raise ValueError("dialogue context has no usable user turn")
 
             for ex in examples:
                 if len(ex.turns) < 2 or ex.turns[-2][0] != "user" or ex.turns[-1][0] != "assistant":
@@ -217,46 +221,29 @@ if torch is not None:
                     supervised = list(chunk)
                     if final_chunk:
                         supervised.append(eos)
-                    prefix_budget = max_seq_len - 1 - len(marker) - len(supervised)
+                    prefix_budget = max_seq_len - 1 - len(supervised)
                     if prefix_budget < 1:
                         raise AssertionError("target chunk leaves no room for a conditioned prefix")
 
-                    prompt = [self.tokenizer.BOS]
                     if chunk_index == 0:
-                        context_parts = initial_context(ex.turns[:-1], prefix_budget)
-                        for part in context_parts:
-                            prompt.extend(part)
+                        context_ids = encode_prompt_context(ex.turns[:-1], prefix_budget)
                     else:
-                        # Keep the original user condition in every continuation window.
-                        user_header = self.tokenizer.encode("\nuser: ", add_bos=False)
-                        user_body = self.tokenizer.encode(ex.turns[-2][1], add_bos=False)
-                        minimum_user_budget = len(user_header) + 1
-                        if prefix_budget < minimum_user_budget or not user_body:
-                            raise ValueError("continuation window cannot preserve user question")
-                        user_budget = min(
-                            len(user_header) + len(user_body),
-                            max(minimum_user_budget, prefix_budget // 2),
-                        )
-                        user_part = user_header + user_body[-(user_budget - len(user_header)):]
-                        prompt.extend(user_part)
-                        history_budget = prefix_budget - len(user_part)
+                        # Rebuild the user+assistant marker from the same complete
+                        # serialized string used at inference, then append only the
+                        # already-observed assistant response suffix.
+                        context_ids = encode_prompt_context([ex.turns[-2]], prefix_budget)
+                        history_budget = prefix_budget - len(context_ids)
                         history = previous_target_tokens[-history_budget:] if history_budget > 0 else []
+                        context_ids = context_ids + history
                         self.continuation_window_count += 1
                         self.continuation_windows_with_user_context += 1
-                        prompt.extend(marker)
-                        prompt.extend(history)
-                    if chunk_index == 0:
-                        prompt.extend(marker)
+
+                    prompt = [self.tokenizer.BOS] + context_ids
                     ids = prompt + supervised
                     labels = [-100] * len(prompt) + supervised
                     if len(ids) > max_seq_len:
                         raise AssertionError("dialogue continuation window exceeds max_seq_len")
-                    if chunk_index == 0:
-                        # initial_context always includes the complete user header and
-                        # at least one query token; continuation windows do likewise.
-                        self.user_conditioned_window_count += 1
-                    else:
-                        self.user_conditioned_window_count += 1
+                    self.user_conditioned_window_count += 1
                     self.rows.append({
                         "input_ids": torch.tensor(ids, dtype=torch.long),
                         "labels": torch.tensor(labels, dtype=torch.long),
