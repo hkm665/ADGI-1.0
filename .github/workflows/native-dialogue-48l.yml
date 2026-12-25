@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dialogue-48l:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
