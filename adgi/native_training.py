@@ -143,6 +143,33 @@ def _validate_training_optimizer(optimizer: Any, config: NativeTrainingConfig, m
         )
 
 
+def _optimizer_parameter_manifest(optimizer: Any, model: Any) -> dict[str, Any]:
+    """Record optimizer parameter identity and order, not only group sizes."""
+    names_by_id = {
+        id(parameter): name for name, parameter in model.named_parameters()
+    }
+    groups = []
+    seen = set()
+    for group_index, group in enumerate(optimizer.param_groups):
+        names = []
+        for parameter in group.get("params", ()):
+            identity = id(parameter)
+            if identity not in names_by_id:
+                raise ValueError(
+                    f"optimizer parameter group {group_index} contains a parameter "
+                    "not owned by the model"
+                )
+            if identity in seen:
+                raise ValueError("optimizer parameter manifest contains duplicate parameters")
+            seen.add(identity)
+            names.append(names_by_id[identity])
+        groups.append(names)
+    return {
+        "schema": "adgi-optimizer-parameter-order-v1",
+        "parameter_groups": groups,
+    }
+
+
 def _require_torch() -> None:
     if torch is None:
         raise RuntimeError("PyTorch is required for ADGI native training") from _TORCH_IMPORT_ERROR
@@ -485,6 +512,10 @@ def save_native_checkpoint(
         "model_config": model.config.to_dict(),
         "model_state": model.state_dict(),
         "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
+        "optimizer_parameter_manifest": (
+            _optimizer_parameter_manifest(optimizer, model)
+            if optimizer is not None else None
+        ),
         "training_state": state,
         "trainability_state": trainability_state,
         "tokenizer_metadata": tokenizer,
@@ -917,6 +948,25 @@ def load_native_checkpoint(
     if optimizer is not None and not legacy_lcsi_checkpoint:
         if not isinstance(optimizer_state, dict):
             raise ValueError("checkpoint does not contain optimizer state")
+        current_optimizer_manifest = _optimizer_parameter_manifest(optimizer, model)
+        saved_optimizer_manifest = payload.get("optimizer_parameter_manifest")
+        if saved_optimizer_manifest is None:
+            # Legacy checkpoints did not bind optimizer slots to parameter names.
+            # Permit only the historical default layout, whose order is known.
+            canonical_names = [name for name, _ in model.named_parameters()]
+            if current_optimizer_manifest["parameter_groups"] != [canonical_names]:
+                raise ValueError(
+                    "legacy checkpoint has no optimizer parameter identity manifest; "
+                    "only the canonical single-group model parameter order is safe"
+                )
+        elif (
+            not isinstance(saved_optimizer_manifest, Mapping)
+            or saved_optimizer_manifest.get("schema") != "adgi-optimizer-parameter-order-v1"
+            or saved_optimizer_manifest != current_optimizer_manifest
+        ):
+            raise ValueError(
+                "checkpoint optimizer parameter identity/order does not match the requested optimizer"
+            )
         optimizer_probe = copy.deepcopy(optimizer)
         optimizer_probe.load_state_dict(optimizer_state)
 
