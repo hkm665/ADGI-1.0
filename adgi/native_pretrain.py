@@ -96,11 +96,14 @@ def _build_tokenizer_corpus(
     quotas[active[-1]] += max_bytes - sum(quotas.values())
     selected = []
     used = 0
+    remaining_by_bucket = {}
     for key in active:
         budget = quotas[key]
+        remaining_candidates = []
         for candidate in buckets[key]:
             if budget <= 0:
-                break
+                remaining_candidates.append(candidate)
+                continue
             raw = candidate.encode("utf-8")
             chunk = raw[:budget]
             sample = chunk.decode("utf-8", errors="ignore")
@@ -109,15 +112,24 @@ def _build_tokenizer_corpus(
                 selected.append(sample)
                 used += actual
                 budget -= actual
-    # Fill any budget left by UTF-8 boundary truncation or sparse buckets.
+            # Keep only the unconsumed suffix. The fill pass must never restart
+            # from the beginning of a bucket or duplicate tokenizer evidence.
+            remainder = candidate[len(sample):]
+            if remainder:
+                remaining_candidates.append(remainder)
+        remaining_by_bucket[key] = remaining_candidates
+
+    # Redistribute unused quotas across only the unconsumed suffixes. This
+    # handles sparse language buckets and UTF-8 boundary slack without
+    # repeatedly sampling the same prefix.
     if used < max_bytes:
         for key in active:
-            for candidate in buckets[key]:
-                if used >= max_bytes:
+            for candidate in remaining_by_bucket[key]:
+                remaining = max_bytes - used
+                if remaining <= 0:
                     break
                 raw = candidate.encode("utf-8")
-                take = min(len(raw), max_bytes - used)
-                sample = raw[:take].decode("utf-8", errors="ignore")
+                sample = raw[:remaining].decode("utf-8", errors="ignore")
                 actual = len(sample.encode("utf-8"))
                 if actual:
                     selected.append(sample)
