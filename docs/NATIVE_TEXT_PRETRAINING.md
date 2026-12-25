@@ -12,7 +12,7 @@ This is the text-data path for the existing native decoder-only Transformer. New
 
 ## Run
 
-The default native pretraining depth is 12 Transformer layers. Smaller layer counts are reserved for isolated pipeline diagnostics; they are not the natural-language bootstrap acceptance baseline. The 16-layer profile is a comparison arm, while 48 layers remain a later expansion direction.
+Generic pretraining defaults to `--language-sampling none`, preserving the corpus's natural proportions. Pass `--language-sampling token_balanced` only when both Chinese and English target blocks exist; the example below explicitly opts into that bilingual mode. The default native pretraining depth is 12 Transformer layers. Smaller layer counts are reserved for isolated pipeline diagnostics; they are not the natural-language bootstrap acceptance baseline. The 16-layer profile is a comparison arm, while 48 layers remain a later expansion direction.
 
 ```bash
 python -m adgi.native_pretrain \
