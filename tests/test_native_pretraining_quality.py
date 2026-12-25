@@ -6,6 +6,7 @@ from pathlib import Path
 from adgi.native_pretrain import _build_tokenizer_corpus
 from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
+    _bilingual_sample_report,
     _generation_metrics,
     _select_stratified_documents,
     _utf8_safe_prompt_length,
@@ -148,6 +149,22 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(4, zh_count)
         self.assertEqual(2, en_count)
         self.assertEqual(6, len(selected))  # Do not pad the English shortfall with extra Chinese samples.
+
+    def test_bilingual_sample_report_exposes_per_language_shortfall(self):
+        eligible = [
+            TextDocument(f"z{i}", "中文样本甲乙丙丁", "test")
+            for i in range(8)
+        ] + [
+            TextDocument(f"e{i}", "English sample alpha beta", "test")
+            for i in range(2)
+        ]
+        selected = _select_stratified_documents(eligible, samples=8, seed=11)
+        report = _bilingual_sample_report(eligible, selected, samples=8)
+        self.assertEqual({"zh": 4, "en": 4}, report["target_sample_count_by_language"])
+        self.assertEqual({"zh": 8, "en": 2}, report["eligible_validation_document_count_by_language"])
+        self.assertEqual({"zh": 4, "en": 2}, report["sample_count_by_language"])
+        self.assertEqual({"zh": 0, "en": 2}, report["sample_count_shortfall_by_language"])
+        self.assertEqual("INSUFFICIENT_BILINGUAL_SAMPLE_COUNT", report["bilingual_sample_gate"])
 
     def test_generation_prompt_prefix_never_splits_utf8_codepoint(self):
         tokenizer = ByteBPETokenizer()
