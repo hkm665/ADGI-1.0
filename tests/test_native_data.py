@@ -478,7 +478,7 @@ class NativeTextCorpusTests(unittest.TestCase):
         planned_length = len(sampler)
         indices = list(sampler)
         self.assertEqual(planned_length, len(indices))
-        self.assertEqual(len(indices), len(set(indices[:4])) + len(indices[4:]))
+        self.assertEqual(set(indices), {0, 1, 2, 3})
         stats = sampler.epoch_stats()
         self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 1, "zh": 3})
         self.assertGreaterEqual(stats["sampled_target_tokens_by_language"]["zh"], 1000)
@@ -540,7 +540,7 @@ class NativeTextCorpusTests(unittest.TestCase):
                 exposure["sampled_unique_block_count_by_language"],
                 exposure["dataset_block_count_by_language"],
             )
-            self.assertEqual(exposure["sampling_mode"], "full_coverage_with_minority_replay")
+            self.assertEqual(exposure["sampling_mode"], "full_coverage_with_realized_minority_token_replay")
             self.assertGreater(exposure["sampled_target_tokens_by_language"].get("zh", 0), 0)
             self.assertGreater(exposure["sampled_target_tokens_by_language"].get("en", 0), 0)
             self.assertGreater(exposure["zh_en_target_token_balance_ratio"], 0.90)
