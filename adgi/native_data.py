@@ -169,10 +169,16 @@ def language_exposure_counts(documents: Iterable[TextDocument]) -> dict:
                 0x3400 <= codepoint <= 0x4DBF
                 or 0x4E00 <= codepoint <= 0x9FFF
                 or 0xF900 <= codepoint <= 0xFAFF
-                # Supplementary CJK ideographs include Extensions B through H
-                # and newer assigned ranges; the old 0x2FA1F ceiling silently
-                # classified Extension G/H characters as "other".
-                or 0x20000 <= codepoint <= 0x323AF
+                # Assigned supplementary CJK Unified Ideograph ranges:
+                # Extensions B, C, D, E, F, I, G and H. Keep gaps excluded.
+                or 0x20000 <= codepoint <= 0x2A6DF
+                or 0x2A700 <= codepoint <= 0x2B73F
+                or 0x2B740 <= codepoint <= 0x2B81F
+                or 0x2B820 <= codepoint <= 0x2CEAF
+                or 0x2CEB0 <= codepoint <= 0x2EBEF
+                or 0x2EBF0 <= codepoint <= 0x2EE5F
+                or 0x30000 <= codepoint <= 0x3134F
+                or 0x31350 <= codepoint <= 0x323AF
             ):
                 bucket = "zh"
             elif char.isascii() and char.isalpha():
