@@ -58,9 +58,7 @@ These changes are code submissions on the hardening branch; their status remains
 6. Establish a rights-cleared corpus manifest before production-scale pretraining. Retain the current OASST1 internal-only label.
 7. Add a declared learning-rate decay policy and resource/throughput profile before a long production-scale run; keep the current warmup-only pilot distinct from that later run.
 
-8. Align the user-facing pretraining CLI and documentation defaults with the declared 12–16 layer embryo baseline. At this revision, `adgi.native_pretrain` defaults to 4 layers while `NativeTransformerConfig` defaults to 6; only the dedicated workflow explicitly requests 12 layers. Until a named, resource-validated baseline profile is added, every real run must pass and record its full model configuration explicitly. Do not treat the CLI defaults as the ADGI embryo baseline.
-
-8. The pretraining CLI default layer count has now been corrected from 4 to 12 so a no-override invocation no longer silently launches a 4-layer diagnostic model. This changes only the CLI default; it does not validate the 128-wide configuration as the final capacity choice. Width/compute comparison remains a separate controlled experiment.
+8. The pretraining CLI default layer count has been corrected from 4 to 12 so a no-override invocation no longer silently launches a 4-layer diagnostic model. This changes only the CLI default; it does not validate the 128-wide configuration as the final capacity choice. Width/compute comparison remains a separate controlled experiment. The lower-level `NativeTransformerConfig` default remains distinct and should not be used as the CLI embryo profile.
 
 ## Release gate
 
