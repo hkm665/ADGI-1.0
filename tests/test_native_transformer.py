@@ -672,4 +672,84 @@ class NativeTransformerTests(unittest.TestCase):
   restored.load_state_dict(checked.state_dict())
   self.assertIs(restored.lm_head.weight,restored.token_embedding.weight)
 
+
+ def test_lcsi_layer_selection_allocates_readers_only_at_selected_layers(self):
+  config=self.config(enable_lcsi=True,lcsi_layer_indices=(1,))
+  model=build_model(config)
+  self.assertFalse(model.layers[0].has_lcsi)
+  self.assertTrue(model.layers[1].has_lcsi)
+  names=dict(model.named_parameters())
+  self.assertFalse(any(name.startswith("layers.0.cognitive_state_") for name in names))
+  self.assertTrue(any(name.startswith("layers.1.cognitive_state_") for name in names))
+  self.assertEqual(config.to_dict()["lcsi_layer_indices"],(1,))
+  restored=NativeTransformerConfig(**{**config.to_dict(),"lcsi_layer_indices":[1]})
+  restored.validate()
+  self.assertEqual(restored.lcsi_layer_indices,[1])
+
+ def test_lcsi_selected_layer_is_the_only_reader_that_changes_logits(self):
+  torch.manual_seed(1401)
+  model=build_model(self.config(enable_lcsi=True,lcsi_layer_indices=(1,))).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  with torch.no_grad():
+   model.layers[1].cognitive_state_cross_gate.fill_(0.4)
+   baseline=model(tokens)["logits"]
+   changed=model(tokens,cognitive_state_vectors=state,cognitive_state_mode="cross_attention")["logits"]
+  self.assertFalse(torch.allclose(baseline,changed))
+
+ def test_lcsi_selected_layer_gradient_and_kv_cache_parity(self):
+  torch.manual_seed(1403)
+  model=build_model(self.config(enable_lcsi=True,lcsi_layer_indices=(1,))).train()
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  loss=model(tokens,labels=tokens,cognitive_state_vectors=state,
+             cognitive_state_mode="cross_attention")["loss"]
+  loss.backward()
+  self.assertIsNone(model.layers[0].attention.q_proj.weight.grad)
+  self.assertIsNotNone(model.layers[1].cognitive_state_cross_gate.grad)
+  self.assertGreater(model.layers[1].cognitive_state_cross_gate.grad.abs().sum().item(),0.0)
+  self.assertIsNone(model.layers[0].__dict__.get("cognitive_state_cross_gate"))
+  model.eval()
+  with torch.no_grad():
+   full=model(tokens,cognitive_state_vectors=state,cognitive_state_mode="cross_attention")["logits"]
+   prefill=model(tokens[:,:3],cognitive_state_vectors=state,
+                 cognitive_state_mode="cross_attention",use_cache=True)
+   step=model(tokens[:,3:],past_key_values=prefill["past_key_values"],
+              cognitive_state_vectors=state,cognitive_state_mode="cross_attention",use_cache=True)
+  self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
+
+ def test_lcsi_layer_range_respects_selected_physical_layers(self):
+  torch.manual_seed(1409)
+  model=build_model(self.config(enable_lcsi=True,lcsi_layer_indices=(1,))).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  hidden=model.token_embedding(tokens)
+  state=torch.randn(1,2,32)
+  with torch.no_grad():
+   first_plain=model.forward_layer_range(hidden,layer_start=0,layer_end=1)["hidden_states"]
+   first_with_state=model.forward_layer_range(
+    hidden,layer_start=0,layer_end=1,cognitive_state_vectors=state,
+    cognitive_state_mode="cross_attention",
+   )["hidden_states"]
+   self.assertTrue(torch.equal(first_plain,first_with_state))
+   model.layers[1].cognitive_state_cross_gate.fill_(0.3)
+   second_plain=model.forward_layer_range(first_plain,layer_start=1,layer_end=2)["hidden_states"]
+   second_with_state=model.forward_layer_range(
+    first_plain,layer_start=1,layer_end=2,cognitive_state_vectors=state,
+    cognitive_state_mode="cross_attention",
+   )["hidden_states"]
+  self.assertFalse(torch.allclose(second_plain,second_with_state))
+
+ def test_lcsi_layer_selection_rejects_invalid_contracts(self):
+  invalid=(
+   {"enable_lcsi":False,"lcsi_layer_indices":(0,)},
+   {"enable_lcsi":True,"lcsi_layer_indices":()},
+   {"enable_lcsi":True,"lcsi_layer_indices":(1,1)},
+   {"enable_lcsi":True,"lcsi_layer_indices":(2,)},
+   {"enable_lcsi":True,"lcsi_layer_indices":(True,)},
+   {"enable_lcsi":True,"lcsi_layer_indices":(1,0)},
+  )
+  for options in invalid:
+   with self.subTest(options=options),self.assertRaises(ValueError):
+    self.config(**options).validate()
+
 if __name__=="__main__": unittest.main()
