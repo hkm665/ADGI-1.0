@@ -71,9 +71,17 @@ class StatefulRandomSampler(torch.utils.data.Sampler):
             raise ValueError("sampler checkpoint cursor is invalid")
         if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
             raise ValueError("sampler checkpoint epoch is invalid")
+        if any(
+            isinstance(index, bool) or not isinstance(index, int)
+            for index in permutation
+        ):
+            raise ValueError("sampler checkpoint permutation contains non-integer indices")
         generator_state = state.get("generator_state")
         if not isinstance(generator_state, torch.Tensor):
             raise ValueError("sampler checkpoint generator state is invalid")
+        # Checkpoints are loaded with map_location=device, so force RNG state
+        # back to CPU before passing it to the CPU sampler generator.
+        generator_state = generator_state.detach().cpu()
         # Validate generator state before mutating the sampler fields.
         probe = torch.Generator()
         probe.set_state(generator_state)
