@@ -235,6 +235,62 @@ class CheckpointStore:
             raise CheckpointStoreError("checkpoint object SHA-256 verification failed")
         return payload
 
+    def copy_head_to_file(self, session_id: str, destination: str | os.PathLike[str]):
+        """Copy the current immutable head to a file while verifying it in bounded memory."""
+        self._validate_identity(session_id, "session_id")
+        destination = Path(destination)
+        connection = self._connect()
+        try:
+            session = connection.execute(
+                "SELECT * FROM sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            if session is None or session["head_digest"] is None:
+                return None
+            commit = connection.execute(
+                """SELECT * FROM checkpoint_commits
+                   WHERE session_id=? AND generation=?""",
+                (session_id, session["generation"]),
+            ).fetchone()
+            if commit is None:
+                raise CheckpointStoreError("session head has no matching commit record")
+            if commit["object_digest"] != session["head_digest"]:
+                raise CheckpointStoreError("session head digest does not match commit record")
+            result = self._commit_result(commit, replayed=False)
+        finally:
+            connection.close()
+
+        manifest = result["manifest"]
+        source = self._object_path(result["object_digest"])
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            with source.open("rb") as source_stream, destination.open("xb") as target_stream:
+                for chunk in iter(lambda: source_stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                    size += len(chunk)
+                    target_stream.write(chunk)
+                target_stream.flush()
+                os.fsync(target_stream.fileno())
+        except FileNotFoundError as exc:
+            try:
+                destination.unlink()
+            except FileNotFoundError:
+                pass
+            raise CheckpointStoreError("checkpoint object is missing") from exc
+        except Exception:
+            try:
+                destination.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+        if size != manifest["payload_size"] or digest.hexdigest() != result["object_digest"]:
+            try:
+                destination.unlink()
+            except FileNotFoundError:
+                pass
+            raise CheckpointStoreError("checkpoint object failed streamed integrity verification")
+        return result
+
     def acquire_lease(
         self, session_id: str, owner: str, *, lease_seconds: float,
     ) -> dict[str, Any]:
