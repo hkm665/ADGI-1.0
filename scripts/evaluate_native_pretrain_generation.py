@@ -91,7 +91,7 @@ def _canonical_digest(value) -> str:
 
 def _write_jsonl_rows(path: Path, rows) -> None:
     path.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
         encoding="utf-8",
     )
 
