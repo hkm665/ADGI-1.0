@@ -2,15 +2,15 @@
 
 Run from the repository root:
 
-\`\`\`bash
+```bash
 PYTHONPATH=. python scripts/native_decode_benchmark.py --device auto --warmups 2 --repetitions 8 --output artifacts/native_decode_benchmark.json
-\`\`\`
+```
 
 For a fast CI smoke run:
 
-\`\`\`bash
+```bash
 PYTHONPATH=. python scripts/native_decode_benchmark.py --quick --output artifacts/native_decode_benchmark_smoke.json
-\`\`\`
+```
 
 The benchmark compares greedy autoregressive decoding that recomputes the full
 prefix on every step with prefill plus incremental KV-cache decoding. It runs
