@@ -174,7 +174,7 @@ def split_text_documents(
         for item in component:
             group_for_document[item.document_id] = group_id
     if len(groups) < 2:
-        raise ValueError("at least two unique content/context groups are required for a train/validation split")
+        raise ValueError("at least two unique content groups are required for a train/validation split; text and context bundles are grouped together")
 
     ranked_group_ids = sorted(
         groups,
@@ -368,6 +368,7 @@ if torch is not None:
             self.language_labels = []
             self.target_token_counts = []
             for document in documents:
+                document_language = _language_bucket(document.text)
                 encoded_context = encode_cognitive_context(document.context, tokenizer)
                 context_ids = encoded_context["input_ids"][:max_context_tokens]
                 context_types = encoded_context["type_ids"][:max_context_tokens]
