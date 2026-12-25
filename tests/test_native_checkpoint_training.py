@@ -41,6 +41,9 @@ class NativeCheckpointStoreTrainerTests(unittest.TestCase):
             store.release_lease(
                 "retry-session", "retry-writer", writer.fencing_token,
             )
+            # Simulate unrelated work after the commit succeeded but before its
+            # response was acknowledged; retry must reuse the original RNG state.
+            torch.rand(8)
             replayed = writer(**checkpoint)
             self.assertEqual(replayed["generation"], first["generation"])
             self.assertEqual(replayed["object_digest"], first["object_digest"])
