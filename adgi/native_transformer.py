@@ -708,6 +708,7 @@ if torch is not None:
     cache=None
     cache_mask=None
     generated=0
+    finished=torch.zeros((input_ids.shape[0],),device=input_ids.device,dtype=torch.bool)
     while generated<max_new_tokens:
      if cache is None:
       text_window_ids=result[:,-text_window:]
@@ -767,7 +768,14 @@ if torch is not None:
       probabilities=torch.softmax(logits,dim=-1)
       nxt=torch.multinomial(probabilities,num_samples=1)
      result=torch.cat((result,nxt),dim=1)
+     if eos_token_id is not None:
+      # Finished rows must not resume sampling while other batch rows continue.
+      nxt=torch.where(finished[:,None],torch.full_like(nxt,eos_token_id),nxt)
+     result=torch.cat((result,nxt),dim=1)
      generated+=1
+     if eos_token_id is not None:
+      finished=finished | (nxt.squeeze(-1)==eos_token_id)
+      if torch.all(finished): break
      if eos_token_id is not None and torch.all(nxt==eos_token_id): break
     return result
    finally:
