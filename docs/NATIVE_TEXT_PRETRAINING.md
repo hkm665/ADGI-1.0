@@ -22,7 +22,7 @@ python -m adgi.native_pretrain \
   --device cpu
 ```
 
-Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. Resume restores model and optimizer state. It is not a bitwise-exact replay guarantee: data-loader shuffle/RNG state is not yet checkpointed.
+Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. Resume restores model and optimizer state, the saved Python/PyTorch runtime RNG state, and the stateful training DataLoader's shuffle-generator state. Mid-epoch snapshots and restarts are deliberately rejected. Same-environment epoch-boundary replay is covered by tests; bitwise identity across different hardware, drivers, or execution profiles is not guaranteed.
 
 ## Data semantics
 
@@ -32,7 +32,7 @@ Documents are split before tokenizer training using a deterministic seed. The BP
 
 - Byte-level UTF-8 remains the lossless base alphabet; BPE merges frequent byte sequences to reduce Chinese sequence length. Tokenizer training is sample-bounded and deterministic.
 - The small end-to-end test proves that data reaches the model and updates weights; it does not establish useful language capability.
-- There is no distributed training, mixed precision, packed cross-document sequence training, corpus deduplication, or exact RNG-state resume yet.
+- There is no distributed training, mixed precision, or packed cross-document sequence training. The loader groups exact normalized duplicate text into the same split to prevent train/validation leakage, but does not remove duplicate documents or perform corpus-wide near-duplicate detection. No language-aware token-level training sampler is implemented yet. RNG and shuffle-generator state are checkpointed at epoch boundaries; cross-platform bitwise replay is not promised.
 - Evaluate on a held-out, human-authored language benchmark before making any claim about comprehension.
 
 
