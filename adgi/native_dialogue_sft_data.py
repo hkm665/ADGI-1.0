@@ -15,7 +15,7 @@ except ImportError as exc:
     Dataset = object
     _TORCH_IMPORT_ERROR = exc
 
-from .dialogue_prompt import ASSISTANT_MARKER, iter_turn_ids
+from .dialogue_prompt import ASSISTANT_MARKER, dialogue_context_budget, encode_bounded_context
 from .native_transformer import ByteTokenizer
 
 
@@ -166,7 +166,7 @@ if torch is not None:
             usable = max_seq_len - 1 - len(marker)
             if usable - min_context_tokens < 2:
                 raise ValueError("max_seq_len leaves no room for a supervised target token")
-            self.context_budget = min(usable - 2, max(min_context_tokens, usable // 3))
+            self.context_budget = dialogue_context_budget(self.tokenizer, max_seq_len, min_context_tokens)
             remaining = usable - self.context_budget
             if remaining < 4:
                 raise ValueError("max_seq_len leaves no room for target plus reply history")
@@ -234,25 +234,8 @@ if torch is not None:
             return [start for start in range(0, len(body), stride)]
 
         def _context_ids(self, turns, budget):
-            """Keep the newest turns that fit; truncate only the nearest turn's head."""
-            parts = []
-            used = 0
-            truncated = False
-            role_ids = list(iter_turn_ids(self.tokenizer, turns))
-            nearest_index = len(role_ids) - 1
-            for index in range(len(role_ids) - 1, -1, -1):
-                _role, ids = role_ids[index]
-                if used + len(ids) <= budget:
-                    parts.insert(0, list(ids))
-                    used += len(ids)
-                    continue
-                remaining = budget - used
-                if remaining > 0 and index == nearest_index:
-                    parts.insert(0, list(ids)[:remaining])
-                    used += remaining
-                truncated = True
-                break
-            return [token for part in parts for token in part], truncated
+            """Use the shared bounded-context encoder; preserve the latest message tail."""
+            return encode_bounded_context(self.tokenizer, turns, budget)
 
         def __len__(self):
             return len(self.rows)

@@ -1,0 +1,42 @@
+name: ADGI Dialogue Context Contract
+on:
+  push:
+    branches:
+      - "chatgpt/dialogue-context-parity-20261225"
+    paths:
+      - "adgi/dialogue_prompt.py"
+      - "adgi/native_dialogue_sft_data.py"
+      - "tests/test_native_dialogue_sft_data.py"
+      - ".github/workflows/dialogue-context-contract.yml"
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "adgi/dialogue_prompt.py"
+      - "adgi/native_dialogue_sft_data.py"
+      - "scripts/evaluate_native_dialogue_sft.py"
+      - "tests/test_native_dialogue_sft_data.py"
+      - ".github/workflows/dialogue-context-contract.yml"
+permissions:
+  contents: read
+concurrency:
+  group: dialogue-context-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  context-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile dialogue pipeline
+        run: python -m compileall -q adgi/dialogue_prompt.py adgi/native_dialogue_sft_data.py scripts/evaluate_native_dialogue_sft.py
+      - name: Test dialogue context, EOS coverage and train-inference parity
+        run: python -m unittest discover -s tests -p 'test_native_dialogue*.py' -v

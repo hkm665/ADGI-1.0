@@ -4,7 +4,7 @@ import argparse, json, random
 from pathlib import Path
 import torch
 from adgi.native_dialogue_sft_data import load_dialogue_jsonl
-from adgi.dialogue_prompt import render_prompt
+from adgi.dialogue_prompt import bounded_prompt_ids
 from adgi.native_training import load_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
@@ -107,14 +107,14 @@ def main():
     greedy_path.parent.mkdir(parents=True, exist_ok=True)
     with greedy_path.open("w", encoding="utf-8") as greedy_stream, sampling_path.open("w", encoding="utf-8") as sampling_stream:
         for index, ex in enumerate(selected):
-            prompt = render_prompt(ex.turns[:-1])
-            ids = torch.tensor([tokenizer.encode(prompt, add_bos=True)], dtype=torch.long, device=args.device)
+            prompt_ids, prompt_meta = bounded_prompt_ids(tokenizer, ex.turns[:-1], model.config.max_seq_len)
+            ids = torch.tensor([prompt_ids], dtype=torch.long, device=args.device)
             greedy = model.generate(ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS)
             sampled = sample_response(model, ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS,
                 temperature=args.temperature, top_k=args.top_k, top_p=args.top_p, seed=args.sampling_seed + index)
             common = {"id": ex.example_id, "tree_id": ex.tree_id, "language": ex.language,
                 "conversation_prefix": [{"role": role, "content": content} for role, content in ex.turns[:-1]],
-                "reference": ex.turns[-1][1]}
+                "reference": ex.turns[-1][1], "prompt_context": prompt_meta}
             greedy_stream.write(json.dumps({**common, "decoding": "greedy",
                 "generated": tokenizer.decode(greedy[0, ids.shape[1]:].tolist()).strip()}, ensure_ascii=False) + "\n")
             sampling_stream.write(json.dumps({**common, "decoding": "seeded_top_k_top_p",
