@@ -418,6 +418,16 @@ class NativeTransformerTests(unittest.TestCase):
   )
   self.assertEqual(tuple(result.shape),(1,10))
   self.assertTrue(torch.equal(result[:,:7],x))
+ def test_generate_rejects_overlong_prompt_instead_of_silently_truncating(self):
+  m=NativeTransformer(self.config(max_seq_len=4))
+  overlong=torch.tensor([[1,5,6,7,8]])
+  with self.assertRaisesRegex(ValueError,"truncate it explicitly"):
+   m.generate(overlong,max_new_tokens=1)
+  context=torch.tensor([[4,5]])
+  types=torch.zeros_like(context)
+  with self.assertRaisesRegex(ValueError,"available text window"):
+   m.generate(torch.tensor([[1,5,6]]),max_new_tokens=1,context_input_ids=context,context_type_ids=types)
+
  def test_generate_rejects_context_that_consumes_entire_sequence_budget(self):
   m=build_model(self.config(max_seq_len=4))
   x=torch.tensor([[1,5]])
