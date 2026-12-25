@@ -89,6 +89,30 @@ def _clip_gradients_or_raise(model: Any, max_norm: float):
         ) from exc
 
 
+def _validate_finite_optimizer_state(optimizer_state: Mapping[str, Any]) -> None:
+    """Reject corrupted numeric optimizer slots before checkpoint restoration."""
+    if not isinstance(optimizer_state, Mapping):
+        raise ValueError("checkpoint optimizer state must be a mapping")
+    slots = optimizer_state.get("state")
+    if not isinstance(slots, Mapping):
+        raise ValueError("checkpoint optimizer state slots must be a mapping")
+
+    def visit(value: Any, path: str) -> None:
+        if isinstance(value, torch.Tensor):
+            if (value.is_floating_point() or value.is_complex()) and not torch.isfinite(value).all().item():
+                raise ValueError(f"checkpoint optimizer state contains non-finite tensor values at {path}")
+        elif isinstance(value, Mapping):
+            for key, item in value.items():
+                visit(item, f"{path}.{key}")
+        elif isinstance(value, (list, tuple)):
+            for index, item in enumerate(value):
+                visit(item, f"{path}[{index}]")
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"checkpoint optimizer state contains non-finite numeric value at {path}")
+
+    visit(slots, "state")
+
+
 def _apply_learning_rate_warmup(optimizer: Any, base_learning_rate: float, warmup_steps: int, next_step: int) -> float:
     """Apply deterministic linear warmup; the global optimizer step is checkpointed."""
     scale = 1.0 if warmup_steps == 0 else min(float(next_step) / float(warmup_steps), 1.0)
@@ -977,6 +1001,7 @@ def load_native_checkpoint(
             raise ValueError(
                 "checkpoint optimizer parameter identity/order does not match the requested optimizer"
             )
+        _validate_finite_optimizer_state(optimizer_state)
         optimizer_probe = copy.deepcopy(optimizer)
         optimizer_probe.load_state_dict(optimizer_state)
 
