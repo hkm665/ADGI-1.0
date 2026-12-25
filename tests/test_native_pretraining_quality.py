@@ -7,6 +7,7 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _decode_with_utf8_status,
     _generation_metrics,
+    _generation_output_gate_failures,
     _generation_language_bucket,
     _heldout_generation_prefixes,
     _invalid_special_token_ids,
@@ -352,6 +353,35 @@ class NativePretrainingQualityTests(unittest.TestCase):
             ),
             [tokenizer.PAD, tokenizer.BOS, tokenizer.UNK],
         )
+
+    def test_generation_output_hard_gate_rejects_invalid_utf8_specials_and_empty(self):
+        valid = {
+            "greedy_invalid_utf8_sample_count": 0,
+            "sampled_invalid_utf8_sample_count": 0,
+            "greedy_invalid_special_token_sample_count": 0,
+            "sampled_invalid_special_token_sample_count": 0,
+            "greedy_empty_output_sample_count": 0,
+            "sampled_empty_output_sample_count": 0,
+        }
+        self.assertEqual(_generation_output_gate_failures(valid), [])
+        invalid = {
+            **valid,
+            "greedy_invalid_utf8_sample_count": 1,
+            "sampled_invalid_special_token_sample_count": 2,
+            "greedy_empty_output_sample_count": 1,
+        }
+        failures = _generation_output_gate_failures(invalid)
+        self.assertEqual(len(failures), 3)
+        self.assertTrue(any("invalid UTF-8" in item for item in failures))
+        self.assertTrue(any("forbidden special tokens" in item for item in failures))
+        self.assertTrue(any("empty continuations" in item for item in failures))
+        with self.assertRaisesRegex(ValueError, "non-negative integer"):
+            _generation_output_gate_failures({**valid, "greedy_empty_output_sample_count": -1})
+
+    def test_generation_evaluator_invalid_output_override_is_explicit(self):
+        base = ["--checkpoint", "checkpoint.pt", "--data", "corpus", "--output", "review.jsonl"]
+        self.assertFalse(build_generation_parser().parse_args(base).allow_invalid_outputs)
+        self.assertTrue(build_generation_parser().parse_args(base + ["--allow-invalid-outputs"]).allow_invalid_outputs)
 
     def test_generation_metrics_detect_repeated_ngrams(self):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
