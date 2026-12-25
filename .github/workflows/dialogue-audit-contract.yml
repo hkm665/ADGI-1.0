@@ -1,0 +1,22 @@
+name: ADGI Dialogue Output Audit Contract
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "scripts/audit_native_dialogue_outputs.py"
+      - "tests/test_native_dialogue_output_audit.py"
+      - ".github/workflows/dialogue-audit-contract.yml"
+permissions:
+  contents: read
+jobs:
+  audit-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test mechanical audit never claims semantic acceptance
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python -m unittest tests.test_native_dialogue_output_audit -v
