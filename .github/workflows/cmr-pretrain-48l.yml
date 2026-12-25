@@ -68,6 +68,8 @@ jobs:
           python -m pip install --upgrade pip pytest
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile CMR runner and verify CLI contract
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: |
           python -m compileall -q adgi scripts/run_multidocument_cmr_pretrain.py
           python scripts/run_multidocument_cmr_pretrain.py --help > /tmp/cmr-help.txt
