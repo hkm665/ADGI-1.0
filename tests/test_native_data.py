@@ -50,8 +50,9 @@ class NativeTextCorpusTests(unittest.TestCase):
             manifest["train_document_count"] + manifest["validation_document_count"],
             4,
         )
-        self.assertIsNotNone(train_source)
         self.assertIsNotNone(validation_loader)
+        restored_source = train_source.clone_for_restore()
+        self.assertIsNot(restored_source, train_source)
 
     def test_rights_approval_requires_explicit_scope_and_exact_corpus_fingerprint(self):
         from adgi.native_pretrain import _load_approved_corpus_manifest
