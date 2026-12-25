@@ -106,14 +106,16 @@ class NativePretrainingQualityTests(unittest.TestCase):
             document, tokenizer, prompt_tokens=8, max_new_tokens=64,
             min_expected_continuation_tokens=16,
         )
+        # This predicate always inspects the all-context superset, independent
+        # of the generation arm; every ablation therefore shares this exclusion.
         self.assertTrue(_context_contains_expected_continuation(
             document, tokenizer, expected, max_context_tokens=256,
         ))
-        # The leakage cohort is computed from the all-context superset even
-        # when the current arm is no-context, preserving paired sample identity.
-        self.assertTrue(_context_contains_expected_continuation(
-            document, tokenizer, expected, max_context_tokens=256,
-        ))
+        self.assertNotIn(
+            "mode", __import__("inspect").signature(
+                _context_contains_expected_continuation
+            ).parameters,
+        )
 
     def test_generation_evaluator_does_not_flag_unrelated_context(self):
         from adgi.cognitive_context import CognitiveContextItem
