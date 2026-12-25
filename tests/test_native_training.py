@@ -1581,12 +1581,48 @@ class NativeTrainingTests(unittest.TestCase):
         result = train_native_transformer(
             model,
             self.batches(),
-            config=NativeTrainingConfig(epochs=1, max_steps=1, seed=97),
+            config=NativeTrainingConfig(
+                epochs=1, max_steps=1, gradient_accumulation_steps=4, seed=97
+            ),
             checkpoint_callback=lambda **payload: committed.append(payload),
         )
         self.assertTrue(result["stopped_at_max_steps"])
         self.assertTrue(result["checkpoint_may_be_stale"])
+        self.assertEqual(result["global_step"], 1)
         self.assertEqual(committed, [])
+
+    def test_non_finite_gradient_is_rejected_on_partial_accumulation_flush(self):
+        class NaNBackward(torch.autograd.Function):
+            @staticmethod
+            def forward(ctx, value):
+                return value.clone()
+
+            @staticmethod
+            def backward(ctx, grad_output):
+                return torch.full_like(grad_output, float("nan"))
+
+        class Model(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.tensor(1.0))
+
+            def forward(self, **kwargs):
+                loss = NaNBackward.apply(self.weight)
+                return {
+                    "loss": loss,
+                    "language_model_loss": loss,
+                    "loss_token_count": 1,
+                }
+
+        model = Model()
+        with self.assertRaisesRegex(FloatingPointError, "non-finite gradient norm"):
+            train_native_transformer(
+                model,
+                [{}],
+                config=NativeTrainingConfig(
+                    epochs=1, gradient_accumulation_steps=4, seed=101
+                ),
+            )
 
 
 if __name__ == "__main__":
