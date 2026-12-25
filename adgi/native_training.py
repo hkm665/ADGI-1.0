@@ -113,6 +113,54 @@ def _validate_finite_optimizer_state(optimizer_state: Mapping[str, Any]) -> None
     visit(slots, "state")
 
 
+def _validate_optimizer_parameter_groups(
+    optimizer_state: Mapping[str, Any], optimizer: Any
+) -> None:
+    """Validate restored AdamW hyperparameters before they replace live groups."""
+    saved_groups = optimizer_state.get("param_groups")
+    current_groups = getattr(optimizer, "param_groups", None)
+    if not isinstance(saved_groups, list) or not isinstance(current_groups, list):
+        raise ValueError("checkpoint optimizer parameter groups must be a list")
+    if len(saved_groups) != len(current_groups):
+        raise ValueError("checkpoint optimizer parameter-group count does not match")
+    for index, (saved, current) in enumerate(zip(saved_groups, current_groups)):
+        if not isinstance(saved, Mapping) or not isinstance(current, Mapping):
+            raise ValueError(f"optimizer parameter group {index} must be a mapping")
+        for key, minimum, allow_equal in (
+            ("lr", 0.0, True),
+            ("weight_decay", 0.0, True),
+            ("eps", 0.0, False),
+        ):
+            value = saved.get(key)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or (float(value) < minimum if allow_equal else float(value) <= minimum)
+            ):
+                raise ValueError(
+                    f"checkpoint optimizer parameter group {index} has invalid {key}"
+                )
+        betas = saved.get("betas")
+        if (
+            not isinstance(betas, (tuple, list)) or len(betas) != 2
+            or any(
+                isinstance(beta, bool) or not isinstance(beta, (int, float))
+                or not math.isfinite(float(beta)) or not 0.0 <= float(beta) < 1.0
+                for beta in betas
+            )
+        ):
+            raise ValueError(
+                f"checkpoint optimizer parameter group {index} has invalid betas"
+            )
+        for key in ("weight_decay", "betas", "eps", "amsgrad", "maximize"):
+            if key in current and key in saved and saved[key] != current[key]:
+                raise ValueError(
+                    f"checkpoint optimizer parameter group {index} {key} "
+                    "does not match the requested optimizer"
+                )
+
+
 def _apply_learning_rate_warmup(optimizer: Any, base_learning_rate: float, warmup_steps: int, next_step: int) -> float:
     """Apply deterministic linear warmup; the global optimizer step is checkpointed."""
     scale = 1.0 if warmup_steps == 0 else min(float(next_step) / float(warmup_steps), 1.0)
@@ -1002,6 +1050,7 @@ def load_native_checkpoint(
                 "checkpoint optimizer parameter identity/order does not match the requested optimizer"
             )
         _validate_finite_optimizer_state(optimizer_state)
+        _validate_optimizer_parameter_groups(optimizer_state, optimizer)
         optimizer_probe = copy.deepcopy(optimizer)
         optimizer_probe.load_state_dict(optimizer_state)
 
