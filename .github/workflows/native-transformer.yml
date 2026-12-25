@@ -352,7 +352,11 @@ jobs:
           assert report["corpus"]["train_document_count"] > 0
           assert report["corpus"]["validation_document_count"] > 0
           assert report["history"], "no train/validation history recorded"
-          print(json.dumps({k:report[k] for k in ("global_step","completed_epochs","parameter_count","history","corpus")},ensure_ascii=False,indent=2))
+          best_path = report.get("best_checkpoint")
+          assert best_path and Path(best_path).is_file(), "best-validation checkpoint was not saved"
+          assert report.get("best_validation_epoch") is not None
+          assert report.get("best_validation_loss") is not None
+          print(json.dumps({k:report[k] for k in ("global_step","completed_epochs","parameter_count","best_checkpoint","best_validation_epoch","best_validation_loss","history","corpus")},ensure_ascii=False,indent=2))
           PY
       - name: Generate held-out continuations from the trained checkpoint
         run: |
@@ -372,6 +376,7 @@ jobs:
             build/oasst1-causal/documents.jsonl
             build/oasst1-causal/training-report.json
             build/oasst1-causal/native-12l-causal.pt
+            build/oasst1-causal/native-12l-causal.pt.best
             build/oasst1-causal/heldout-generations.jsonl
           if-no-files-found: error
           retention-days: 30
