@@ -1,6 +1,6 @@
 # Foundation corpus integration: scenario adapter and split firewall
 
-**Status:** code integrated; CI run pending at the time of this document. This document does not claim that the 74 scenarios have been reviewed, independently verified, trained, or mastered.
+**Status:** scenario adapter code was integrated. The phrase “CI run pending” records the state at the time this document was written and is not a statement about current CI. This document does not claim that the 74 scenarios have been reviewed, independently verified, trained, or mastered.
 
 ## 1. Runtime integration
 
