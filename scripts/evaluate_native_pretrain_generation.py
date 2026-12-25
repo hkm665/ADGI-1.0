@@ -15,6 +15,7 @@ from adgi.native_data import (
     TEXT_SPLIT_ALGORITHM,
     corpus_fingerprint,
     document_ids_fingerprint,
+    ordered_document_ids_fingerprint,
     load_text_documents,
     split_text_documents,
 )
@@ -137,6 +138,10 @@ def _validate_checkpoint_corpus_manifest(
         raise ValueError("evaluation train split membership does not match the checkpoint")
     if checkpoint_corpus.get("validation_document_ids_sha256") != document_ids_fingerprint(validation_documents):
         raise ValueError("evaluation validation split membership does not match the checkpoint")
+    if checkpoint_corpus.get("train_document_order_sha256") != ordered_document_ids_fingerprint(train_documents):
+        raise ValueError("evaluation training document order does not match the checkpoint")
+    if checkpoint_corpus.get("validation_document_order_sha256") != ordered_document_ids_fingerprint(validation_documents):
+        raise ValueError("evaluation validation document order does not match the checkpoint")
     return actual_fingerprint
 
 
