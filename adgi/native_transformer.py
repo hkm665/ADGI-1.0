@@ -571,14 +571,18 @@ if torch is not None:
    if cognitive_state_vectors is not None:
     if not self.config.enable_lcsi:
      raise ValueError("cognitive state vectors require enable_lcsi=True")
-    if cognitive_state_vectors.ndim!=3 or cognitive_state_vectors.shape[0]!=input_ids.shape[0] or cognitive_state_vectors.shape[2]!=self.config.d_model:
-     raise ValueError("cognitive_state_vectors must be [batch, state_sequence, d_model]")
-    if cognitive_state_vectors.device!=input_ids.device:
+    if not isinstance(cognitive_state_vectors, torch.Tensor) or not cognitive_state_vectors.is_floating_point():
+     raise TypeError("cognitive_state_vectors must be a floating-point tensor")
+    if cognitive_state_vectors.ndim != 3 or cognitive_state_vectors.shape[0] != input_ids.shape[0] or cognitive_state_vectors.shape[1] <= 0 or cognitive_state_vectors.shape[2] != self.config.d_model:
+     raise ValueError("cognitive_state_vectors must be [batch, non-empty state_sequence, d_model]")
+    if cognitive_state_vectors.device != input_ids.device:
      raise ValueError("cognitive_state_vectors must be on the input device")
-    if cognitive_state_mask is not None and cognitive_state_mask.shape!=cognitive_state_vectors.shape[:2]:
+    if not torch.isfinite(cognitive_state_vectors).all().item():
+     raise ValueError("cognitive_state_vectors must contain only finite values")
+    if cognitive_state_mask is not None and cognitive_state_mask.shape != cognitive_state_vectors.shape[:2]:
      raise ValueError("cognitive_state_mask must match cognitive state sequence")
-    if cognitive_state_mask is not None and cognitive_state_mask.device!=input_ids.device:
-     raise ValueError("cognitive_state_mask must be on the input device")
+    if cognitive_state_mask is not None:
+     _validate_binary_mask(cognitive_state_mask, "cognitive_state_mask", input_ids.device)
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
    if context_input_ids is not None:
