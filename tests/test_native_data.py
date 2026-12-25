@@ -646,6 +646,33 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertFalse(manifest["weights_updated"])
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_cognitive_context_budget_never_cuts_a_typed_record(self):
+        tokenizer = ByteTokenizer()
+        document = TextDocument(
+            "bounded-context", "language model text", "fixture",
+            (
+                CognitiveContextItem(
+                    channel="memory", text="very long context record " * 8,
+                    source_ref="memory:long", trust="untrusted",
+                ),
+                CognitiveContextItem(
+                    channel="task", text="short fact",
+                    source_ref="task:short", trust="verified",
+                ),
+            ),
+        )
+        dataset = CognitiveTokenBlockDataset(
+            [document], tokenizer=tokenizer, max_seq_len=16, max_context_tokens=32,
+        )
+        context_ids, context_types = dataset.contexts[0]
+        decoded = tokenizer.decode(context_ids)
+        self.assertLessEqual(len(context_ids), 32)
+        self.assertIn("<task:verified>", decoded)
+        self.assertIn("short fact", decoded)
+        self.assertNotIn("very long context record", decoded)
+        self.assertEqual(len(context_ids), len(context_types))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_cognitive_context_blocks_do_not_train_or_count_the_overlap_prefix(self):
         tokenizer = ByteTokenizer()
         context = (CognitiveContextItem(
