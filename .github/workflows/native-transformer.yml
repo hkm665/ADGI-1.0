@@ -21,10 +21,11 @@ on:
       - chatgpt/oasst1-causal-pretraining-pilot-20261225
       - chatgpt/native-language-exposure-eval-20261225
       - chatgpt/native-12l-language-bootstrap-20261225
+      - chatgpt/native-bootstrap-hardening-20261225
   workflow_dispatch:
 jobs:
   native-bootstrap-hardening-contracts:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/native-bootstrap-hardening-20261225'
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/native-bootstrap-hardening-20261225') || (github.event_name == 'push' && github.ref_name == 'chatgpt/native-bootstrap-hardening-20261225')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
