@@ -55,6 +55,18 @@ class NativeTrainingConfig:
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
+def _clip_gradients_or_raise(model, max_norm: float):
+    """Reject non-finite gradients before clipping or mutating model parameters."""
+    try:
+        return torch.nn.utils.clip_grad_norm_(
+            model.parameters(), max_norm, error_if_nonfinite=True
+        )
+    except RuntimeError as exc:
+        raise FloatingPointError(
+            "non-finite gradient norm; optimizer step was not applied"
+        ) from exc
+
+
 def _apply_learning_rate_warmup(optimizer: Any, base_learning_rate: float, warmup_steps: int, next_step: int) -> float:
     """Apply deterministic linear warmup; the global optimizer step is checkpointed."""
     scale = 1.0 if warmup_steps == 0 else min(float(next_step) / float(warmup_steps), 1.0)
@@ -1262,7 +1274,7 @@ def train_native_transformer(
                 for parameter in model.parameters():
                     if parameter.grad is not None:
                         parameter.grad.div_(pending_target_tokens)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+                _clip_gradients_or_raise(model, config.grad_clip_norm)
                 learning_rate_history.append(
                     _apply_learning_rate_warmup(
                         optimizer, config.learning_rate, config.warmup_steps, global_step + 1
