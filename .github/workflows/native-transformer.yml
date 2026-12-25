@@ -342,7 +342,7 @@ jobs:
       - name: Generate held-out continuations from the trained checkpoint
         run: |
           python scripts/evaluate_native_pretrain_generation.py \
-            --checkpoint build/oasst1-causal/native-2l-causal.pt \
+            --checkpoint build/oasst1-causal/native-12l-causal.pt \
             --data "${DATA_DIR}" \
             --output build/oasst1-causal/heldout-generations.jsonl \
             --samples 12 --prompt-tokens 48 --max-new-tokens 80 \
@@ -355,7 +355,7 @@ jobs:
             build/oasst1-causal/source-manifest.json
             build/oasst1-causal/documents.jsonl
             build/oasst1-causal/training-report.json
-            build/oasst1-causal/native-2l-causal.pt
+            build/oasst1-causal/native-12l-causal.pt
             build/oasst1-causal/heldout-generations.jsonl
           if-no-files-found: error
           retention-days: 30
