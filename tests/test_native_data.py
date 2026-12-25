@@ -10,6 +10,7 @@ except ImportError:
 
 from adgi.native_data import (
     TextDocument,
+    TokenBlockDataset,
     _language_bucket,
     build_text_dataloaders,
     build_stateful_text_dataloaders,
@@ -34,6 +35,21 @@ class NativeTextCorpusTests(unittest.TestCase):
 
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_block_language_labels_follow_each_block_not_document_majority(self):
+        document = TextDocument(
+            "mixed-document",
+            ("中文内容与语言模型。" * 35) + ("English language modeling sample. " * 35),
+            "fixture",
+        )
+        dataset = TokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=64
+        )
+        self.assertIn("zh", dataset.block_language_buckets)
+        self.assertIn("en", dataset.block_language_buckets)
+        self.assertIn("mixed", dataset.block_language_buckets)
+        self.assertEqual(set(dataset.document_ids), {"mixed-document"})
 
     def test_jsonl_ingestion_and_fingerprint_are_stable(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -116,14 +132,22 @@ class NativeTextCorpusTests(unittest.TestCase):
                 path, batch_size=8, max_seq_len=64, seed=11,
                 language_sampling="inverse_sqrt",
             )
-            self.assertEqual(type(loader.sampler).__name__, "WeightedRandomSampler")
+            self.assertEqual(type(loader.sampler).__name__, "ExposureTrackingWeightedRandomSampler")
             counts = manifest["train_block_count_by_language"]
-            expected = manifest["expected_sampled_block_share_by_language"]
-            raw_zh_share = counts["zh"] / sum(counts.values())
+            token_counts = manifest["train_target_token_count_by_language"]
+            expected = manifest["expected_sampled_target_token_share_by_language"]
+            raw_zh_share = token_counts["zh"] / sum(token_counts.values())
             self.assertGreater(expected["zh"], raw_zh_share)
             self.assertLess(expected["zh"], 0.5)
             self.assertEqual(manifest["language_sampling"], "inverse_sqrt")
             self.assertTrue(manifest["sampler_replacement"])
+            list(iter(loader))
+            exposure = loader.sampler.exposure_report(loader.dataset)
+            self.assertEqual(exposure["sampled_block_count"], len(loader.dataset))
+            self.assertGreater(exposure["sampled_target_token_count"], 0)
+            self.assertAlmostEqual(
+                sum(exposure["sampled_target_token_share_by_language"].values()), 1.0
+            )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_data_loaders_feed_native_training_end_to_end(self):
@@ -135,7 +159,8 @@ class NativeTextCorpusTests(unittest.TestCase):
             ]
             self.write_jsonl(path, rows)
             train_loader, validation_loader, manifest = build_text_dataloaders(
-                path, batch_size=2, max_seq_len=16, seed=9
+                path, batch_size=2, max_seq_len=16, seed=9,
+                language_sampling="inverse_sqrt",
             )
             self.assertEqual(manifest["document_count"], 8)
             self.assertGreater(manifest["train_block_count"], 0)
@@ -150,6 +175,11 @@ class NativeTextCorpusTests(unittest.TestCase):
             )
             self.assertGreater(result["global_step"], 0)
             self.assertTrue(result["history"][0]["validation"]["loss"] > 0)
+            self.assertIn("sampled_exposure", result["history"][0])
+            self.assertEqual(
+                result["history"][0]["sampled_exposure"]["sampled_block_count"],
+                manifest["train_block_count"],
+            )
 
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
