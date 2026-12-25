@@ -34,7 +34,7 @@ def _positive_pii_label(value) -> bool:
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
-        return value > 0
+        return not math.isfinite(float(value)) or value > 0
     if isinstance(value, str):
         normalized = value.strip().casefold()
         if normalized in {"0", "false", "no", "negative"}:
