@@ -27,20 +27,34 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _positive_pii_label(value) -> bool:
+    if isinstance(value, dict):
+        value = value.get("value", False)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value > 0
+    if isinstance(value, str):
+        return value.strip().casefold() in {"1", "true", "yes", "positive"}
+    return False
+
+
 def usable(node: dict) -> bool:
     labels = node.get("labels") or {}
     if isinstance(labels, dict):
-        pii = labels.get("pii", {})
+        pii = labels.get("pii", False)
     elif isinstance(labels, list):
-        pii = next((item for item in labels if isinstance(item, dict) and item.get("name") == "pii"), {})
+        pii = next(
+            (item for item in labels if isinstance(item, dict) and item.get("name") == "pii"),
+            False,
+        )
     else:
-        pii = {}
-    pii_value = pii.get("value", 0) if isinstance(pii, dict) else 0
+        pii = False
     return (
         node.get("deleted") is not True
         and node.get("review_result") is not False
         and node.get("synthetic") is not True
-        and not (isinstance(pii_value, (int, float)) and pii_value > 0)
+        and not _positive_pii_label(pii)
         and isinstance(node.get("text"), str)
         and bool(node["text"].strip())
     )
@@ -126,12 +140,18 @@ def main(argv=None) -> int:
     ranked = []
     source_tree_count = 0
     message_counts = Counter()
+    seen_tree_ids = set()
     with gzip.open(archive, "rt", encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, 1):
             if not line.strip():
                 continue
             tree = json.loads(line)
             source_tree_count += 1
+            tree_id = tree.get("message_tree_id") if isinstance(tree, dict) else None
+            if isinstance(tree_id, str) and tree_id:
+                if tree_id in seen_tree_ids:
+                    raise ValueError(f"duplicate OASST1 message_tree_id: {tree_id}")
+                seen_tree_ids.add(tree_id)
             parsed = tree_document(tree)
             if parsed is None:
                 continue
