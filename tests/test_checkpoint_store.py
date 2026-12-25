@@ -87,6 +87,16 @@ class CheckpointStoreTests(unittest.TestCase):
             self.store.get_head("training-session-1")
 
 
+    def test_copy_head_to_file_streams_and_verifies_payload(self):
+        lease = self.lease()
+        committed = self.commit(lease, payload=b"large-ish-checkpoint-payload", key="stream-copy")
+        destination = Path(self.temporary.name) / "restored.pt"
+        copied = self.store.copy_head_to_file("training-session-1", destination)
+        self.assertEqual(copied["object_digest"], committed["object_digest"])
+        self.assertEqual(copied["manifest"]["payload_size"], destination.stat().st_size)
+        self.assertEqual(destination.read_bytes(), b"large-ish-checkpoint-payload")
+        self.assertNotIn("payload", copied)
+
     def test_get_head_metadata_does_not_load_checkpoint_payload(self):
         lease = self.lease()
         committed = self.commit(lease, key="head-metadata")
