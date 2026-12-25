@@ -175,6 +175,15 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(set(cognitive_zh.language_labels), {"zh"})
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_mixed_language_document_is_bucketed_per_target_block(self):
+        mixed = TextDocument("mixed", "汉" * 80 + "a" * 240, "fixture")
+        dataset = TokenBlockDataset(
+            [mixed], tokenizer=ByteTokenizer(), max_seq_len=17
+        )
+        self.assertIn("zh", dataset.language_labels)
+        self.assertIn("en", dataset.language_labels)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_cognitive_block_target_count_matches_model_loss_targets(self):
         document = TextDocument(
             "context-targets", "汉字语言模型训练样本" * 4, "fixture",
