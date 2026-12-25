@@ -265,8 +265,8 @@ class NativePretrainingQualityTests(unittest.TestCase):
                 set(json.loads(sealed_text.splitlines()[0])),
             )
             self.assertEqual(
-                json.loads(blind_text)["sample_id"],
-                json.loads(sealed_text)["sample_id"],
+                json.loads(blind_text.splitlines()[0])["sample_id"],
+                json.loads(sealed_text.splitlines()[0])["sample_id"],
             )
 
     def test_generation_metrics_detect_repeated_ngrams(self):
