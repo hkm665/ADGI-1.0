@@ -164,7 +164,23 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual({"zh": 8, "en": 2}, report["eligible_validation_document_count_by_language"])
         self.assertEqual({"zh": 4, "en": 2}, report["sample_count_by_language"])
         self.assertEqual({"zh": 0, "en": 2}, report["sample_count_shortfall_by_language"])
+        self.assertEqual(50, report["minimum_review_samples_per_language"])
+        self.assertEqual({"zh": 46, "en": 48}, report["review_minimum_shortfall_by_language"])
         self.assertEqual("INSUFFICIENT_BILINGUAL_SAMPLE_COUNT", report["bilingual_sample_gate"])
+
+    def test_bilingual_sample_gate_requires_fifty_independent_documents_per_language(self):
+        eligible = [
+            TextDocument(f"z{i:03}", "中文样本甲乙丙丁", "test")
+            for i in range(50)
+        ] + [
+            TextDocument(f"e{i:03}", "English sample alpha beta", "test")
+            for i in range(50)
+        ]
+        selected = _select_stratified_documents(eligible, samples=100, seed=19)
+        report = _bilingual_sample_report(eligible, selected, samples=100)
+        self.assertEqual({"zh": 50, "en": 50}, report["sample_count_by_language"])
+        self.assertEqual({"zh": 0, "en": 0}, report["review_minimum_shortfall_by_language"])
+        self.assertEqual("READY_FOR_HUMAN_REVIEW", report["bilingual_sample_gate"])
 
     def test_generation_prompt_prefix_never_splits_utf8_codepoint(self):
         tokenizer = ByteBPETokenizer()
