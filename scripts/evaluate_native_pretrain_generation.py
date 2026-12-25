@@ -151,6 +151,26 @@ def _invalid_special_token_ids(tokenizer, token_ids):
 
 
 
+def _generation_output_gate_failures(summary):
+    """Return hard machine-validity failures without scoring language quality."""
+    checks = (
+        ("greedy_invalid_utf8_sample_count", "greedy outputs contain invalid UTF-8"),
+        ("sampled_invalid_utf8_sample_count", "sampled outputs contain invalid UTF-8"),
+        ("greedy_invalid_special_token_sample_count", "greedy outputs contain forbidden special tokens"),
+        ("sampled_invalid_special_token_sample_count", "sampled outputs contain forbidden special tokens"),
+        ("greedy_empty_output_sample_count", "greedy outputs contain empty continuations"),
+        ("sampled_empty_output_sample_count", "sampled outputs contain empty continuations"),
+    )
+    failures = []
+    for key, message in checks:
+        value = summary.get(key, 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"{key} must be a non-negative integer")
+        if value:
+            failures.append(f"{message} ({value} samples)")
+    return failures
+
+
 def _generation_metrics(token_ids, *, ngram_size: int = 3):
     values = [int(value) for value in token_ids]
     if not values:
@@ -184,6 +204,11 @@ def build_parser():
     parser.add_argument("--sampling-top-k", type=int, default=50)
     parser.add_argument("--sampling-top-p", type=float, default=0.95)
     parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument(
+        "--allow-invalid-outputs", action="store_true",
+        help="diagnostic mode: save and return success even when generated UTF-8, "
+             "special-token, or empty-output hard gates fail",
+    )
     return parser
 
 
@@ -424,6 +449,13 @@ def main(argv=None):
         encoding="utf-8",
     )
     print(json.dumps({**summary, "output": str(output)}, ensure_ascii=False, indent=2))
+    gate_failures = _generation_output_gate_failures(summary)
+    if gate_failures and not args.allow_invalid_outputs:
+        raise RuntimeError(
+            "generation output hard gate failed; review artifact was saved to "
+            f"{output}: " + "; ".join(gate_failures)
+            + ". Use --allow-invalid-outputs only for diagnostic collection."
+        )
     return 0
 
 
