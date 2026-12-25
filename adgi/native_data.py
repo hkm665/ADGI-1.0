@@ -122,10 +122,10 @@ def split_text_documents(
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
-    # A document must stay in the same partition as either an exact normalized
-    # text duplicate OR a repeated cognitive-context item. These relations are
-    # transitive, so build connected components rather than hashing text+context
-    # as one tuple (which would miss shared context with different target text).
+    # A document must stay with exact normalized text duplicates and with
+    # documents carrying the same complete cognitive-context bundle. Connected
+    # components enforce both relations without merging the whole corpus merely
+    # because many examples share one generic context item.
     parent = list(range(len(documents)))
 
     def find(index: int) -> int:
@@ -143,10 +143,20 @@ def split_text_documents(
     for index, document in enumerate(documents):
         normalized_text = " ".join(document.text.split()).casefold()
         keys = [("text", normalized_text)]
-        keys.extend(
-            ("context", item.channel, " ".join(item.text.split()).casefold())
-            for item in document.context
-        )
+        if document.context:
+            normalized_context = json.dumps(
+                [
+                    {
+                        "channel": item.channel,
+                        "text": " ".join(item.text.split()).casefold(),
+                    }
+                    for item in document.context
+                ],
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            keys.append(("context_bundle", normalized_context))
         for key in keys:
             owner = owner_by_key.setdefault(key, index)
             union(index, owner)
