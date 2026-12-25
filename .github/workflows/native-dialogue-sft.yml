@@ -19,6 +19,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dialogue-sft-pilot:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 343
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
