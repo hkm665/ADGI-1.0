@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional
 
@@ -283,10 +284,21 @@ if torch is not None:
         """Create deterministic, leakage-grouped train/validation/sealed-test loaders."""
         if authorize_training is not True:
             raise PermissionError("explicit authorize_training=True is required for retrieval-plan training")
-        if batch_size <= 0 or max_seq_len < 2:
-            raise ValueError("batch_size must be positive and max_seq_len at least two")
-        if not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
-            raise ValueError("validation/test fractions must be positive and sum to less than one")
+        for name, value, minimum in (
+            ("batch_size", batch_size, 1), ("max_seq_len", max_seq_len, 2), ("seed", seed, 0),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{name} must be an integer")
+            if value < minimum:
+                raise ValueError(f"{name} must be at least {minimum}")
+        fractions = (validation_fraction, test_fraction)
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            for value in fractions
+        ) or not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
+            raise ValueError("validation/test fractions must be finite, positive and sum to less than one")
         normalized = [_canonical_plan(x) for x in examples]
         if len(normalized) < 3:
             raise ValueError("at least three retrieval examples are required")
