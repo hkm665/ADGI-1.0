@@ -1,0 +1,108 @@
+name: ADGI Real-Dialogue Memorization Budget Ladder
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "adgi/native_dialogue_sft_data.py"
+      - "adgi/dialogue_prompt.py"
+      - "adgi/native_training.py"
+      - "scripts/train_native_dialogue_sft.py"
+      - "scripts/evaluate_native_dialogue_fit.py"
+      - "tests/test_native_dialogue*.py"
+      - ".github/workflows/native-dialogue-memorization-budget.yml"
+permissions:
+  contents: read
+concurrency:
+  group: native-dialogue-memorization-budget-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  memorization-budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and tests
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and run dialogue data regressions
+        run: |
+          python -m compileall -q adgi scripts
+          python -m unittest discover -s tests -p 'test_native_dialogue*.py' -v
+      - name: Download pinned OASST1 archive and verify source hash
+        run: |
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output /tmp/oasst1-ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
+      - name: Prepare frozen tree-isolated OASST1 data
+        run: |
+          python scripts/prepare_oasst1_dialogue.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-dialogue
+      - name: Select the same 32 bilingual training examples
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          source = Path("build/oasst1-dialogue/train.jsonl")
+          rows = [json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()]
+          selected = []
+          used_trees = set()
+          for lang in ("zh", "en"):
+              candidates = [row for row in rows if row["language"] == lang]
+              candidates.sort(key=lambda row: hashlib.sha256(("memorization-v1\\0" + lang + "\\0" + row["id"]).encode()).digest())
+              count = 0
+              for row in candidates:
+                  if row["tree_id"] in used_trees:
+                      continue
+                  selected.append(row)
+                  used_trees.add(row["tree_id"])
+                  count += 1
+                  if count == 16:
+                      break
+              if count != 16:
+                  raise SystemExit(f"need 16 distinct {lang} trees, found {count}")
+          selected.sort(key=lambda row: (row["language"], row["id"]))
+          out = Path("build/oasst1-dialogue/memorization-train.jsonl")
+          out.write_text("".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\\n" for row in selected), encoding="utf-8")
+          assert len(selected) == 32 and len(used_trees) == 32
+          print(json.dumps({"examples": len(selected), "trees": len(used_trees), "languages": {k: sum(r["language"] == k for r in selected) for k in ("zh", "en")}}, indent=2))
+          PY
+      - name: Train 2-layer model to a 10-token-per-parameter exposure budget
+        run: |
+          python scripts/train_native_dialogue_sft.py \\
+            --train-jsonl build/oasst1-dialogue/memorization-train.jsonl \\
+            --validation-jsonl build/oasst1-dialogue/validation.jsonl \\
+            --output build/oasst1-dialogue/memorization-budget.pt \\
+            --report build/oasst1-dialogue/memorization-budget-training-report.json \\
+            --layers 2 --d-model 128 --heads 4 --kv-heads 4 --ffn-dim 256 \\
+            --max-seq-len 256 --batch-size 4 --epochs 600 \\
+            --max-train-examples 32 --max-validation-examples 128 \\
+            --tokenizer-vocab-size 1024 --learning-rate 0.0003 --seed 1701
+      - name: Evaluate teacher-forced fit and greedy first-window reproduction
+        run: |
+          python scripts/evaluate_native_dialogue_fit.py \\
+            --checkpoint build/oasst1-dialogue/memorization-budget.pt \\
+            --train-jsonl build/oasst1-dialogue/memorization-train.jsonl \\
+            --validation-jsonl build/oasst1-dialogue/validation.jsonl \\
+            --report build/oasst1-dialogue/memorization-fit-evaluation.json \\
+            --generated-jsonl build/oasst1-dialogue/memorization-first-window-generations.jsonl
+      - name: Upload reproducible training, checkpoint and fit diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-dialogue-memorization-budget-${{ github.sha }}
+          path: |
+            build/oasst1-dialogue/manifest.json
+            build/oasst1-dialogue/memorization-train.jsonl
+            build/oasst1-dialogue/memorization-budget-training-report.json
+            build/oasst1-dialogue/memorization-budget.pt
+            build/oasst1-dialogue/memorization-fit-evaluation.json
+            build/oasst1-dialogue/memorization-first-window-generations.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
