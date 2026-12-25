@@ -155,3 +155,41 @@ def test_sparse_variant_rejects_invalid_layer_selection(tmp_path, indices):
             tmp_path / "invalid.json",
             layer_indices=indices,
         )
+
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("tokenizer_sha256", "e" * 64),
+        ("data_manifest_sha256", "f" * 64),
+        ("corpus_rights_approval", {"approval_manifest_sha256": "0" * 64, "corpus_fingerprint": "1" * 64}),
+    ],
+)
+def test_sparse_variant_rejects_report_checkpoint_provenance_mismatch(tmp_path, field, value):
+    source_checkpoint, source_report, _ = _make_dense_source(tmp_path)
+    report = json.loads(source_report.read_text(encoding="utf-8"))
+    report[field] = value
+    source_report.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError):
+        derive_sparse_lcsi_checkpoint(
+            source_checkpoint,
+            source_report,
+            tmp_path / "sparse.pt",
+            tmp_path / "sparse.json",
+            layer_indices=(0, 2),
+        )
+
+
+def test_sparse_variant_refuses_to_overwrite_source_artifacts(tmp_path):
+    source_checkpoint, source_report, _ = _make_dense_source(tmp_path)
+    original_checkpoint = source_checkpoint.read_bytes()
+    with pytest.raises(ValueError, match="must not overwrite"):
+        derive_sparse_lcsi_checkpoint(
+            source_checkpoint,
+            source_report,
+            source_checkpoint,
+            tmp_path / "sparse.json",
+            layer_indices=(0, 2),
+        )
+    assert source_checkpoint.read_bytes() == original_checkpoint
