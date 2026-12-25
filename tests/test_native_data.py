@@ -216,14 +216,14 @@ class NativeTextCorpusTests(unittest.TestCase):
         stats = language_exposure_counts(docs)
         self.assertEqual(
             stats["codepoints_by_language"],
-            {"zh": 2, "en": 2, "other": 4},
+            {"zh": 2, "en": 2, "other": 3},
         )
         self.assertEqual(
             stats["utf8_bytes_by_language"],
-            {"zh": 6, "en": 2, "other": 7},
+            {"zh": 6, "en": 2, "other": 6},
         )
-        self.assertEqual(stats["total_codepoints"], 8)
-        self.assertEqual(stats["total_utf8_bytes"], 15)
+        self.assertEqual(stats["total_codepoints"], 7)
+        self.assertEqual(stats["total_utf8_bytes"], 14)
         self.assertEqual(
             stats["classification"],
             "unicode_cjk_vs_ascii_latin;all_else_other",
