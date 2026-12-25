@@ -1,8 +1,11 @@
 # Foundation Corpus Pipeline v0.1
 
-## Implemented surface\n\n- Editorial quality audit: `scripts/audit_foundation_curriculum_quality.py` (detects duplicated explanations, repeated pitfall templates, missing expected answers and narrow task/domain diversity).
+## Implemented surface
 
-- Task candidate generator: `adgi.foundation_task_generation`\n- Module: `adgi.foundation_corpus`
+- Editorial quality audit: `scripts/audit_foundation_curriculum_quality.py` (detects duplicated explanations, repeated pitfall templates, missing expected answers and narrow task/domain diversity).
+
+- Task candidate generator: `adgi.foundation_task_generation`
+- Module: `adgi.foundation_corpus`
 - Runtime capabilities: `foundation_tasks_generate`, `foundation_corpus_validate`, `foundation_corpus_manifest`
 - Unit tests: `tests/test_foundation_corpus.py`
 - Runtime integration test: `tests/test_capability_registry.py::test_foundation_corpus_validation_is_registered_and_runtime_callable`
