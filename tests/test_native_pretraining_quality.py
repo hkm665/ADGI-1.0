@@ -1,5 +1,6 @@
 import unittest
 import tempfile
+import math
 from pathlib import Path
 
 from adgi.native_pretrain import _build_tokenizer_corpus
@@ -45,6 +46,42 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertGreater(counts["zh"], 0)
         self.assertGreater(counts["en"], 0)
         self.assertLessEqual(sum(counts.values()), 4096)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_validation_metrics_are_reported_separately_by_language(self):
+        from torch.utils.data import DataLoader
+        from adgi.native_data import TokenBlockDataset, collate_token_blocks
+        from adgi.native_pretrain import _evaluate_validation_by_language
+        from adgi.native_transformer import ByteTokenizer
+
+        documents = [
+            TextDocument("zh-a", "中文语言测试样本甲乙丙丁戊己庚辛", "test"),
+            TextDocument("zh-b", "另一个中文测试样本甲乙丙丁戊己庚辛", "test"),
+            TextDocument("en-a", "English language test sample alpha beta gamma delta", "test"),
+            TextDocument("en-b", "Another English test sample alpha beta gamma delta", "test"),
+        ]
+        tokenizer = ByteTokenizer()
+        dataset = TokenBlockDataset(
+            documents, tokenizer=tokenizer, max_seq_len=16
+        )
+        loader = DataLoader(
+            dataset, batch_size=2, shuffle=False, collate_fn=collate_token_blocks
+        )
+        model = build_model(NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size, d_model=32, n_layers=1,
+            n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        metrics = _evaluate_validation_by_language(
+            model, loader, device="cpu"
+        )
+        self.assertGreater(metrics["zh"]["block_count"], 0)
+        self.assertGreater(metrics["en"]["block_count"], 0)
+        self.assertGreater(metrics["zh"]["target_token_count"], 0)
+        self.assertGreater(metrics["en"]["target_token_count"], 0)
+        self.assertTrue(math.isfinite(metrics["zh"]["loss"]))
+        self.assertTrue(math.isfinite(metrics["en"]["loss"]))
+        self.assertEqual(metrics["mixed"]["block_count"], 0)
+        self.assertIsNone(metrics["mixed"]["loss"])
 
     def test_tokenizer_sample_fill_uses_only_unconsumed_bucket_suffixes(self):
         docs = [
