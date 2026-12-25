@@ -1,5 +1,7 @@
 # ADGI research program: from model integration to self-improving intelligence
 
+> **Current execution priority (2026-12-25):** finish the 12-layer Native Transformer natural-language bootstrap, data/training integrity, and held-out Chinese/English quality acceptance first. The cognitive, causal, adaptive-compute and autonomous-research tracks below remain longer-term research directions; they must not displace base language capability work before it passes.
+
 ## Research objective
 
 Develop ADGI as a system that can understand tasks, reason with evidence, use memory and experts, design controlled experiments, and improve its own computational mechanisms under measurable constraints. This is a staged research objective, not a claim that current ADGI already has general intelligence.
