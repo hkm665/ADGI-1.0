@@ -13,6 +13,77 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import torch
 from torch.utils.data import DataLoader
 
+class StatefulRandomSampler(torch.utils.data.Sampler):
+    """Random sampler whose permutation and cursor survive checkpoints.
+
+    This sampler is intended for DataLoader(num_workers=0): after each batch is
+    consumed, its cursor identifies the next not-yet-trained sample exactly.
+    """
+
+    def __init__(self, data_source, seed: int = 17):
+        self.data_source = data_source
+        self.generator = torch.Generator()
+        self.generator.manual_seed(seed)
+        self.epoch = 0
+        self.permutation = torch.randperm(len(data_source), generator=self.generator).tolist()
+        self.cursor = 0
+
+    def __iter__(self):
+        if self.cursor >= len(self.permutation):
+            self.epoch += 1
+            self.permutation = torch.randperm(
+                len(self.data_source), generator=self.generator
+            ).tolist()
+            self.cursor = 0
+        while self.cursor < len(self.permutation):
+            index = self.permutation[self.cursor]
+            self.cursor += 1
+            yield index
+
+    def __len__(self):
+        return len(self.data_source)
+
+    def state_dict(self):
+        return {
+            "version": 1,
+            "dataset_length": len(self.data_source),
+            "epoch": self.epoch,
+            "permutation": list(self.permutation),
+            "cursor": self.cursor,
+            "generator_state": self.generator.get_state(),
+        }
+
+    def load_state_dict(self, state):
+        if not isinstance(state, dict) or state.get("version") != 1:
+            raise ValueError("unsupported sampler checkpoint state")
+        if state.get("dataset_length") != len(self.data_source):
+            raise ValueError("sampler checkpoint dataset length mismatch")
+        permutation = state.get("permutation")
+        if (
+            not isinstance(permutation, list)
+            or len(permutation) != len(self.data_source)
+            or sorted(permutation) != list(range(len(self.data_source)))
+        ):
+            raise ValueError("sampler checkpoint permutation is invalid")
+        cursor = state.get("cursor")
+        epoch = state.get("epoch")
+        if isinstance(cursor, bool) or not isinstance(cursor, int) or not 0 <= cursor <= len(permutation):
+            raise ValueError("sampler checkpoint cursor is invalid")
+        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+            raise ValueError("sampler checkpoint epoch is invalid")
+        generator_state = state.get("generator_state")
+        if not isinstance(generator_state, torch.Tensor):
+            raise ValueError("sampler checkpoint generator state is invalid")
+        # Validate generator state before mutating the sampler fields.
+        probe = torch.Generator()
+        probe.set_state(generator_state)
+        self.permutation = list(permutation)
+        self.cursor = cursor
+        self.epoch = epoch
+        self.generator.set_state(generator_state)
+
+
+
 from adgi.native_dialogue_sft_data import DialogueSFTDataset, collate_dialogue_sft, load_dialogue_jsonl
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
@@ -40,6 +111,7 @@ def main():
     p.add_argument("--save-every", type=int, default=500)
     p.add_argument("--amp", default="auto", choices=("auto","bf16","fp16","none"))
     p.add_argument("--device", default="auto", choices=("auto","cpu","cuda"))
+    p.add_argument("--seed", type=int, default=17)
     a = p.parse_args()
 
     if a.device == "auto":
@@ -61,7 +133,12 @@ def main():
         tok = ByteBPETokenizer.train([t for ex in examples[:a.tokenizer_examples] for _r, t in ex.turns], vocab_size=a.vocab_size)
         tok_path.write_text(json.dumps(tok.to_metadata()))
     ds = DialogueSFTDataset(examples, tokenizer=tok, max_seq_len=a.max_seq_len)
-    dl = DataLoader(ds, batch_size=a.batch_size, shuffle=True, collate_fn=collate_dialogue_sft)
+    sampler = StatefulRandomSampler(ds, seed=a.seed)
+    # Exact cursor restoration depends on no worker-side batch prefetch.
+    dl = DataLoader(
+        ds, batch_size=a.batch_size, sampler=sampler, shuffle=False,
+        collate_fn=collate_dialogue_sft, num_workers=0,
+    )
     cfg = NativeTransformerConfig(vocab_size=tok.vocab_size, d_model=a.d_model, n_layers=a.layers,
                                   n_heads=a.heads, n_kv_heads=a.kv_heads, d_ff=a.ffn_dim,
                                   max_seq_len=a.max_seq_len, context_types=6)
@@ -74,6 +151,19 @@ def main():
         state = torch.load(ckpt, map_location=device, weights_only=False)
         model.load_state_dict(state["model"]); opt.load_state_dict(state["opt"])
         step = state["step"]; tokens = state["tokens"]
+        if "sampler" in state:
+            sampler.load_state_dict(state["sampler"])
+            print(
+                f"restored sampler epoch={sampler.epoch} "
+                f"cursor={sampler.cursor}/{len(sampler)}",
+                flush=True,
+            )
+        else:
+            print(
+                "WARNING: legacy checkpoint has no sampler state; "
+                "model/optimizer resume is possible but data order restarts from seed",
+                flush=True,
+            )
         del state
         import gc; gc.collect()
         print(f"resumed at step={step} tokens={tokens:,}", flush=True)
@@ -92,8 +182,11 @@ def main():
     print(f"device={device} amp={amp_dtype} batch={a.batch_size}", flush=True)
     t0 = time.time(); t_last = t0; tok_last = tokens  # after a resume, do not count old tokens as throughput
     while tokens < a.token_budget:
-        for batch in dl:
-            if tokens >= a.token_budget:
+        data_iterator = iter(dl)
+        while tokens < a.token_budget:
+            try:
+                batch = next(data_iterator)
+            except StopIteration:
                 break
             # Fixed width: variable batch widths make oneDNN cache kernels/workspaces
             # per shape and RSS grows until the 4 GB box OOM-kills the run. Windows are
@@ -158,7 +251,7 @@ def main():
             if step % a.save_every == 0:
                 torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step,
                             "tokens": tokens, "model_config": cfg.to_dict(),
-                            "tokenizer_metadata": tok.to_metadata()}, ckpt)
+                            "tokenizer_metadata": tok.to_metadata(), "sampler": sampler.state_dict()}, ckpt)
     torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step, "tokens": tokens,
                 "model_config": cfg.to_dict(), "tokenizer_metadata": tok.to_metadata()}, ckpt)
     print(f"DONE steps={step} tokens={tokens:,} elapsed={(time.time()-t0)/3600:.2f}h", flush=True)
