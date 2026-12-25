@@ -767,7 +767,6 @@ if torch is not None:
        logits=filtered
       probabilities=torch.softmax(logits,dim=-1)
       nxt=torch.multinomial(probabilities,num_samples=1)
-     result=torch.cat((result,nxt),dim=1)
      if eos_token_id is not None:
       # Finished rows must not resume sampling while other batch rows continue.
       nxt=torch.where(finished[:,None],torch.full_like(nxt,eos_token_id),nxt)
@@ -776,7 +775,6 @@ if torch is not None:
      if eos_token_id is not None:
       finished=finished | (nxt.squeeze(-1)==eos_token_id)
       if torch.all(finished): break
-     if eos_token_id is not None and torch.all(nxt==eos_token_id): break
     return result
    finally:
     self.train(was_training)
