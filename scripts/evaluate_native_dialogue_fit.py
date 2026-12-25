@@ -182,7 +182,7 @@ def main():
     generated_path = Path(args.generated_jsonl)
     generated_path.parent.mkdir(parents=True, exist_ok=True)
     generated_path.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in generated),
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in generated),
         encoding="utf-8",
     )
     first_window_summary = {}
@@ -216,7 +216,7 @@ def main():
     }
     report_path = Path(args.report)
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
