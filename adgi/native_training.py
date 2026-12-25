@@ -105,6 +105,12 @@ def _validate_training_optimizer(optimizer: Any, config: NativeTrainingConfig) -
     groups = getattr(optimizer, "param_groups", None)
     if not isinstance(groups, list) or not groups:
         raise ValueError("optimizer must contain at least one parameter group")
+    model_parameters = {id(parameter): parameter for parameter in model.parameters()}
+    required_parameter_ids = {
+        identity for identity, parameter in model_parameters.items()
+        if parameter.requires_grad
+    }
+    supplied_parameter_ids = []
     for index, group in enumerate(groups):
         if not isinstance(group, Mapping):
             raise TypeError(f"optimizer parameter group {index} must be a mapping")
@@ -119,6 +125,22 @@ def _validate_training_optimizer(optimizer: Any, config: NativeTrainingConfig) -
                 f"optimizer parameter group {index} weight_decay does not match "
                 "NativeTrainingConfig.weight_decay"
             )
+        parameters = group.get("params")
+        if not isinstance(parameters, (list, tuple)):
+            raise TypeError(f"optimizer parameter group {index} params must be a sequence")
+        for parameter in parameters:
+            identity = id(parameter)
+            if identity not in model_parameters:
+                raise ValueError("optimizer contains a parameter not owned by the model")
+            supplied_parameter_ids.append(identity)
+    if len(supplied_parameter_ids) != len(set(supplied_parameter_ids)):
+        raise ValueError("optimizer contains duplicate model parameters across parameter groups")
+    supplied_ids = set(supplied_parameter_ids)
+    missing_ids = required_parameter_ids - supplied_ids
+    if missing_ids:
+        raise ValueError(
+            f"optimizer is missing {len(missing_ids)} trainable model parameter(s)"
+        )
 
 
 def _require_torch() -> None:
