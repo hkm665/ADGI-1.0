@@ -53,7 +53,7 @@ python scripts/evaluate_native_pretrain_generation.py \
   --min-expected-continuation-tokens 32
 ```
 
-The evaluator fails closed unless the source corpus fingerprint, split seed, and validation fraction match the checkpoint manifest. It selects only held-out documents with at least the requested reference continuation length and enforces minimum Chinese/English sample counts. The generated JSON is a review artifact, not an automatic capability score; inspect every prompt, reference, greedy continuation and sampled continuation before accepting language quality.
+The evaluator fails closed unless the source corpus fingerprint, split seed, and validation fraction match the checkpoint manifest. It selects only held-out documents with at least the requested reference continuation length and enforces minimum Chinese/English sample counts. By default, invalid UTF-8, forbidden PAD/BOS/UNK emissions, or empty greedy/sampled continuations fail the command after the complete review artifact has been written. Use `--allow-invalid-outputs` only for diagnostic collection when you explicitly want a successful exit despite those machine-validity failures. Repetition metrics are reported but have no invented pass threshold. The generated JSON is not an automatic capability score; inspect every prompt, reference, greedy continuation and sampled continuation before accepting language quality.
 
 ## Cognitive-context training
 
