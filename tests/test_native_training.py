@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 try:
@@ -946,6 +947,35 @@ class NativeTrainingTests(unittest.TestCase):
             )
             self.assertEqual(result["global_step"], 4)
             self.assertEqual(result["history"][-1]["epoch"], 2)
+
+    def test_cuda_rng_resume_mismatch_rejects_before_mutating_live_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cuda-rng-state.pt"
+            source_model = build_model(self.config())
+            save_native_checkpoint(
+                path,
+                source_model,
+                runtime_state={
+                    "schema": "adgi-runtime-state-v1",
+                    "torch_cpu_rng_state": torch.get_rng_state().clone(),
+                    "torch_cuda_rng_states": [torch.zeros(16, dtype=torch.uint8)],
+                },
+            )
+            target_model = build_model(self.config())
+            target_optimizer = torch.optim.AdamW(target_model.parameters(), lr=3e-4)
+            before_parameters = {
+                name: value.detach().clone()
+                for name, value in target_model.state_dict().items()
+            }
+            torch.manual_seed(13579)
+            rng_before = torch.get_rng_state().clone()
+            with patch("adgi.native_training.torch.cuda.is_available", return_value=False):
+                with self.assertRaisesRegex(ValueError, "CUDA is unavailable"):
+                    load_native_checkpoint(path, target_model, optimizer=target_optimizer)
+            for name, value in target_model.state_dict().items():
+                self.assertTrue(torch.equal(value, before_parameters[name]))
+            self.assertEqual(len(target_optimizer.state), 0)
+            self.assertTrue(torch.equal(torch.get_rng_state(), rng_before))
 
     def test_schedule_mismatch_rejects_resume_without_mutating_live_state(self):
         with tempfile.TemporaryDirectory() as directory:

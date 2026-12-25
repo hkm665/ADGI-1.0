@@ -297,14 +297,26 @@ def _validated_runtime_state(value: Any) -> Optional[dict[str, Any]]:
     }
 
 
-def _restore_runtime_state(value: Mapping[str, Any]) -> None:
+def _preflight_runtime_state_restore(value: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate RNG state against this runtime without changing global generators."""
     validated = _validated_runtime_state(value)
     if validated is None:
         raise ValueError("checkpoint runtime state is missing")
-    if validated["torch_cuda_rng_states"] and not torch.cuda.is_available():
+    cpu_probe = torch.Generator(device="cpu")
+    cpu_probe.set_state(validated["torch_cpu_rng_state"])
+    cuda_states = validated["torch_cuda_rng_states"]
+    if cuda_states and not torch.cuda.is_available():
         raise ValueError("checkpoint contains CUDA RNG state but CUDA is unavailable")
-    if validated["torch_cuda_rng_states"] and len(validated["torch_cuda_rng_states"]) != torch.cuda.device_count():
+    if cuda_states and len(cuda_states) != torch.cuda.device_count():
         raise ValueError("checkpoint CUDA RNG device count does not match current runtime")
+    for index, state in enumerate(cuda_states):
+        cuda_probe = torch.Generator(device=f"cuda:{index}")
+        cuda_probe.set_state(state)
+    return validated
+
+
+def _restore_runtime_state(value: Mapping[str, Any]) -> None:
+    validated = _preflight_runtime_state_restore(value)
     torch.set_rng_state(validated["torch_cpu_rng_state"])
     if validated["torch_cuda_rng_states"]:
         torch.cuda.set_rng_state_all(validated["torch_cuda_rng_states"])
@@ -501,6 +513,9 @@ def load_native_checkpoint(
     runtime_state = _validated_runtime_state(payload.get("runtime_state"))
     if require_rng_state and runtime_state is None:
         raise ValueError("checkpoint is missing runtime RNG state")
+    if runtime_state is not None:
+        # Validate compatibility before any caller-owned or global state changes.
+        _preflight_runtime_state_restore(runtime_state)
     if not isinstance(require_data_source_state, bool):
         raise TypeError("require_data_source_state must be a boolean")
     if not isinstance(require_data_source_preflight, bool):
