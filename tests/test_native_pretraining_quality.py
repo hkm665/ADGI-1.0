@@ -8,6 +8,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _decode_with_utf8_status,
     _generation_metrics,
     _generation_language_bucket,
+    _heldout_generation_prefixes,
     _invalid_special_token_ids,
     _select_stratified_documents,
     _tokenizer_from_metadata,
@@ -255,6 +256,21 @@ class NativePretrainingQualityTests(unittest.TestCase):
         truncated = _utf8_safe_token_prefix(tokenizer, continuation, 2)
         self.assertEqual(tokenizer.decode(truncated, errors="strict"), "a")
         self.assertEqual(len(truncated), 1)
+
+    def test_heldout_sample_is_rejected_when_utf8_safe_reference_is_too_short(self):
+        tokenizer = ByteBPETokenizer()
+        document = TextDocument("short-safe-target", "a中", "test")
+        # The raw target has enough tokens, but a one-token cap ends inside
+        # the first UTF-8 character and therefore provides no usable reference.
+        prefixes = _heldout_generation_prefixes(
+            document, tokenizer, prompt_tokens=2, max_new_tokens=1,
+            min_expected_continuation_tokens=1,
+        )
+        self.assertIsNone(prefixes)
+        self.assertEqual(
+            _utf8_safe_token_prefix(tokenizer, [4 + 0xE4], 1),
+            [],
+        )
 
     def test_generation_language_uses_actual_continuation_not_whole_mixed_document(self):
         tokenizer = ByteBPETokenizer()
