@@ -4,6 +4,7 @@ import argparse, json, random
 from pathlib import Path
 import torch
 from adgi.native_dialogue_sft_data import load_dialogue_jsonl
+from adgi.dialogue_prompt import render_prompt
 from adgi.native_training import load_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
@@ -106,7 +107,7 @@ def main():
     greedy_path.parent.mkdir(parents=True, exist_ok=True)
     with greedy_path.open("w", encoding="utf-8") as greedy_stream, sampling_path.open("w", encoding="utf-8") as sampling_stream:
         for index, ex in enumerate(selected):
-            prompt = "".join(f"\n{role}: {content}" for role, content in ex.turns[:-1]) + "\nassistant:"
+            prompt = render_prompt(ex.turns[:-1])
             ids = torch.tensor([tokenizer.encode(prompt, add_bos=True)], dtype=torch.long, device=args.device)
             greedy = model.generate(ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS)
             sampled = sample_response(model, ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS,
