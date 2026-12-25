@@ -159,15 +159,8 @@ def save_native_checkpoint_to_store(
             "tokenizer_metadata": dict(tokenizer_metadata or {}),
             "checkpoint_state_sha256": checkpoint_state_sha256,
         }
-        prior = store.get_commit(session_id, idempotency_key)
-        if prior is not None:
-            if prior["manifest"]["metadata"] != metadata:
-                from .checkpoint_store import IdempotencyConflict
-                raise IdempotencyConflict(
-                    "idempotency key was already committed with different native checkpoint state"
-                )
-            prior["replayed"] = True
-            return prior
+        # Delegate idempotency comparison to CheckpointStore so generation and
+        # parent-digest preconditions are included in the request identity.
         return store.commit_checkpoint(
             session_id,
             owner,
