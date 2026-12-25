@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 
 from adgi.native_pretrain import _build_tokenizer_corpus
 from adgi.native_tokenizer import ByteBPETokenizer
@@ -128,6 +130,39 @@ class NativePretrainingQualityTests(unittest.TestCase):
             not torch.equal(before[name], parameter.detach())
             for name, parameter in model.named_parameters()
         ))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_resume_rejects_changed_optimizer_schedule(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12]]),
+            "labels": torch.tensor([[1, 10, 11, 12]]),
+            "attention_mask": torch.ones((1, 4), dtype=torch.long),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "warmup.pt"
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, warmup_steps=4, seed=23,
+                ),
+                checkpoint_path=checkpoint,
+            )
+            resumed = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            ))
+            with self.assertRaisesRegex(ValueError, "learning_rate"):
+                train_native_transformer(
+                    resumed, [batch],
+                    config=NativeTrainingConfig(
+                        epochs=1, learning_rate=2e-3, warmup_steps=4, seed=23,
+                    ),
+                    resume_from=checkpoint,
+                )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_sampling_generation_is_seed_reproducible_and_greedy_compatible(self):
