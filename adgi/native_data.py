@@ -122,31 +122,49 @@ def split_text_documents(
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
-    def content_group(document: TextDocument) -> str:
-        # Keep duplicate text and repeated cognitive evidence in one partition.
-        # Otherwise the same context can appear in train and validation under
-        # different target texts when context-conditioned training is enabled.
-        normalized_text = " ".join(document.text.split()).casefold()
-        normalized_context = [
-            {
-                "channel": item.channel,
-                "text": " ".join(item.text.split()).casefold(),
-            }
-            for item in document.context
-        ]
-        canonical = json.dumps(
-            {"text": normalized_text, "context": normalized_context},
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    # A document must stay in the same partition as either an exact normalized
+    # text duplicate OR a repeated cognitive-context item. These relations are
+    # transitive, so build connected components rather than hashing text+context
+    # as one tuple (which would miss shared context with different target text).
+    parent = list(range(len(documents)))
 
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[max(left_root, right_root)] = min(left_root, right_root)
+
+    owner_by_key: dict[tuple[str, ...], int] = {}
+    for index, document in enumerate(documents):
+        normalized_text = " ".join(document.text.split()).casefold()
+        keys = [("text", normalized_text)]
+        keys.extend(
+            ("context", item.channel, " ".join(item.text.split()).casefold())
+            for item in document.context
+        )
+        for key in keys:
+            owner = owner_by_key.setdefault(key, index)
+            union(index, owner)
+
+    components: dict[int, list[TextDocument]] = {}
+    for index, document in enumerate(documents):
+        components.setdefault(find(index), []).append(document)
     groups: dict[str, list[TextDocument]] = {}
-    for document in documents:
-        groups.setdefault(content_group(document), []).append(document)
+    group_for_document: dict[str, str] = {}
+    for component in components.values():
+        group_id = hashlib.sha256(
+            "\\0".join(sorted(item.document_id for item in component)).encode("utf-8")
+        ).hexdigest()
+        groups[group_id] = component
+        for item in component:
+            group_for_document[item.document_id] = group_id
     if len(groups) < 2:
-        raise ValueError("at least two unique content groups are required for a train/validation split")
+        raise ValueError("at least two unique content/context groups are required for a train/validation split")
 
     ranked_group_ids = sorted(
         groups,
@@ -156,8 +174,8 @@ def split_text_documents(
         1, min(len(groups) - 1, round(len(groups) * validation_fraction))
     )
     validation_group_ids = set(ranked_group_ids[:validation_group_count])
-    train = [doc for doc in documents if content_group(doc) not in validation_group_ids]
-    validation = [doc for doc in documents if content_group(doc) in validation_group_ids]
+    train = [doc for doc in documents if group_for_document[doc.document_id] not in validation_group_ids]
+    validation = [doc for doc in documents if group_for_document[doc.document_id] in validation_group_ids]
     return train, validation
 
 
