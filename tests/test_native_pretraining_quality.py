@@ -45,6 +45,41 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertGreater(counts["en"], 0)
         self.assertLessEqual(sum(counts.values()), 4096)
 
+    def test_tokenizer_fill_continues_after_consumed_prefix_without_duplicates(self):
+        chinese = "".join(chr(0x4E00 + index) for index in range(100))
+        english = "abc"
+        docs = [
+            TextDocument("zh", chinese, "test"),
+            TextDocument("en", english, "test"),
+        ]
+        samples = _build_tokenizer_corpus(
+            docs, include_context=False, max_bytes=100, seed=1
+        )
+        zh_parts = [
+            sample for sample in samples
+            if any(chr(0x3400) <= char <= chr(0x9fff) for char in sample)
+        ]
+        en_parts = [
+            sample for sample in samples
+            if any(char.isascii() and char.isalpha() for char in sample)
+        ]
+        self.assertEqual("".join(zh_parts), chinese[:32])
+        self.assertEqual("".join(en_parts), english)
+        self.assertEqual(
+            sum(len(sample.encode("utf-8")) for sample in samples), 99
+        )
+
+    def test_tokenizer_never_emits_invalid_utf8_when_budget_hits_multibyte_boundary(self):
+        docs = [TextDocument("zh", "汉字语言" * 20, "test")]
+        samples = _build_tokenizer_corpus(
+            docs, include_context=False, max_bytes=8, seed=2
+        )
+        for sample in samples:
+            sample.encode("utf-8", errors="strict")
+        self.assertLessEqual(
+            sum(len(sample.encode("utf-8")) for sample in samples), 8
+        )
+
     def test_tokenizer_strict_round_trip_for_mixed_unicode(self):
         samples = [
             "中文自然语言，标点！",
