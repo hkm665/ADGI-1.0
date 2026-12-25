@@ -8,9 +8,17 @@ from scripts.evaluate_native_pretrain_generation import (
     _generation_metrics,
     _select_stratified_documents,
     _validate_checkpoint_corpus_manifest,
+    _validate_prompt_window,
     build_parser as build_generation_parser,
 )
-from adgi.native_data import TextDocument, corpus_fingerprint
+from adgi.native_data import (
+    CORPUS_FINGERPRINT_SCHEMA,
+    TEXT_SPLIT_ALGORITHM,
+    TextDocument,
+    corpus_fingerprint,
+    document_ids_fingerprint,
+    split_text_documents,
+)
 
 try:
     import torch
@@ -56,30 +64,51 @@ class NativePretrainingQualityTests(unittest.TestCase):
             TextDocument("zh-1", "中文验证样本", "fixture"),
             TextDocument("en-1", "English validation sample", "fixture"),
         ]
+        train, validation = split_text_documents(
+            documents, validation_fraction=0.1, seed=17
+        )
         manifest = {
+            "schema": "adgi-text-corpus-manifest-v1",
+            "corpus_fingerprint_schema": CORPUS_FINGERPRINT_SCHEMA,
             "corpus_fingerprint": corpus_fingerprint(documents),
+            "split_algorithm": TEXT_SPLIT_ALGORITHM,
+            "train_document_ids_sha256": document_ids_fingerprint(train),
+            "validation_document_ids_sha256": document_ids_fingerprint(validation),
             "seed": 17,
             "validation_fraction": 0.1,
         }
         self.assertEqual(
             _validate_checkpoint_corpus_manifest(
-                manifest, documents, seed=17, validation_fraction=0.1
+                manifest, documents, train, validation,
+                seed=17, validation_fraction=0.1,
             ),
             manifest["corpus_fingerprint"],
         )
         with self.assertRaisesRegex(ValueError, "fingerprint does not match"):
             _validate_checkpoint_corpus_manifest(
                 manifest, documents + [TextDocument("extra", "extra", "fixture")],
-                seed=17, validation_fraction=0.1,
+                train, validation, seed=17, validation_fraction=0.1,
             )
         with self.assertRaisesRegex(ValueError, "seed does not match"):
             _validate_checkpoint_corpus_manifest(
-                manifest, documents, seed=18, validation_fraction=0.1
+                manifest, documents, train, validation,
+                seed=18, validation_fraction=0.1,
             )
         with self.assertRaisesRegex(ValueError, "fraction does not match"):
             _validate_checkpoint_corpus_manifest(
-                manifest, documents, seed=17, validation_fraction=0.2
+                manifest, documents, train, validation,
+                seed=17, validation_fraction=0.2,
             )
+        with self.assertRaisesRegex(ValueError, "train split membership"):
+            _validate_checkpoint_corpus_manifest(
+                manifest, documents, validation, train,
+                seed=17, validation_fraction=0.1,
+            )
+
+    def test_generation_evaluator_rejects_prompts_larger_than_model_window(self):
+        _validate_prompt_window(128, 128)
+        with self.assertRaisesRegex(ValueError, "must not be silently truncated"):
+            _validate_prompt_window(129, 128)
 
     def test_tokenizer_sample_is_deterministic_and_language_stratified(self):
         docs = [
