@@ -1,5 +1,8 @@
 # ADGI Full-Context Computation Contract
 
+> **Current decision notice (2026-12-25): later-stage context-runtime research, not the natural-language bootstrap requirement.** The first natural-language model baseline is 12 Transformer layers, with 16 layers as a comparison. The 600 KiB figure in this contract is a historical request-payload capacity proposal; it is not a pretraining-corpus size target, minimum training context, or condition for the first language-model prototype. Keep this mechanism separate until the basic language model passes its own quality gate.
+
+
 **Status:** Executable research baseline; production performance and quality gates remain open.  
 **Implementation:** `adgi/full_context_compute.py`
 
