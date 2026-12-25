@@ -136,12 +136,14 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
         for i in range(4)
     ]
     corpus.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    rights_path = _write_test_rights_manifest(corpus, tmp_path / "rights.json")
     tokenizer_path = tmp_path / "tokenizer.json"
     save_tokenizer_artifact(ByteTokenizer(), tokenizer_path)
     checkpoint = tmp_path / "causal-cmr.pt"
     report_path = tmp_path / "causal-report.json"
     args = SimpleNamespace(
         data=str(corpus), tokenizer_artifact=str(tokenizer_path),
+        approved_corpus_manifest=str(rights_path),
         output=str(checkpoint), report=str(report_path), profile="smoke",
         chunk_size=8, memory_slots=32, chunk_latents=2,
         memory_backend="causal_retrieval", causal_retrieval_slots=32,
