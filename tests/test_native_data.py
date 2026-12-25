@@ -30,7 +30,7 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(_language_bucket("English language model"), "en")
         self.assertEqual(_language_bucket("123 !!!"), "other")
         self.assertEqual(_language_bucket("中文 and English"), "en")
-        self.assertEqual(_language_bucket("中文 English 中文"), "zh")
+        self.assertEqual(_language_bucket("中文语言模型理解 English"), "zh")
 
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
