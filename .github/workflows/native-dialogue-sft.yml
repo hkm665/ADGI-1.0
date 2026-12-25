@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - "chatgpt/reproduce-doubao-alpha90-20261225"
+      - "chatgpt/dialogue-context-parity-20261225"
     paths:
       - "adgi/native_dialogue_sft_data.py"
       - "scripts/prepare_oasst1_dialogue.py"
