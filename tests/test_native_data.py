@@ -114,6 +114,15 @@ class NativeTextCorpusTests(unittest.TestCase):
             dataset_totals["zh"], dataset_totals["en"] * 7
         )
 
+        monolingual = TokenBlockDataset(
+            [TextDocument("mono", "汉字" * 80, "fixture")],
+            tokenizer=ByteTokenizer(), max_seq_len=17,
+        )
+        with self.assertRaisesRegex(ValueError, "requires both zh and en"):
+            TokenBalancedLanguageSampler(
+                monolingual, generator=torch.Generator().manual_seed(40)
+            )
+
         first = TokenBalancedLanguageSampler(
             dataset, generator=torch.Generator().manual_seed(41), num_samples=4000
         )
