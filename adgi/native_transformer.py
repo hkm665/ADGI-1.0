@@ -588,6 +588,8 @@ if torch is not None:
      shifted_labels,ignore_index=-100,
     )
     result["language_model_loss"]=language_model_loss
+    result["loss_token_count"]=int((shifted_labels!=-100).sum().item())
+    result["loss_sum"]=language_model_loss * result["loss_token_count"]
     result["loss"]=language_model_loss + result.get(
      "moe_aux_loss",torch.zeros((),device=language_model_loss.device,dtype=language_model_loss.dtype)
     )
