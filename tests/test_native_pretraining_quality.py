@@ -70,6 +70,29 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(verified["context_input_ids"].shape, verified["context_type_ids"].shape)
         self.assertEqual(verified["context_input_ids"].shape, verified["context_attention_mask"].shape)
 
+    def test_context_conditioned_generation_reaches_native_model(self):
+        if torch is None:
+            self.skipTest("PyTorch optional dependency is not installed")
+        from adgi.cognitive_context import CognitiveContextItem
+
+        tokenizer = ByteTokenizer()
+        document = TextDocument(
+            "generation-context", "held-out continuation", "fixture",
+            context=(CognitiveContextItem("memory", "known fact", "memory:1", "verified"),),
+        )
+        kwargs = _generation_context_kwargs(
+            document, tokenizer, max_context_tokens=128, mode="verified",
+        )
+        self.assertIn("context_input_ids", kwargs)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size, d_model=32, n_layers=2,
+            n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=160, dropout=0.0,
+        )).eval()
+        prompt = torch.tensor([tokenizer.encode("hello", add_bos=True)], dtype=torch.long)
+        generated = model.generate(prompt, max_new_tokens=2, **kwargs)
+        self.assertEqual(generated.shape, (1, prompt.shape[1] + 2))
+        self.assertTrue(torch.equal(generated[:, :prompt.shape[1]], prompt))
+
     def test_generation_context_budget_does_not_cut_typed_records(self):
         from adgi.cognitive_context import CognitiveContextItem
 
