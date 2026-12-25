@@ -1,5 +1,8 @@
 # ADGI canonical 48-layer base model and 600 KiB context
 
+> **Status: superseded historical proposal (2026-12-25).** The 48-layer canonical base and 600 KiB acceptance target below are not the current natural-language bootstrap specification. The active bootstrap baseline is 12 Transformer layers; 16 layers are a comparison profile and 48 layers remain a later expansion direction. 600 KiB is only a rough context-capacity reference, not a pretraining-corpus target or minimum. Preserve this document as historical design evidence, not as the current training contract.
+
+
 **Status:** canonical architecture profile proposal with executable 48-layer forward/backward contract. This document does not claim that a 600 KiB full-scale optimizer run has passed.
 
 ## Architecture decision
