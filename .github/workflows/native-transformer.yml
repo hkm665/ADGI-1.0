@@ -313,15 +313,15 @@ jobs:
           assert manifest["selected_message_counts_by_language"].get("zh", 0) > 0
           print(json.dumps({k:manifest[k] for k in ("selected_tree_count","selected_message_counts_by_language","documents_sha256","training_eligibility")},indent=2))
           PY
-      - name: Train native 2-layer causal language model from random initialization
+      - name: Train native 12-layer bootstrap model from random initialization
         run: |
           python -m adgi.native_pretrain \
             --data "${DATA_DIR}" \
-            --output build/oasst1-causal/native-2l-causal.pt \
-            --layers 2 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
+            --output build/oasst1-causal/native-12l-causal.pt \
+            --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
             --max-seq-len 128 --batch-size 8 --epochs 5 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
-            --validation-fraction 0.1 \
+            --validation-fraction 0.1 --language-sampling token_balanced \
             --seed 17 --learning-rate 3e-4 --device cpu \
             | tee build/oasst1-causal/training-report.json
       - name: Verify real training and held-out validation evidence
