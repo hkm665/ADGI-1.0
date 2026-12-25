@@ -356,8 +356,10 @@ if torch is not None:
             self.weights = torch.tensor(weights, dtype=torch.double)
             self.generator = generator
             self.num_samples = num_samples
-            self._labels = tuple(labels)
-            self._target_counts = tuple(target_counts)
+            # The dataset owns these immutable-by-contract lists; avoid a second
+            # O(number-of-blocks) tuple of Python references.
+            self._labels = labels
+            self._target_counts = target_counts
             self._dataset_blocks = blocks
             self._dataset_tokens = totals
             self._bilingual = bilingual
@@ -371,15 +373,22 @@ if torch is not None:
         def __iter__(self):
             self._sampled_blocks = {}
             self._sampled_tokens = {}
-            self._sampled_unique = {}
+            # A byte-per-block bitmap replaces a Python set of sampled indices.
+            # With replacement, a full epoch touches most blocks; a set can cost
+            # tens of bytes per block and become a major host-memory consumer.
+            self._sampled_seen = bytearray(len(self._labels))
+            self._sampled_unique_counts = {}
             indices = torch.multinomial(
                 self.weights, self.num_samples, replacement=True, generator=self.generator
             )
-            for index in indices.tolist():
+            for index_tensor in indices:
+                index = int(index_tensor)
                 label = self._labels[index]
                 self._sampled_blocks[label] = self._sampled_blocks.get(label, 0) + 1
                 self._sampled_tokens[label] = self._sampled_tokens.get(label, 0) + self._target_counts[index]
-                self._sampled_unique.setdefault(label, set()).add(index)
+                if not self._sampled_seen[index]:
+                    self._sampled_seen[index] = 1
+                    self._sampled_unique_counts[label] = self._sampled_unique_counts.get(label, 0) + 1
                 yield index
 
         def epoch_stats(self):
@@ -393,9 +402,9 @@ if torch is not None:
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
                 "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
                 "sampled_block_count_by_language": dict(sorted(self._sampled_blocks.items())),
-                "sampled_unique_block_count_by_language": {
-                    label: len(indices) for label, indices in sorted(self._sampled_unique.items())
-                },
+                "sampled_unique_block_count_by_language": dict(
+                    sorted(self._sampled_unique_counts.items())
+                ),
                 "sampled_target_tokens_by_language": dict(sorted(self._sampled_tokens.items())),
                 "zh_en_target_token_balance_ratio": balance_ratio,
                 "expected_zh_en_target_token_balance": self._bilingual,
