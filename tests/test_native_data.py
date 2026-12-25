@@ -34,10 +34,10 @@ class NativeTextCorpusTests(unittest.TestCase):
 
     def test_split_group_ids_use_unambiguous_document_id_framing(self):
         docs = [
-            TextDocument("a\\\\0b", "group A", "fixture"),
+            TextDocument("a\\0b", "group A", "fixture"),
             TextDocument("c", "group A", "fixture"),
             TextDocument("a", "group B", "fixture"),
-            TextDocument("b\\\\0c", "group B", "fixture"),
+            TextDocument("b\\0c", "group B", "fixture"),
             TextDocument("other", "independent group", "fixture"),
         ]
         train, validation = split_text_documents(
@@ -47,7 +47,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             {item.document_id for item in train},
             {item.document_id for item in validation},
         ]
-        for left, right in (("a\\\\0b", "c"), ("a", "b\\\\0c")):
+        for left, right in (("a\\0b", "c"), ("a", "b\\0c")):
             self.assertTrue(any(left in part and right in part for part in partitions))
         self.assertEqual(len(train) + len(validation), len(docs))
 
