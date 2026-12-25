@@ -15,9 +15,10 @@ permissions:
   contents: read
 concurrency:
   group: native-dialogue-48l-tokenizer-ablation-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   dialogue-48l-tokenizer-ablation:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
