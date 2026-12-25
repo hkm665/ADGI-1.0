@@ -29,7 +29,7 @@ Do not infer language competence from provider wiring. Current implementation st
 
 1. **Checkpoint loading — implemented.** The loader validates model/checkpoint structure and restores the checkpoint-bound tokenizer metadata; incompatible artifacts fail closed.
 2. **Prompt/output contracts — partial.** Semantic SFT and retrieval-plan paths share deterministic prompt builders and strict candidate-only validators. This is not yet a generally accepted Chinese multi-turn dialogue protocol.
-3. **Generation — partially implemented.** Token limits, EOS handling, KV cache and context-window limits exist. A serving-grade timeout/cancellation contract is still missing.
+3. **Generation — partially implemented.** Token limits, EOS handling, KV cache and context-window limits exist. The model API rejects an initial prompt that exceeds the available text window instead of silently dropping its prefix; callers must make any truncation explicit. `NativeTransformerLanguageProvider` budgets and compacts prior context before generation, and errors if the current utterance alone cannot fit. A serving-grade timeout/cancellation contract is still missing.
 4. **Untrusted output handling — implemented for defined tasks.** Semantic-frame and retrieval-plan parsers validate candidate data and do not grant execution authority. This does not make arbitrary generated text safe to execute.
 5. **Evaluation tooling — implemented; capability acceptance pending.** Held-out generation and task evaluators exist. The required 12-layer bilingual human review and per-case acceptance report have not passed.
 6. **Production acceptance — not passed.** The native provider remains an optional research candidate; the external provider remains the default serving path.
