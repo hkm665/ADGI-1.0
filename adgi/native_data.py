@@ -854,10 +854,26 @@ if torch is not None:
         ).hexdigest()
 
         def loader_factory():
-            rebuilt, _, rebuilt_manifest = build_text_dataloaders(source, **options)
-            if rebuilt_manifest != manifest:
-                raise ValueError("text corpus or loader manifest changed since provider creation")
-            return rebuilt
+            # The token-block dataset is immutable after construction. A restore
+            # candidate needs a fresh DataLoader/generator/sampler, not a second
+            # full corpus read and a second materialized copy of every token block.
+            generator = torch.Generator(device="cpu")
+            generator.manual_seed(seed)
+            sampler = (
+                TokenBalancedLanguageSampler(
+                    train_loader.dataset, generator=generator
+                )
+                if language_sampling == "token_balanced" else None
+            )
+            return DataLoader(
+                train_loader.dataset,
+                batch_size=batch_size,
+                shuffle=sampler is None,
+                sampler=sampler,
+                generator=generator,
+                collate_fn=train_loader.collate_fn,
+                num_workers=0,
+            )
 
         train_source = StatefulDataLoaderSource(
             train_loader,
