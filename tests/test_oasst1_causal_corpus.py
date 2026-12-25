@@ -23,7 +23,9 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         ])))
         self.assertFalse(usable(node("p4", "assistant", "private", labels={"pii": {"unexpected": "shape"}})))
         self.assertFalse(usable(node("p5", "assistant", "private", labels="unsupported-container")))
-        self.assertTrue(usable(node("p6", "assistant", "public", labels={"pii": {"value": 0}})))
+        self.assertFalse(usable(node("p6", "assistant", "private", labels={"pii": {"value": ""}})))
+        self.assertFalse(usable(node("p7", "assistant", "private", labels={"pii": None})))
+        self.assertTrue(usable(node("p8", "assistant", "public", labels={"pii": {"value": 0}})))
 
     def test_duplicate_usable_tree_ids_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:
