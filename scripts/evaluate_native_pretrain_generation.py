@@ -115,6 +115,25 @@ def _generation_context_kwargs(document, tokenizer, *, max_context_tokens: int, 
     }
 
 
+
+def _context_contains_expected_continuation(
+    document, tokenizer, expected_token_ids, *, max_context_tokens: int, mode: str,
+) -> bool:
+    """Reject held-out targets reproduced verbatim inside the conditioning context."""
+    context_kwargs = _generation_context_kwargs(
+        document, tokenizer, max_context_tokens=max_context_tokens, mode=mode,
+    )
+    if not context_kwargs:
+        return False
+    context_text = tokenizer.decode(
+        context_kwargs["context_input_ids"][0].tolist(), errors="strict",
+    )
+    expected_text = tokenizer.decode(expected_token_ids, errors="strict")
+    normalize = lambda value: " ".join(value.split()).casefold()
+    target = normalize(expected_text)
+    return len(target) >= 24 and target in normalize(context_text)
+
+
 def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
     tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
     prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, prompt_tokens)
@@ -353,14 +372,24 @@ def main(argv=None):
     if not validation:
         raise ValueError("held-out validation partition is empty")
     rows = []
-    eligible_validation = [
-        document for document in validation
-        if _heldout_generation_prefixes(
+    eligible_validation = []
+    context_target_leakage_document_ids = []
+    for document in validation:
+        prefixes = _heldout_generation_prefixes(
             document, tokenizer, prompt_tokens=args.prompt_tokens,
             max_new_tokens=args.max_new_tokens,
             min_expected_continuation_tokens=args.min_expected_continuation_tokens,
-        ) is not None
-    ]
+        )
+        if prefixes is None:
+            continue
+        _, expected = prefixes
+        if _context_contains_expected_continuation(
+            document, tokenizer, expected,
+            max_context_tokens=max_context_tokens, mode=context_mode,
+        ):
+            context_target_leakage_document_ids.append(document.document_id)
+            continue
+        eligible_validation.append(document)
     generation_language_by_document_id = {
         document.document_id: _generation_language_bucket(
             document, tokenizer, prompt_tokens=args.prompt_tokens,
@@ -444,7 +473,9 @@ def main(argv=None):
     if len(rows) < args.samples:
         raise RuntimeError(
             f"held-out generation produced {len(rows)} valid samples; "
-            f"required {args.samples}. Increase validation data or reduce prompt length."
+            f"required {args.samples}. Excluded {len(context_target_leakage_document_ids)} "
+            "documents whose conditioning context contains the held-out target. "
+            "Increase clean validation data or reduce prompt length."
         )
     sample_counts = {
         language: sum(1 for row in rows if row["language_bucket"] == language)
@@ -460,10 +491,13 @@ def main(argv=None):
     summary = {
         "record_type": "evaluation_summary",
         "corpus_fingerprint": actual_corpus_fingerprint,
+        "context_mode": context_mode,
+        "trained_with_cognitive_context": trained_with_context,
         "split_seed": args.seed,
         "validation_fraction": args.validation_fraction,
         "min_expected_continuation_tokens": args.min_expected_continuation_tokens,
         "sample_count": len(rows),
+        "context_target_leakage_excluded_document_count": len(context_target_leakage_document_ids),
         "sample_count_by_language": sample_counts,
         "greedy_utf8_valid_fraction": sum(
             1 for row in rows if row["greedy_utf8_valid"]
