@@ -62,6 +62,10 @@ class StatefulRandomSampler(torch.utils.data.Sampler):
         if (
             not isinstance(permutation, list)
             or len(permutation) != len(self.data_source)
+            or any(
+                isinstance(index, bool) or not isinstance(index, int)
+                for index in permutation
+            )
             or sorted(permutation) != list(range(len(self.data_source)))
         ):
             raise ValueError("sampler checkpoint permutation is invalid")
@@ -71,11 +75,6 @@ class StatefulRandomSampler(torch.utils.data.Sampler):
             raise ValueError("sampler checkpoint cursor is invalid")
         if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
             raise ValueError("sampler checkpoint epoch is invalid")
-        if any(
-            isinstance(index, bool) or not isinstance(index, int)
-            for index in permutation
-        ):
-            raise ValueError("sampler checkpoint permutation contains non-integer indices")
         generator_state = state.get("generator_state")
         if not isinstance(generator_state, torch.Tensor):
             raise ValueError("sampler checkpoint generator state is invalid")
