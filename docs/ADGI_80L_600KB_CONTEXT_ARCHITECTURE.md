@@ -3,7 +3,7 @@
 > **Status: superseded historical proposal (2026-12-25).** The 80-layer target and mandatory 600 KiB request-processing gate below are not the current natural-language bootstrap specification. The active bootstrap baseline is 12 Transformer layers; 16 layers are a comparison profile and 48 layers remain a later expansion direction. 600 KiB is not a pretraining-corpus target or minimum. Preserve this document as historical research/design material only.
 
 
-**Document status:** Architecture proposal with an executable research baseline  
+**Document status:** Superseded historical architecture proposal. Its 80-layer target and 600 KiB request gate are not active bootstrap requirements; retain only as historical design context.  
 **Implementation locations:** PR #67 (full-context computation) and PR #68 (lossless request intake)  
 **Primary objective:** Ensure a request containing at least 600 KiB of UTF-8 text can be accepted without truncation, processed through a deep shared Transformer backbone, and inspected later at exact source-byte spans—without applying dense global attention to the entire request.
 
