@@ -185,7 +185,7 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validatio
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--archive",required=True)
     p.add_argument("--output-dir",required=True); p.add_argument("--seed",type=int,default=17)
-    p.add_argument("--max-train-trees",type=int,default=32); p.add_argument("--max-validation-trees",type=int,default=16)
-    p.add_argument("--max-steps",type=int,default=128)
-    a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed,a.max_train_trees,a.max_validation_trees,a.max_steps)
+    p.add_argument("--max-train-trees",type=int,default=256); p.add_argument("--max-validation-trees",type=int,default=64)
+    p.add_argument("--epochs",type=int,default=3); p.add_argument("--max-steps",type=int,default=1024)
+    a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed,a.max_train_trees,a.max_validation_trees,a.epochs,a.max_steps)
 if __name__=="__main__": main()
