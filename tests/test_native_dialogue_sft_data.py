@@ -14,9 +14,10 @@ class DialogueTreeTests(unittest.TestCase):
     def test_prompt_serialization_uses_one_shared_newline_boundary(self):
         from adgi.native_dialogue_sft_data import format_dialogue_context
         context = (("user", "What is your name?"),)
+        newline = chr(10)
         self.assertEqual(
-            format_dialogue_context(context) + "\\nassistant:",
-            "\\nuser: What is your name?\\nassistant:",
+            format_dialogue_context(context) + newline + "assistant:",
+            newline + "user: What is your name?" + newline + "assistant:",
         )
 
     def test_branch_paths(self):
