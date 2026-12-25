@@ -177,6 +177,9 @@ if torch is not None:
             self.language_labels: list[str] = []
             self.target_token_counts: list[int] = []
             for document in documents:
+                # Classify from source Unicode text, not a decoded token fragment:
+                # byte-level blocks may split UTF-8 code points.
+                document_language = _language_bucket(document.text)
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
                 start = 0
                 while start < len(token_ids) - 1:
@@ -184,7 +187,7 @@ if torch is not None:
                     if len(block) >= 2:
                         self.blocks.append(block)
                         self.document_ids.append(document.document_id)
-                        self.language_labels.append(_language_bucket(tokenizer.decode(block[1:])))
+                        self.language_labels.append(document_language)
                         self.target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
@@ -333,7 +336,7 @@ if torch is not None:
                         self.blocks.append(block)
                         self.contexts.append((context_ids, context_types))
                         self.document_ids.append(document.document_id)
-                        self.language_labels.append(_language_bucket(tokenizer.decode(block[1:])))
+                        self.language_labels.append(document_language)
                         self.target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
