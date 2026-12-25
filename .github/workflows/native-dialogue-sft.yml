@@ -89,6 +89,8 @@ jobs:
           assert r["train_examples"] > 0 and r["validation_examples"] > 0
           assert r["train_continuation_windows"] == r["train_continuation_windows_with_user_context"]
           assert r["validation_continuation_windows"] == r["validation_continuation_windows_with_user_context"]
+          assert r["train_continuation_windows_without_user_context"] == 0
+          assert r["validation_continuation_windows_without_user_context"] == 0
           assert r["train_user_conditioned_windows"] == r["train_examples"]
           assert r["validation_user_conditioned_windows"] == r["validation_examples"]
           assert len(r["checkpoint_sha256"]) == 64 and r["history"]
