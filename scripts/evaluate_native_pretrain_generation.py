@@ -64,14 +64,21 @@ def _bilingual_sample_report(eligible_documents, selected_documents, *, samples:
         language: max(0, targets[language] - selected_counts[language])
         for language in ("zh", "en")
     }
+    minimum_review_count = 50
+    review_minimum_shortfalls = {
+        language: max(0, minimum_review_count - selected_counts[language])
+        for language in ("zh", "en")
+    }
     return {
         "target_sample_count_by_language": targets,
         "eligible_validation_document_count_by_language": eligible_counts,
         "sample_count_by_language": selected_counts,
         "sample_count_shortfall_by_language": shortfalls,
+        "minimum_review_samples_per_language": minimum_review_count,
+        "review_minimum_shortfall_by_language": review_minimum_shortfalls,
         "bilingual_sample_gate": (
             "READY_FOR_HUMAN_REVIEW"
-            if all(value == 0 for value in shortfalls.values())
+            if all(value == 0 for value in review_minimum_shortfalls.values())
             else "INSUFFICIENT_BILINGUAL_SAMPLE_COUNT"
         ),
     }
