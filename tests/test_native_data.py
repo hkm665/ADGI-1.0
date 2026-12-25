@@ -19,6 +19,8 @@ from adgi.native_data import (
     collate_token_blocks,
     collate_cognitive_token_blocks,
     corpus_fingerprint,
+    document_ids_fingerprint,
+    ordered_document_ids_fingerprint,
     load_text_documents,
     split_text_documents,
 )
