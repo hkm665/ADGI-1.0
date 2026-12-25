@@ -282,7 +282,9 @@ jobs:
         run: python scripts/evaluate_native_pretrain_generation.py --help
 
   oasst1-causal-pretraining-pilot:
-    if: false
+    # User-approved first 12-layer internal research pretraining run. Keep the
+    # corpus explicitly marked NOT_APPROVED for production training.
+    if: github.event_name == 'push' && github.ref_name == 'chatgpt/oasst1-causal-pretraining-pilot-20261225'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
