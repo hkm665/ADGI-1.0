@@ -3,12 +3,12 @@
 > **Status: superseded research proposal (2026-12-25).** The mandatory 600 KiB+ full-request processing and 80-layer assumptions below are not current ADGI pretraining acceptance requirements. The 600 KiB figure is a rough context-capacity reference, not a corpus-size target or minimum. Treat the calculations as historical workload estimates only.
 
 
-**Status:** Executable research baseline; production performance and quality gates remain open.  
+**Status:** Superseded, executable research module; production performance and quality gates remain open. It is not the current native-language pretraining baseline.  
 **Implementation:** `adgi/full_context_compute.py`
 
 ## 1. Purpose and non-negotiable invariant
 
-A request of 600 KiB or more must not be reduced to stored text, an index, a summary or query-selected fragments before entering model computation. Every valid token produced by tokenizing the complete request must be processed by the shared Transformer encoder and have a differentiable path to the context representation consumed by the reasoning model.
+Under this historical contract, a request of 600 KiB or more was not to be reduced to stored text, an index, a summary or query-selected fragments before entering model computation. Every valid token produced by tokenizing the complete request must be processed by the shared Transformer encoder and have a differentiable path to the context representation consumed by the reasoning model.
 
 This does not mean every token remains simultaneously present in every attention operation. The baseline uses bounded local windows to control attention cost, then communicates globally through learned context latents.
 
