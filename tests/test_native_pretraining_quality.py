@@ -55,7 +55,7 @@ class NativePretrainingQualityTests(unittest.TestCase):
         samples = _build_tokenizer_corpus(
             docs, include_context=False, max_bytes=100, seed=1
         )
-        zh_parts = [s for s in samples if any("\\u3400" <= c <= "\\u9fff" for c in s)]
+        zh_parts = [s for s in samples if any(chr(0x3400) <= c <= chr(0x9fff) for c in s)]
         en_parts = [s for s in samples if any(c.isascii() and c.isalpha() for c in s)]
         self.assertEqual("".join(zh_parts), chinese[:32])
         self.assertEqual("".join(en_parts), english)
