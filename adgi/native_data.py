@@ -380,7 +380,9 @@ if torch is not None:
                         self.contexts.append((context_ids, context_types))
                         self.document_ids.append(document.document_id)
                         self.language_labels.append(document_language)
-                        self.target_token_counts.append(len(block) - 1)
+                        # The context prefix predicts the first text token, so
+                        # every text token (including block[0]) is a target.
+                        self.target_token_counts.append(len(block))
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
