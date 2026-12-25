@@ -554,7 +554,7 @@ if torch is not None:
      raise ValueError("labels must be on the input device")
     if labels.shape != input_ids.shape:
      raise ValueError("labels must match input_ids before context prefixing")
-    if labels.numel() and torch.any((labels < -100) | (labels >= self.config.vocab_size)):
+    if labels.numel() and torch.any((labels != -100) & ((labels < 0) | (labels >= self.config.vocab_size))):
      raise ValueError("labels must be -100 or valid vocabulary token IDs")
    if attention_mask is not None:
     _validate_binary_mask(attention_mask, "attention_mask", input_ids.device)
