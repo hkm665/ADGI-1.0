@@ -1317,6 +1317,11 @@ def train_native_transformer(
                 cognitive_state_mode=config.cognitive_state_mode,
             )
             model.train()
+        sampler = getattr(epoch_train_batches, "sampler", None)
+        exposure_report = getattr(sampler, "exposure_report", None)
+        dataset = getattr(epoch_train_batches, "dataset", None)
+        if callable(exposure_report) and dataset is not None:
+            record["sampled_exposure"] = exposure_report(dataset)
         history.append(record)
         checkpoint_training_state = {
             "completed_epochs": epoch_index + 1,

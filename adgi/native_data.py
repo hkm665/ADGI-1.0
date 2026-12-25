@@ -37,12 +37,24 @@ def _require_torch() -> None:
 
 
 def _language_bucket(text: str) -> str:
-    """Classify text by the dominant CJK vs Latin alphabetic character count."""
+    """Classify a whole document by its dominant CJK vs Latin character count."""
     cjk = sum(1 for char in text if "\u3400" <= char <= "\u9fff")
     latin = sum(1 for char in text if char.isascii() and char.isalpha())
     if cjk == 0 and latin == 0:
         return "other"
     return "zh" if cjk >= latin else "en"
+
+
+def _block_language_bucket(tokenizer, token_ids: Sequence[int]) -> str:
+    """Classify the actual decoded block; balanced CJK/Latin content stays mixed."""
+    text = tokenizer.decode(token_ids)
+    cjk = sum(1 for char in text if "\u3400" <= char <= "\u9fff")
+    latin = sum(1 for char in text if char.isascii() and char.isalpha())
+    if cjk == 0 and latin == 0:
+        return "other"
+    if cjk and latin and max(cjk, latin) < 2 * min(cjk, latin):
+        return "mixed"
+    return "zh" if cjk > latin else "en"
 
 
 def load_text_documents(source: str | Path) -> list[TextDocument]:
@@ -163,6 +175,52 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
 
 
 if torch is not None:
+    class ExposureTrackingWeightedRandomSampler(WeightedRandomSampler):
+        """Weighted sampler that records the realized block and target-token exposure."""
+
+        def __init__(self, weights, num_samples, *, replacement=True, generator=None):
+            super().__init__(
+                weights, num_samples, replacement=replacement, generator=generator
+            )
+            self.last_sampled_indices: list[int] = []
+
+        def __iter__(self):
+            indices = list(super().__iter__())
+            self.last_sampled_indices = indices
+            return iter(indices)
+
+        def exposure_report(self, dataset) -> dict:
+            buckets = dataset.block_language_buckets
+            token_counts = dataset.block_target_token_counts
+            if len(buckets) != len(token_counts):
+                raise ValueError("dataset language and target-token metadata are misaligned")
+            sampled_blocks = Counter()
+            sampled_tokens = Counter()
+            for index in self.last_sampled_indices:
+                if index < 0 or index >= len(buckets):
+                    raise IndexError("sampled block index is outside the dataset")
+                bucket = buckets[index]
+                sampled_blocks[bucket] += 1
+                sampled_tokens[bucket] += token_counts[index]
+            total_blocks = len(self.last_sampled_indices)
+            total_tokens = sum(sampled_tokens.values())
+            keys = ("zh", "en", "mixed", "other")
+            return {
+                "sampled_block_count": total_blocks,
+                "sampled_target_token_count": total_tokens,
+                "sampled_block_count_by_language": {
+                    key: sampled_blocks.get(key, 0) for key in keys
+                },
+                "sampled_target_token_count_by_language": {
+                    key: sampled_tokens.get(key, 0) for key in keys
+                },
+                "sampled_target_token_share_by_language": {
+                    key: sampled_tokens.get(key, 0) / total_tokens if total_tokens else 0.0
+                    for key in keys
+                },
+            }
+
+
     class TokenBlockDataset(Dataset):
         """Overlapping token blocks; one-token overlap preserves boundary targets."""
 
@@ -187,7 +245,7 @@ if torch is not None:
                     if len(block) >= 2:
                         self.blocks.append(block)
                         self.document_ids.append(document.document_id)
-                        self.block_language_buckets.append(_language_bucket(document.text))
+                        self.block_language_buckets.append(_block_language_bucket(tokenizer, block[1:]))
                         self.block_target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
@@ -476,21 +534,40 @@ if torch is not None:
                     train_dataset.block_target_token_counts,
                 ) if bucket == language
             )
-            for language in ("zh", "en", "other")
+            for language in ("zh", "en", "mixed", "other")
         }
         sampler = None
         expected_sampled_block_share = None
+        expected_sampled_target_token_share = None
         if language_sampling == "inverse_sqrt":
-            weights = [1.0 / (block_counts[bucket] ** 0.5)
-                       for bucket in train_dataset.block_language_buckets]
-            sampler = WeightedRandomSampler(
+            # Equalize by target-token mass, not by document-level or block-count
+            # labels. A block receives a constant weight within its language bucket:
+            # P(bucket) * mean(target_tokens | bucket) is proportional to sqrt(T_bucket).
+            weights = [
+                1.0 / (target_token_counts[bucket] ** 0.5)
+                for bucket in train_dataset.block_language_buckets
+            ]
+            sampler = ExposureTrackingWeightedRandomSampler(
                 weights, num_samples=len(train_dataset), replacement=True,
                 generator=generator,
             )
-            normalizer = sum(block_counts[key] ** 0.5 for key in block_counts)
+            block_mass = {
+                key: block_counts.get(key, 0) / (target_token_counts[key] ** 0.5)
+                for key in target_token_counts if target_token_counts[key] > 0
+            }
+            block_normalizer = sum(block_mass.values())
             expected_sampled_block_share = {
-                key: (block_counts[key] ** 0.5) / normalizer
-                for key in sorted(block_counts)
+                key: block_mass.get(key, 0.0) / block_normalizer
+                for key in ("zh", "en", "mixed", "other")
+            }
+            token_normalizer = sum(
+                target_token_counts[key] ** 0.5
+                for key in target_token_counts if target_token_counts[key] > 0
+            )
+            expected_sampled_target_token_share = {
+                key: (target_token_counts[key] ** 0.5) / token_normalizer
+                if target_token_counts[key] > 0 else 0.0
+                for key in ("zh", "en", "mixed", "other")
             }
         train_loader = DataLoader(
             train_dataset,
@@ -522,9 +599,10 @@ if torch is not None:
             "seed": seed,
             "validation_fraction": validation_fraction,
             "language_sampling": language_sampling,
-            "train_block_count_by_language": {key: block_counts.get(key, 0) for key in ("zh", "en", "other")},
+            "train_block_count_by_language": {key: block_counts.get(key, 0) for key in ("zh", "en", "mixed", "other")},
             "train_target_token_count_by_language": target_token_counts,
             "expected_sampled_block_share_by_language": expected_sampled_block_share,
+            "expected_sampled_target_token_share_by_language": expected_sampled_target_token_share,
             "sampler_replacement": bool(sampler is not None),
             "cognitive_context_enabled": include_cognitive_context,
             "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
@@ -566,10 +644,10 @@ if torch is not None:
         ).encode("utf-8")
         source_fingerprint = hashlib.sha256(canonical).hexdigest()
         sampler_contract = {
-            "schema": "adgi-stateful-loader-sampler-v2",
+            "schema": "adgi-stateful-loader-sampler-v3",
             "sampler": "torch.utils.data.WeightedRandomSampler" if language_sampling == "inverse_sqrt" else "torch.utils.data.RandomSampler",
             "language_sampling": language_sampling,
-            "weighting_algorithm": "inverse-sqrt-block-count-v1" if language_sampling == "inverse_sqrt" else "uniform-shuffle-v1",
+            "weighting_algorithm": "inverse-sqrt-target-token-mass-v2" if language_sampling == "inverse_sqrt" else "uniform-shuffle-v1",
             "num_samples": len(train_loader.dataset),
             "replacement": language_sampling == "inverse_sqrt",
             "batch_size": batch_size,
