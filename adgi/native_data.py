@@ -115,27 +115,67 @@ def split_text_documents(
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
-    def content_group(document: TextDocument) -> str:
-        # Exact duplicates and whitespace/case-only variants stay in one partition.
+    # A split group is the transitive closure of exact normalized text duplicates
+    # and shared cognitive-context source references. Text-only grouping leaks
+    # source evidence when context-enabled documents are split independently.
+    parents = list(range(len(documents)))
+
+    def find(index: int) -> int:
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parents[right_root] = left_root
+
+    owners: dict[tuple[str, str], int] = {}
+    for index, document in enumerate(documents):
         normalized = " ".join(document.text.split()).casefold()
-        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        keys = [("text", hashlib.sha256(normalized.encode("utf-8")).hexdigest())]
+        keys.extend(
+            ("context_source", item.source_ref.strip())
+            for item in document.context
+            if item.source_ref.strip()
+        )
+        for key in keys:
+            if key in owners:
+                union(index, owners[key])
+            else:
+                owners[key] = index
 
-    groups: dict[str, list[TextDocument]] = {}
-    for document in documents:
-        groups.setdefault(content_group(document), []).append(document)
-    if len(groups) < 2:
-        raise ValueError("at least two unique content groups are required for a train/validation split")
+    grouped_indices: dict[int, list[int]] = {}
+    for index in range(len(documents)):
+        grouped_indices.setdefault(find(index), []).append(index)
+    if len(grouped_indices) < 2:
+        raise ValueError("at least two unique content/source groups are required for a train/validation split")
 
-    ranked_group_ids = sorted(
-        groups,
-        key=lambda group_id: hashlib.sha256(f"{seed}\0{group_id}".encode("utf-8")).digest(),
+    group_ids = {
+        root: hashlib.sha256(
+            "\0".join(sorted(documents[index].document_id for index in indices)).encode("utf-8")
+        ).hexdigest()
+        for root, indices in grouped_indices.items()
+    }
+    ranked_roots = sorted(
+        grouped_indices,
+        key=lambda root: hashlib.sha256(
+            f"{seed}\0{group_ids[root]}".encode("utf-8")
+        ).digest(),
     )
     validation_group_count = max(
-        1, min(len(groups) - 1, round(len(groups) * validation_fraction))
+        1, min(len(grouped_indices) - 1, round(len(grouped_indices) * validation_fraction))
     )
-    validation_group_ids = set(ranked_group_ids[:validation_group_count])
-    train = [doc for doc in documents if content_group(doc) not in validation_group_ids]
-    validation = [doc for doc in documents if content_group(doc) in validation_group_ids]
+    validation_roots = set(ranked_roots[:validation_group_count])
+    train = [
+        document for index, document in enumerate(documents)
+        if find(index) not in validation_roots
+    ]
+    validation = [
+        document for index, document in enumerate(documents)
+        if find(index) in validation_roots
+    ]
     return train, validation
 
 
