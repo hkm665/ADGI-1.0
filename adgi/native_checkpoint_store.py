@@ -148,6 +148,13 @@ def save_native_checkpoint_to_store(
                 path, map_location="cpu", weights_only=True, mmap=True
             )
             checkpoint_state_sha256 = _stable_checkpoint_state_digest(checkpoint_payload)
+            retry_payload = dict(checkpoint_payload)
+            # Runtime RNG is captured at save time and may advance while a caller
+            # retries a lost response. The committed checkpoint keeps its exact RNG
+            # state, but retry identity is the same model/optimizer/data/training state.
+            retry_payload.pop("runtime_state", None)
+            checkpoint_retry_sha256 = _stable_checkpoint_state_digest(retry_payload)
+            del retry_payload
             del checkpoint_payload
         except Exception as exc:
             raise ValueError(
@@ -158,6 +165,7 @@ def save_native_checkpoint_to_store(
             "model_config": model.config.to_dict(),
             "tokenizer_metadata": dict(tokenizer_metadata or {}),
             "checkpoint_state_sha256": checkpoint_state_sha256,
+            "checkpoint_retry_sha256": checkpoint_retry_sha256,
         }
         # Native checkpoint serialization is a container format; its byte-level
         # archive digest is not the logical state identity. A retry may therefore
@@ -171,7 +179,14 @@ def save_native_checkpoint_to_store(
                 expected_generation == prior["generation"] - 1
                 and expected_parent_digest == prior["parent_digest"]
             )
-            if not same_preconditions or prior["manifest"]["metadata"] != metadata:
+            prior_metadata = dict(prior["manifest"]["metadata"])
+            current_metadata = dict(metadata)
+            # The stored checkpoint's runtime RNG digest remains immutable, but
+            # it is not part of a retry request's identity: retrying must not
+            # replace the RNG snapshot already committed for this epoch.
+            prior_metadata.pop("checkpoint_state_sha256", None)
+            current_metadata.pop("checkpoint_state_sha256", None)
+            if not same_preconditions or prior_metadata != current_metadata:
                 from .checkpoint_store import IdempotencyConflict
                 raise IdempotencyConflict(
                     "idempotency key was already committed with different native checkpoint state or preconditions"
