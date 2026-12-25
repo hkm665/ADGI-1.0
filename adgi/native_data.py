@@ -192,6 +192,110 @@ def language_exposure_counts(documents: Iterable[TextDocument]) -> dict:
     }
 
 
+
+def diagnose_near_duplicate_documents(
+    documents: Sequence[TextDocument],
+    *,
+    similarity_threshold: float = 0.85,
+    ngram_size: int = 3,
+    max_candidate_pairs: int = 100_000,
+) -> dict:
+    """Report likely near-duplicate text pairs without changing corpus splits.
+
+    Candidate pairs are generated through shared character n-grams, then ranked
+    with exact Jaccard similarity. The explicit pair cap bounds worst-case work
+    on repetitive corpora; a truncated report must never be interpreted as a
+    complete scan. Whitespace is collapsed and case is folded, while punctuation
+    and wording are preserved to avoid aggressive semantic merging.
+    """
+    if not isinstance(documents, Sequence):
+        raise TypeError("documents must be a sequence")
+    if len({item.document_id for item in documents}) != len(documents):
+        raise ValueError("document IDs must be unique for near-duplicate diagnosis")
+    if (
+        isinstance(similarity_threshold, bool)
+        or not isinstance(similarity_threshold, (int, float))
+        or not math.isfinite(float(similarity_threshold))
+        or not 0.0 < float(similarity_threshold) <= 1.0
+    ):
+        raise ValueError("similarity_threshold must be finite and in (0, 1]")
+    ngram_size = _require_integer(ngram_size, "ngram_size", minimum=1)
+    max_candidate_pairs = _require_integer(
+        max_candidate_pairs, "max_candidate_pairs", minimum=1
+    )
+
+    normalized = []
+    grams_by_index = []
+    postings: dict[str, list[int]] = {}
+    for index, document in enumerate(documents):
+        if not isinstance(document, TextDocument):
+            raise TypeError("documents must contain TextDocument records")
+        if not isinstance(document.text, str):
+            raise TypeError("document text must be a string")
+        text = " ".join(document.text.split()).casefold()
+        normalized.append(text)
+        grams = (
+            {text[offset:offset + ngram_size] for offset in range(len(text) - ngram_size + 1)}
+            if len(text) >= ngram_size else ({text} if text else set())
+        )
+        grams_by_index.append(grams)
+        for gram in sorted(grams):
+            postings.setdefault(gram, []).append(index)
+
+    candidate_pairs: set[tuple[int, int]] = set()
+    truncated = False
+    for gram in sorted(postings):
+        members = postings[gram]
+        for left_offset, left in enumerate(members):
+            for right in members[left_offset + 1:]:
+                pair = (left, right)
+                if pair in candidate_pairs:
+                    continue
+                if len(candidate_pairs) >= max_candidate_pairs:
+                    truncated = True
+                    break
+                candidate_pairs.add(pair)
+            if truncated:
+                break
+        if truncated:
+            break
+
+    matches = []
+    for left, right in sorted(candidate_pairs):
+        left_text, right_text = normalized[left], normalized[right]
+        if not left_text or not right_text or left_text == right_text:
+            continue
+        union = grams_by_index[left] | grams_by_index[right]
+        if not union:
+            continue
+        similarity = len(grams_by_index[left] & grams_by_index[right]) / len(union)
+        if similarity >= float(similarity_threshold):
+            matches.append({
+                "left_document_id": documents[left].document_id,
+                "right_document_id": documents[right].document_id,
+                "jaccard_similarity": round(similarity, 6),
+                "method": f"character_{ngram_size}gram_jaccard",
+            })
+
+    matches.sort(key=lambda item: (
+        -item["jaccard_similarity"],
+        item["left_document_id"],
+        item["right_document_id"],
+    ))
+    return {
+        "schema": "adgi-near-duplicate-diagnostic-v1",
+        "normalization": "collapse_whitespace_and_casefold",
+        "similarity_threshold": float(similarity_threshold),
+        "ngram_size": ngram_size,
+        "candidate_pair_count": len(candidate_pairs),
+        "match_count": len(matches),
+        "truncated": truncated,
+        "complete": not truncated,
+        "matches": matches,
+        "split_mutated": False,
+    }
+
+
 def split_text_documents(
     documents: Sequence[TextDocument],
     *,
