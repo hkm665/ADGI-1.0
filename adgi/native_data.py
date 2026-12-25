@@ -123,9 +123,24 @@ def split_text_documents(
         raise ValueError("document IDs must be unique before splitting")
 
     def content_group(document: TextDocument) -> str:
-        # Exact duplicates and whitespace/case-only variants stay in one partition.
-        normalized = " ".join(document.text.split()).casefold()
-        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        # Keep duplicate text and repeated cognitive evidence in one partition.
+        # Otherwise the same context can appear in train and validation under
+        # different target texts when context-conditioned training is enabled.
+        normalized_text = " ".join(document.text.split()).casefold()
+        normalized_context = [
+            {
+                "channel": item.channel,
+                "text": " ".join(item.text.split()).casefold(),
+            }
+            for item in document.context
+        ]
+        canonical = json.dumps(
+            {"text": normalized_text, "context": normalized_context},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     groups: dict[str, list[TextDocument]] = {}
     for document in documents:
