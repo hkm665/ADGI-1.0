@@ -1,8 +1,10 @@
 # ADGI Native Sparse MoE — First Experimental Primitive
 
+> **Historical design note; superseded by [Native Transformer Sparse MoE Integration](NATIVE_TRANSFORMER_MOE_INTEGRATION.md).** The standalone-prototype description below predates integration into `TransformerBlock` and the Native training objective. Use the integration document and current code as the implementation source of truth.
+
 ## Why this line exists
 
-The current Native Transformer uses a dense SwiGLU feed-forward network in every block. Sparse Mixture-of-Experts (MoE) is a possible scaling path: tokens select a small subset of specialized feed-forward experts while attention and the surrounding Transformer remain shared.
+This document records the original standalone MoE primitive and its initial research rationale. The current Native Transformer can optionally integrate `NativeTopKMoE` as its feed-forward architecture; dense SwiGLU remains the default.
 
 This is distinct from ADGI's existing system-level expert workflow router. System experts are versioned business/task workflows; neural MoE experts are parameterized subnetworks inside token computation. They must not be conflated.
 
