@@ -623,13 +623,14 @@ if torch is not None:
    cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
   ):
    """Greedy or temperature/top-k/top-p sampling with bounded KV cache."""
-   if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
-   if not isinstance(temperature,(int,float)) or not math.isfinite(float(temperature)) or temperature<0:
+   if isinstance(max_new_tokens,bool) or not isinstance(max_new_tokens,int) or max_new_tokens<0:
+    raise ValueError("max_new_tokens must be a non-negative integer")
+   if isinstance(temperature,bool) or not isinstance(temperature,(int,float)) or not math.isfinite(float(temperature)) or temperature<0:
     raise ValueError("temperature must be finite and non-negative")
    if top_k is not None and (isinstance(top_k,bool) or not isinstance(top_k,int) or top_k<=0):
     raise ValueError("top_k must be a positive integer when supplied")
-   if not isinstance(top_p,(int,float)) or not math.isfinite(float(top_p)) or not 0<float(top_p)<=1:
-    raise ValueError("top_p must be in (0, 1]")
+   if isinstance(top_p,bool) or not isinstance(top_p,(int,float)) or not math.isfinite(float(top_p)) or not 0<float(top_p)<=1:
+    raise ValueError("top_p must be finite and in (0, 1]")
    if cognitive_state_mode not in ("pooled", "cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    record_fields=(cognitive_state_input_ids,cognitive_state_type_ids,cognitive_state_attention_mask)
@@ -641,7 +642,15 @@ if torch is not None:
     cognitive_state_vectors,cognitive_state_mask=self.encode_cognitive_state_records(*record_fields)
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive state mode requires state inputs")
-   if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   if not isinstance(input_ids,torch.Tensor) or input_ids.ndim!=2 or input_ids.shape[0]<=0 or input_ids.shape[1]<=0:
+    raise ValueError("input_ids must be a non-empty [batch, sequence] tensor")
+   if input_ids.dtype not in (torch.int32,torch.int64):
+    raise ValueError("input_ids must use an integer token dtype")
+   if eos_token_id is not None and (
+    isinstance(eos_token_id,bool) or not isinstance(eos_token_id,int)
+    or eos_token_id<0 or eos_token_id>=self.config.vocab_size
+   ):
+    raise ValueError("eos_token_id must be a valid vocabulary token ID")
    context_length=0
    if context_input_ids is not None:
     if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]:
