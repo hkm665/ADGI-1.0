@@ -285,6 +285,39 @@ class NativePretrainingQualityTests(unittest.TestCase):
             for d in first
         })
 
+    def test_heldout_selection_reserves_bilingual_minimum_before_other(self):
+        docs = [
+            TextDocument("z1", "中文样本甲", "test"),
+            TextDocument("z2", "中文样本乙", "test"),
+            TextDocument("e1", "English sample one", "test"),
+            TextDocument("e2", "English sample two", "test"),
+            TextDocument("o1", "Русский текст", "test"),
+            TextDocument("o2", "العربية", "test"),
+        ]
+        languages = {
+            "z1": "zh", "z2": "zh", "e1": "en", "e2": "en",
+            "o1": "other", "o2": "other",
+        }
+        selected = _select_stratified_documents(
+            docs, samples=4, seed=7, language_by_document_id=languages,
+            min_per_language=2,
+        )
+        counts = {
+            language: sum(languages[item.document_id] == language for item in selected)
+            for language in ("zh", "en", "other")
+        }
+        self.assertEqual(counts, {"zh": 2, "en": 2, "other": 0})
+
+        expanded = _select_stratified_documents(
+            docs, samples=6, seed=7, language_by_document_id=languages,
+            min_per_language=2,
+        )
+        expanded_counts = {
+            language: sum(languages[item.document_id] == language for item in expanded)
+            for language in ("zh", "en", "other")
+        }
+        self.assertEqual(expanded_counts, {"zh": 2, "en": 2, "other": 2})
+
     def test_generation_evaluator_reports_invalid_utf8_generation(self):
         tokenizer = ByteBPETokenizer.train(["simple test"], vocab_size=260)
         text, valid = _decode_with_utf8_status(tokenizer, [4 + 0xE4])
