@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic integrity/degeneration screen for generated dialogue samples.
-
-This is a triage signal, not a semantic-quality judge. Human review remains required.
-"""
+"""Mechanical integrity triage for generated dialogue; never a semantic quality judge."""
 import argparse
 import json
 from pathlib import Path
@@ -48,16 +45,19 @@ def audit(rows):
             "unique_character_ratio": round(unique_ratio, 6),
             "longest_single_character_run": max_run,
             "flags": flags,
-            "screen": "REVIEW_REQUIRED" if flags else "NO_SIMPLE_INTEGRITY_FLAG",
+            # Absence of a simple flag is explicitly not a quality pass.
+            "screen": "FLAGGED_FOR_REVIEW" if flags else "NO_SIMPLE_RULE_TRIGGERED",
         })
     flagged = sum(bool(item["flags"]) for item in results)
     return {
-        "schema": "adgi-dialogue-generation-integrity-audit-v1",
-        "scope": "mechanical triage only; not semantic quality or human acceptance",
+        "schema": "adgi-dialogue-generation-integrity-audit-v2",
+        "scope": "mechanical triage only; does not evaluate semantic quality, relevance, or fluency",
         "sample_count": len(results),
         "flagged_sample_count": flagged,
         "unflagged_sample_count": len(results) - flagged,
-        "overall_status": "REVIEW_REQUIRED" if flagged else "HUMAN_REVIEW_REQUIRED",
+        "overall_status": "MECHANICAL_TRIAGE_ONLY",
+        "semantic_quality_status": "NOT_EVALUATED",
+        "acceptance_status": "NOT_EVALUATED",
         "human_review_required": True,
         "samples": results,
     }
@@ -85,7 +85,7 @@ def main():
     destination = Path(args.output)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({key: report[key] for key in ("sample_count", "flagged_sample_count", "overall_status")}, indent=2))
+    print(json.dumps({key: report[key] for key in ("sample_count", "flagged_sample_count", "overall_status", "acceptance_status")}, indent=2))
 
 
 if __name__ == "__main__":
