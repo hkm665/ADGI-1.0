@@ -1,5 +1,8 @@
 # ADGI Periodic Inter-Chunk Exchange (PICE) — Research and Implementation Contract
 
+> **Status: historical architecture RFC (2026-12-25).** This RFC targets the earlier 80-layer, 600 KiB+ full-context proposal. It is not part of the current 12-layer natural-language bootstrap baseline and is not a prerequisite for its pretraining work.
+
+
 **Status:** implemented opt-in research prototype; performance/quality promotion gates remain open.  
 **Target:** PR #71, 80-layer shared Transformer, lossless 600 KiB+ request intake.  
 **Purpose:** allow distant chunks to exchange learned global information during depth, without dense token-to-token attention across the complete request.
