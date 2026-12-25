@@ -229,6 +229,16 @@ class NativeTextCorpusTests(unittest.TestCase):
             "unicode_cjk_vs_ascii_latin;all_else_other",
         )
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_language_exposure_counts_supplementary_cjk_extensions(self):
+        # Extension I, G and H ideographs must not fall into the "other" bucket.
+        supplementary = "".join(chr(value) for value in (0x2EBF0, 0x30000, 0x31350))
+        stats = language_exposure_counts([
+            TextDocument("supplementary-cjk", supplementary, "fixture")
+        ])
+        self.assertEqual(stats["codepoints_by_language"], {"zh": 3, "en": 0, "other": 0})
+        self.assertEqual(stats["utf8_bytes_by_language"], {"zh": 12, "en": 0, "other": 0})
+
     def test_language_labels_use_source_text_when_byte_blocks_split_utf8(self):
         chinese = TextDocument("zh", "汉" * 12, "fixture")
         english = TextDocument("en", "a" * 12, "fixture")
