@@ -58,6 +58,8 @@ def audit(rows):
         "flagged_sample_count": flagged,
         "unflagged_sample_count": len(results) - flagged,
         "overall_status": "REVIEW_REQUIRED" if flagged else "HUMAN_REVIEW_REQUIRED",
+        "acceptance_status": "MECHANICAL_FAILURE" if flagged else "PENDING_HUMAN_REVIEW",
+        "automatic_acceptance": False,
         "human_review_required": True,
         "samples": results,
     }

@@ -11,6 +11,15 @@ def node(mid, role, text, replies=None, **extra):
 
 
 class DialogueTreeTests(unittest.TestCase):
+    def test_prompt_serialization_uses_one_shared_newline_boundary(self):
+        from adgi.native_dialogue_sft_data import format_dialogue_context
+        context = (("user", "What is your name?"),)
+        newline = chr(10)
+        self.assertEqual(
+            format_dialogue_context(context) + newline + "assistant:",
+            newline + "user: What is your name?" + newline + "assistant:",
+        )
+
     def test_branch_paths(self):
         tree = {"message_tree_id": "t", "prompt": node("u1", "prompter", "hello", [
             node("a1", "assistant", "hi", [node("u2", "prompter", "why", [node("a2", "assistant", "because")])]),
@@ -98,22 +107,36 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         self.assertEqual(len(eos_positions), 1)
         self.assertEqual(eos_positions[0], len(expected) - 1)
 
-    def test_continuation_prefix_contains_only_prior_target_suffix(self):
+    def test_continuation_prefix_preserves_user_question_and_prior_target_suffix(self):
         from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
         tokenizer = self.FixedLengthTokenizer()
         target = "0123456789" * 12
         example = DialogueExample("long", "tree-long", "en", (("user", "question"), ("assistant", target)))
         dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=64)
-        marker = tokenizer.encode("\nassistant:", add_bos=False)
+        expected_prompt = tokenizer.encode("\nuser: question\nassistant:", add_bos=False)
         second = dataset[1]["input_ids"].tolist()
         self.assertEqual(second[0], tokenizer.BOS)
-        self.assertEqual(second[1:1 + len(marker)], marker)
+        self.assertEqual(second[1:1 + len(expected_prompt)], expected_prompt)
         first_target = [x for x in dataset[0]["labels"].tolist() if x != -100]
         second_labels = dataset[1]["labels"].tolist()
         masked_prefix = [token for token, label in zip(second, second_labels) if label == -100]
-        second_prefix = masked_prefix[1 + len(marker):]
-        self.assertTrue(second_prefix)
-        self.assertEqual(second_prefix, first_target[-len(second_prefix):])
+        second_history = masked_prefix[1 + len(expected_prompt):]
+        self.assertTrue(second_history)
+        self.assertEqual(second_history, first_target[-len(second_history):])
+        self.assertEqual(dataset.continuation_windows_with_user_context, dataset.continuation_window_count)
+        self.assertEqual(dataset.user_conditioned_window_count, len(dataset))
+
+    def test_long_user_question_is_truncated_without_losing_user_marker(self):
+        from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
+        tokenizer = self.FixedLengthTokenizer()
+        example = DialogueExample("long-user", "tree-long-user", "en", (("user", "Q" * 400), ("assistant", "A" * 90)))
+        dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=64)
+        user_header = tokenizer.encode("\nuser: ", add_bos=False)
+        for row in dataset.rows:
+            ids = row["input_ids"].tolist()
+            self.assertEqual(ids[0], tokenizer.BOS)
+            self.assertEqual(ids[1:1 + len(user_header)], user_header)
+            self.assertLessEqual(len(ids), 64)
 
 
 if __name__ == "__main__":

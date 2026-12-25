@@ -1,6 +1,7 @@
 name: ADGI 48-Layer Dialogue Tokenizer Ablation
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "adgi/native_dialogue_sft_data.py"
       - "adgi/native_tokenizer.py"
@@ -18,6 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dialogue-48l-tokenizer-ablation:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-48l'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -62,6 +64,12 @@ jobs:
           assert r["train_original_examples"] == 1024 and r["validation_original_examples"] == 256
           assert r["train_target_tokens"] == r["train_supervised_target_tokens"]
           assert r["validation_target_tokens"] == r["validation_supervised_target_tokens"]
+          assert r["train_continuation_windows"] == r["train_continuation_windows_with_user_context"]
+          assert r["validation_continuation_windows"] == r["validation_continuation_windows_with_user_context"]
+          assert r["train_continuation_windows_without_user_context"] == 0
+          assert r["validation_continuation_windows_without_user_context"] == 0
+          assert r["train_user_conditioned_windows"] == r["train_examples"]
+          assert r["validation_user_conditioned_windows"] == r["validation_examples"]
           assert r["tokenizer"]["vocab_size"] > 512
           print(json.dumps({k:r[k] for k in ("model_config","parameter_count","train_examples","validation_examples","global_step","history","checkpoint_sha256")},indent=2))
           PY
@@ -82,6 +90,9 @@ jobs:
           python scripts/audit_native_dialogue_outputs.py \
             --input build/oasst1-dialogue/generated-samples-48l-vocab2048.jsonl \
             --output build/oasst1-dialogue/generation-audit-48l-vocab2048.json
+          python scripts/audit_native_dialogue_outputs.py \
+            --input build/oasst1-dialogue/generated-samples-48l-vocab2048-sampling.jsonl \
+            --output build/oasst1-dialogue/generation-audit-48l-vocab2048-sampling.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -89,11 +100,13 @@ jobs:
           r=json.loads((root/"training-report-48l-vocab2048.json").read_text())
           restore=json.loads((root/"checkpoint-restore-48l-vocab2048.json").read_text())
           audit=json.loads((root/"generation-audit-48l-vocab2048.json").read_text())
+          sampling_audit=json.loads((root/"generation-audit-48l-vocab2048-sampling.json").read_text())
           rows=[json.loads(line) for line in (root/"generated-samples-48l-vocab2048.jsonl").read_text().splitlines() if line.strip()]
           assert restore["status"] == "restored" and restore["checkpoint_sha256"] == r["checkpoint_sha256"]
           assert len(rows) == 16 and {x["language"] for x in rows} == {"zh","en"}
           assert audit["human_review_required"] is True
-          print(json.dumps({"vocab_size":r["tokenizer"]["vocab_size"],"checkpoint_sha256":r["checkpoint_sha256"],"generated_samples":len(rows),"flagged_samples":audit["flagged_sample_count"],"semantic_quality":"HUMAN REVIEW REQUIRED"},ensure_ascii=False,indent=2))
+          assert sampling_audit["sample_count"] == 16 and sampling_audit["human_review_required"] is True
+          print(json.dumps({"vocab_size":r["tokenizer"]["vocab_size"],"checkpoint_sha256":r["checkpoint_sha256"],"generated_samples":len(rows),"greedy_flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"semantic_quality":"HUMAN REVIEW REQUIRED"},ensure_ascii=False,indent=2))
           PY
       - name: Upload tokenizer ablation evidence and checkpoint
         uses: actions/upload-artifact@v4
@@ -109,5 +122,41 @@ jobs:
             build/oasst1-dialogue/generated-samples-48l-vocab2048.jsonl
             build/oasst1-dialogue/generated-samples-48l-vocab2048-sampling.jsonl
             build/oasst1-dialogue/generation-audit-48l-vocab2048.json
+            build/oasst1-dialogue/generation-audit-48l-vocab2048-sampling.json
           if-no-files-found: error
           retention-days: 30
+      - name: Require checkpoint-bound human review of both decoding modes
+        if: success()
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("build/oasst1-dialogue")
+          review_path = Path("reviews/oasst1-dialogue-48l-vocab2048.json")
+          if not review_path.is_file():
+              raise SystemExit("NOT_ACCEPTED: no human review record for this exact 48-layer checkpoint")
+          review = json.loads(review_path.read_text(encoding="utf-8"))
+          report = json.loads((root / "training-report-48l-vocab2048.json").read_text(encoding="utf-8"))
+          required = {
+              "greedy_output_sha256": "generated-samples-48l-vocab2048.jsonl",
+              "sampling_output_sha256": "generated-samples-48l-vocab2048-sampling.jsonl",
+              "greedy_audit_sha256": "generation-audit-48l-vocab2048.json",
+              "sampling_audit_sha256": "generation-audit-48l-vocab2048-sampling.json",
+          }
+          if review.get("schema") != "adgi-dialogue-human-acceptance-v1" or review.get("status") != "ACCEPTED":
+              raise SystemExit("NOT_ACCEPTED: valid explicit human acceptance is required")
+          for field in ("reviewer", "reviewed_at", "notes"):
+              if not isinstance(review.get(field), str) or not review[field].strip():
+                  raise SystemExit(f"NOT_ACCEPTED: missing {field}")
+          if review.get("reviewed_sample_count") != 32:
+              raise SystemExit("NOT_ACCEPTED: all 16 greedy and 16 sampled outputs must be reviewed")
+          if not {"zh", "en"}.issubset(set(review.get("reviewed_languages", []))):
+              raise SystemExit("NOT_ACCEPTED: both Chinese and English outputs must be reviewed")
+          if review.get("checkpoint_sha256") != report["checkpoint_sha256"]:
+              raise SystemExit("NOT_ACCEPTED: review checkpoint SHA-256 mismatch")
+          for field, filename in required.items():
+              actual = hashlib.sha256((root / filename).read_bytes()).hexdigest()
+              if review.get(field) != actual:
+                  raise SystemExit(f"NOT_ACCEPTED: review does not match {filename}")
+          print("DIALOGUE_QUALITY_ACCEPTANCE=ACCEPTED")
+          PY
