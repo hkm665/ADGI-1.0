@@ -68,10 +68,17 @@ def usable(node: dict) -> bool:
     else:
         # Unknown label-container formats cannot be safely treated as "no PII".
         return False
+    # These source fields are boolean flags. Python identity checks alone
+    # silently accept malformed numeric/string encodings (for example 1 is
+    # not True); fail closed rather than admitting a record whose eligibility
+    # cannot be established from the declared schema.
+    for flag_name in ("deleted", "synthetic", "review_result"):
+        if flag_name in node and not isinstance(node[flag_name], bool):
+            return False
     return (
-        node.get("deleted") is not True
-        and node.get("review_result") is not False
-        and node.get("synthetic") is not True
+        node.get("deleted", False) is False
+        and node.get("review_result", True) is not False
+        and node.get("synthetic", False) is False
         and not any(_positive_pii_label(value) for value in pii_values)
         and isinstance(node.get("text"), str)
         and bool(node["text"].strip())
