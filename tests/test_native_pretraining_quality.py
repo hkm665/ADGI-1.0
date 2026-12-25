@@ -14,6 +14,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _select_stratified_documents,
     _utf8_safe_prompt_length,
     _reference_content_tokens,
+    _has_minimum_reference_content,
 )
 from adgi.native_data import TextDocument
 
@@ -125,12 +126,14 @@ class NativePretrainingQualityTests(unittest.TestCase):
             self.assertEqual(tokenizer.decode(tokenizer.encode(sample), errors="strict"), sample)
 
 
-    def test_reference_content_excludes_terminal_eos_and_requires_minimum(self):
+    def test_reference_content_excludes_terminal_eos_and_enforces_minimum(self):
         from scripts.evaluate_native_pretrain_generation import _reference_content_tokens
 
         self.assertEqual([10, 11], _reference_content_tokens([10, 11, 2], 2))
         self.assertEqual([], _reference_content_tokens([2], 2))
         self.assertEqual([10, 11], _reference_content_tokens([10, 11], 2))
+        self.assertTrue(_has_minimum_reference_content([10, 11, 2], 2, 2))
+        self.assertFalse(_has_minimum_reference_content([10, 2], 2, 2))
 
     def test_heldout_selection_is_reproducible_and_language_stratified(self):
         docs = [
