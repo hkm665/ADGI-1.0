@@ -113,12 +113,35 @@ def main():
                 loss = torch.nn.functional.cross_entropy(
                     logits[:, :-1].reshape(-1, logits.shape[-1]).float(), batch["labels"][:, 1:].reshape(-1),
                     ignore_index=-100)
-            opt.zero_grad()
+            batch_tokens = int(batch["attention_mask"].sum())
+            if not torch.isfinite(loss):
+                print(
+                    f"step={step} non-finite loss={loss.item()}; skipping batch",
+                    flush=True,
+                )
+                opt.zero_grad(set_to_none=True)
+                tokens += batch_tokens
+                continue
+
+            opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.unscale_(opt)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            scaler.step(opt); scaler.update()
-            step += 1; tokens += int(batch["attention_mask"].sum())
+            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if not torch.isfinite(grad_norm):
+                print(
+                    f"step={step} non-finite grad_norm={grad_norm.item()}; "
+                    "skipping optimizer update",
+                    flush=True,
+                )
+                opt.zero_grad(set_to_none=True)
+                scaler.update()
+                tokens += batch_tokens
+                continue
+
+            scaler.step(opt)
+            scaler.update()
+            step += 1
+            tokens += batch_tokens
             if step % a.log_every == 0:
                 now = time.time()
                 tps = (tokens - tok_last) / max(now - t_last, 1e-6)
