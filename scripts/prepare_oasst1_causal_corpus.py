@@ -78,7 +78,7 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
         # Pick one real root-to-leaf dialogue path rather than concatenating
         # mutually exclusive sibling replies into a false continuous document.
         def tie_break(path):
-            ids = "\\0".join(
+            ids = "\0".join(
                 str(item.get("message_id", "")) for item in path
             )
             return hashlib.sha256(ids.encode("utf-8")).hexdigest()
@@ -97,7 +97,7 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
             continue
         text = node["text"].strip()
         label = "User" if role == "prompter" else "Assistant"
-        messages.append(f"{label}:\\n{text}")
+        messages.append(f"{label}:\n{text}")
         languages[language] += 1
     if not messages:
         return None
