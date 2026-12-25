@@ -1,16 +1,18 @@
 # ADGI Expert Worker Runtime — Research and Design Contract
 
-Status: implementation design; no production expert invocation is claimed by this document.
+Status (2026-12-25): advisory execution increments are implemented and tested; no production expert invocation, independent evidence truth verification or external capability dispatch is claimed.
 
-## 1. Why the current orchestrator is not yet a worker runtime
+## 1. Current worker-runtime boundary
 
-The current path ends at a validated proposal and deterministic DAG:
+The initial path ended at a validated proposal and deterministic DAG:
 
 `conversation → task candidate → lexical route proposal → explicit work-item DAG → result reconciliation`
 
-The router is a transparent keyword baseline. The orchestrator validates supplied work items and calculates topological waves. Reconciliation checks returned object shape/provenance and preserves disagreement. There is no specialist model call, no actual parallel worker execution, no dependency-result handoff, no timeout/cancellation, no durable worker attempt ledger, and no independent evidence resolver.
+Later increments in sections 13–16 now add a bounded advisory execution runtime: plan-bound work-item validation, bounded parallel batches per topological wave, dependency-result handoff, append-only attempt events, optional durable SQLite idempotency ledger, revision-pinned cognitive-evidence reference resolution, and an opt-in OpenAI-compatible JSON provider adapter. These are executable orchestration and provenance components, not a trusted expert capability system.
 
-The next increment must not turn a prompt into an unconstrained tool agent. It should add a bounded *read-only/advisory worker runtime* first. Capability dispatch remains a separate future subsystem.
+The remaining boundaries are explicit: the default router is still a lexical baseline; provider quality has only mocked-HTTP tests; running Python threads cannot be forcibly terminated; automatic retry/recovery scheduling is absent; evidence resolution proves ledger identity/revision consistency, not source authenticity or claim truth; independent evidence adjudication and external capability dispatch remain unimplemented. The runtime stays `executable=false`, advisory, and unable to mutate world state.
+
+Do not turn a prompt into an unconstrained tool agent. Any future capability dispatch remains a separate, explicitly authorized subsystem.
 
 ## 2. Separate the three contracts
 
