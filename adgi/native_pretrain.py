@@ -55,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
+    parser.add_argument("--language-sampling", choices=("none", "inverse_sqrt"), default="none")
     parser.add_argument("--device", default="cpu")
     return parser
 
@@ -210,6 +211,7 @@ def main(argv=None) -> int:
         tokenizer=tokenizer,
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
+        language_sampling=args.language_sampling,
     )
     if store_head is not None or resume_payload is not None:
         if tokenizer_metadata.get("corpus") != manifest:
