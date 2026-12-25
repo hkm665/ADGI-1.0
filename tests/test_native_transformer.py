@@ -236,7 +236,7 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertIsNotNone(grad); self.assertGreater(grad.abs().sum().item(),0)
  def test_12_layer_bootstrap_backpropagates_and_updates_every_block(self):
   torch.manual_seed(241)
-  config=self.config(n_layers=12)
+  config=self.config(n_layers=12,d_model=128,d_ff=352)
   model=build_model(config).train()
   tokens=torch.tensor([[1,10,11,12,13,14,15,16]])
   labels=tokens.clone()
