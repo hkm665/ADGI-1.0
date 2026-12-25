@@ -139,7 +139,8 @@ def main():
         return {k:{**v,"exact_match_rate":v["exact"]/v["n"],"prefix_match_rate":v["prefix"]/v["n"]} for k,v in sorted(table.items())}
     dump("heldout-predictions.jsonl",predictions)
     report={"schema":"adgi-controlled-dialogue-probe-v1","scope":"narrow eight-intent closed-set probe; not open-domain qualification",
-        "initialization":"random_from_scratch","seed":a.seed,"train_examples":len(train_rows),"validation_examples":len(val_rows),\n        "split_design":{"train":"head indices 0-3 x tail indices 0-2","holdouts":["seen_head_unseen_tail","unseen_head_seen_tail","unseen_head_unseen_tail"],"category_counts":{k:v["n"] for k,v in finish(category_counts).items()}},
+        "initialization":"random_from_scratch","seed":a.seed,"train_examples":len(train_rows),"validation_examples":len(val_rows),
+        "split_design":{"train":"head indices 0-3 x tail indices 0-2","holdouts":["seen_head_unseen_tail","unseen_head_seen_tail","unseen_head_unseen_tail"],"category_counts":{k:v["n"] for k,v in finish(category_counts).items()}},
         "train_windows":len(train_ds),"validation_windows":len(val_ds),"train_target_tokens":train_ds.target_token_count,
         "validation_target_tokens":val_ds.target_token_count,"parameter_count":sum(x.numel() for x in model.parameters()),
         "model_config":cfg.to_dict(),"tokenizer_vocab_size":tok.vocab_size,"epochs":a.epochs,"global_step":training["global_step"],
