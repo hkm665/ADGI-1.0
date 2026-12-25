@@ -54,7 +54,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             rows = [json.loads(line) for line in (output / "documents.jsonl").read_text().splitlines()]
             manifest = json.loads((output / "source-manifest.json").read_text())
             self.assertEqual(len(rows), 3)
-            self.assertEqual(len({row["id"] for row in rows}), 2)
+            self.assertEqual(len({row["id"] for row in rows}), 3)
             joined = "\n".join(row["text"] for row in rows)
             self.assertIn("你好", joined)
             self.assertIn("Hello", joined)
