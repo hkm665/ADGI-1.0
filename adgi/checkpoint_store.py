@@ -54,6 +54,18 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _sha256_file(path: Path) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+
+
 def _fsync_directory(path: Path) -> None:
     """Persist directory entry updates on POSIX; tolerate platforms without O_DIRECTORY."""
     if not hasattr(os, "O_DIRECTORY"):
@@ -171,8 +183,8 @@ class CheckpointStore:
                 stream.flush()
                 os.fsync(stream.fileno())
 
-            read_back = temporary_path.read_bytes()
-            if len(read_back) != size or _sha256(read_back) != digest:
+            read_back_digest, read_back_size = _sha256_file(temporary_path)
+            if read_back_size != size or read_back_digest != digest:
                 raise CheckpointStoreError("temporary checkpoint read-back verification failed")
 
             try:
@@ -189,8 +201,8 @@ class CheckpointStore:
                 os.link(temporary_path, destination)
                 _fsync_directory(destination.parent)
             except FileExistsError:
-                existing = destination.read_bytes()
-                if len(existing) != size or _sha256(existing) != digest:
+                existing_digest, existing_size = _sha256_file(destination)
+                if existing_size != size or existing_digest != digest:
                     raise CheckpointStoreError("existing immutable object failed integrity verification")
         finally:
             try:
