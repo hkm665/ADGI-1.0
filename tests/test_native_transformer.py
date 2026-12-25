@@ -385,7 +385,7 @@ class NativeTransformerTests(unittest.TestCase):
    tokenizer.decode([tokenizer.vocab_size])
   with self.assertRaises(UnicodeDecodeError):
    tokenizer.decode([4+0xE4],errors="strict")
-  self.assertIn("\\ufffd",tokenizer.decode([4+0xE4]))
+  self.assertIn("\ufffd",tokenizer.decode([4+0xE4]))
 
  def test_generate_rejects_invalid_scalar_types_and_token_ids(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
