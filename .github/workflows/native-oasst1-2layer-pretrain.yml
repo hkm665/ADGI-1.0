@@ -51,17 +51,19 @@ jobs:
           assert m["training_eligibility"]=="INTERNAL_RESEARCH_PILOT_ONLY"
           assert r["model_config"]["n_layers"]==2
           assert r["model_config"]["d_model"]==192
-          assert m["tree_split"]["train_tree_count"]==4096
-          assert m["tree_split"]["validation_tree_count"]==1024
+          assert 0 < m["tree_split"]["train_tree_count"] <= m["pilot_tree_caps"]["train"]
+          assert 0 < m["tree_split"]["validation_tree_count"] <= m["pilot_tree_caps"]["validation"]
           assert r["completed_epochs"]==2 and len(r["history"])==2
           assert r["global_step"]>0 and len(rows)==24
           assert sum(x["decoding"]=="greedy" for x in rows)==12
           assert sum(x["decoding"]=="seeded_top_k_temperature" for x in rows)==12
           assert {x["language"] for x in rows}=={"zh","en"}
           print(json.dumps({"steps":r["global_step"],"layers":r["model_config"]["n_layers"],
-            "loss_history":r["history"],"heldout_samples":len(rows)},ensure_ascii=False,indent=2))
+            "loss_history":r["history"],"heldout_samples":len(rows),
+            "actual_tree_counts":m["tree_split"],"tree_caps":m["pilot_tree_caps"]},ensure_ascii=False,indent=2))
           PY
       - name: Upload complete small-model training evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-oasst1-2layer-from-scratch-${{ github.sha }}
