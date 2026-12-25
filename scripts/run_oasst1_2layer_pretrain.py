@@ -126,15 +126,15 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,ma
     (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
 
-def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validation_trees=64,epochs=3,max_steps=1024):
+def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=4096,max_validation_trees=1024,epochs=2,max_steps=8192,d_model=192,d_ff=528,heads=6,kv_heads=3,tokenizer_sample_bytes=4000000):
     out=Path(out_dir); manifest=prepare_corpus(archive,out,seed=seed,
         max_train_trees=max_train_trees,max_validation_trees=max_validation_trees)
     checkpoint=out/"adgi-2layer-base.pt"; report_path=out/"pretraining-report.json"
     command=[sys.executable,"-m","adgi.native_pretrain","--data",str(out/"corpus.jsonl"),
-        "--output",str(checkpoint),"--profile","smoke","--layers","2","--d-model","128",
-        "--heads","4","--kv-heads","2","--d-ff","352","--max-seq-len","256",
+        "--output",str(checkpoint),"--profile","smoke","--layers","2","--d-model",str(d_model),
+        "--heads",str(heads),"--kv-heads",str(kv_heads),"--d-ff",str(d_ff),"--max-seq-len","256",
         "--batch-size","16","--epochs",str(epochs),"--tokenizer-vocab-size","2048",
-        "--tokenizer-sample-bytes","1000000","--learning-rate","3e-4","--seed",str(seed),
+        "--tokenizer-sample-bytes",str(tokenizer_sample_bytes),"--learning-rate","3e-4","--seed",str(seed),
         "--device","cpu","--require-provenance","--max-steps",str(max_steps)]
     # Mirror native-pretrain output to Actions while preserving its JSON report.
     proc=subprocess.run(command,capture_output=True,text=True,check=False)
@@ -150,8 +150,8 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validatio
         report=json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         raise RuntimeError("native_pretrain stdout was not a standalone JSON report") from exc
-    if not report.get("history") or not any("validation" in row for row in report["history"]):
-        raise RuntimeError("pilot stopped before a complete epoch-level validation record")
+    if len(report.get("history", [])) != epochs or report.get("completed_epochs") != epochs or report.get("stopped_at_max_steps"):
+        raise RuntimeError("pilot did not complete every requested epoch with validation")
     docs=load_text_documents(out/"corpus.jsonl")
     _,val_docs=split_text_documents(docs,validation_fraction=.1,seed=seed)
     payload=torch.load(checkpoint,map_location="cpu",weights_only=True)
@@ -194,7 +194,10 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validatio
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--archive",required=True)
     p.add_argument("--output-dir",required=True); p.add_argument("--seed",type=int,default=17)
-    p.add_argument("--max-train-trees",type=int,default=256); p.add_argument("--max-validation-trees",type=int,default=64)
-    p.add_argument("--epochs",type=int,default=3); p.add_argument("--max-steps",type=int,default=1024)
-    a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed,a.max_train_trees,a.max_validation_trees,a.epochs,a.max_steps)
+    p.add_argument("--max-train-trees",type=int,default=4096); p.add_argument("--max-validation-trees",type=int,default=1024)
+    p.add_argument("--epochs",type=int,default=2); p.add_argument("--max-steps",type=int,default=8192)
+    p.add_argument("--d-model",type=int,default=192); p.add_argument("--d-ff",type=int,default=528)
+    p.add_argument("--heads",type=int,default=6); p.add_argument("--kv-heads",type=int,default=3)
+    p.add_argument("--tokenizer-sample-bytes",type=int,default=4000000)
+    a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed,a.max_train_trees,a.max_validation_trees,a.epochs,a.max_steps,a.d_model,a.d_ff,a.heads,a.kv_heads,a.tokenizer_sample_bytes)
 if __name__=="__main__": main()
