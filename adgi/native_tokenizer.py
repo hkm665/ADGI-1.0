@@ -104,7 +104,7 @@ class ByteBPETokenizer:
             tokens.append(self.EOS)
         return tokens
 
-    def decode(self, ids: Iterable[int]) -> str:
+    def decode(self, ids: Iterable[int], *, errors: str = "replace") -> str:
         data = bytearray()
         for token in ids:
             value = int(token)
@@ -112,7 +112,9 @@ class ByteBPETokenizer:
                 raise ValueError("token ID is outside this tokenizer vocabulary")
             if value >= 4:
                 data.extend(self._pieces[value])
-        return data.decode("utf-8", errors="replace")
+        if errors not in ("strict", "replace", "ignore"):
+            raise ValueError("errors must be 'strict', 'replace', or 'ignore'")
+        return data.decode("utf-8", errors=errors)
 
     def to_metadata(self) -> dict:
         return {
