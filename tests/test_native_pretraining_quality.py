@@ -9,6 +9,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _generation_metrics,
     _generation_output_gate_failures,
     _generation_language_bucket,
+    _generation_context_kwargs,
     _heldout_generation_prefixes,
     _invalid_special_token_ids,
     _select_stratified_documents,
@@ -43,6 +44,45 @@ from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, buil
 
 
 class NativePretrainingQualityTests(unittest.TestCase):
+    def test_generation_context_modes_match_training_encoding_and_filter_verified(self):
+        from adgi.cognitive_context import CognitiveContextItem
+
+        tokenizer = ByteTokenizer()
+        document = TextDocument(
+            "heldout", "English held-out continuation", "fixture",
+            context=(
+                CognitiveContextItem("memory", "verified fact", "memory:verified", "verified"),
+                CognitiveContextItem("evidence", "candidate claim", "evidence:candidate", "candidate"),
+            ),
+        )
+        none = _generation_context_kwargs(document, tokenizer, max_context_tokens=256, mode="none")
+        verified = _generation_context_kwargs(document, tokenizer, max_context_tokens=256, mode="verified")
+        all_items = _generation_context_kwargs(document, tokenizer, max_context_tokens=256, mode="all")
+        self.assertEqual(none, {})
+        self.assertIn("context_input_ids", verified)
+        self.assertIn("context_type_ids", verified)
+        self.assertIn("context_attention_mask", verified)
+        verified_text = tokenizer.decode(verified["context_input_ids"][0].tolist())
+        all_text = tokenizer.decode(all_items["context_input_ids"][0].tolist())
+        self.assertIn("verified fact", verified_text)
+        self.assertNotIn("candidate claim", verified_text)
+        self.assertIn("candidate claim", all_text)
+        self.assertEqual(verified["context_input_ids"].shape, verified["context_type_ids"].shape)
+        self.assertEqual(verified["context_input_ids"].shape, verified["context_attention_mask"].shape)
+
+    def test_generation_context_budget_does_not_cut_typed_records(self):
+        from adgi.cognitive_context import CognitiveContextItem
+
+        tokenizer = ByteTokenizer()
+        document = TextDocument(
+            "heldout", "text", "fixture",
+            context=(CognitiveContextItem("task", "a long record", "task:1", "verified"),),
+        )
+        full = _generation_context_kwargs(document, tokenizer, max_context_tokens=256, mode="all")
+        too_small = _generation_context_kwargs(document, tokenizer, max_context_tokens=2, mode="all")
+        self.assertIn("context_input_ids", full)
+        self.assertEqual(too_small, {})
+
     def test_generation_evaluator_restores_bpe_and_legacy_byte_tokenizers(self):
         bpe = ByteBPETokenizer.train(["hello 中文"], vocab_size=264)
         restored_bpe = _tokenizer_from_metadata(bpe.to_metadata())
