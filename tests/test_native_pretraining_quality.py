@@ -7,6 +7,7 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _decode_with_utf8_status,
     _generation_metrics,
+    _generation_language_bucket,
     _select_stratified_documents,
     _validate_checkpoint_corpus_manifest,
     _validate_prompt_window,
@@ -189,6 +190,20 @@ class NativePretrainingQualityTests(unittest.TestCase):
         tokenizer = ByteBPETokenizer.train(samples * 3, vocab_size=400)
         for sample in samples:
             self.assertEqual(tokenizer.decode(tokenizer.encode(sample), errors="strict"), sample)
+
+    def test_generation_language_uses_actual_continuation_not_whole_mixed_document(self):
+        tokenizer = ByteBPETokenizer()
+        opening = "English opening sentence. " * 8
+        continuation = "中文目标续写内容" * 8
+        document = TextDocument("mixed-language", opening + continuation, "test")
+        prompt_tokens = len(tokenizer.encode(opening, add_bos=True))
+        # The whole document is English-dominant, while the held-out target span is Chinese.
+        self.assertEqual(
+            _generation_language_bucket(
+                document, tokenizer, prompt_tokens=prompt_tokens, max_new_tokens=48,
+            ),
+            "zh",
+        )
 
     def test_heldout_selection_is_reproducible_and_language_stratified(self):
         docs = [
