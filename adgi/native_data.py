@@ -690,6 +690,22 @@ if torch is not None:
                 validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
             )
             collator = collate_token_blocks
+        tokenizer_metadata_reader = getattr(tokenizer, "to_metadata", None)
+        tokenizer_contract = (
+            tokenizer_metadata_reader()
+            if callable(tokenizer_metadata_reader)
+            else {
+                "tokenizer": getattr(tokenizer, "tokenizer_id", type(tokenizer).__qualname__),
+                "vocab_size": tokenizer.vocab_size,
+            }
+        )
+        if not isinstance(tokenizer_contract, dict):
+            raise TypeError("tokenizer.to_metadata() must return a dictionary")
+        tokenizer_contract_bytes = json.dumps(
+            tokenizer_contract, sort_keys=True, ensure_ascii=False,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+        tokenizer_fingerprint = hashlib.sha256(tokenizer_contract_bytes).hexdigest()
         generator = torch.Generator()
         generator.manual_seed(seed)
         train_sampler = (
@@ -727,6 +743,7 @@ if torch is not None:
             "train_block_count": len(train_dataset),
             "validation_block_count": len(validation_dataset),
             "tokenizer": getattr(tokenizer, "tokenizer_id", "byte-utf8-v1"),
+            "tokenizer_fingerprint": tokenizer_fingerprint,
             "vocab_size": tokenizer.vocab_size,
             "max_seq_len": max_seq_len,
             "seed": seed,
