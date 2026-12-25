@@ -231,6 +231,24 @@ class NativeTransformerTests(unittest.TestCase):
   a=torch.tensor([[1,10,11,12]]); b=torch.tensor([[1,10,99,88]])
   with torch.no_grad(): ya=m(a)["logits"]; yb=m(b)["logits"]
   self.assertTrue(torch.allclose(ya[:,:2],yb[:,:2],atol=1e-5,rtol=1e-5))
+ def test_generation_rejects_invalid_lengths_sampling_and_token_ids(self):
+  model=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11]])
+  for value in (True,1.5):
+   with self.subTest(max_new_tokens=value):
+    with self.assertRaisesRegex(ValueError,"max_new_tokens"):
+     model.generate(tokens,max_new_tokens=value)
+  with self.assertRaisesRegex(ValueError,"temperature"):
+   model.generate(tokens,max_new_tokens=1,temperature=True)
+  with self.assertRaisesRegex(ValueError,"top_p"):
+   model.generate(tokens,max_new_tokens=1,temperature=0.8,top_p=True)
+  for value in (True,260):
+   with self.subTest(eos_token_id=value):
+    with self.assertRaisesRegex(ValueError,"eos_token_id"):
+     model.generate(tokens,max_new_tokens=1,eos_token_id=value)
+  with self.assertRaisesRegex(ValueError,"non-empty"):
+   model.generate(torch.empty((1,0),dtype=torch.long),max_new_tokens=1)
+
  def test_kv_cache_matches_full_sequence_logits(self):
   torch.manual_seed(23); m=build_model(self.config()).eval()
   tokens=torch.tensor([[1,10,11,12,13]])
