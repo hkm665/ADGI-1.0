@@ -1,0 +1,87 @@
+name: ADGI True Multi-hop Relational Join Probe
+on:
+  push:
+    branches:
+      - "chatgpt/true-multihop-dialogue-probe-20261225"
+    paths:
+      - "scripts/run_native_dialogue_true_multihop_probe.py"
+      - ".github/workflows/true-multihop-dialogue-probe.yml"
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "scripts/run_native_dialogue_true_multihop_probe.py"
+      - ".github/workflows/true-multihop-dialogue-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: true-multihop-dialogue-probe
+  cancel-in-progress: false
+jobs:
+  relational-join-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and preflight relational world splits
+        run: |
+          python -m py_compile scripts/run_native_dialogue_true_multihop_probe.py
+          python - <<'PY'
+          from scripts.run_native_dialogue_true_multihop_probe import build_worlds, expand_worlds
+          train, heldout = build_worlds(seed=23, train_world_count=128, heldout_world_count=32)
+          tr = expand_worlds(train, "train", 124)
+          te = expand_worlds(heldout, "heldout", 225)
+          assert len(tr) == 4096 and len(te) == 1024
+          assert len({x["world_id"] for x in tr}) == 128
+          assert len({x["world_id"] for x in te}) == 32
+          print({"train_worlds": len(train), "heldout_worlds": len(heldout),
+                 "train_examples": len(tr), "heldout_examples": len(te)})
+          PY
+      - name: Train relational join model from random initialization and evaluate held-out worlds
+        run: |
+          python scripts/run_native_dialogue_true_multihop_probe.py \
+            --output-dir build/true-multihop-dialogue \
+            --train-worlds 128 --heldout-worlds 32 \
+            --epochs 12 --batch-size 32 --seed 23
+      - name: Verify evidence boundaries and preserve predictions
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/true-multihop-dialogue")
+          report_path=root/"probe-report.json"
+          if report_path.exists():
+              r=json.loads(report_path.read_text())
+              assert r["checkpoint_restore_status"] == "restored"
+              assert r["semantic_quality_status"] == "NOT_EVALUATED"
+              assert r["split_contract"]["all_person_project_atomic_edges_seen_in_train"]
+              assert r["split_contract"]["all_project_city_atomic_edges_seen_in_train"]
+              assert r["split_contract"]["heldout_world_assignments_unseen"]
+              assert r["context_truncations_train"] == 0
+              assert r["context_truncations_heldout"] == 0
+              assert r["examples"] == {"train":4096,"heldout":1024}
+              print(json.dumps({k:r[k] for k in (
+                "split_contract","heldout_slot_accuracy","heldout_exact_reference_rate",
+                "nearest_neighbor_slot_accuracy","counterfactual_follow_rate","by_language"
+              )},ensure_ascii=False,indent=2))
+          else:
+              print("No completed report; partial evidence will still be uploaded.")
+          PY
+      - name: Upload relational join evidence and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-true-multihop-relational-join
+          path: build/true-multihop-dialogue/
+          if-no-files-found: warn
+          retention-days: 30
