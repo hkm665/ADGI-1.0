@@ -17,6 +17,7 @@ from adgi.native_data import (
     build_stateful_text_dataloaders,
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
+    collate_cognitive_token_blocks,
     corpus_fingerprint,
     load_text_documents,
     split_text_documents,
@@ -148,6 +149,27 @@ class NativeTextCorpusTests(unittest.TestCase):
             max_context_tokens=4,
         )
         self.assertEqual(set(cognitive_zh.language_labels), {"zh"})
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_cognitive_block_target_count_matches_model_loss_targets(self):
+        document = TextDocument(
+            "context-targets", "汉字语言模型训练样本" * 4, "fixture",
+            (CognitiveContextItem(
+                channel="memory", text="known context", source_ref="context-source"
+            ),),
+        )
+        dataset = CognitiveTokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=8,
+            max_context_tokens=4,
+        )
+        batch = collate_cognitive_token_blocks([dataset[0]])
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=12, dropout=0.0,
+        ))
+        output = model(**batch)
+        self.assertEqual(dataset.target_token_counts[0], len(dataset.blocks[0]))
+        self.assertEqual(output["loss_token_count"], dataset.target_token_counts[0])
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_balanced_sampler_reproducibly_equalizes_zh_en_target_tokens(self):
