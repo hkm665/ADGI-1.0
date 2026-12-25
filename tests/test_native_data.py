@@ -51,6 +51,17 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertTrue(any(left in part and right in part for part in partitions))
         self.assertEqual(len(train) + len(validation), len(docs))
 
+    def test_ordered_document_fingerprint_preserves_sampler_index_order(self):
+        docs = [
+            TextDocument("first", "same content A", "fixture"),
+            TextDocument("second", "same content B", "fixture"),
+        ]
+        self.assertEqual(document_ids_fingerprint(docs), document_ids_fingerprint(list(reversed(docs))))
+        self.assertNotEqual(
+            ordered_document_ids_fingerprint(docs),
+            ordered_document_ids_fingerprint(list(reversed(docs))),
+        )
+
     def test_corpus_fingerprint_uses_unambiguous_field_framing(self):
         left = [TextDocument("a\0b", "c", "fixture")]
         right = [TextDocument("a", "b\0c", "fixture")]
@@ -361,6 +372,29 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertGreater(result["global_step"], 0)
             self.assertTrue(result["history"][0]["validation"]["loss"] > 0)
 
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_resume_rejects_reordered_training_documents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{index}", "text": f"unique training sample {index} with enough tokens"}
+                for index in range(12)
+            ]
+            self.write_jsonl(path, rows)
+            original, _, original_manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=73,
+            )
+            saved = original.state_dict()
+            self.write_jsonl(path, list(reversed(rows)))
+            reordered, _, reordered_manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=73,
+            )
+            self.assertEqual(original_manifest["corpus_fingerprint"], reordered_manifest["corpus_fingerprint"])
+            self.assertEqual(original_manifest["train_document_ids_sha256"], reordered_manifest["train_document_ids_sha256"])
+            self.assertNotEqual(original_manifest["train_document_order_sha256"], reordered_manifest["train_document_order_sha256"])
+            with self.assertRaisesRegex(ValueError, "source fingerprint mismatch"):
+                reordered.validate_state_dict(saved)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_stateful_text_loader_restores_next_epoch_shuffle_exactly(self):
