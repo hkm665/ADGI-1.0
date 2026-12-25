@@ -1,5 +1,6 @@
-import unittest
-from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree, _cap_tree_ids, _cap_tree_ids_stratified, document_repeat_count
+import unittest, json, tempfile
+from pathlib import Path
+from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree, _cap_tree_ids, _cap_tree_ids_stratified, document_repeat_count, mark_manifest_training_complete
 
 class OASST1PretrainTests(unittest.TestCase):
     def node(self, **kw):
@@ -30,6 +31,26 @@ class OASST1PretrainTests(unittest.TestCase):
         self.assertEqual(document_repeat_count("validation","en",4),1)
         with self.assertRaisesRegex(ValueError,"positive integer"):
             document_repeat_count("train","zh",0)
+    def test_manifest_records_completed_training_and_artifact_digests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            manifest_path=root/"manifest.json"
+            report_path=root/"pretraining-report.json"
+            checkpoint_path=root/"checkpoint.pt"
+            samples_path=root/"heldout.jsonl"
+            manifest_path.write_text(json.dumps({"training_status":"PRETRAINING_PENDING"}),encoding="utf-8")
+            report_path.write_text(json.dumps({"completed_epochs":2,"global_step":9}),encoding="utf-8")
+            checkpoint_path.write_bytes(b"checkpoint")
+            samples_path.write_text('{"language":"zh"}\\n',encoding="utf-8")
+            report={"completed_epochs":2,"global_step":9}
+            result=mark_manifest_training_complete(manifest_path,report_path,checkpoint_path,samples_path,report)
+            self.assertEqual(result["training_status"],"COMPLETED")
+            self.assertEqual(result["completed_epochs"],2)
+            self.assertEqual(result["global_step"],9)
+            self.assertEqual(len(result["checkpoint_sha256"]),64)
+            self.assertEqual(len(result["pretraining_report_sha256"]),64)
+            self.assertEqual(len(result["heldout_continuations_sha256"]),64)
+
     def test_accepts_zh_and_en(self):
         self.assertTrue(is_usable(self.node()))
         self.assertTrue(is_usable(self.node(lang="en",text="Hello world")))
