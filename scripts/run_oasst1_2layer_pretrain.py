@@ -148,7 +148,7 @@ def mark_manifest_training_complete(manifest_path, report_path, checkpoint_path,
     })
     if manifest["global_step"] < 1:
         raise ValueError("completed pretraining report must contain a positive global_step")
-    manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
 
 def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=4096,max_validation_trees=1024,epochs=2,max_steps=8192,d_model=192,d_ff=528,heads=6,kv_heads=3,tokenizer_sample_bytes=4000000):
