@@ -637,9 +637,20 @@ if torch is not None:
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
-        if batch_size <= 0:
-            raise ValueError("batch_size must be positive")
-        if language_sampling not in ("none", "token_balanced"):
+        batch_size = _require_integer(batch_size, "batch_size", minimum=1)
+        max_seq_len = _require_integer(max_seq_len, "max_seq_len", minimum=2)
+        seed = _require_integer(seed, "seed", minimum=0)
+        max_context_tokens = _require_integer(max_context_tokens, "max_context_tokens", minimum=0)
+        if not isinstance(include_cognitive_context, bool):
+            raise TypeError("include_cognitive_context must be bool")
+        if (
+            isinstance(validation_fraction, bool)
+            or not isinstance(validation_fraction, (int, float))
+            or not math.isfinite(float(validation_fraction))
+            or not 0.0 < validation_fraction < 1.0
+        ):
+            raise ValueError("validation_fraction must be finite and between zero and one")
+        if not isinstance(language_sampling, str) or language_sampling not in ("none", "token_balanced"):
             raise ValueError("language_sampling must be 'none' or 'token_balanced'")
         documents = load_text_documents(source)
         train_docs, validation_docs = split_text_documents(
