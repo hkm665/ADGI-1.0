@@ -454,6 +454,28 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaises(ValueError): self.config(enable_lcsi=1).validate()
   with self.assertRaises(ValueError): build_model(self.config())(torch.tensor([[1,999]]))
 
+ def test_forward_rejects_malformed_ids_labels_and_masks(self):
+  m=build_model(self.config())
+  with self.assertRaisesRegex(TypeError,"integer tensor dtype"):
+   m(torch.tensor([[1.0,2.0]]))
+  with self.assertRaisesRegex(TypeError,"labels must be a torch.int64"):
+   m(torch.tensor([[1,2]]),labels=torch.tensor([[1.0,2.0]]))
+  with self.assertRaisesRegex(ValueError,"zero/one values"):
+   m(torch.tensor([[1,2]]),attention_mask=torch.tensor([[1,2]]))
+  with self.assertRaisesRegex(ValueError,"valid vocabulary token IDs"):
+   m(torch.tensor([[1,2]]),labels=torch.tensor([[1,999]]))
+  with self.assertRaisesRegex(ValueError,"finite zero/one values"):
+   m(
+    torch.tensor([[1,2]]),
+    context_input_ids=torch.tensor([[3,4]]),
+    context_type_ids=torch.tensor([[0,1]]),
+    context_attention_mask=torch.tensor([[1.0,float("nan")]]),
+   )
+  lcsi=build_model(self.config(enable_lcsi=True))
+  state=torch.zeros(1,2,32); state[0,0,0]=float("nan")
+  with self.assertRaisesRegex(ValueError,"finite values"):
+   lcsi(torch.tensor([[1,2]]),cognitive_state_vectors=state)
+
  def test_lcsi_is_absent_from_default_model_and_requires_explicit_opt_in(self):
   model=build_model(self.config())
   self.assertFalse(any("cognitive_state_" in name for name,_ in model.named_parameters()))
