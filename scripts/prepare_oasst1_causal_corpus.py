@@ -101,7 +101,7 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
         languages[language] += 1
     if not messages:
         return None
-    return tree_id, "\\n\\n".join(messages), languages
+    return tree_id, "\n\n".join(messages), languages
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
