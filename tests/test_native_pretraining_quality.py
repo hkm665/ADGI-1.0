@@ -144,7 +144,7 @@ class NativePretrainingQualityTests(unittest.TestCase):
             for i in range(2)
         ]
         selected = _select_stratified_documents(docs, samples=8, seed=11)
-        zh_count = sum(any("\\u3400" <= char <= "\\u9fff" for char in doc.text) for doc in selected)
+        zh_count = sum(any(0x3400 <= ord(char) <= 0x9fff for char in doc.text) for doc in selected)
         en_count = len(selected) - zh_count
         self.assertEqual(4, zh_count)
         self.assertEqual(2, en_count)
