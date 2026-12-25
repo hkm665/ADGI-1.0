@@ -37,7 +37,8 @@ def _require_torch() -> None:
 
 
 def _language_bucket(text: str) -> str:
-    cjk = sum(1 for char in text if "\\u3400" <= char <= "\\u9fff")
+    """Classify text by the dominant CJK vs Latin alphabetic character count."""
+    cjk = sum(1 for char in text if "\u3400" <= char <= "\u9fff")
     latin = sum(1 for char in text if char.isascii() and char.isalpha())
     if cjk == 0 and latin == 0:
         return "other"
@@ -565,9 +566,12 @@ if torch is not None:
         ).encode("utf-8")
         source_fingerprint = hashlib.sha256(canonical).hexdigest()
         sampler_contract = {
-            "schema": "adgi-stateful-loader-sampler-v1",
+            "schema": "adgi-stateful-loader-sampler-v2",
             "sampler": "torch.utils.data.WeightedRandomSampler" if language_sampling == "inverse_sqrt" else "torch.utils.data.RandomSampler",
             "language_sampling": language_sampling,
+            "weighting_algorithm": "inverse-sqrt-block-count-v1" if language_sampling == "inverse_sqrt" else "uniform-shuffle-v1",
+            "num_samples": len(train_loader.dataset),
+            "replacement": language_sampling == "inverse_sqrt",
             "batch_size": batch_size,
             "shuffle": True,
             "drop_last": False,
