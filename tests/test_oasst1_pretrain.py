@@ -49,7 +49,8 @@ class OASST1PretrainTests(unittest.TestCase):
             self.assertEqual(result["global_step"],9)
             self.assertEqual(len(result["checkpoint_sha256"]),64)
             self.assertEqual(len(result["pretraining_report_sha256"]),64)
-            self.assertEqual(len(result["heldout_continuations_sha256"]),64)\n            self.assertTrue(manifest_path.read_text(encoding="utf-8").endswith("\\n"))
+            self.assertEqual(len(result["heldout_continuations_sha256"]),64)
+            self.assertTrue(manifest_path.read_text(encoding="utf-8").endswith("\\n"))
 
     def test_accepts_zh_and_en(self):
         self.assertTrue(is_usable(self.node()))
