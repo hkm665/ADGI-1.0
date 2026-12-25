@@ -87,6 +87,33 @@ class NativeTrainingTests(unittest.TestCase):
                 best_payload["training_state"]["best_validation"]["epoch"], 2
             )
 
+    def test_resume_rejects_missing_historical_best_checkpoint(self):
+        model = build_model(self.config())
+        batch = self.batches()[0]
+        with tempfile.TemporaryDirectory() as directory:
+            resume_path = Path(directory) / "resume.pt"
+            missing_best_path = Path(directory) / "missing-best.pt"
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-2, weight_decay=0.0, seed=84,
+                ),
+                validation_batches=[batch],
+                checkpoint_path=resume_path,
+                best_checkpoint_path=Path(directory) / "best.pt",
+            )
+            with self.assertRaisesRegex(ValueError, "weights file is missing"):
+                train_native_transformer(
+                    build_model(self.config()), [batch],
+                    config=NativeTrainingConfig(
+                        epochs=1, learning_rate=1e-2, weight_decay=0.0, seed=84,
+                    ),
+                    validation_batches=[batch],
+                    checkpoint_path=Path(directory) / "resumed.pt",
+                    best_checkpoint_path=missing_best_path,
+                    resume_from=resume_path,
+                )
+
     def test_named_tensor_digest_uses_logical_view_not_backing_storage(self):
         backing = torch.tensor([90.0, 91.0, 2.0, 3.0, 4.0, 5.0, 96.0])
         view = backing[2:6]

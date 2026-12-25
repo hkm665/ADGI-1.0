@@ -1493,6 +1493,15 @@ def train_native_transformer(
         best_checkpoint_written = (
             best_checkpoint_path is not None and Path(best_checkpoint_path).is_file()
         )
+        if (
+            best_checkpoint_path is not None
+            and prior_best
+            and not best_checkpoint_written
+        ):
+            raise ValueError(
+                "resume history contains a prior best validation checkpoint, "
+                "but its weights file is missing; refusing to report an incomplete best model"
+            )
     else:
         torch.manual_seed(config.seed)
         rng_state_restored = False
