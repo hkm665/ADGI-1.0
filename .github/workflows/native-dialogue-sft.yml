@@ -30,7 +30,7 @@ concurrency:
 jobs:
   dialogue-sft-pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
     env:
       PYTHONPATH: ${{ github.workspace }}
     steps:
