@@ -29,7 +29,7 @@ SPECS = {
             ["Goodbye","I have to go","Let's stop here","See you later","I'm signing off","That's all for now"],["","!"," for now."," — talk later."," and take care."],
             "再见！祝你一切顺利，欢迎随时回来。","Goodbye! Take care, and feel free to return anytime."),
 "status": (["你好吗","你今天怎么样","你现在状态如何","一切正常吗","你运行得怎么样","最近还好吗"],["？","呢？","呀？","，告诉我实情","，状态正常吗"],
-           ["How are you","How are you today","Are you doing well","How is your status","Are you running normally","How are things"],["?"," these days?"," right now?"," — everything okay?"," at the moment?"],
+           ["How are you","How is your day going","Are you doing well","How is your status","Are you running normally","How are things"],["?"," these days?"," right now?"," — everything okay?"," at the moment?"],
            "我运行正常，随时可以开始帮助你。","I'm running normally and ready to help."),
 "help": (["我需要帮助","你能帮帮我吗","我遇到一个问题","可以协助我吗","我不知道该怎么办","请帮我解决问题"],["","。","，可以吗","，我需要建议","，谢谢你"],
          ["I need some help","Can you help me","I have a problem","Could you assist me","I don't know what to do","Please help me solve this"],["","."," if you can."," — I need some advice."," please."],
