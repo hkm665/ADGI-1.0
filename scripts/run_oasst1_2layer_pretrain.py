@@ -39,7 +39,12 @@ def collect_tree(tree):
     walk(root)
     return tid,out
 
-def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4):
+def _cap_tree_ids(ids,limit,seed,partition):
+    if limit is None or len(ids)<=limit: return list(ids)
+    ranked=sorted(ids,key=lambda tid:hashlib.sha256(f"{seed}|{partition}|{tid}".encode()).hexdigest())
+    return sorted(ranked[:limit])
+
+def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,max_train_trees=256,max_validation_trees=64):
     archive=Path(archive); out=Path(out_dir); out.mkdir(parents=True,exist_ok=True)
     digest=hashlib.sha256(archive.read_bytes()).hexdigest()
     if digest!=ARCHIVE_SHA: raise ValueError("pinned OASST1 archive SHA-256 mismatch")
@@ -53,6 +58,8 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4):
                 for lang in counts: counts[lang]+=len(items[lang])
     usable=sorted(t for t,x in trees.items() if x["zh"] or x["en"])
     train_ids,val_ids=split_tree_ids(usable,validation_fraction=validation_fraction,seed=seed)
+    train_ids=_cap_tree_ids(train_ids,max_train_trees,seed,"train")
+    val_ids=_cap_tree_ids(val_ids,max_validation_trees,seed,"validation")
     records=[]; partition_counts={}
     for part,ids in (("train",train_ids),("validation",val_ids)):
         texts={}; part_counts={}
@@ -84,22 +91,29 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4):
         "tree_split":{"seed":seed,"validation_fraction":validation_fraction,
             "train_tree_count":len(train_ids),"validation_tree_count":len(val_ids)},
         "message_counts":counts,"partition_message_counts":partition_counts,
+        "pilot_tree_caps":{"train":max_train_trees,"validation":max_validation_trees},
         "zh_oversampling_factor":zh_repeat,"document_count":len(records),
         "corpus_sha256":hashlib.sha256(corpus.read_bytes()).hexdigest(),
         "warning":"Dataset-card license declaration only; internal pilot, not legal or production-rights approval."}
     (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
 
-def train_and_evaluate(archive,out_dir,seed=17):
-    out=Path(out_dir); manifest=prepare_corpus(archive,out,seed=seed)
+def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validation_trees=64,max_steps=128):
+    out=Path(out_dir); manifest=prepare_corpus(archive,out,seed=seed,
+        max_train_trees=max_train_trees,max_validation_trees=max_validation_trees)
     checkpoint=out/"adgi-2layer-base.pt"; report_path=out/"pretraining-report.json"
     command=[sys.executable,"-m","adgi.native_pretrain","--data",str(out/"corpus.jsonl"),
         "--output",str(checkpoint),"--profile","smoke","--layers","2","--d-model","128",
         "--heads","4","--kv-heads","2","--d-ff","352","--max-seq-len","256",
         "--batch-size","16","--epochs","1","--tokenizer-vocab-size","2048",
         "--tokenizer-sample-bytes","1000000","--learning-rate","3e-4","--seed",str(seed),
-        "--device","cpu","--require-provenance"]
-    with report_path.open("w",encoding="utf-8") as f: subprocess.run(command,check=True,stdout=f)
+        "--device","cpu","--require-provenance","--max-steps",str(max_steps)]
+    # Mirror native-pretrain output to Actions while preserving its JSON report.
+    with report_path.open("w",encoding="utf-8") as f:
+        proc=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+        for line in proc.stdout:
+            sys.stdout.write(line); sys.stdout.flush(); f.write(line); f.flush()
+        if proc.wait()!=0: raise subprocess.CalledProcessError(proc.returncode,command)
     report=json.loads(report_path.read_text(encoding="utf-8"))
     docs=load_text_documents(out/"corpus.jsonl")
     _,val_docs=split_text_documents(docs,validation_fraction=.1,seed=seed)
@@ -136,5 +150,7 @@ def train_and_evaluate(archive,out_dir,seed=17):
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--archive",required=True)
     p.add_argument("--output-dir",required=True); p.add_argument("--seed",type=int,default=17)
-    a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed)
+    p.add_argument("--max-train-trees",type=int,default=256); p.add_argument("--max-validation-trees",type=int,default=64)
+    p.add_argument("--max-steps",type=int,default=128)
+    a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed,a.max_train_trees,a.max_validation_trees,a.max_steps)
 if __name__=="__main__": main()
