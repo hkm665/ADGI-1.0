@@ -52,12 +52,10 @@ def _target_block_language(tokenizer, target_token_ids, fallback_language: str) 
         target_text = tokenizer.decode(target_token_ids, errors="strict")
     except UnicodeDecodeError:
         # A byte-level block can begin or end inside a multibyte character.
-        # Replacement decoding preserves any complete CJK/Latin characters in
-        # that same block instead of discarding all its language evidence.
-        try:
-            target_text = tokenizer.decode(target_token_ids, errors="replace")
-        except (TypeError, UnicodeDecodeError):
-            return fallback_language
+        # Do not classify replacement characters mixed with valid ASCII/CJK:
+        # that can relabel an incomplete Chinese fragment as English. The
+        # source document's dominant language is the conservative fallback.
+        return fallback_language
     bucket = _language_bucket(target_text)
     return fallback_language if bucket == "other" else bucket
 
