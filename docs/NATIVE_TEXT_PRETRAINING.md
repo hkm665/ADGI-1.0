@@ -7,7 +7,7 @@ This is the text-data path for the existing native decoder-only Transformer. New
 - A UTF-8 `.txt` or `.md` file is one document.
 - A `.jsonl` file contains one JSON object per line, each with a non-empty string `text`; optional `id` values must be unique.
 - A directory is traversed recursively in stable path order and accepts these extensions.
-- At least two unique normalized-content groups are required. Exact duplicates and case/whitespace-only variants are assigned to the same partition. This prevents a direct duplicate crossing train/validation, but near-duplicate and source-lineage leakage still require corpus-level deduplication.
+- At least two unique split groups are required. Exact normalized text duplicates and documents carrying the same complete cognitive-context bundle are assigned to the same partition. This prevents those direct overlaps crossing train/validation, but near-duplicate, partial-context and source-lineage leakage still require corpus-level deduplication.
 - Only use text you have the right to process. The manifest stores a corpus fingerprint and counts, not raw source text.
 
 ## Run
@@ -22,6 +22,7 @@ python -m adgi.native_pretrain \
   --batch-size 8 \
   --layers 12 \
   --max-seq-len 256 \
+  --language-sampling token_balanced \
   --device cpu
 ```
 
@@ -39,13 +40,28 @@ Documents are split before tokenizer training using a deterministic seed. The BP
 - Evaluate on a held-out, human-authored language benchmark before making any claim about comprehension.
 
 
+## Held-out generation evaluation
+
+Run the generation evaluator against the same source corpus and the exact split settings used for training:
+
+```bash
+python scripts/evaluate_native_pretrain_generation.py \\
+  --checkpoint ./artifacts/adgi-native.pt \\
+  --data ./corpus \\
+  --output ./artifacts/native-generation-review.json \\
+  --samples 12 --validation-fraction 0.1 --seed 17 \\
+  --min-expected-continuation-tokens 32
+```
+
+The evaluator fails closed unless the source corpus fingerprint, split seed, and validation fraction match the checkpoint manifest. It selects only held-out documents with at least the requested reference continuation length and enforces minimum Chinese/English sample counts. The generated JSON is a review artifact, not an automatic capability score; inspect every prompt, reference, greedy continuation and sampled continuation before accepting language quality.
+
 ## Cognitive-context training
 
 JSONL records may optionally contain a `context` array. Each item requires `channel`, `text`, and `source_ref`; `trust` defaults to `untrusted`. Allowed channels are `task`, `constraint`, `memory`, `evidence`, `expert_result`, and `review`. Trust is preserved as a label and is not upgraded by ingestion.
 
 Enable this path with `--use-cognitive-context --max-context-tokens 256`. The context prefix is encoded through the existing `encode_cognitive_context` function and the existing model context-type embeddings. Context tokens are not language-model targets. Variable-length context prefixes are padded separately, and `context_attention_mask` prevents padded prefix positions from being used as attention keys. The model's configured sequence limit includes both text tokens and the context budget.
 
-The corpus fingerprint includes context channel, text, source reference, and trust label. Resuming a checkpoint against changed text or context is rejected by the existing corpus identity check. The manifest records channel counts and corpus fingerprint, not source content.
+The corpus fingerprint includes context channel, text, source reference, and trust label. Resuming a checkpoint against changed text or context is rejected by the existing corpus identity check. The manifest records channel counts and corpus fingerprint, not source content. Complete shared-context bundles are also grouped during train/validation splitting so identical supplied context does not cross the split.
 
 This is supervised conditioning on supplied context, not a proof of memory retrieval, factual verification, or independent reasoning. A `verified` label remains provenance metadata; ingestion does not verify its source.
 
