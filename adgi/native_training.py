@@ -636,11 +636,16 @@ def load_native_checkpoint(
             "gradient_accumulation_steps",
             "grad_clip_norm",
         ):
-            if field in saved_training_config and field in expected_training_config:
-                if saved_training_config[field] != expected_training_config[field]:
-                    raise ValueError(
-                        f"checkpoint {field} does not match requested training schedule"
-                    )
+            if field not in expected_training_config:
+                continue
+            if field not in saved_training_config:
+                raise ValueError(
+                    f"checkpoint training_config is missing {field} required to validate the requested schedule"
+                )
+            if saved_training_config[field] != expected_training_config[field]:
+                raise ValueError(
+                    f"checkpoint {field} does not match requested training schedule"
+                )
     if not isinstance(require_trainability_state, bool):
         raise TypeError("require_trainability_state must be a boolean")
     if expected_training_stage is not None and (
