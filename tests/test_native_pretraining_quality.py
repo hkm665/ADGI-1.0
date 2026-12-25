@@ -107,10 +107,12 @@ class NativePretrainingQualityTests(unittest.TestCase):
             min_expected_continuation_tokens=16,
         )
         self.assertTrue(_context_contains_expected_continuation(
-            document, tokenizer, expected, max_context_tokens=256, mode="all",
+            document, tokenizer, expected, max_context_tokens=256,
         ))
-        self.assertFalse(_context_contains_expected_continuation(
-            document, tokenizer, expected, max_context_tokens=256, mode="none",
+        # The leakage cohort is computed from the all-context superset even
+        # when the current arm is no-context, preserving paired sample identity.
+        self.assertTrue(_context_contains_expected_continuation(
+            document, tokenizer, expected, max_context_tokens=256,
         ))
 
     def test_generation_evaluator_does_not_flag_unrelated_context(self):
@@ -127,7 +129,7 @@ class NativePretrainingQualityTests(unittest.TestCase):
             min_expected_continuation_tokens=16,
         )
         self.assertFalse(_context_contains_expected_continuation(
-            document, tokenizer, expected, max_context_tokens=256, mode="all",
+            document, tokenizer, expected, max_context_tokens=256,
         ))
 
     def test_generation_context_modes_match_training_encoding_and_filter_verified(self):
