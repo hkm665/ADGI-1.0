@@ -46,6 +46,15 @@ def _language_bucket(text: str) -> str:
         return "other"
     return "zh" if cjk >= latin else "en"
 
+def _target_block_language(tokenizer, target_token_ids, fallback_language: str) -> str:
+    """Classify only fully decoded UTF-8 target fragments; otherwise use source language."""
+    try:
+        target_text = tokenizer.decode(target_token_ids, errors="strict")
+    except UnicodeDecodeError:
+        return fallback_language
+    bucket = _language_bucket(target_text)
+    return fallback_language if bucket == "other" else bucket
+
 @dataclass(frozen=True)
 class TextDocument:
     document_id: str
@@ -297,9 +306,8 @@ if torch is not None:
                     if len(block) >= 2:
                         self.blocks.append(block)
                         self.document_ids.append(document.document_id)
-                        block_language = _language_bucket(tokenizer.decode(block[1:]))
                         self.language_labels.append(
-                            document_language if block_language == "other" else block_language
+                            _target_block_language(tokenizer, block[1:], document_language)
                         )
                         self.target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
@@ -467,9 +475,8 @@ if torch is not None:
                         self.blocks.append(block)
                         self.contexts.append((context_ids, context_types))
                         self.document_ids.append(document.document_id)
-                        block_language = _language_bucket(tokenizer.decode(block[1:]))
                         self.language_labels.append(
-                            document_language if block_language == "other" else block_language
+                            _target_block_language(tokenizer, block[1:], document_language)
                         )
                         # The first text token is the causal prefix for this block.
                         # The context prefix conditions it but must not predict it;
