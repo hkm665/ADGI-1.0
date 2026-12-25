@@ -13,6 +13,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _write_jsonl_rows,
     _select_stratified_documents,
     _utf8_safe_prompt_length,
+    _reference_content_tokens,
 )
 from adgi.native_data import TextDocument
 
@@ -122,6 +123,14 @@ class NativePretrainingQualityTests(unittest.TestCase):
         tokenizer = ByteBPETokenizer.train(samples * 3, vocab_size=400)
         for sample in samples:
             self.assertEqual(tokenizer.decode(tokenizer.encode(sample), errors="strict"), sample)
+
+
+    def test_reference_content_excludes_terminal_eos_and_requires_minimum(self):
+        from scripts.evaluate_native_pretrain_generation import _reference_content_tokens
+
+        self.assertEqual([10, 11], _reference_content_tokens([10, 11, 2], 2))
+        self.assertEqual([], _reference_content_tokens([2], 2))
+        self.assertEqual([10, 11], _reference_content_tokens([10, 11], 2))
 
     def test_heldout_selection_is_reproducible_and_language_stratified(self):
         docs = [
