@@ -250,8 +250,9 @@ if torch is not None:
             self.language_labels: list[str] = []
             self.target_token_counts: list[int] = []
             for document in documents:
-                # Classify from source Unicode text, not a decoded token fragment:
-                # byte-level blocks may split UTF-8 code points.
+                # Classify each target block for mixed-language documents. A block
+                # may begin/end inside a UTF-8 code point, so undecodable fragments
+                # fall back to the source document's dominant language.
                 document_language = _language_bucket(document.text)
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
                 start = 0
@@ -260,7 +261,10 @@ if torch is not None:
                     if len(block) >= 2:
                         self.blocks.append(block)
                         self.document_ids.append(document.document_id)
-                        self.language_labels.append(document_language)
+                        block_language = _language_bucket(tokenizer.decode(block[1:]))
+                        self.language_labels.append(
+                            document_language if block_language == "other" else block_language
+                        )
                         self.target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
@@ -410,7 +414,10 @@ if torch is not None:
                         self.blocks.append(block)
                         self.contexts.append((context_ids, context_types))
                         self.document_ids.append(document.document_id)
-                        self.language_labels.append(document_language)
+                        block_language = _language_bucket(tokenizer.decode(block))
+                        self.language_labels.append(
+                            document_language if block_language == "other" else block_language
+                        )
                         # The context prefix predicts the first text token, so
                         # every text token (including block[0]) is a target.
                         self.target_token_counts.append(len(block))
