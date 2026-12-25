@@ -37,20 +37,45 @@ class NativeTrainingConfig:
     cognitive_state_mode: str = "pooled"
 
     def validate(self) -> None:
-        if self.epochs <= 0:
-            raise ValueError("epochs must be positive")
-        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+        if isinstance(self.epochs, bool) or not isinstance(self.epochs, int) or self.epochs <= 0:
+            raise ValueError("epochs must be a positive integer")
+        if (
+            isinstance(self.learning_rate, bool)
+            or not isinstance(self.learning_rate, (int, float))
+            or not math.isfinite(float(self.learning_rate))
+            or self.learning_rate <= 0
+        ):
             raise ValueError("learning_rate must be finite and positive")
         if isinstance(self.warmup_steps, bool) or not isinstance(self.warmup_steps, int) or self.warmup_steps < 0:
             raise ValueError("warmup_steps must be a non-negative integer")
-        if not math.isfinite(self.weight_decay) or self.weight_decay < 0:
+        if (
+            isinstance(self.weight_decay, bool)
+            or not isinstance(self.weight_decay, (int, float))
+            or not math.isfinite(float(self.weight_decay))
+            or self.weight_decay < 0
+        ):
             raise ValueError("weight_decay must be finite and non-negative")
-        if not math.isfinite(self.grad_clip_norm) or self.grad_clip_norm <= 0:
+        if (
+            isinstance(self.grad_clip_norm, bool)
+            or not isinstance(self.grad_clip_norm, (int, float))
+            or not math.isfinite(float(self.grad_clip_norm))
+            or self.grad_clip_norm <= 0
+        ):
             raise ValueError("grad_clip_norm must be finite and positive")
-        if self.gradient_accumulation_steps <= 0:
-            raise ValueError("gradient_accumulation_steps must be positive")
-        if self.max_steps is not None and self.max_steps <= 0:
-            raise ValueError("max_steps must be positive when supplied")
+        if (
+            isinstance(self.gradient_accumulation_steps, bool)
+            or not isinstance(self.gradient_accumulation_steps, int)
+            or self.gradient_accumulation_steps <= 0
+        ):
+            raise ValueError("gradient_accumulation_steps must be a positive integer")
+        if self.max_steps is not None and (
+            isinstance(self.max_steps, bool)
+            or not isinstance(self.max_steps, int)
+            or self.max_steps <= 0
+        ):
+            raise ValueError("max_steps must be a positive integer when supplied")
+        if isinstance(self.seed, bool) or not isinstance(self.seed, int):
+            raise ValueError("seed must be an integer")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
