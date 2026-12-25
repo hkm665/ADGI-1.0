@@ -47,15 +47,21 @@ def _language_bucket(text: str) -> str:
     return "zh" if cjk >= latin else "en"
 
 def _target_block_language(tokenizer, target_token_ids, fallback_language: str) -> str:
-    """Classify complete language evidence while safely handling split UTF-8 bytes."""
-    decode_failed = False
+    """Classify intact language evidence without losing valid text at UTF-8 edges."""
     try:
         target_text = tokenizer.decode(target_token_ids, errors="strict")
     except UnicodeDecodeError:
-        # A byte-level block can begin or end inside a multibyte character.
-        # Incomplete bytes are not valid language evidence. Fall back to the
-        # source document label instead of classifying replacement-decoded text.
-        return fallback_language
+        # Byte blocks can split a multibyte CJK character. Replacement decoding
+        # preserves the complete CJK/Latin characters in the same block. If the
+        # fragment contains no intact CJK evidence, retain the document fallback:
+        # e.g. a trailing partial CJK byte plus one ASCII byte is not enough to
+        # relabel a predominantly Chinese source block as English.
+        target_text = tokenizer.decode(target_token_ids, errors="replace")
+        has_intact_cjk = any(
+            chr(0x3400) <= char <= chr(0x9fff) for char in target_text
+        )
+        if not has_intact_cjk:
+            return fallback_language
     bucket = _language_bucket(target_text)
     return fallback_language if bucket == "other" else bucket
 
