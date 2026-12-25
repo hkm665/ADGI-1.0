@@ -89,6 +89,13 @@ def _canonical_digest(value) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _write_jsonl_rows(path: Path, rows) -> None:
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+        encoding="utf-8",
+    )
+
+
 def _split_review_artifacts(rows):
     """Separate anonymous blind-review rows from sealed references and internal evidence."""
     blind_rows = []
@@ -310,14 +317,8 @@ def main(argv=None):
         + "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in internal_rows),
         encoding="utf-8",
     )
-    blind_output.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in blind_rows),
-        encoding="utf-8",
-    )
-    sealed_output.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in sealed_reference_rows),
-        encoding="utf-8",
-    )
+    _write_jsonl_rows(blind_output, blind_rows)
+    _write_jsonl_rows(sealed_output, sealed_reference_rows)
     print(json.dumps({**summary, "output": str(output)}, ensure_ascii=False, indent=2))
     return 0
 
