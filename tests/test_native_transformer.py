@@ -523,6 +523,12 @@ class NativeTransformerTests(unittest.TestCase):
    m.encode_cognitive_state_records(ids,torch.tensor([[[0,99]]]),torch.ones_like(mask))
   with self.assertRaisesRegex(ValueError,"share"):
    m.encode_cognitive_state_records(ids,types,torch.ones(1,1,3,dtype=torch.long))
+  with self.assertRaisesRegex(TypeError,"int32 or int64"):
+   m.encode_cognitive_state_records(ids.to(torch.int16),types,torch.ones_like(mask))
+  with self.assertRaisesRegex(TypeError,"int32 or int64"):
+   m.encode_cognitive_state_records(ids,types.to(torch.int16),torch.ones_like(mask))
+  with self.assertRaisesRegex(TypeError,"real numeric or bool"):
+   m.encode_cognitive_state_records(ids,types,torch.ones_like(mask,dtype=torch.complex64))
   with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
    build_model(self.config()).encode_cognitive_state_records(ids,types,torch.ones_like(mask))
 
