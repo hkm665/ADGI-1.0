@@ -84,6 +84,9 @@ def main(argv=None):
     if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
         raise ValueError("checkpoint is missing native model configuration")
     config = NativeTransformerConfig(**payload["model_config"])
+    # The checkpoint is read again by the validated loader below; release this
+    # metadata-only copy before allocating model weights to avoid double residency.
+    del payload
     model = build_model(config)
     restored = load_native_checkpoint(args.checkpoint, model, map_location="cpu")
     tokenizer = ByteBPETokenizer.from_metadata(restored.get("tokenizer_metadata") or {})
