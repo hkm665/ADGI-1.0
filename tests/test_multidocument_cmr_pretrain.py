@@ -66,7 +66,8 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     checkpoint = tmp_path / "cmr.pt"
     report_path = tmp_path / "report.json"
     args = SimpleNamespace(
-        data=str(corpus), tokenizer_artifact=str(tokenizer_path),\n        approved_corpus_manifest=str(rights_path),
+        data=str(corpus), tokenizer_artifact=str(tokenizer_path),
+        approved_corpus_manifest=str(rights_path),
         output=str(checkpoint), report=str(report_path), profile="smoke",
         chunk_size=8, memory_slots=4, chunk_latents=2,
         memory_backend="latent_reducer", causal_retrieval_slots=8,
