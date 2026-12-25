@@ -83,7 +83,7 @@ class StatefulRandomSamplerTests(unittest.TestCase):
     def test_data_fingerprint_matches_streamed_file_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "data.jsonl"
-            path.write_bytes(b'{"id":"a"}\\n{"id":"b"}\\n')
+            path.write_bytes(b'{"id":"a"}\n{"id":"b"}\n')
             self.assertEqual(
                 sha256_file(path),
                 __import__("hashlib").sha256(path.read_bytes()).hexdigest(),
