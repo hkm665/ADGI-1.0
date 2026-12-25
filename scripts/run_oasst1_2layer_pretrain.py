@@ -44,7 +44,7 @@ def _cap_tree_ids(ids,limit,seed,partition):
     ranked=sorted(ids,key=lambda tid:hashlib.sha256(f"{seed}|{partition}|{tid}".encode()).hexdigest())
     return sorted(ranked[:limit])
 
-def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,max_train_trees=256,max_validation_trees=64):
+def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,max_train_trees=32,max_validation_trees=16):
     archive=Path(archive); out=Path(out_dir); out.mkdir(parents=True,exist_ok=True)
     digest=hashlib.sha256(archive.read_bytes()).hexdigest()
     if digest!=ARCHIVE_SHA: raise ValueError("pinned OASST1 archive SHA-256 mismatch")
@@ -98,7 +98,7 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,ma
     (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
 
-def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validation_trees=64,max_steps=128):
+def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=32,max_validation_trees=16,max_steps=128):
     out=Path(out_dir); manifest=prepare_corpus(archive,out,seed=seed,
         max_train_trees=max_train_trees,max_validation_trees=max_validation_trees)
     checkpoint=out/"adgi-2layer-base.pt"; report_path=out/"pretraining-report.json"
@@ -109,12 +109,21 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validatio
         "--tokenizer-sample-bytes","1000000","--learning-rate","3e-4","--seed",str(seed),
         "--device","cpu","--require-provenance","--max-steps",str(max_steps)]
     # Mirror native-pretrain output to Actions while preserving its JSON report.
-    with report_path.open("w",encoding="utf-8") as f:
-        proc=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
-        for line in proc.stdout:
-            sys.stdout.write(line); sys.stdout.flush(); f.write(line); f.flush()
-        if proc.wait()!=0: raise subprocess.CalledProcessError(proc.returncode,command)
-    report=json.loads(report_path.read_text(encoding="utf-8"))
+    proc=subprocess.run(command,capture_output=True,text=True,check=False)
+    if proc.stdout:
+        sys.stdout.write(proc.stdout); sys.stdout.flush()
+    if proc.stderr:
+        sys.stderr.write(proc.stderr); sys.stderr.flush()
+    if proc.returncode != 0:
+        raise subprocess.CalledProcessError(proc.returncode,command,output=proc.stdout,stderr=proc.stderr)
+    # Keep machine-readable stdout separate from warnings/diagnostics on stderr.
+    report_path.write_text(proc.stdout,encoding="utf-8")
+    try:
+        report=json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("native_pretrain stdout was not a standalone JSON report") from exc
+    if not report.get("history") or not any("validation" in row for row in report["history"]):
+        raise RuntimeError("pilot stopped before a complete epoch-level validation record")
     docs=load_text_documents(out/"corpus.jsonl")
     _,val_docs=split_text_documents(docs,validation_fraction=.1,seed=seed)
     payload=torch.load(checkpoint,map_location="cpu",weights_only=True)
@@ -150,7 +159,7 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=256,max_validatio
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--archive",required=True)
     p.add_argument("--output-dir",required=True); p.add_argument("--seed",type=int,default=17)
-    p.add_argument("--max-train-trees",type=int,default=256); p.add_argument("--max-validation-trees",type=int,default=64)
+    p.add_argument("--max-train-trees",type=int,default=32); p.add_argument("--max-validation-trees",type=int,default=16)
     p.add_argument("--max-steps",type=int,default=128)
     a=p.parse_args(); train_and_evaluate(a.archive,a.output_dir,a.seed,a.max_train_trees,a.max_validation_trees,a.max_steps)
 if __name__=="__main__": main()
