@@ -66,6 +66,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["training_eligibility"], "INTERNAL_RESEARCH_PILOT_ONLY")
             self.assertEqual(manifest["production_training_eligibility"], "NOT_APPROVED")
             self.assertEqual(manifest["filters"]["split_unit"], "whole_conversation_tree")
+            self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
 
 
 if __name__ == "__main__":
