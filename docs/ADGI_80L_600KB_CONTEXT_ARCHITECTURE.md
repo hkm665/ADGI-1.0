@@ -1,4 +1,4 @@
-# ADGI 80-Layer Architecture and 600 KiB+ Context Design
+# Historical ADGI 80-Layer Architecture and 600 KiB+ Context Proposal
 
 > **Current decision notice (2026-12-25): historical exploratory proposal, not the current model baseline.** The current natural-language model baseline is 12 Transformer layers, with 16 layers as a comparison. The 80-layer profile is not the bootstrap target or release criterion. The 600 KiB payload proposal is not a pretraining-corpus size target or a mandatory training-context minimum. Retain this document for historical research context only; do not interpret its 80-layer target as the active architecture decision.
 
