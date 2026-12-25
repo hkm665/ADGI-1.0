@@ -505,6 +505,8 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(exposure["sampling_mode"], "full_coverage_with_minority_replay")
             self.assertGreater(exposure["sampled_target_tokens_by_language"].get("zh", 0), 0)
             self.assertGreater(exposure["sampled_target_tokens_by_language"].get("en", 0), 0)
+            self.assertGreater(exposure["zh_en_target_token_balance_ratio"], 0.90)
+            self.assertLess(exposure["zh_en_target_token_balance_ratio"], 1.10)
             saved = source.state_dict()
 
             candidate = source.clone_for_restore()
