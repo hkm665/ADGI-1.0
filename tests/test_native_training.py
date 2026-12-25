@@ -1564,6 +1564,60 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed_provider.cursor, 6)
             self.assertEqual(result["history"][-1]["current_batch_count"], 2)
 
+    def test_non_finite_gradients_are_rejected_in_both_optimizer_step_paths(self):
+        class NonFiniteGradientModel(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.tensor(0.0))
+
+            def forward(self, input_ids, labels=None, attention_mask=None):
+                loss = self.weight.sqrt()
+                return {
+                    "loss": loss,
+                    "language_model_loss": loss,
+                    "loss_token_count": 1,
+                }
+
+        batch = {"input_ids": torch.tensor([[1, 2]])}
+        for accumulation_steps in (1, 2):
+            model = NonFiniteGradientModel()
+            before = model.weight.detach().clone()
+            with self.subTest(accumulation_steps=accumulation_steps):
+                with self.assertRaisesRegex(FloatingPointError, "non-finite gradient"):
+                    train_native_transformer(
+                        model,
+                        [batch],
+                        config=NativeTrainingConfig(
+                            epochs=1,
+                            gradient_accumulation_steps=accumulation_steps,
+                            seed=101,
+                        ),
+                    )
+                self.assertTrue(torch.equal(model.weight.detach(), before))
+
+    def test_max_steps_is_honored_when_epoch_ends_with_partial_accumulation(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "max-steps-partial.pt"
+            result = train_native_transformer(
+                model,
+                [self.batches()[0]],
+                config=NativeTrainingConfig(
+                    epochs=3,
+                    gradient_accumulation_steps=2,
+                    max_steps=1,
+                    seed=103,
+                ),
+                checkpoint_path=checkpoint,
+            )
+            self.assertEqual(result["global_step"], 1)
+            self.assertEqual(result["completed_epochs"], 1)
+            self.assertTrue(result["stopped_at_max_steps"])
+            self.assertFalse(result["checkpoint_may_be_stale"])
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(payload["training_state"]["completed_epochs"], 1)
+            self.assertEqual(payload["training_state"]["global_step"], 1)
+
     def test_partial_epoch_stop_skips_checkpoint_callback_and_marks_store_stale(self):
         model = build_model(self.config())
         committed = []
