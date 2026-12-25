@@ -53,32 +53,78 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--d-ff", type=int, default=352)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+    parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
     return parser
 
 
-def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
+def _language_bucket(text: str) -> str:
+    cjk = sum(1 for char in text if "\\u3400" <= char <= "\\u9fff")
+    latin = sum(1 for char in text if char.isascii() and char.isalpha())
+    if cjk == 0 and latin == 0:
+        return "other"
+    return "zh" if cjk >= latin else "en"
+
+
+def _build_tokenizer_corpus(
+    documents, *, include_context: bool, max_bytes: int, seed: int = 17
+):
+    """Build a deterministic, language-stratified byte-budgeted tokenizer sample."""
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
-    remaining = max_bytes
-    samples = []
+    import random
+
+    buckets = {"zh": [], "en": [], "other": []}
     for document in documents:
         candidates = [document.text]
         if include_context:
             candidates.extend(item.text for item in document.context)
         for candidate in candidates:
-            if remaining <= 0:
-                break
-            encoded = candidate.encode("utf-8")[:remaining]
-            sample = encoded.decode("utf-8", errors="ignore")
-            if sample:
-                samples.append(sample)
-                remaining -= len(encoded)
-        if remaining <= 0:
-            break
-    if not samples:
+            if candidate:
+                buckets[_language_bucket(candidate)].append(candidate)
+    rng = random.Random(seed)
+    for values in buckets.values():
+        rng.shuffle(values)
+    active = [key for key in ("zh", "en", "other") if buckets[key]]
+    if not active:
         raise ValueError("training partition contains no tokenizer training text")
-    return samples
+    # Reserve equal byte quotas for Chinese and English when both exist; any
+    # unused quota is redistributed deterministically to remaining buckets.
+    quotas = {key: max_bytes // len(active) for key in active}
+    quotas[active[-1]] += max_bytes - sum(quotas.values())
+    selected = []
+    used = 0
+    for key in active:
+        budget = quotas[key]
+        for candidate in buckets[key]:
+            if budget <= 0:
+                break
+            raw = candidate.encode("utf-8")
+            chunk = raw[:budget]
+            sample = chunk.decode("utf-8", errors="ignore")
+            actual = len(sample.encode("utf-8"))
+            if actual:
+                selected.append(sample)
+                used += actual
+                budget -= actual
+    # Fill any budget left by UTF-8 boundary truncation or sparse buckets.
+    if used < max_bytes:
+        for key in active:
+            for candidate in buckets[key]:
+                if used >= max_bytes:
+                    break
+                raw = candidate.encode("utf-8")
+                take = min(len(raw), max_bytes - used)
+                sample = raw[:take].decode("utf-8", errors="ignore")
+                actual = len(sample.encode("utf-8"))
+                if actual:
+                    selected.append(sample)
+                    used += actual
+            if used >= max_bytes:
+                break
+    if not selected:
+        raise ValueError("training partition contains no tokenizer training text")
+    return selected
 
 
 def main(argv=None) -> int:
@@ -145,6 +191,7 @@ def main(argv=None) -> int:
             train_documents,
             include_context=args.use_cognitive_context,
             max_bytes=args.tokenizer_sample_bytes,
+            seed=args.tokenizer_sample_seed,
         )
         tokenizer = ByteBPETokenizer.train(
             samples,
@@ -176,6 +223,20 @@ def main(argv=None) -> int:
         tokenizer_metadata = {
             **tokenizer.to_metadata(),
             "corpus": manifest,
+            "tokenizer_sampling": {
+                "strategy": "deterministic_document_language_stratified_byte_budget_v1",
+                "seed": args.tokenizer_sample_seed,
+                "requested_bytes": args.tokenizer_sample_bytes,
+                "actual_bytes": sum(len(sample.encode("utf-8")) for sample in samples),
+                "sample_count": len(samples),
+                "sample_bytes_by_language": {
+                    language: sum(
+                        len(sample.encode("utf-8")) for sample in samples
+                        if _language_bucket(sample) == language
+                    )
+                    for language in ("zh", "en", "other")
+                },
+            },
         }
         model_config = NativeTransformerConfig(
             vocab_size=tokenizer.vocab_size,
