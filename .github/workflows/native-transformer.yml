@@ -252,6 +252,14 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: OASST1 corpus preparation regressions
         run: python -m unittest tests.test_oasst1_causal_corpus -v
+      - name: Native training and checkpoint contracts
+        run: python -m unittest discover -s tests -p 'test_native_training.py' -v
+      - name: Native pretraining CLI integration contracts
+        run: python -m unittest discover -s tests -p 'test_native_pretrain_cli.py' -v
+      - name: Native tokenizer contracts
+        run: python -m unittest discover -s tests -p 'test_native_tokenizer.py' -v
+      - name: Native Transformer architecture contracts
+        run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
       - name: Generation evaluator CLI contract
         run: python scripts/evaluate_native_pretrain_generation.py --help
 
