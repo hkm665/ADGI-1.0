@@ -37,6 +37,56 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
 
+    def test_best_validation_checkpoint_preserves_best_epoch_and_final_checkpoint(self):
+        model = build_model(self.config())
+        batch = self.batches()[0]
+        with tempfile.TemporaryDirectory() as directory:
+            final_path = Path(directory) / "final.pt"
+            best_path = Path(directory) / "best.pt"
+            validation_losses = iter((3.2, 2.8, 3.0))
+            validation_states = []
+
+            def fake_evaluate(current_model, *args, **kwargs):
+                validation_states.append({
+                    name: value.detach().clone()
+                    for name, value in current_model.state_dict().items()
+                })
+                return {
+                    "loss": next(validation_losses),
+                    "objective_loss": 0.0,
+                    "moe_aux_loss": 0.0,
+                    "batch_count": 1,
+                    "target_token_count": 4,
+                }
+
+            with patch("adgi.native_training.evaluate_native_transformer", side_effect=fake_evaluate):
+                result = train_native_transformer(
+                    model, [batch],
+                    config=NativeTrainingConfig(
+                        epochs=3, learning_rate=1e-2, weight_decay=0.0, seed=83,
+                    ),
+                    validation_batches=[batch],
+                    checkpoint_path=final_path,
+                    best_checkpoint_path=best_path,
+                )
+
+            self.assertEqual(result["best_validation_epoch"], 2)
+            self.assertAlmostEqual(result["best_validation_loss"], 2.8)
+            self.assertEqual(result["best_checkpoint"], str(best_path))
+            best_model = build_model(self.config())
+            best_payload = load_native_checkpoint(best_path, best_model)
+            final_model = build_model(self.config())
+            load_native_checkpoint(final_path, final_model)
+            for name, expected in validation_states[1].items():
+                self.assertTrue(torch.equal(expected, best_model.state_dict()[name]), name)
+            self.assertTrue(any(
+                not torch.equal(best_model.state_dict()[name], final_model.state_dict()[name])
+                for name in best_model.state_dict()
+            ))
+            self.assertEqual(
+                best_payload["training_state"]["best_validation"]["epoch"], 2
+            )
+
     def test_named_tensor_digest_uses_logical_view_not_backing_storage(self):
         backing = torch.tensor([90.0, 91.0, 2.0, 3.0, 4.0, 5.0, 96.0])
         view = backing[2:6]

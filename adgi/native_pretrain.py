@@ -342,6 +342,7 @@ def main(argv=None) -> int:
             config=training_config,
             validation_batches=validation_loader,
             checkpoint_path=args.output,
+            best_checkpoint_path=f"{args.output}.best",
             resume_from=args.resume,
             tokenizer_metadata=tokenizer_metadata,
             device=args.device,
@@ -354,6 +355,9 @@ def main(argv=None) -> int:
             if result["stopped_at_max_steps"] else "training_completed"
         ),
         "checkpoint": args.output,
+        "best_checkpoint": result.get("best_checkpoint"),
+        "best_validation_loss": result.get("best_validation_loss"),
+        "best_validation_epoch": result.get("best_validation_epoch"),
         "global_step": result["global_step"],
         "completed_epochs": result["completed_epochs"],
         "stopped_at_max_steps": result["stopped_at_max_steps"],

@@ -1320,6 +1320,7 @@ def train_native_transformer(
     validation_batches: Optional[Iterable[Mapping[str, Any]]] = None,
     optimizer: Any = None,
     checkpoint_path: Optional[str | os.PathLike[str]] = None,
+    best_checkpoint_path: Optional[str | os.PathLike[str]] = None,
     checkpoint_callback: Optional[Any] = None,
     resume_from: Optional[str | os.PathLike[str]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
@@ -1344,6 +1345,9 @@ def train_native_transformer(
     config.validate()
     if checkpoint_callback is not None and not callable(checkpoint_callback):
         raise TypeError("checkpoint_callback must be callable")
+    if best_checkpoint_path is not None and checkpoint_path is not None:
+        if Path(best_checkpoint_path).resolve() == Path(checkpoint_path).resolve():
+            raise ValueError("best_checkpoint_path must differ from checkpoint_path")
     if not isinstance(require_rng_state, bool):
         raise TypeError("require_rng_state must be a boolean")
     if not isinstance(require_data_source_state, bool):
@@ -1474,6 +1478,21 @@ def train_native_transformer(
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
+        prior_best = [
+            (float(item["validation"]["loss"]), int(item["epoch"]))
+            for item in history
+            if isinstance(item, Mapping)
+            and isinstance(item.get("validation"), Mapping)
+            and isinstance(item["validation"].get("loss"), (int, float))
+            and math.isfinite(float(item["validation"]["loss"]))
+        ]
+        best_validation_loss, best_validation_epoch = (
+            min(prior_best, key=lambda item: item[0])
+            if prior_best else (math.inf, None)
+        )
+        best_checkpoint_written = (
+            best_checkpoint_path is not None and Path(best_checkpoint_path).is_file()
+        )
     else:
         torch.manual_seed(config.seed)
         rng_state_restored = False
@@ -1482,6 +1501,9 @@ def train_native_transformer(
         start_epoch = 0
         global_step = 0
         history = []
+        best_validation_loss = math.inf
+        best_validation_epoch = None
+        best_checkpoint_written = False
     if config.epochs + start_epoch <= start_epoch:
         raise ValueError("no training epochs requested")
     if train_batch_factory is None and config.epochs > 1 and iter(train_batches) is train_batches:
@@ -1637,17 +1659,29 @@ def train_native_transformer(
             exposure = exposure_reader()
             if exposure is not None:
                 record["data_exposure"] = exposure
+        is_new_best = False
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
                 model, validation_batches, device=device,
                 cognitive_state_mode=config.cognitive_state_mode,
             )
             model.train()
+            validation_loss = float(record["validation"]["loss"])
+            if not math.isfinite(validation_loss):
+                raise ValueError("validation loss is non-finite; refusing to checkpoint this epoch")
+            if validation_loss < best_validation_loss:
+                best_validation_loss = validation_loss
+                best_validation_epoch = epoch_index + 1
+                is_new_best = True
         history.append(record)
         checkpoint_training_state = {
             "completed_epochs": epoch_index + 1,
             "global_step": global_step,
             "history": history,
+            "best_validation": {
+                "loss": best_validation_loss if math.isfinite(best_validation_loss) else None,
+                "epoch": best_validation_epoch,
+            },
             "training_config": asdict(config),
             "continual_learning": {
                 "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
@@ -1676,6 +1710,18 @@ def train_native_transformer(
                 replay_buffer_state=checkpoint_replay_state,
                 data_source_state=checkpoint_data_source_state,
             )
+        if best_checkpoint_path is not None and is_new_best:
+            save_native_checkpoint(
+                best_checkpoint_path,
+                model,
+                optimizer=optimizer,
+                training_state=checkpoint_training_state,
+                tokenizer_metadata=tokenizer_metadata,
+                continual_learning_state=checkpoint_ewc_state,
+                replay_buffer_state=checkpoint_replay_state,
+                data_source_state=checkpoint_data_source_state,
+            )
+            best_checkpoint_written = True
         if checkpoint_callback is not None:
             checkpoint_callback(
                 model=model,
@@ -1698,6 +1744,11 @@ def train_native_transformer(
         "global_step": global_step,
         "completed_epochs": len(history),
         "history": history,
+        "best_validation_loss": (
+            best_validation_loss if math.isfinite(best_validation_loss) else None
+        ),
+        "best_validation_epoch": best_validation_epoch,
+        "best_checkpoint": str(best_checkpoint_path) if best_checkpoint_written else None,
         "model": model,
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
