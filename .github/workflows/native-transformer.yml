@@ -274,7 +274,7 @@ jobs:
             --data "${DATA_DIR}" \
             --output build/oasst1-causal/native-2l-causal.pt \
             --layers 2 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
-            --max-seq-len 128 --batch-size 8 --epochs 1 \
+            --max-seq-len 128 --batch-size 8 --epochs 5 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
             --validation-fraction 0.1 --seed 17 --learning-rate 3e-4 --device cpu \
             | tee build/oasst1-causal/training-report.json
@@ -285,7 +285,7 @@ jobs:
           from pathlib import Path
           report=json.loads(Path("build/oasst1-causal/training-report.json").read_text())
           assert report["global_step"] > 0
-          assert report["completed_epochs"] == 1
+          assert report["completed_epochs"] == 5
           assert report["stopped_at_max_steps"] is False
           assert report["parameter_count"] > 0
           assert report["corpus"]["train_document_count"] > 0
