@@ -1011,6 +1011,11 @@ def evaluate_native_transformer(
     if cognitive_state_mode is not None and cognitive_state_mode not in ("pooled", "cross_attention"):
         raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
     was_training = model.training
+    # Validation iterators (notably PyTorch DataLoader with no private generator)
+    # may consume the process-global RNG when they are created, even with
+    # num_workers=0 and shuffle=False. Keep evaluation observational: it must not
+    # perturb the stochastic training stream or the RNG snapshot in a checkpoint.
+    runtime_state = _capture_runtime_state()
     model.eval()
     total_loss = 0.0
     total_tokens = 0
@@ -1038,6 +1043,8 @@ def evaluate_native_transformer(
                 total_tokens += token_count
                 count += 1
     finally:
+        # Restore RNG even when validation raises, then restore the caller's mode.
+        _restore_runtime_state(runtime_state)
         model.train(was_training)
     if count == 0:
         raise ValueError("evaluation batches must not be empty")
