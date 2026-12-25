@@ -25,6 +25,7 @@ from adgi.long_context_causal import (
 )
 from adgi.causal_memory_runtime import CausalMemoryState
 from adgi.native_data import load_text_documents, split_text_documents
+from adgi.native_pretrain import _load_approved_corpus_manifest
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
@@ -192,6 +193,7 @@ def build_parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", required=True, help="document corpus (.txt/.md directory or JSONL)")
     p.add_argument("--tokenizer-artifact", required=True)
+    p.add_argument("--approved-corpus-manifest", required=True,\n                   help="reviewed, corpus-fingerprint-bound per-document model-training rights approval JSON")
     p.add_argument("--output", required=True, help="checkpoint output path")
     p.add_argument("--report", required=True, help="JSON run report path")
     p.add_argument("--profile", choices=("smoke", "adgi_48l"), default="adgi_48l")
@@ -228,6 +230,9 @@ def run(args) -> dict:
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     docs = load_text_documents(args.data)
+    # Fail closed: license labels and source URLs alone never establish model-training permission.
+    rights_approval = _load_approved_corpus_manifest(args.approved_corpus_manifest, docs)
+    rights_identity = {key: value for key, value in rights_approval.items()\n                       if key != "approval_manifest"}
     allowed_training_licenses = {
         "public_domain", "cc0", "cc_by", "licensed",
         "permission_granted", "internal_owned",
@@ -502,7 +507,7 @@ def run(args) -> dict:
         args.output, trainer, optimizer=optimizer,
         tokenizer_fingerprint=tokenizer_info["tokenizer_sha256"],
         data_manifest_sha256=manifest_sha, global_step=optimizer_steps,
-        tokenizer_metadata=tokenizer_meta, optimizer_config=optimizer_config,
+        tokenizer_metadata={**tokenizer_meta, "corpus_rights_approval": rights_identity}, optimizer_config=optimizer_config,
         precision_config=precision_config)
     elapsed = time.perf_counter() - started
     report = {
@@ -510,6 +515,7 @@ def run(args) -> dict:
         "classification": "OPT_IN_CMR_EXPERIMENT_NOT_DEFAULT_PRETRAIN",
         "profile": args.profile, "model_config": config.to_dict(),
         "tokenizer_sha256": tokenizer_info["tokenizer_sha256"],
+        "corpus_rights_approval": rights_identity,
         "data_manifest_sha256": manifest_sha, "documents": encoded_manifest,
         "chunk_size_tokens": args.chunk_size, "memory_slots": args.memory_slots,
         "memory_backend": args.memory_backend,
