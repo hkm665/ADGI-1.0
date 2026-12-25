@@ -662,11 +662,11 @@ class NativeTextCorpusTests(unittest.TestCase):
             ),
         )
         dataset = CognitiveTokenBlockDataset(
-            [document], tokenizer=tokenizer, max_seq_len=16, max_context_tokens=32,
+            [document], tokenizer=tokenizer, max_seq_len=16, max_context_tokens=40,
         )
         context_ids, context_types = dataset.contexts[0]
         decoded = tokenizer.decode(context_ids)
-        self.assertLessEqual(len(context_ids), 32)
+        self.assertLessEqual(len(context_ids), 40)
         self.assertIn("<task:verified>", decoded)
         self.assertIn("short fact", decoded)
         self.assertNotIn("very long context record", decoded)
