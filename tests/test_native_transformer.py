@@ -347,6 +347,25 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_generate_rejects_invalid_scalar_types_and_token_ids(self):
+  m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
+  with self.assertRaisesRegex(ValueError,"non-negative integer"):
+   m.generate(x,max_new_tokens=1.5)
+  with self.assertRaisesRegex(ValueError,"non-negative integer"):
+   m.generate(x,max_new_tokens=True)
+  with self.assertRaisesRegex(ValueError,"temperature"):
+   m.generate(x,max_new_tokens=1,temperature=True)
+  with self.assertRaisesRegex(ValueError,"top_p"):
+   m.generate(x,max_new_tokens=1,top_p=True)
+  with self.assertRaisesRegex(ValueError,"eos_token_id"):
+   m.generate(x,max_new_tokens=1,eos_token_id=1.5)
+  with self.assertRaisesRegex(ValueError,"eos_token_id"):
+   m.generate(x,max_new_tokens=1,eos_token_id=self.config().vocab_size)
+  with self.assertRaisesRegex(TypeError,"integer tensor dtype"):
+   m.generate(x.float(),max_new_tokens=1)
+  with self.assertRaisesRegex(ValueError,"outside the model vocabulary"):
+   m.generate(torch.tensor([[1,self.config().vocab_size]]),max_new_tokens=1)
+
  def test_generate_accepts_cognitive_context_and_respects_combined_window(self):
   m=build_model(self.config(max_seq_len=8)).eval()
   x=torch.tensor([[1,5,6,7,8,9,10]])
