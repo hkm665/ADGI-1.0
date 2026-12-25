@@ -185,6 +185,7 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=4096,max_validati
     result={"run_classification":report["run_classification"],"model_config":report["model_config"],
         "parameter_count":report["parameter_count"],"global_step":report["global_step"],
         "history":report["history"],"heldout_samples":len(generated),
+        "heldout_continuations":generated,
         "heldout_language_counts":{"zh":6,"en":6},"decoding_counts":{"greedy":12,"seeded_top_k_temperature":12},"checkpoint_sha256":hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         "corpus_manifest_sha256":hashlib.sha256((out/"manifest.json").read_bytes()).hexdigest()}
     (out/"pilot-summary.json").write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
