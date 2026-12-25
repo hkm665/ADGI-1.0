@@ -532,6 +532,12 @@ class NativeTextCorpusTests(unittest.TestCase):
             build_knowledge_candidate_dataloaders(
                 atoms, batch_size=2, max_seq_len=48
             )
+        for fake_authorization in ("false", 1, object()):
+            with self.assertRaises(PermissionError):
+                build_knowledge_candidate_dataloaders(
+                    atoms, batch_size=2, max_seq_len=48,
+                    authorize_training=fake_authorization,
+                )
         train, validation, sealed_test, manifest = build_knowledge_candidate_dataloaders(
             atoms, batch_size=2, max_seq_len=48, authorize_training=True, seed=41
         )
