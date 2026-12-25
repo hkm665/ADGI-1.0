@@ -306,8 +306,9 @@ if torch is not None:
             self.target_token_counts: list[int] = []
             for document in documents:
                 # Classify each target block for mixed-language documents. A block
-                # may begin/end inside a UTF-8 code point, so undecodable fragments
-                # fall back to the source document's dominant language.
+                # may begin/end inside a UTF-8 code point; replacement decoding in
+                # _target_block_language preserves intact CJK/Latin evidence and
+                # falls back to the document language only when evidence is absent.
                 document_language = _language_bucket(document.text)
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
                 start = 0
