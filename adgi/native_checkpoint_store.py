@@ -159,8 +159,25 @@ def save_native_checkpoint_to_store(
             "tokenizer_metadata": dict(tokenizer_metadata or {}),
             "checkpoint_state_sha256": checkpoint_state_sha256,
         }
-        # Delegate idempotency comparison to CheckpointStore so generation and
-        # parent-digest preconditions are included in the request identity.
+        # Native checkpoint serialization is a container format; its byte-level
+        # archive digest is not the logical state identity. A retry may therefore
+        # produce different archive bytes for the same tensors and metadata.
+        # Resolve an existing idempotency key against the stable logical-state
+        # digest plus the original generation/parent preconditions before asking
+        # the generic object store to hash a newly serialized archive.
+        prior = store.get_commit(session_id, idempotency_key)
+        if prior is not None:
+            same_preconditions = (
+                expected_generation == prior["generation"] - 1
+                and expected_parent_digest == prior["parent_digest"]
+            )
+            if not same_preconditions or prior["manifest"]["metadata"] != metadata:
+                from .checkpoint_store import IdempotencyConflict
+                raise IdempotencyConflict(
+                    "idempotency key was already committed with different native checkpoint state or preconditions"
+                )
+            prior["replayed"] = True
+            return prior
         return store.commit_checkpoint(
             session_id,
             owner,
