@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate held-out continuations from a randomly initialized native pretraining run."""
+"""Generate held-out continuations from a checkpoint-bound native pretraining run."""
 from __future__ import annotations
 
 import argparse
