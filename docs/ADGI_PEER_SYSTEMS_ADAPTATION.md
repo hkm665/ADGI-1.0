@@ -3,8 +3,8 @@
 > **Status: historical design note (2026-12-25).** References below to an 80-layer, 600 KiB+ full-context path belong to an earlier architecture proposal and do not define the current 12-layer natural-language bootstrap baseline or pretraining corpus requirements.
 
 
-**Status:** engineering research baseline for PR #71.  
-**Scope:** adopt proven principles where they fit ADGI's 80-layer, 600 KiB+ full-context path; do not copy a distributed training system into a single-device runtime without evidence.
+**Status:** historical engineering research note for PR #71.  
+**Scope:** adopt proven principles where they fit the earlier 80-layer, 600 KiB+ full-context proposal; this does not define the current 12-layer natural-language bootstrap or pretraining data target.
 
 ## 1. Executive decision
 
@@ -43,7 +43,7 @@ ADGI consequence:
 Mixture-of-Depths shows how fixed-capacity top-k routing can make compute allocation dynamic while keeping tensor shapes predictable. But skipping token computation changes the mandatory full-token/full-layer property.
 
 ADGI consequence:
-- Keep the current 80-layer full-coverage path as the correctness and quality control.
+- Keep the earlier 80-layer full-coverage path only as a historical correctness/quality control for that long-context research track; it is not the current bootstrap baseline.
 - Prototype dynamic depth as a separate opt-in arm with a hard compute budget, explicit residual/bypass path, and token-level route telemetry.
 - Do not silently drop tokens from the 600 KiB intake or claim that retrieval is equivalent to full-context computation.
 - Promotion requires paired long-range dependency tests and held-out quality at matched compute.
