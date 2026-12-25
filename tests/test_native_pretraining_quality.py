@@ -2,7 +2,11 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from adgi.native_pretrain import _build_tokenizer_corpus, build_parser as build_pretrain_parser
+from adgi.native_pretrain import (
+    _build_tokenizer_corpus,
+    _language_bucket,
+    build_parser as build_pretrain_parser,
+)
 from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _decode_with_utf8_status,
@@ -338,6 +342,12 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertGreater(counts["zh"], 0)
         self.assertGreater(counts["en"], 0)
         self.assertLessEqual(sum(counts.values()), 4096)
+
+    def test_tokenizer_sampling_uses_supplementary_cjk_language_classifier(self):
+        supplementary = "".join(chr(value) for value in (0x2EBF0, 0x30000, 0x31350))
+        self.assertEqual(_language_bucket(supplementary), "zh")
+        self.assertEqual(_language_bucket("English words"), "en")
+        self.assertEqual(_language_bucket("🙂 123"), "other")
 
     def test_tokenizer_sample_rejects_invalid_budget_seed_and_context_flag(self):
         documents = [TextDocument("sample", "中文 English", "fixture")]
