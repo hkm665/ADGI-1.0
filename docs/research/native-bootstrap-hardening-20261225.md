@@ -33,7 +33,7 @@ The training loop checked that the scalar loss was finite, but both gradient-acc
 
 Both the full accumulation and final partial-accumulation paths now fail closed at gradient clipping. A regression test injects a NaN gradient and verifies that the update aborts and every model parameter remains unchanged.
 
-These changes are code submissions on the hardening branch; their status remains pending until the exact-head cloud workflow completes.
+These changes were validated on the exact PR HEAD by cloud Actions run `51798259266`: the dedicated hardening job completed successfully. This verifies the targeted regression contracts, not language-generation competence.
 
 ## Eight-capability status after audit
 
@@ -60,7 +60,7 @@ These changes are code submissions on the hardening branch; their status remains
 
 8. The pretraining CLI default layer count has been corrected from 4 to 12 so a no-override invocation no longer silently launches a 4-layer diagnostic model. This changes only the CLI default; it does not validate the 128-wide configuration as the final capacity choice. Width/compute comparison remains a separate controlled experiment. The lower-level `NativeTransformerConfig` default remains distinct and should not be used as the CLI embryo profile.
 
-9. The held-out generation evaluator now defaults to 100 samples and round-robins across available language buckets, rather than producing only 12 examples. On a bilingual validation set this provides a substantially larger first-pass review set (roughly balanced by language); actual counts remain recorded, and human review is still mandatory.
+9. The held-out generation evaluator defaults to 100 samples and selects fixed bilingual quotas (50 Chinese / 50 English). It does not fill a shortage in one language with extra samples from the other; the report records actual counts and per-language shortfalls. If either language has fewer than 50 eligible held-out documents, the sample set is insufficient for the human-review gate. Human review remains mandatory.
 
 ## Release gate
 
