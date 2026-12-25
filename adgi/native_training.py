@@ -1156,8 +1156,18 @@ def train_native_transformer(
         if isinstance(saved_config, Mapping) and saved_config:
             if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
                 raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
-            if saved_config.get("warmup_steps", 0) != config.warmup_steps:
-                raise ValueError("checkpoint warmup_steps does not match requested training schedule")
+            schedule_fields = (
+                "learning_rate",
+                "weight_decay",
+                "warmup_steps",
+                "gradient_accumulation_steps",
+                "grad_clip_norm",
+            )
+            for field in schedule_fields:
+                if field in saved_config and saved_config[field] != getattr(config, field):
+                    raise ValueError(
+                        f"checkpoint {field} does not match requested training schedule"
+                    )
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
