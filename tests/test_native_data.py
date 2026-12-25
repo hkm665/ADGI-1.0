@@ -102,7 +102,8 @@ class NativeTextCorpusTests(unittest.TestCase):
             TextDocument(f"zh-{index}", "汉" * 80, "fixture")
             for index in range(8)
         ] + [
-            TextDocument("en-0", "a" * 240, "fixture")
+            TextDocument("en-0", "a" * 240, "fixture"),
+            TextDocument("other-0", "1234567890" * 24, "fixture"),
         ]
         dataset = TokenBlockDataset(
             documents, tokenizer=ByteTokenizer(), max_seq_len=17
@@ -144,6 +145,17 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertLess(ratio, 1.10)
         self.assertEqual(stats["samples_drawn"], 4000)
         self.assertTrue(stats["expected_zh_en_target_token_balance"])
+        sampled = stats["sampled_target_tokens_by_language"]
+        expected_other_ratio = dataset_totals["other"] / (
+            (dataset_totals["zh"] + dataset_totals["en"]) / 2
+        )
+        sampled_other_ratio = sampled["other"] / (
+            (sampled["zh"] + sampled["en"]) / 2
+        )
+        self.assertAlmostEqual(
+            sampled_other_ratio, expected_other_ratio,
+            delta=expected_other_ratio * 0.15,
+        )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_stateful_token_balanced_loader_restores_sampler_rng_and_exposure(self):
