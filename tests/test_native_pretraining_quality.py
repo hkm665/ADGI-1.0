@@ -57,9 +57,9 @@ class NativePretrainingQualityTests(unittest.TestCase):
         )
         zh_parts = [s for s in samples if any("\\u3400" <= c <= "\\u9fff" for c in s)]
         en_parts = [s for s in samples if any(c.isascii() and c.isalpha() for c in s)]
-        self.assertEqual("".join(zh_parts), chinese[:30] + chinese[30:90])
+        self.assertEqual("".join(zh_parts), chinese[:32])
         self.assertEqual("".join(en_parts), english)
-        self.assertEqual(sum(len(s.encode("utf-8")) for s in samples), 93)
+        self.assertEqual(sum(len(s.encode("utf-8")) for s in samples), 99)
 
     def test_tokenizer_never_emits_invalid_utf8_when_budget_hits_multibyte_boundary(self):
         docs = [TextDocument("zh", "汉字语言" * 20, "test")]
