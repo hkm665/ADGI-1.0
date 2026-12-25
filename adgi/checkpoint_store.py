@@ -345,7 +345,7 @@ class CheckpointStore:
         expected_generation: int,
         expected_parent_digest: str | None,
         idempotency_key: str,
-        payload: bytes,
+        payload: bytes | str | os.PathLike[str],
         metadata: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         self._validate_identity(session_id, "session_id")
