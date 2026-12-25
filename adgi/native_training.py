@@ -1348,6 +1348,11 @@ def train_native_transformer(
             "global_step": global_step,
             "learning_rate_history": learning_rate_history,
         }
+        exposure_reader = getattr(data_stateful, "epoch_stats", None)
+        if callable(exposure_reader):
+            exposure = exposure_reader()
+            if exposure is not None:
+                record["data_exposure"] = exposure
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
                 model, validation_batches, device=device,
