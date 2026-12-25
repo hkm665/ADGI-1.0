@@ -331,6 +331,7 @@ def main(argv=None) -> int:
         "history": result["history"],
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
+        "tokenizer_sampling": tokenizer_metadata.get("tokenizer_sampling"),
         "model_config": model_config.to_dict(),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         "data_source_state_restored": result["data_source_state_restored"],
