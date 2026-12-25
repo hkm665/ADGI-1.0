@@ -306,6 +306,37 @@ def _validate_checkpoint_corpus_manifest(
     return actual_fingerprint
 
 
+
+def _validate_checkpoint_context_manifest(checkpoint_corpus, documents):
+    """Fail closed if cognitive-context mode/budget metadata is absent or inconsistent."""
+    enabled = checkpoint_corpus.get("cognitive_context_enabled")
+    if not isinstance(enabled, bool):
+        raise ValueError("checkpoint cognitive_context_enabled must be a boolean")
+    budget = checkpoint_corpus.get("max_context_tokens")
+    if isinstance(budget, bool) or not isinstance(budget, int) or budget < 0:
+        raise ValueError("checkpoint max_context_tokens must be a non-negative integer")
+    if enabled and budget <= 0:
+        raise ValueError("context-enabled checkpoint must declare a positive context token budget")
+    if not enabled and budget != 0:
+        raise ValueError("context-disabled checkpoint must declare a zero context token budget")
+
+    expected_documents = sum(bool(document.context) for document in documents)
+    expected_items = sum(len(document.context) for document in documents)
+    for field, expected in (
+        ("context_document_count", expected_documents),
+        ("context_item_count", expected_items),
+    ):
+        value = checkpoint_corpus.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value != expected:
+            raise ValueError(f"checkpoint {field} does not match the evaluation corpus")
+    expected_channels = sorted({
+        item.channel for document in documents for item in document.context
+    })
+    if checkpoint_corpus.get("context_channels") != expected_channels:
+        raise ValueError("checkpoint context_channels do not match the evaluation corpus")
+    return enabled, budget
+
+
 def _validate_prompt_window(prompt_tokens: int, model_max_seq_len: int) -> None:
     if prompt_tokens > model_max_seq_len:
         raise ValueError(
@@ -360,15 +391,14 @@ def main(argv=None):
         corpus_manifest, documents, train_documents, validation,
         seed=args.seed, validation_fraction=args.validation_fraction,
     )
-    trained_with_context = bool(corpus_manifest.get("cognitive_context_enabled", False))
+    trained_with_context, max_context_tokens = _validate_checkpoint_context_manifest(
+        corpus_manifest, documents,
+    )
     context_mode = args.context_mode
     if context_mode == "auto":
         context_mode = "all" if trained_with_context else "none"
     if context_mode != "none" and not trained_with_context:
         raise ValueError("context interventions require a checkpoint trained with cognitive context")
-    max_context_tokens = corpus_manifest.get("max_context_tokens", 0) if trained_with_context else 0
-    if isinstance(max_context_tokens, bool) or not isinstance(max_context_tokens, int) or max_context_tokens < 0:
-        raise ValueError("checkpoint cognitive context token budget is invalid")
     if not validation:
         raise ValueError("held-out validation partition is empty")
     rows = []
