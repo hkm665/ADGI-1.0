@@ -32,9 +32,23 @@ def _language_bucket(text: str) -> str:
     return "zh" if cjk >= latin else "en"
 
 
+def _utf8_safe_prompt_prefix(tokenizer, token_ids, max_tokens: int):
+    """Use the longest prompt prefix that ends on a valid UTF-8 boundary."""
+    upper = min(len(token_ids), max_tokens)
+    for end in range(upper, 0, -1):
+        prefix = token_ids[:end]
+        try:
+            tokenizer.decode(prefix, errors="strict")
+        except UnicodeDecodeError:
+            continue
+        return prefix
+    raise ValueError("no UTF-8-safe prompt prefix is available")
+
+
 def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
     tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
-    continuation = tokens[prompt_tokens:prompt_tokens + max_new_tokens]
+    prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, prompt_tokens)
+    continuation = tokens[len(prompt):len(prompt) + max_new_tokens]
     text = tokenizer.decode(continuation)
     # OASST-style role markers are metadata, not evidence of the response language.
     text = text.replace("User:", " ").replace("Assistant:", " ")
@@ -235,8 +249,8 @@ def main(argv=None):
         tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
         if len(tokens) <= args.prompt_tokens:
             continue
-        prompt = tokens[:args.prompt_tokens]
-        expected = tokens[args.prompt_tokens:args.prompt_tokens + args.max_new_tokens]
+        prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, args.prompt_tokens)
+        expected = tokens[len(prompt):len(prompt) + args.max_new_tokens]
         input_ids = torch.tensor([prompt], dtype=torch.long)
         greedy = model.generate(
             input_ids,
