@@ -341,19 +341,27 @@ class NativeTransformerLanguageProvider:
                         scheduled.append(by_channel[channel_id].pop(0))
         token_rows: list[tuple[int, list[int]]] = []
         total_tokens = 0
+        omitted_record_count = 0
+        omitted_token_count = 0
         for channel_id, text in scheduled:
-            token_ids = self.tokenizer.encode(text, add_bos=False)[:128]
+            token_ids = self.tokenizer.encode(text, add_bos=False)
             if not token_ids:
                 continue
             remaining = 2048 - total_tokens
-            if remaining <= 0:
-                break
-            if len(token_ids) > remaining:
-                token_ids = token_ids[:remaining]
+            # Cognitive-state rows are atomic records. Never cut a token stream
+            # mid-record or mid-JSON; omit it and expose the loss in the manifest.
+            if len(token_ids) > 128 or len(token_ids) > remaining:
+                omitted_record_count += 1
+                omitted_token_count += len(token_ids)
+                continue
             token_rows.append((channel_id, token_ids))
             total_tokens += len(token_ids)
         if not token_rows:
-            return None, None, {"enabled": True, "record_count": 0, "token_count": 0}
+            return None, None, {
+                "enabled": True, "record_count": 0, "token_count": 0,
+                "omitted_record_count": omitted_record_count,
+                "omitted_token_count": omitted_token_count,
+            }
         max_length = max(len(row[1]) for row in token_rows)
         ids = torch.full((1, len(token_rows), max_length), ByteTokenizer.PAD,
                          dtype=torch.long, device=self.device)
@@ -373,6 +381,8 @@ class NativeTransformerLanguageProvider:
             "record_count": len(token_rows),
             "token_count": total_tokens,
             "channel_counts": channel_counts,
+            "omitted_record_count": omitted_record_count,
+            "omitted_token_count": omitted_token_count,
         }
 
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
