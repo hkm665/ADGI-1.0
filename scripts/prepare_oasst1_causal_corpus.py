@@ -51,21 +51,28 @@ def _positive_pii_label(value) -> bool:
 
 
 def usable(node: dict) -> bool:
-    labels = node.get("labels") or {}
+    labels = node.get("labels", {})
+    if labels is None:
+        labels = {}
     if isinstance(labels, dict):
-        pii = labels.get("pii", False)
+        pii_values = [labels["pii"]] if "pii" in labels else []
     elif isinstance(labels, list):
-        pii = next(
-            (item for item in labels if isinstance(item, dict) and item.get("name") == "pii"),
-            False,
-        )
+        # A malformed entry or duplicate/conflicting PII annotations must not
+        # let an earlier negative label hide a later positive one.
+        if any(not isinstance(item, dict) for item in labels):
+            return False
+        pii_values = [
+            item["value"] if "value" in item else None
+            for item in labels if item.get("name") == "pii"
+        ]
     else:
-        pii = False
+        # Unknown label-container formats cannot be safely treated as "no PII".
+        return False
     return (
         node.get("deleted") is not True
         and node.get("review_result") is not False
         and node.get("synthetic") is not True
-        and not _positive_pii_label(pii)
+        and not any(_positive_pii_label(value) for value in pii_values)
         and isinstance(node.get("text"), str)
         and bool(node["text"].strip())
     )
