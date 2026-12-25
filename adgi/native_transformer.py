@@ -29,6 +29,8 @@ class NativeTransformerConfig:
  tie_embeddings:bool=True
  context_types:int=6
  enable_lcsi:bool=False
+ # None preserves legacy all-layer LCSI; explicit indices select zero-based physical layers.
+ lcsi_layer_indices:tuple[int,...]|list[int]|None=None
  activation_checkpointing:bool=False
  ffn_type:str="swiglu"
  moe_num_experts:int=4
@@ -46,6 +48,17 @@ class NativeTransformerConfig:
   if self.max_position_embeddings is not None and self.max_position_embeddings<self.max_seq_len: raise ValueError("max_position_embeddings must be >= max_seq_len")
   if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
   if not isinstance(self.enable_lcsi,bool): raise ValueError("enable_lcsi must be a boolean")
+  if self.lcsi_layer_indices is not None:
+   if not self.enable_lcsi:
+    raise ValueError("lcsi_layer_indices requires enable_lcsi=True")
+   if not isinstance(self.lcsi_layer_indices,(tuple,list)) or not self.lcsi_layer_indices:
+    raise ValueError("lcsi_layer_indices must be a non-empty tuple/list when supplied")
+   if any(isinstance(index,bool) or not isinstance(index,int) for index in self.lcsi_layer_indices):
+    raise ValueError("lcsi_layer_indices must contain integer layer indices")
+   if tuple(sorted(set(self.lcsi_layer_indices))) != tuple(self.lcsi_layer_indices):
+    raise ValueError("lcsi_layer_indices must be strictly increasing and unique")
+   if self.lcsi_layer_indices[0] < 0 or self.lcsi_layer_indices[-1] >= self.n_layers:
+    raise ValueError("lcsi_layer_indices must be within the configured physical layer range")
   if not isinstance(self.activation_checkpointing,bool): raise ValueError("activation_checkpointing must be a boolean")
   if self.activation_checkpointing and self.ffn_type != "swiglu":
    raise ValueError("activation checkpointing currently supports only dense SwiGLU; MoE requires a separately validated checkpoint contract")
@@ -57,6 +70,10 @@ class NativeTransformerConfig:
       or not math.isfinite(float(self.moe_aux_loss_coefficient)) or self.moe_aux_loss_coefficient<0):
    raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
+ def lcsi_enabled_at(self,layer_index:int)->bool:
+  return self.enable_lcsi and (
+   self.lcsi_layer_indices is None or layer_index in self.lcsi_layer_indices
+  )
  @classmethod
  def adgi_48l_profile(cls, **overrides):
   """Return the canonical 48-layer ADGI base-model profile.
@@ -199,7 +216,7 @@ if torch is not None:
    super().__init__(); self.gate_proj=nn.Linear(c.d_model,c.d_ff,bias=False); self.up_proj=nn.Linear(c.d_model,c.d_ff,bias=False); self.down_proj=nn.Linear(c.d_ff,c.d_model,bias=False)
   def forward(self,x): return self.down_proj(F.silu(self.gate_proj(x))*self.up_proj(x))
  class TransformerBlock(nn.Module):
-  def __init__(self,c):
+  def __init__(self,c,layer_index:int):
    super().__init__(); self.attn_norm=RMSNorm(c.d_model,c.norm_eps); self.attention=GroupedQueryAttention(c)
    self.ffn_norm=RMSNorm(c.d_model,c.norm_eps)
    if c.ffn_type=="swiglu":
@@ -214,7 +231,8 @@ if torch is not None:
     self.uses_moe=True
    self.dropout=nn.Dropout(c.dropout)
    # LCSI parameters exist only in explicitly enabled experimental models.
-   if c.enable_lcsi:
+   self.has_lcsi=c.lcsi_enabled_at(layer_index)
+   if self.has_lcsi:
     self.cognitive_state_proj=nn.Linear(c.d_model,c.d_model,bias=False)
     # Zero only the gate: this preserves exact baseline logits while allowing
     # the gate to learn on the first step and the projection on subsequent steps.
@@ -312,7 +330,7 @@ if torch is not None:
    super().__init__(); config.validate(); self.config=config
    self.token_embedding=nn.Embedding(config.vocab_size,config.d_model)
    self.context_type_embedding=nn.Embedding(config.context_types,config.d_model)
-   self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
+   self.layers=nn.ModuleList([TransformerBlock(config,index) for index in range(config.n_layers)])
    self.final_norm=RMSNorm(config.d_model,config.norm_eps); self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
    if config.enable_lcsi:
     self.cognitive_state_record_norm=RMSNorm(config.d_model,config.norm_eps)
@@ -446,10 +464,13 @@ if torch is not None:
    router_stats=[]
    x=hidden_states
    for index in range(layer_start,layer_end):
-    x,aux_loss,stats=self.layers[index](
+    layer=self.layers[index]
+    layer_state_vectors=cognitive_state_vectors if layer.has_lcsi else None
+    layer_state_mask=cognitive_state_mask if layer.has_lcsi else None
+    x,aux_loss,stats=layer(
      x,attention_mask=attention_mask,
-     cognitive_state_vectors=cognitive_state_vectors,
-     cognitive_state_mask=cognitive_state_mask,
+     cognitive_state_vectors=layer_state_vectors,
+     cognitive_state_mask=layer_state_mask,
      cognitive_state_mode=cognitive_state_mode,position_ids=position_ids,
      position_ids_validated=True,
     )
@@ -580,6 +601,8 @@ if torch is not None:
    moe_router_stats=[]
    for index,layer in enumerate(self.layers):
     past=None if past_key_values is None else past_key_values[index]
+    layer_state_vectors=cognitive_state_vectors if layer.has_lcsi else None
+    layer_state_mask=cognitive_state_mask if layer.has_lcsi else None
     if (self.config.activation_checkpointing and self.training and torch.is_grad_enabled()
          and not use_cache and past_key_values is None):
      # Bind each block at the call site and pass recurrent state explicitly so
@@ -589,18 +612,18 @@ if torch is not None:
       result=block(
        hidden,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=None,
        position_offset=past_len,position_ids=position_ids,use_cache=False,
-       cognitive_state_vectors=state_vectors,cognitive_state_mask=cognitive_state_mask,
+       cognitive_state_vectors=state_vectors,cognitive_state_mask=layer_state_mask,
        cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
       )
       return result[0]
-     x=checkpoint(run_dense_block,x,cognitive_state_vectors,use_reentrant=False,preserve_rng_state=True)
+     x=checkpoint(run_dense_block,x,layer_state_vectors,use_reentrant=False,preserve_rng_state=True)
      aux_loss=router_stats=None
     else:
      layer_result=layer(
       x,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past,
       position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
-      cognitive_state_vectors=cognitive_state_vectors,
-      cognitive_state_mask=cognitive_state_mask,
+      cognitive_state_vectors=layer_state_vectors,
+      cognitive_state_mask=layer_state_mask,
       cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
      )
      if use_cache:
