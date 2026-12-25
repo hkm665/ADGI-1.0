@@ -30,17 +30,41 @@ def sha256_file(path: Path) -> str:
 def usable(node: dict) -> bool:
     labels = node.get("labels") or {}
     if isinstance(labels, dict):
-        pii = labels.get("pii", {})
+        pii = labels.get("pii")
     elif isinstance(labels, list):
-        pii = next((item for item in labels if isinstance(item, dict) and item.get("name") == "pii"), {})
+        pii = next(
+            (item for item in labels if isinstance(item, dict) and item.get("name") == "pii"),
+            None,
+        )
     else:
-        pii = {}
-    pii_value = pii.get("value", 0) if isinstance(pii, dict) else 0
+        pii = None
+
+    if pii is None:
+        pii_positive = False
+    else:
+        pii_value = pii.get("value") if isinstance(pii, dict) else pii
+        if isinstance(pii_value, bool):
+            pii_positive = pii_value
+        elif isinstance(pii_value, (int, float)):
+            pii_positive = pii_value > 0
+        elif isinstance(pii_value, str):
+            normalized_pii = pii_value.strip().casefold()
+            if normalized_pii in {"", "0", "false", "no", "none", "null"}:
+                pii_positive = False
+            elif normalized_pii in {"1", "true", "yes", "positive"}:
+                pii_positive = True
+            else:
+                # An unrecognized PII label is not safe to treat as negative.
+                pii_positive = True
+        else:
+            # Unknown label payloads fail closed for privacy.
+            pii_positive = True
+
     return (
         node.get("deleted") is not True
         and node.get("review_result") is not False
         and node.get("synthetic") is not True
-        and not (isinstance(pii_value, (int, float)) and pii_value > 0)
+        and not pii_positive
         and isinstance(node.get("text"), str)
         and bool(node["text"].strip())
     )
