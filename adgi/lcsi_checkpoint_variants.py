@@ -100,7 +100,6 @@ def derive_sparse_lcsi_checkpoint(
     metadata = payload.get("metadata", {}).get("tokenizer")
     if not isinstance(metadata, dict):
         raise ValueError("source checkpoint is missing tokenizer/provenance metadata")
-        raise RuntimeError("unreachable empty checkpoint digest")
     source_digest = _sha256_file(source_checkpoint)
 
     optimizer_config = report.get("optimizer_config")
