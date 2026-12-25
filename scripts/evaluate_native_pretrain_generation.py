@@ -142,11 +142,27 @@ def main(argv=None):
         raise ValueError("no held-out document was long enough for generation")
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    summary = {
+        "record_type": "evaluation_summary",
+        "sample_count": len(rows),
+        "sample_count_by_language": {
+            language: sum(1 for row in rows if row["language_bucket"] == language)
+            for language in ("zh", "en", "other")
+        },
+        "mean_greedy_repeated_ngram_ratio": sum(
+            row["greedy_metrics"]["repeated_ngram_ratio"] for row in rows
+        ) / len(rows),
+        "mean_sampled_repeated_ngram_ratio": sum(
+            row["sampled_metrics"]["repeated_ngram_ratio"] for row in rows
+        ) / len(rows),
+        "human_readability_review": "REQUIRED_NOT_AUTOMATICALLY_PASSED",
+    }
     output.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        json.dumps(summary, ensure_ascii=False) + "\n"
+        + "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
         encoding="utf-8",
     )
-    print(json.dumps({"sample_count": len(rows), "output": str(output)}, indent=2))
+    print(json.dumps({**summary, "output": str(output)}, ensure_ascii=False, indent=2))
     return 0
 
 
