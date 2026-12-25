@@ -1327,10 +1327,14 @@ def train_native_transformer(
             raise TypeError("train_batch_factory must return an iterable for each epoch")
         # A factory is invoked once per epoch, so a one-shot iterator is valid:
         # freshness is guaranteed by the per-epoch factory call itself.
-        for is_replay_batch, batch in chain(
+        batch_iterator = iter(chain(
             ((False, item) for item in epoch_train_batches),
             ((True, item) for item in replay_batches),
-        ):
+        ))
+        iterator_sentinel = object()
+        current_item = next(batch_iterator, iterator_sentinel)
+        while current_item is not iterator_sentinel:
+            is_replay_batch, batch = current_item
             prepared = _prepare_batch(batch, device)
             has_state = any(key in prepared for key in (
                 "cognitive_state_vectors", "cognitive_state_input_ids",
@@ -1384,8 +1388,16 @@ def train_native_transformer(
                 pending = 0
                 pending_target_tokens = 0
                 if config.max_steps is not None and global_step >= config.max_steps:
-                    stop = True
+                    # Probe iterator exhaustion only after the completed update.
+                    # This distinguishes a true epoch boundary from a mid-epoch
+                    # stop without training or checkpointing an extra batch.
+                    next_item = next(batch_iterator, iterator_sentinel)
+                    if next_item is iterator_sentinel:
+                        stop_after_epoch = True
+                    else:
+                        stop = True
                     break
+            current_item = next(batch_iterator, iterator_sentinel)
         if pending:
             if pending_target_tokens <= 0:
                 raise ValueError("gradient accumulation has no valid next-token targets")
