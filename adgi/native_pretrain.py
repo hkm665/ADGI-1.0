@@ -72,8 +72,16 @@ def _build_tokenizer_corpus(
     documents, *, include_context: bool, max_bytes: int, seed: int = 17
 ):
     """Build a deterministic, language-stratified byte-budgeted tokenizer sample."""
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+        raise TypeError("tokenizer-sample-bytes must be an integer")
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise TypeError("tokenizer sample seed must be an integer")
+    if seed < 0:
+        raise ValueError("tokenizer sample seed must be non-negative")
+    if not isinstance(include_context, bool):
+        raise TypeError("include_context must be bool")
     import random
 
     buckets = {"zh": [], "en": [], "other": []}
