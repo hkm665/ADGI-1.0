@@ -59,7 +59,7 @@ jobs:
                 n.startsWith("scripts/evaluate_native_dialogue_sft.py") ||
                 n.startsWith("scripts/diagnose_native_dialogue_sft.py") ||
                 n.startsWith("scripts/audit_native_dialogue_outputs.py") ||
-                n.startsWith("tests/test_native_dialogue") ||
+                n.startsWith("tests/test_native_dialogue")
               );
               const sft = sftPaths || (names.includes(".github/workflows/native-dialogue-sft.yml") && !factorized);
               core.setOutput("run_sft", sft ? "true" : "false");
