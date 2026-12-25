@@ -5,6 +5,7 @@ from pathlib import Path
 from adgi.native_pretrain import _build_tokenizer_corpus, build_parser as build_pretrain_parser
 from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
+    _decode_with_utf8_status,
     _generation_metrics,
     _select_stratified_documents,
     _validate_checkpoint_corpus_manifest,
@@ -191,6 +192,15 @@ class NativePretrainingQualityTests(unittest.TestCase):
             "zh" if any("\u3400" <= c <= "\u9fff" for c in d.text) else "en"
             for d in first
         })
+
+    def test_generation_evaluator_reports_invalid_utf8_generation(self):
+        tokenizer = ByteBPETokenizer.train(["simple test"], vocab_size=260)
+        text, valid = _decode_with_utf8_status(tokenizer, [4 + 0xE4])
+        self.assertFalse(valid)
+        self.assertIn("\\ufffd", text)
+        valid_text, valid_flag = _decode_with_utf8_status(tokenizer, [4 + ord("a")])
+        self.assertTrue(valid_flag)
+        self.assertEqual(valid_text, "a")
 
     def test_generation_metrics_detect_repeated_ngrams(self):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
