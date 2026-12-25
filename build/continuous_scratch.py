@@ -229,6 +229,10 @@ def main():
             and state["tokenizer_metadata"] != tok.to_metadata()
         ):
             raise RuntimeError("checkpoint tokenizer metadata mismatch")
+        if "sampler" in state:
+            # Validate the saved permutation/cursor before loading any weights.
+            sampler_probe = StatefulRandomSampler(ds, seed=a.seed)
+            sampler_probe.load_state_dict(state["sampler"])
         model.load_state_dict(state["model"]); opt.load_state_dict(state["opt"])
         step = state["step"]; tokens = state["tokens"]
         if "scaler" in state:
