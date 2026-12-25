@@ -33,15 +33,20 @@ Scope: the eight prerequisites for a from-scratch, decoder-only natural-language
 5. **Generation language labels follow the actual continuation.** Whole-document majority language can mislabel a bilingual conversation. The evaluator now classifies the held-out continuation span and separately records UTF-8 validity, forbidden special-token IDs and empty outputs.
 6. **Generation never silently truncates the initial prompt.** `NativeTransformer.generate()` rejects a prompt longer than the available text window (including the cognitive-context budget); the caller/provider must explicitly compact or truncate. The native provider compacts prior context and reports omissions while preserving the current utterance or failing clearly.
 7. **Validation does not perturb the training RNG stream.** `evaluate_native_transformer()` snapshots and restores Python, NumPy, CPU Torch and CUDA RNG state even when DataLoader iterator creation or validation fails; the next stochastic training step and checkpoint RNG snapshot therefore do not depend on validation.
-6. **Generation never silently truncates the initial prompt.** `NativeTransformer.generate()` rejects a prompt longer than the available text window (including the cognitive-context budget); the caller/provider must explicitly compact or truncate. The native provider already compacts prior context and reports omissions, while preserving the current utterance or failing clearly.
-7. **Checkpoint I/O is more memory-conscious.** Store commits stream serialized checkpoint files into immutable objects and hash read-back files in bounded chunks. Restore streams a verified file before loading tensor state. This reduces avoidable copies but does not establish that arbitrary large checkpoints fit every target device.
-9. **OASST1 remains a pilot, not a production foundation corpus.** Its manifest stays marked `INTERNAL_RESEARCH_PILOT_ONLY` / `NOT_APPROVED`. Malformed tree/reply structures and unknown/positive PII label encodings fail closed.
+8. **Checkpoint I/O is more memory-conscious.** Store commits stream serialized checkpoint files into immutable objects and hash read-back files in bounded chunks. Restore streams a verified file before loading tensor state. This reduces avoidable copies but does not establish that arbitrary large checkpoints fit every target device.
+9. **OASST1 remains a pilot, not a production foundation corpus.** Its manifest stays marked `INTERNAL_RESEARCH_PILOT_ONLY` / `NOT_APPROVED`. Malformed tree/reply structures, malformed label containers, missing PII values, non-finite/unknown PII values and duplicate/conflicting PII annotations fail closed.
 
 ## Cloud verification
 
 GitHub Actions run **51810190319** completed successfully on executable code revision `31f395c5775972c099aea61734628884e82bdba2`.
 
 The run covered compilation, OASST1 corpus preparation, pretraining quality, native data, retrieval authorization, evidence, Transformer architecture, tokenizer, training/checkpoint contracts, checkpoint-store integration/activation, pretraining CLI integration/resume and generation evaluator CLI. This is a CPU contract/integration pass. It is **not** the long OASST1 training run, a 12-layer capability result, or a human language-quality acceptance.
+
+## Repository documentation inventory
+
+The repository tree at this audit point contains 91 text files: 50 under `docs/`, 37 root-level Markdown reports/guides, 2 under `knowledge/`, 1 historical artifact log, and `requirements.txt`. The 50-file count refers only to `docs/`, not the whole repository. Versioned alpha/ACS reports are historical research records and must not be treated as current Native Transformer specifications. Manual semantic review of all 90 documentation files is still in progress; this inventory is not a claim that every line has already been individually reviewed.
+
+The review has already corrected several current-document contradictions and formatting defects: the root README had generalized FoundationSkill's `NOT_TRAINED` state to the whole repository; the cognitive-neural fusion protocol described the trainable backend as absent; the model/expert architecture document contradicted its own Native Transformer status; the selective-knowledge document's early and later retrieval status statements disagreed; and foundation corpus READMEs contained literal escaped newline sequences. The 48/80-layer documents remain historical directions and do not override the current 12-layer natural-language baseline.
 
 ## Acceptance sequence
 
