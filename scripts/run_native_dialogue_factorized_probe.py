@@ -147,7 +147,8 @@ def main():
         "history":training["history"],"checkpoint_sha256":hashlib.sha256(ckpt.read_bytes()).hexdigest(),
         "checkpoint_restore_status":"restored","sample_count":len(val_rows),"exact_match_count":exact,
         "exact_match_rate":exact/len(val_rows),"prefix_match_count":prefix,"prefix_match_rate":prefix/len(val_rows),
-        "by_intent":finish(counts),"by_language":finish(lang_counts),"by_split_category":finish(category_counts),\n        "prefix_match_is_diagnostic_only":True}
+        "by_intent":finish(counts),"by_language":finish(lang_counts),"by_split_category":finish(category_counts),
+        "prefix_match_is_diagnostic_only":True}
     (root/"probe-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({k:report[k] for k in ("parameter_count","global_step","exact_match_count","exact_match_rate","prefix_match_rate","by_intent","by_language","by_split_category")},ensure_ascii=False,indent=2))
 
