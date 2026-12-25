@@ -94,9 +94,15 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
         return None
 
     def longest_valid_path(node, ancestors):
-        if not usable(node):
-            # Match the established OASST1 privacy/deletion policy:
-            # an unusable parent makes its descendant branch ineligible too.
+        # A retained path must be a contiguous dialogue, not merely a path
+        # whose eligible messages remain after filtering. Prune the complete
+        # descendant branch at the first unsupported role/language so later
+        # messages cannot be relabelled as direct replies to earlier ones.
+        if (
+            not usable(node)
+            or node.get("role") not in ("prompter", "assistant")
+            or node.get("lang") not in ("en", "zh")
+        ):
             return []
         message_id = node.get("message_id")
         if isinstance(message_id, str) and message_id:
