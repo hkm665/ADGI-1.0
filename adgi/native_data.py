@@ -320,7 +320,7 @@ if torch is not None:
                 "sampled_unique_block_count_by_language": {
                     label: len(indices) for label, indices in sorted(self._sampled_unique.items())
                 },
-                "sampled_target_tokens_by_language": dict(sorted(self._sampled_tokens.items()))
+                "sampled_target_tokens_by_language": dict(sorted(self._sampled_tokens.items())),
                 "zh_en_target_token_balance_ratio": balance_ratio,
                 "expected_zh_en_target_token_balance": self._bilingual,
             }
