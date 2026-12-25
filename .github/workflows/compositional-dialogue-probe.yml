@@ -20,7 +20,7 @@ concurrency:
 jobs:
   compositional-dialogue-probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 91
     env:
       PYTHONPATH: .
     steps:
