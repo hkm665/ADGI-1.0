@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import operator
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +26,18 @@ from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 TEXT_SPLIT_ALGORITHM = "normalized-text-context-bundle-components-v2"
 CORPUS_FINGERPRINT_SCHEMA = "adgi-corpus-fingerprint-v2"
 
+
+
+def _require_integer(value, name: str, *, minimum: int | None = None) -> int:
+    if isinstance(value, bool):
+        raise TypeError(f"{name} must be an integer, not bool")
+    try:
+        value = operator.index(value)
+    except TypeError as exc:
+        raise TypeError(f"{name} must be an integer") from exc
+    if minimum is not None and value < minimum:
+        raise ValueError(f"{name} must be at least {minimum}")
+    return value
 
 def _language_bucket(text: str) -> str:
     cjk = sum(1 for char in text if chr(0x3400) <= char <= chr(0x9fff))
