@@ -21,7 +21,7 @@ jobs:
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
   native-transformer-cpu:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223')
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -228,3 +228,87 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_checkpoint_training.py' -v
       - name: Native text data and trainer regression
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v && python -m unittest discover -s tests -p 'test_native_training.py' -v
+
+  oasst1-causal-pretraining-pilot:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/oasst1-causal-pretraining-pilot-20261225'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OASST1_ARCHIVE: /tmp/oasst1-ready.trees.jsonl.gz
+      DATA_DIR: build/oasst1-causal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and test OASST1 causal corpus preparation
+        run: |
+          python -m compileall -q adgi scripts tests
+          python -m unittest tests.test_oasst1_causal_corpus -v
+      - name: Download pinned OASST1 archive and verify source digest
+        run: |
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output "${OASST1_ARCHIVE}"
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  ${OASST1_ARCHIVE}" | sha256sum --check
+      - name: Prepare deterministic tree-isolated bilingual text corpus
+        run: |
+          python scripts/prepare_oasst1_causal_corpus.py --archive "${OASST1_ARCHIVE}" --output-dir "${DATA_DIR}" --max-trees 3000 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest=json.loads(Path("build/oasst1-causal/source-manifest.json").read_text())
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          assert manifest["selected_tree_count"] >= 1000
+          assert manifest["selected_message_counts_by_language"].get("en", 0) > 0
+          assert manifest["selected_message_counts_by_language"].get("zh", 0) > 0
+          print(json.dumps({k:manifest[k] for k in ("selected_tree_count","selected_message_counts_by_language","documents_sha256","training_eligibility")},indent=2))
+          PY
+      - name: Train native 2-layer causal language model from random initialization
+        run: |
+          python -m adgi.native_pretrain \
+            --data "${DATA_DIR}" \
+            --output build/oasst1-causal/native-2l-causal.pt \
+            --layers 2 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
+            --max-seq-len 128 --batch-size 8 --epochs 1 \
+            --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
+            --validation-fraction 0.1 --seed 17 --learning-rate 3e-4 --device cpu \
+            | tee build/oasst1-causal/training-report.json
+      - name: Verify real training and held-out validation evidence
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("build/oasst1-causal/training-report.json").read_text())
+          assert report["global_step"] > 0
+          assert report["completed_epochs"] == 1
+          assert report["stopped_at_max_steps"] is False
+          assert report["parameter_count"] > 0
+          assert report["corpus"]["train_document_count"] > 0
+          assert report["corpus"]["validation_document_count"] > 0
+          assert report["history"], "no train/validation history recorded"
+          print(json.dumps({k:report[k] for k in ("global_step","completed_epochs","parameter_count","history","corpus")},ensure_ascii=False,indent=2))
+          PY
+      - name: Generate held-out continuations from the trained checkpoint
+        run: |
+          python scripts/evaluate_native_pretrain_generation.py \
+            --checkpoint build/oasst1-causal/native-2l-causal.pt \
+            --data "${DATA_DIR}" \
+            --output build/oasst1-causal/heldout-generations.jsonl \
+            --samples 12 --prompt-tokens 48 --max-new-tokens 80 --seed 17
+      - name: Upload complete real-corpus pilot evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-causal-pretraining-pilot-${{ github.sha }}
+          path: |
+            build/oasst1-causal/source-manifest.json
+            build/oasst1-causal/documents.jsonl
+            build/oasst1-causal/training-report.json
+            build/oasst1-causal/native-2l-causal.pt
+            build/oasst1-causal/heldout-generations.jsonl
+          if-no-files-found: error
+          retention-days: 30
