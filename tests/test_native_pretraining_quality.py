@@ -13,7 +13,11 @@ try:
 except ImportError:
     torch = None
 
-from adgi.native_training import evaluate_native_transformer
+from adgi.native_training import (
+    NativeTrainingConfig,
+    evaluate_native_transformer,
+    train_native_transformer,
+)
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -92,6 +96,37 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(result["target_token_count"], 7)
         self.assertEqual(result["batch_count"], 2)
         self.assertGreaterEqual(result["loss"], 0.0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_training_step_reads_target_count_before_backward_and_updates_parameters(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        batches = [{
+            "input_ids": torch.tensor([[1, 10, 11, 12]]),
+            "labels": torch.tensor([[1, 10, 11, 12]]),
+            "attention_mask": torch.ones((1, 4), dtype=torch.long),
+        }]
+        before = {
+            name: parameter.detach().clone()
+            for name, parameter in model.named_parameters()
+        }
+        result = train_native_transformer(
+            model,
+            batches,
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=1e-3,
+                gradient_accumulation_steps=1, seed=19,
+            ),
+        )
+        self.assertEqual(result["global_step"], 1)
+        self.assertEqual(result["completed_epochs"], 1)
+        self.assertEqual(result["history"][0]["target_token_count"], 3)
+        self.assertTrue(any(
+            not torch.equal(before[name], parameter.detach())
+            for name, parameter in model.named_parameters()
+        ))
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_sampling_generation_is_seed_reproducible_and_greedy_compatible(self):
