@@ -258,6 +258,10 @@ jobs:
         run: python -m unittest tests.test_native_pretraining_quality -v
       - name: Native data contracts
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
+      - name: Native retrieval authorization contracts
+        run: python -m unittest discover -s tests -p 'test_native_retrieval.py' -v
+      - name: Native evidence contracts
+        run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
       - name: Native Transformer architecture contracts
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
       - name: Native tokenizer contracts
