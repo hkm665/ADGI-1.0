@@ -23,6 +23,7 @@ from adgi.native_data import (
     document_ids_fingerprint,
     ordered_document_ids_fingerprint,
     load_text_documents,
+    language_exposure_counts,
     split_text_documents,
     _target_block_language,
 )
@@ -206,6 +207,28 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(batch["labels"][1, 3].item(), -100)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_language_exposure_counts_report_characters_and_utf8_bytes(self):
+        docs = [
+            TextDocument("zh", "中文", "fixture"),
+            TextDocument("en", "Ab!", "fixture"),
+            TextDocument("other", "🙂 7", "fixture"),
+        ]
+        stats = language_exposure_counts(docs)
+        self.assertEqual(
+            stats["codepoints_by_language"],
+            {"zh": 2, "en": 2, "other": 4},
+        )
+        self.assertEqual(
+            stats["utf8_bytes_by_language"],
+            {"zh": 6, "en": 2, "other": 7},
+        )
+        self.assertEqual(stats["total_codepoints"], 8)
+        self.assertEqual(stats["total_utf8_bytes"], 15)
+        self.assertEqual(
+            stats["classification"],
+            "unicode_cjk_vs_ascii_latin;all_else_other",
+        )
+
     def test_language_labels_use_source_text_when_byte_blocks_split_utf8(self):
         chinese = TextDocument("zh", "汉" * 12, "fixture")
         english = TextDocument("en", "a" * 12, "fixture")
