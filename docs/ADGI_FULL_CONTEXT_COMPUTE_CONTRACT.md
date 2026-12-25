@@ -1,5 +1,8 @@
 # ADGI Full-Context Computation Contract
 
+> **Status: superseded research proposal (2026-12-25).** The mandatory 600 KiB+ full-request processing and 80-layer assumptions below are not current ADGI pretraining acceptance requirements. The 600 KiB figure is a rough context-capacity reference, not a corpus-size target or minimum. Treat the calculations as historical workload estimates only.
+
+
 **Status:** Executable research baseline; production performance and quality gates remain open.  
 **Implementation:** `adgi/full_context_compute.py`
 
