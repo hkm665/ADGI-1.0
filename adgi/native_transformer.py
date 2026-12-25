@@ -608,11 +608,11 @@ if torch is not None:
      # Bind each block at the call site and pass recurrent state explicitly so
      # gradients flow through both hidden states and LCSI state inputs.
      from torch.utils.checkpoint import checkpoint
-     def run_dense_block(hidden,state_vectors,block=layer):
+     def run_dense_block(hidden,state_vectors,block=layer,state_mask=layer_state_mask):
       result=block(
        hidden,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=None,
        position_offset=past_len,position_ids=position_ids,use_cache=False,
-       cognitive_state_vectors=state_vectors,cognitive_state_mask=layer_state_mask,
+       cognitive_state_vectors=state_vectors,cognitive_state_mask=state_mask,
        cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
       )
       return result[0]
