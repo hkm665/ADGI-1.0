@@ -28,7 +28,7 @@ Use one frozen base model family and tokenizer per comparison block.
 | E | Transformer + retrieval/memory router | Tests selective memory access |
 | F | Transformer + gated injection + memory router | Tests combined mechanism |
 
-Variant C already exists in `adgi/native_transformer.py`: `context_input_ids` are embedded, added to learned `context_type_embedding`, prepended to the text sequence, and exposed to decoder attention. `adgi/cognitive_context.py` maps six channels; `adgi/native_data.py` builds context-aware batches. Existing scripts `scripts/context_conditioning_experiment.py` and `scripts/context_compositional_experiment.py` implement synthetic multi-seed intervention experiments. These are narrow mechanism tests, not evidence of natural-language understanding. Variants D-G remain proposed until model code, checkpoints, and reproducible runs exist. The current ADGI system-level expert router is not a neural MoE router.
+Variant C is implemented in `adgi/native_transformer.py`: `context_input_ids` are embedded, combined with learned `context_type_embedding`, prepended to the text sequence, and exposed to decoder attention. `adgi/cognitive_context.py` maps six channels; `adgi/native_data.py` builds context-aware batches. Existing `scripts/context_conditioning_experiment.py` and `scripts/context_compositional_experiment.py` implement synthetic multi-seed intervention experiments; these remain narrow mechanism tests, not evidence of natural-language understanding. Variant D's opt-in LCSI cross-attention reader is also implemented (`cognitive_state_mode="cross_attention"`) and has architecture/training tests, but no accepted natural-language quality or controlled multi-seed causal-ablation result. Variant E has retrieval-plan parsing and BM25/dense/hybrid retrieval components, but their answer quality, production-scale index behavior and end-to-end evidence-use capability remain unverified. Variant F's combined mechanism has not passed the same controlled comparison. The current ADGI system-level expert router is not a neural MoE router.
 
 ## 3. Typed cognitive representation
 
@@ -177,7 +177,7 @@ Export a privacy-filtered, versioned cognitive snapshot from existing task/evide
 Build a reproducible dataset adapter and evaluate the frozen provider/base model with identical context/token budgets. Record latency, token usage, outputs, and evaluation metrics.
 
 ### P2 — Implement one neural integration prototype
-Only after a trainable model backend and reproducible training environment are available, implement typed gated injection as the first prototype. Keep the existing LanguageProvider boundary intact; do not make a hosted chat-completions API pretend to expose internal hidden states.
+A trainable repository-owned Native Transformer, tokenizer, data pipeline, optimizer and checkpoint lifecycle now exist. The default natural-language bootstrap profile is 12 layers; an earlier 2-layer OASST1 pilot failed bilingual generation-quality review, and the 12-layer baseline has not yet passed real training/held-out capability acceptance. Keep the provider boundary intact; do not make a hosted chat-completions API pretend to expose internal hidden states. Do not promote cognitive fusion variants until the 12-layer language baseline is established.
 
 ### P3 — Compare mechanisms
 Implement cross-attention and memory routing as separate experimental branches. Run the same corpus, interventions, seeds, and budgets.
@@ -187,8 +187,6 @@ Promote only a variant that passes all gates. Integrate it behind a replaceable 
 
 ## 12. Current ADGI boundary and next engineering decision
 
-The repository has conversation/task candidates, cognitive evidence and memory structures, provider abstraction, planning/verification, expert proposal/orchestration contracts, and research/experiment lifecycle concepts. These do not by themselves constitute a trainable Transformer with internal cognitive injection.
+The repository now has a trainable Native Transformer, tokenizer, causal pretraining data path, AdamW training loop, stateful epoch-boundary resume, checkpoint store, typed cognitive-context prefix and opt-in LCSI cross-attention reader. These establish executable architecture paths, not learned cognitive capability. The earlier 2-layer pilot did not produce coherent Chinese/English generations; the 12-layer natural-language baseline remains the next acceptance gate.
 
-Before P2, inventory the actual trainable model code, tensor/parameter ownership, training loop, checkpoint format, tokenizer, dataset pipeline, and available compute. If these are absent, implement or select a reproducible trainable backend first rather than claiming that a hosted inference adapter can be modified internally.
-
-The immediate deliverable is therefore a verified baseline plus an honest capability inventory. The first neural prototype must be small, reproducible, and falsifiable—not a broad rewrite.
+The immediate deliverable is to train and evaluate the 12-layer baseline on an approved, quality-reviewed corpus before spending more compute on cognitive-fusion ablations. After that baseline passes, compare serialized context against typed prefix and cross-attention under the same data, seeds, token/compute budgets and sealed tasks. Preserve failed variants and do not promote a mechanism based on unit tests or synthetic-only results.
