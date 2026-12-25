@@ -288,8 +288,17 @@ def main():
                             "tokenizer_metadata": tok.to_metadata(), "sampler": sampler.state_dict(),
                             "training_data_sha256": training_data_sha256,
                             "dataset_contract": dataset_contract}, ckpt)
-    torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step, "tokens": tokens,
-                "model_config": cfg.to_dict(), "tokenizer_metadata": tok.to_metadata()}, ckpt)
+    torch.save({
+        "model": model.state_dict(),
+        "opt": opt.state_dict(),
+        "step": step,
+        "tokens": tokens,
+        "model_config": cfg.to_dict(),
+        "tokenizer_metadata": tok.to_metadata(),
+        "sampler": sampler.state_dict(),
+        "training_data_sha256": training_data_sha256,
+        "dataset_contract": dataset_contract,
+    }, ckpt)
     print(f"DONE steps={step} tokens={tokens:,} elapsed={(time.time()-t0)/3600:.2f}h", flush=True)
 
 
