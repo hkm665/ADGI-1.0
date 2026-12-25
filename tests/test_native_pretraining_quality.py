@@ -134,6 +134,21 @@ class NativePretrainingQualityTests(unittest.TestCase):
             for d in first
         })
 
+    def test_heldout_selection_reports_language_shortage_instead_of_overfilling_other_language(self):
+        docs = [
+            TextDocument(f"z{i}", "中文样本甲乙丙丁", "test")
+            for i in range(8)
+        ] + [
+            TextDocument(f"e{i}", "English sample alpha beta", "test")
+            for i in range(2)
+        ]
+        selected = _select_stratified_documents(docs, samples=8, seed=11)
+        zh_count = sum(any("\\u3400" <= char <= "\\u9fff" for char in doc.text) for doc in selected)
+        en_count = len(selected) - zh_count
+        self.assertEqual(4, zh_count)
+        self.assertEqual(2, en_count)
+        self.assertEqual(6, len(selected))  # Do not pad the English shortfall with extra Chinese samples.
+
     def test_generation_prompt_prefix_never_splits_utf8_codepoint(self):
         tokenizer = ByteBPETokenizer()
         tokens = tokenizer.encode("你好世界", add_bos=True, add_eos=True)
