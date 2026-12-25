@@ -181,6 +181,25 @@ def main():
     model = build_model(cfg).to(device)
     n_params = sum(x.numel() for x in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, betas=(0.9, 0.95), weight_decay=0.1)
+    model.train()
+    amp_dtype = None
+    if a.amp == "bf16" or (a.amp == "auto" and device == "cpu"):
+        amp_dtype = torch.bfloat16
+    elif a.amp == "fp16" or (a.amp == "auto" and device == "cuda"):
+        amp_dtype = torch.float16
+    use_amp = amp_dtype is not None
+    scaler = torch.amp.GradScaler(
+        "cuda", enabled=(device == "cuda" and amp_dtype == torch.float16)
+    )
+    precision_contract = {
+        "amp_dtype": str(amp_dtype),
+        "scaler_enabled": scaler.is_enabled(),
+    }
+    optimization_contract = {
+        "lr": a.lr,
+        "warmup_steps": a.warmup_steps,
+        "token_budget": a.token_budget,
+    }
     step, tokens, best = 0, 0, float("inf")
     ckpt = out / "m.pt"
     if ckpt.exists():
@@ -196,12 +215,30 @@ def main():
         if "model_config" in state and state["model_config"] != cfg.to_dict():
             raise RuntimeError("checkpoint model configuration mismatch")
         if (
+            "optimization_contract" in state
+            and state["optimization_contract"] != optimization_contract
+        ):
+            raise RuntimeError("checkpoint optimization contract mismatch")
+        if (
+            "precision_contract" in state
+            and state["precision_contract"] != precision_contract
+        ):
+            raise RuntimeError("checkpoint precision contract mismatch")
+        if (
             "tokenizer_metadata" in state
             and state["tokenizer_metadata"] != tok.to_metadata()
         ):
             raise RuntimeError("checkpoint tokenizer metadata mismatch")
         model.load_state_dict(state["model"]); opt.load_state_dict(state["opt"])
         step = state["step"]; tokens = state["tokens"]
+        if "scaler" in state:
+            scaler.load_state_dict(state["scaler"])
+        elif scaler.is_enabled():
+            print(
+                "WARNING: legacy checkpoint has no GradScaler state; "
+                "fp16 scale restarts from the default",
+                flush=True,
+            )
         if "sampler" in state:
             sampler.load_state_dict(state["sampler"])
             print(
@@ -222,14 +259,6 @@ def main():
     print(f"params={n_params:,} windows={len(ds)} steps/epoch={len(dl)} budget={a.token_budget:,} tokens "
           f"({a.token_budget/n_params:.1f} tokens/param)", flush=True)
 
-    model.train()
-    amp_dtype = None
-    if a.amp == "bf16" or (a.amp == "auto" and device == "cpu"):
-        amp_dtype = torch.bfloat16
-    elif a.amp == "fp16" or (a.amp == "auto" and device == "cuda"):
-        amp_dtype = torch.float16
-    use_amp = amp_dtype is not None
-    scaler = torch.amp.GradScaler("cuda", enabled=(device == "cuda" and amp_dtype == torch.float16))
     print(f"device={device} amp={amp_dtype} batch={a.batch_size}", flush=True)
     t0 = time.time(); t_last = t0; tok_last = tokens  # after a resume, do not count old tokens as throughput
     while tokens < a.token_budget:
@@ -310,6 +339,9 @@ def main():
                     "sampler": sampler.state_dict(),
                     "training_data_sha256": training_data_sha256,
                     "dataset_contract": dataset_contract,
+                    "optimization_contract": optimization_contract,
+                    "precision_contract": precision_contract,
+                    "scaler": scaler.state_dict(),
                 }, ckpt)
     save_checkpoint_atomic({
         "model": model.state_dict(),
@@ -321,6 +353,9 @@ def main():
         "sampler": sampler.state_dict(),
         "training_data_sha256": training_data_sha256,
         "dataset_contract": dataset_contract,
+        "optimization_contract": optimization_contract,
+        "precision_contract": precision_contract,
+        "scaler": scaler.state_dict(),
     }, ckpt)
     print(f"DONE steps={step} tokens={tokens:,} elapsed={(time.time()-t0)/3600:.2f}h", flush=True)
 
