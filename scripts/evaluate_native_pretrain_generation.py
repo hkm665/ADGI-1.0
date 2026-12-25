@@ -31,10 +31,27 @@ def _language_bucket(text: str) -> str:
     return "zh" if cjk >= latin else "en"
 
 
-def _select_stratified_documents(documents, *, samples: int, seed: int):
+def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
+    tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+    continuation = tokens[prompt_tokens:prompt_tokens + max_new_tokens]
+    text = tokenizer.decode(continuation)
+    # OASST-style role markers are metadata, not evidence of the response language.
+    text = text.replace("User:", " ").replace("Assistant:", " ")
+    return _language_bucket(text)
+
+
+def _select_stratified_documents(
+    documents, *, samples: int, seed: int, language_by_document_id=None
+):
+    language_by_document_id = language_by_document_id or {}
     buckets = {"zh": [], "en": [], "other": []}
     for document in documents:
-        buckets[_language_bucket(document.text)].append(document)
+        language = language_by_document_id.get(
+            document.document_id, _language_bucket(document.text)
+        )
+        if language not in buckets:
+            raise ValueError(f"unsupported held-out generation language bucket: {language!r}")
+        buckets[language].append(document)
     rng = random.Random(seed)
     for values in buckets.values():
         values.sort(key=lambda item: item.document_id)
@@ -181,8 +198,16 @@ def main(argv=None):
         if len(tokenizer.encode(document.text, add_bos=True, add_eos=True))
         >= args.prompt_tokens + args.min_expected_continuation_tokens
     ]
+    generation_language_by_document_id = {
+        document.document_id: _generation_language_bucket(
+            document, tokenizer, prompt_tokens=args.prompt_tokens,
+            max_new_tokens=args.max_new_tokens,
+        )
+        for document in eligible_validation
+    }
     selected_documents = _select_stratified_documents(
-        eligible_validation, samples=args.samples, seed=args.seed
+        eligible_validation, samples=args.samples, seed=args.seed,
+        language_by_document_id=generation_language_by_document_id,
     )
     for document in selected_documents:
         tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
@@ -209,7 +234,7 @@ def main(argv=None):
         sampled_text, sampled_utf8_valid = _decode_with_utf8_status(tokenizer, sampled)
         rows.append({
             "document_id": document.document_id,
-            "language_bucket": _language_bucket(document.text),
+            "language_bucket": generation_language_by_document_id[document.document_id],
             "prompt": tokenizer.decode(prompt),
             "expected_continuation": tokenizer.decode(expected),
             "greedy_continuation": greedy_text,
