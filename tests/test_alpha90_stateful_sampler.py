@@ -1,7 +1,14 @@
+import importlib.util
 import unittest
+from pathlib import Path
 
 import torch
-from build.continuous_scratch import StatefulRandomSampler
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "build" / "continuous_scratch.py"
+_SPEC = importlib.util.spec_from_file_location("adgi_alpha90_continuous_scratch", _SCRIPT)
+_MODULE = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_MODULE)
+StatefulRandomSampler = _MODULE.StatefulRandomSampler
 
 
 class StatefulRandomSamplerTests(unittest.TestCase):
