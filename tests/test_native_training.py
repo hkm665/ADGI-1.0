@@ -114,6 +114,42 @@ class NativeTrainingTests(unittest.TestCase):
                     resume_from=resume_path,
                 )
 
+    def test_resume_rejects_stale_best_checkpoint_from_later_epoch(self):
+        model = build_model(self.config())
+        batch = self.batches()[0]
+        with tempfile.TemporaryDirectory() as directory:
+            resume_path = Path(directory) / "resume.pt"
+            best_path = Path(directory) / "best.pt"
+            losses = iter((1.0, 2.0))
+
+            def fake_evaluate(*args, **kwargs):
+                return {"loss": next(losses), "target_token_count": 1}
+
+            with patch("adgi.native_training.evaluate_native_transformer", side_effect=fake_evaluate):
+                train_native_transformer(
+                    model, [batch],
+                    config=NativeTrainingConfig(
+                        epochs=2, learning_rate=1e-2, weight_decay=0.0, seed=85,
+                    ),
+                    validation_batches=[batch],
+                    checkpoint_path=resume_path,
+                    best_checkpoint_path=best_path,
+                )
+            # The final checkpoint is valid, but it is not the weights snapshot
+            # from the earlier best epoch. Simulate a stale/overwritten .best file.
+            best_path.write_bytes(resume_path.read_bytes())
+            with self.assertRaisesRegex(ValueError, "does not match the historical best epoch"):
+                train_native_transformer(
+                    build_model(self.config()), [batch],
+                    config=NativeTrainingConfig(
+                        epochs=1, learning_rate=1e-2, weight_decay=0.0, seed=85,
+                    ),
+                    validation_batches=[batch],
+                    checkpoint_path=Path(directory) / "resumed.pt",
+                    best_checkpoint_path=best_path,
+                    resume_from=resume_path,
+                )
+
     def test_named_tensor_digest_uses_logical_view_not_backing_storage(self):
         backing = torch.tensor([90.0, 91.0, 2.0, 3.0, 4.0, 5.0, 96.0])
         view = backing[2:6]

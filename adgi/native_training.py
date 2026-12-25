@@ -1493,15 +1493,41 @@ def train_native_transformer(
         best_checkpoint_written = (
             best_checkpoint_path is not None and Path(best_checkpoint_path).is_file()
         )
-        if (
-            best_checkpoint_path is not None
-            and prior_best
-            and not best_checkpoint_written
-        ):
+        if best_checkpoint_path is not None and prior_best and not best_checkpoint_written:
             raise ValueError(
                 "resume history contains a prior best validation checkpoint, "
                 "but its weights file is missing; refusing to report an incomplete best model"
             )
+        if best_checkpoint_written and prior_best:
+            try:
+                best_payload = torch.load(
+                    best_checkpoint_path, map_location="cpu", weights_only=True
+                )
+                best_state = best_payload.get("training_state", {})
+                best_meta = best_state.get("best_validation", {})
+                best_file_epoch = best_state.get("completed_epochs")
+                best_file_loss = best_meta.get("loss")
+                best_file_best_epoch = best_meta.get("epoch")
+            except Exception as exc:
+                raise ValueError(
+                    "resume best-validation checkpoint is unreadable or invalid"
+                ) from exc
+            if (
+                not isinstance(best_payload, Mapping)
+                or best_payload.get("schema") != CHECKPOINT_SCHEMA
+                or best_file_epoch != best_validation_epoch
+                or best_file_best_epoch != best_validation_epoch
+                or not isinstance(best_file_loss, (int, float))
+                or not math.isfinite(float(best_file_loss))
+                or not math.isclose(
+                    float(best_file_loss), best_validation_loss,
+                    rel_tol=0.0, abs_tol=1e-12,
+                )
+            ):
+                raise ValueError(
+                    "resume best-validation checkpoint does not match the historical "
+                    "best epoch and loss; refusing to continue with stale best weights"
+                )
     else:
         torch.manual_seed(config.seed)
         rng_state_restored = False
