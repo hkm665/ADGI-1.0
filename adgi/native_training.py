@@ -1165,6 +1165,7 @@ def train_native_transformer(
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
         optimizer.zero_grad(set_to_none=True)
         pending = 0
+        pending_target_tokens = 0
         epoch_loss_sum = 0.0
         epoch_language_model_loss_sum = 0.0
         epoch_target_tokens = 0
@@ -1215,8 +1216,9 @@ def train_native_transformer(
                 from .native_continual_learning import ewc_penalty
                 penalty = ewc_penalty(model, ewc_state, strength=ewc_strength)
                 loss = loss + penalty
-            (loss / config.gradient_accumulation_steps).backward()
+            (loss * target_tokens).backward()
             pending += 1
+            pending_target_tokens += target_tokens
             batch_count += 1
             if is_replay_batch:
                 replay_batch_count += 1
@@ -1232,19 +1234,24 @@ def train_native_transformer(
                 epoch_moe_aux_loss += float(moe_aux_loss.detach().item())
             epoch_ewc_penalty += float(penalty.detach().item())
             if pending == config.gradient_accumulation_steps:
+                for parameter in model.parameters():
+                    if parameter.grad is not None:
+                        parameter.grad.div_(pending_target_tokens)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 global_step += 1
                 pending = 0
+                pending_target_tokens = 0
                 if config.max_steps is not None and global_step >= config.max_steps:
                     stop = True
                     break
         if pending:
-            correction = config.gradient_accumulation_steps / pending
+            if pending_target_tokens <= 0:
+                raise ValueError("gradient accumulation has no valid next-token targets")
             for parameter in model.parameters():
                 if parameter.grad is not None:
-                    parameter.grad.mul_(correction)
+                    parameter.grad.div_(pending_target_tokens)
             torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
