@@ -9,6 +9,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _bilingual_sample_report,
     _generation_metrics,
     _split_review_artifacts,
+    _write_jsonl_rows,
     _select_stratified_documents,
     _utf8_safe_prompt_length,
 )
@@ -230,6 +231,42 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(blind[0]["sample_id"], sealed[0]["sample_id"])
         self.assertEqual("这是密封参考", sealed[0]["reference_continuation"])
         self.assertEqual("private-document-id", internal[0]["document_id"])
+
+    def test_blind_and_sealed_jsonl_files_round_trip_without_cross_leakage(self):
+        rows = [{
+            "sample_id": "opaque-0123456789abcdef",
+            "document_id": "internal-doc",
+            "language_bucket": "en",
+            "prompt": "A blind prompt",
+            "expected_continuation": "sealed answer",
+            "greedy_continuation": "internal greedy",
+            "sampled_continuation": "blind candidate",
+            "evidence": {"checkpoint_sha256": "private"},
+        }]
+        blind, sealed, _ = _split_review_artifacts(rows)
+        with tempfile.TemporaryDirectory() as directory:
+            blind_path = Path(directory) / "blind.jsonl"
+            sealed_path = Path(directory) / "sealed.jsonl"
+            _write_jsonl_rows(blind_path, blind)
+            _write_jsonl_rows(sealed_path, sealed)
+            blind_text = blind_path.read_text(encoding="utf-8")
+            sealed_text = sealed_path.read_text(encoding="utf-8")
+            self.assertNotIn("sealed answer", blind_text)
+            self.assertNotIn("internal-doc", blind_text)
+            self.assertNotIn("checkpoint_sha256", blind_text)
+            self.assertNotIn("blind candidate", sealed_text)
+            self.assertEqual(
+                {"sample_id", "language_bucket", "prompt", "continuation"},
+                set(json.loads(blind_text)),
+            )
+            self.assertEqual(
+                {"sample_id", "reference_continuation"},
+                set(json.loads(sealed_text)),
+            )
+            self.assertEqual(
+                json.loads(blind_text)["sample_id"],
+                json.loads(sealed_text)["sample_id"],
+            )
 
     def test_generation_metrics_detect_repeated_ngrams(self):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
