@@ -12,12 +12,15 @@ This is the text-data path for the existing native decoder-only Transformer. New
 
 ## Run
 
+The default native pretraining depth is 12 Transformer layers. Smaller layer counts are reserved for isolated pipeline diagnostics; they are not the natural-language bootstrap acceptance baseline. The 16-layer profile is a comparison arm, while 48 layers remain a later expansion direction.
+
 ```bash
 python -m adgi.native_pretrain \
   --data ./corpus \
   --output ./artifacts/adgi-native.pt \
   --epochs 3 \
   --batch-size 8 \
+  --layers 12 \
   --max-seq-len 256 \
   --device cpu
 ```
