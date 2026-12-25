@@ -8,6 +8,7 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _bilingual_sample_report,
     _generation_metrics,
+    _split_review_artifacts,
     _select_stratified_documents,
     _utf8_safe_prompt_length,
 )
@@ -193,6 +194,42 @@ class NativePretrainingQualityTests(unittest.TestCase):
         shorter_safe_length = _utf8_safe_prompt_length(tokenizer, tokens, 3)
         self.assertEqual(shorter_safe_length, 1)
         self.assertEqual(tokenizer.decode(tokens[:shorter_safe_length], errors="strict"), "")
+
+    def test_blind_review_artifacts_exclude_reference_and_internal_metadata(self):
+        rows = [{
+            "sample_id": "opaque-0123456789abcdef",
+            "document_id": "private-document-id",
+            "language_bucket": "zh",
+            "prompt": "这是匿名提示",
+            "expected_continuation": "这是密封参考",
+            "greedy_continuation": "内部贪心诊断",
+            "sampled_continuation": "盲评候选续写",
+            "sampling_config": {"temperature": 0.8, "seed": 18},
+            "evidence": {
+                "checkpoint_sha256": "checkpoint-secret",
+                "corpus_fingerprint": "corpus-secret",
+                "tokenizer_sha256": "tokenizer-secret",
+            },
+        }]
+        blind, sealed, internal = _split_review_artifacts(rows)
+        self.assertEqual(len(blind), 1)
+        self.assertEqual(len(sealed), 1)
+        self.assertEqual(len(internal), 1)
+        self.assertEqual(
+            {"sample_id", "language_bucket", "prompt", "continuation"},
+            set(blind[0]),
+        )
+        self.assertEqual("盲评候选续写", blind[0]["continuation"])
+        self.assertNotIn("expected_continuation", blind[0])
+        self.assertNotIn("document_id", blind[0])
+        self.assertNotIn("sampling_config", blind[0])
+        self.assertNotIn("evidence", blind[0])
+        self.assertEqual(
+            {"sample_id", "reference_continuation"}, set(sealed[0])
+        )
+        self.assertEqual(blind[0]["sample_id"], sealed[0]["sample_id"])
+        self.assertEqual("这是密封参考", sealed[0]["reference_continuation"])
+        self.assertEqual("private-document-id", internal[0]["document_id"])
 
     def test_generation_metrics_detect_repeated_ngrams(self):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
