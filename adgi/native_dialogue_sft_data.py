@@ -88,7 +88,7 @@ def split_tree_ids(tree_ids: Sequence[str], *, validation_fraction=0.1, seed=17)
     unique = sorted(set(tree_ids))
     if len(unique) < 2:
         raise ValueError("at least two conversation trees are required")
-    ranked = sorted(unique, key=lambda x: hashlib.sha256(f"{seed}\0{x}".encode()).digest())
+    ranked = sorted(unique, key=lambda x: hashlib.sha256(f"{seed}\\0{x}".encode()).digest())
     n = max(1, min(len(ranked) - 1, round(len(ranked) * validation_fraction)))
     val = set(ranked[:n])
     train = set(ranked[n:])
@@ -170,8 +170,12 @@ if torch is not None:
             remaining = usable - self.context_budget
             if remaining < 4:
                 raise ValueError("max_seq_len leaves no room for target plus reply history")
-            self.max_target_tokens = max(2, (remaining * 2) // 3)
-            self.history_cap = remaining - self.max_target_tokens
+            # Reserve one slot for the closing EOS: a window whose body slice is exactly
+            # max_target_tokens long still appends EOS, so without this the ids length
+            # reaches max_seq_len + 1 on any target whose length is a multiple of the stride.
+            budget_after = remaining - 1
+            self.max_target_tokens = max(2, (budget_after * 2) // 3)
+            self.history_cap = budget_after - self.max_target_tokens
             if self.history_cap < 1:
                 raise ValueError("max_seq_len leaves no room for reply continuation history")
 
