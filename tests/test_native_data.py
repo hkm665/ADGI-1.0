@@ -289,6 +289,17 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(stats["codepoints_by_language"], {"zh": 3, "en": 0, "other": 0})
         self.assertEqual(stats["utf8_bytes_by_language"], {"zh": 12, "en": 0, "other": 0})
 
+    def test_supplementary_cjk_ideographs_receive_chinese_training_labels(self):
+        # Supplementary-plane CJK characters must use the same classifier as
+        # the corpus exposure report, including Extensions I, G and H.
+        supplementary = "".join(chr(value) for value in (0x2EBF0, 0x30000, 0x31350))
+        document = TextDocument("supplementary-training", supplementary * 12, "fixture")
+        dataset = TokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=17,
+        )
+        self.assertTrue(dataset.blocks)
+        self.assertEqual(set(dataset.language_labels), {"zh"})
+
     def test_language_exposure_does_not_count_unassigned_cjk_block_gaps(self):
         stats = language_exposure_counts([
             TextDocument("gap", chr(0x2F000), "fixture")
