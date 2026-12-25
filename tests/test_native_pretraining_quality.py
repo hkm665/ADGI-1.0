@@ -258,11 +258,11 @@ class NativePretrainingQualityTests(unittest.TestCase):
             self.assertNotIn("blind candidate", sealed_text)
             self.assertEqual(
                 {"sample_id", "language_bucket", "prompt", "continuation"},
-                set(json.loads(blind_text)),
+                set(json.loads(blind_text.splitlines()[0])),
             )
             self.assertEqual(
                 {"sample_id", "reference_continuation"},
-                set(json.loads(sealed_text)),
+                set(json.loads(sealed_text.splitlines()[0])),
             )
             self.assertEqual(
                 json.loads(blind_text)["sample_id"],
