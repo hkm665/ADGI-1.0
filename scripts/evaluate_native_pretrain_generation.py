@@ -74,6 +74,20 @@ def _decode_with_utf8_status(tokenizer, token_ids):
         return tokenizer.decode(token_ids, errors="replace"), False
 
 
+def _invalid_special_token_ids(tokenizer, token_ids):
+    forbidden = {
+        value for value in (
+            getattr(tokenizer, "PAD", None),
+            getattr(tokenizer, "BOS", None),
+            getattr(tokenizer, "UNK", None),
+        )
+        if value is not None
+    }
+    return [int(token) for token in token_ids if int(token) in forbidden]
+
+
+
+
 def _generation_metrics(token_ids, *, ngram_size: int = 3):
     values = [int(value) for value in token_ids]
     if not values:
@@ -240,6 +254,8 @@ def main(argv=None):
         )[0, len(prompt):].tolist()
         greedy_text, greedy_utf8_valid = _decode_with_utf8_status(tokenizer, greedy)
         sampled_text, sampled_utf8_valid = _decode_with_utf8_status(tokenizer, sampled)
+        greedy_invalid_specials = _invalid_special_token_ids(tokenizer, greedy)
+        sampled_invalid_specials = _invalid_special_token_ids(tokenizer, sampled)
         rows.append({
             "document_id": document.document_id,
             "language_bucket": generation_language_by_document_id[document.document_id],
@@ -249,6 +265,10 @@ def main(argv=None):
             "sampled_continuation": sampled_text,
             "greedy_utf8_valid": greedy_utf8_valid,
             "sampled_utf8_valid": sampled_utf8_valid,
+            "greedy_invalid_special_token_ids": greedy_invalid_specials,
+            "sampled_invalid_special_token_ids": sampled_invalid_specials,
+            "greedy_output_valid": greedy_utf8_valid and not greedy_invalid_specials and bool(greedy_text.strip()),
+            "sampled_output_valid": sampled_utf8_valid and not sampled_invalid_specials and bool(sampled_text.strip()),
             "prompt_token_count": len(prompt),
             "expected_token_count": len(expected),
             "greedy_token_count": len(greedy),
@@ -302,6 +322,24 @@ def main(argv=None):
         "sampled_invalid_utf8_sample_count": sum(
             1 for row in rows if not row["sampled_utf8_valid"]
         ),
+        "greedy_invalid_special_token_sample_count": sum(
+            1 for row in rows if row["greedy_invalid_special_token_ids"]
+        ),
+        "sampled_invalid_special_token_sample_count": sum(
+            1 for row in rows if row["sampled_invalid_special_token_ids"]
+        ),
+        "greedy_empty_output_sample_count": sum(
+            1 for row in rows if not row["greedy_continuation"].strip()
+        ),
+        "sampled_empty_output_sample_count": sum(
+            1 for row in rows if not row["sampled_continuation"].strip()
+        ),
+        "greedy_output_valid_fraction": sum(
+            1 for row in rows if row["greedy_output_valid"]
+        ) / len(rows),
+        "sampled_output_valid_fraction": sum(
+            1 for row in rows if row["sampled_output_valid"]
+        ) / len(rows),
         "mean_greedy_repeated_ngram_ratio": sum(
             row["greedy_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
