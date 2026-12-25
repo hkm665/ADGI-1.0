@@ -13,7 +13,8 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertEqual(config.max_position_embeddings,1_000_000)
   self.assertEqual(config.d_model,256)
   self.assertEqual(config.ffn_type,"swiglu")
-  self.assertEqual(NativeTransformerConfig().n_layers,6)
+  self.assertEqual(NativeTransformerConfig().n_layers,12)
+   self.assertEqual(NativeTransformerConfig.adgi_12l_bootstrap_profile().n_layers,12)
   custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
   self.assertEqual(custom.max_seq_len,8192)
 
