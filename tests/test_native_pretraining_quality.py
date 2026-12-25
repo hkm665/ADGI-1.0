@@ -8,6 +8,14 @@ from scripts.evaluate_native_pretrain_generation import (
 )
 from adgi.native_data import TextDocument
 
+try:
+    import torch
+except ImportError:
+    torch = None
+
+from adgi.native_training import evaluate_native_transformer
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
 
 class NativePretrainingQualityTests(unittest.TestCase):
     def test_tokenizer_sample_is_deterministic_and_language_stratified(self):
@@ -61,6 +69,51 @@ class NativePretrainingQualityTests(unittest.TestCase):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
         self.assertGreater(metrics["repeated_ngram_ratio"], 0.0)
         self.assertLess(metrics["unique_token_ratio"], 1.0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_weighted_evaluation_reports_exact_valid_target_count(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        batches = [
+            {
+                "input_ids": torch.tensor([[1, 10, 11, 0]]),
+                "labels": torch.tensor([[1, 10, 11, -100]]),
+                "attention_mask": torch.tensor([[1, 1, 1, 0]]),
+            },
+            {
+                "input_ids": torch.tensor([[1, 12, 13, 14, 15, 16]]),
+                "labels": torch.tensor([[1, 12, 13, 14, 15, 16]]),
+                "attention_mask": torch.ones((1, 6), dtype=torch.long),
+            },
+        ]
+        result = evaluate_native_transformer(model, batches)
+        self.assertEqual(result["target_token_count"], 7)
+        self.assertEqual(result["batch_count"], 2)
+        self.assertGreaterEqual(result["loss"], 0.0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_sampling_generation_is_seed_reproducible_and_greedy_compatible(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        prompt = torch.tensor([[1, 10, 11]])
+        greedy_a = model.generate(prompt, max_new_tokens=3)
+        greedy_b = model.generate(prompt, max_new_tokens=3, temperature=0.0)
+        self.assertTrue(torch.equal(greedy_a, greedy_b))
+        torch.manual_seed(99)
+        sampled_a = model.generate(
+            prompt, max_new_tokens=3, temperature=0.8, top_k=10, top_p=0.9
+        )
+        torch.manual_seed(99)
+        sampled_b = model.generate(
+            prompt, max_new_tokens=3, temperature=0.8, top_k=10, top_p=0.9
+        )
+        self.assertTrue(torch.equal(sampled_a, sampled_b))
+        with self.assertRaisesRegex(ValueError, "temperature"):
+            model.generate(prompt, max_new_tokens=1, temperature=-1)
 
 
 if __name__ == "__main__":
