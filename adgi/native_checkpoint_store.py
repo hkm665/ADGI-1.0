@@ -213,6 +213,10 @@ class NativeCheckpointStoreWriter:
         self.parent_digest = lease["head_digest"]
         self._closed = False
         self.last_commit = None
+        # Preserve the exact epoch-boundary RNG snapshot across an idempotent
+        # retry. Re-capturing RNG after a lost commit response would serialize a
+        # different logical checkpoint under the same idempotency key.
+        self._runtime_state_by_idempotency_key: dict[str, Mapping[str, Any]] = {}
 
     @property
     def head(self) -> dict[str, Any]:
@@ -250,6 +254,10 @@ class NativeCheckpointStoreWriter:
         idempotency_key = (
             f"native-epoch:{completed_epochs}:global-step:{global_step}"
         )
+        runtime_state = self._runtime_state_by_idempotency_key.get(idempotency_key)
+        if runtime_state is None:
+            runtime_state = _capture_runtime_state()
+            self._runtime_state_by_idempotency_key[idempotency_key] = runtime_state
         # A previous commit may have succeeded even if its response was lost.
         # Check the ledger before renewing: an expired lease must not prevent
         # acknowledging an identical already-committed epoch.
@@ -280,6 +288,7 @@ class NativeCheckpointStoreWriter:
             optimizer=optimizer,
             training_state=training_state,
             tokenizer_metadata=tokenizer_metadata,
+            runtime_state=runtime_state,
             continual_learning_state=continual_learning_state,
             replay_buffer_state=replay_buffer_state,
             data_source_state=data_source_state,
