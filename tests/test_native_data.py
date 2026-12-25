@@ -19,6 +19,7 @@ from adgi.native_data import (
     split_text_documents,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
@@ -69,6 +70,32 @@ class NativeTextCorpusTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(ValueError, "unique content groups"):
             split_text_documents(docs)
+
+    def test_shared_cognitive_context_source_never_crosses_partitions(self):
+        shared_context = (
+            CognitiveContextItem(
+                channel="evidence",
+                text="Evidence from a shared source",
+                source_ref="source:shared",
+                trust="verified",
+            ),
+        )
+        docs = [
+            TextDocument("context-a", "unique text a", "fixture", shared_context),
+            TextDocument("context-b", "unique text b", "fixture", shared_context),
+            TextDocument("plain-c", "unique text c", "fixture"),
+            TextDocument("plain-d", "unique text d", "fixture"),
+            TextDocument("plain-e", "unique text e", "fixture"),
+            TextDocument("plain-f", "unique text f", "fixture"),
+        ]
+        train, validation = split_text_documents(docs, validation_fraction=0.5, seed=43)
+        train_ids = {document.document_id for document in train}
+        validation_ids = {document.document_id for document in validation}
+        self.assertTrue(
+            ("context-a" in train_ids and "context-b" in train_ids)
+            or ("context-a" in validation_ids and "context-b" in validation_ids)
+        )
+        self.assertFalse(train_ids & validation_ids)
 
     def test_malformed_jsonl_and_duplicate_ids_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
