@@ -126,6 +126,31 @@ def prepare_corpus(archive,out_dir,seed=17,validation_fraction=.1,zh_repeat=4,ma
     (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
 
+def mark_manifest_training_complete(manifest_path, report_path, checkpoint_path, samples_path, report):
+    """Bind the final run state and artifact digests into the corpus manifest."""
+    manifest_path=Path(manifest_path)
+    report_path=Path(report_path)
+    checkpoint_path=Path(checkpoint_path)
+    samples_path=Path(samples_path)
+    epochs=report.get("completed_epochs")
+    if not isinstance(epochs,int) or epochs < 1:
+        raise ValueError("completed pretraining report must contain a positive completed_epochs")
+    if not checkpoint_path.is_file() or not samples_path.is_file() or not report_path.is_file():
+        raise FileNotFoundError("cannot finalize manifest before report, checkpoint and held-out outputs exist")
+    manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.update({
+        "training_status":"COMPLETED",
+        "completed_epochs":epochs,
+        "global_step":int(report.get("global_step",0)),
+        "checkpoint_sha256":hashlib.sha256(checkpoint_path.read_bytes()).hexdigest(),
+        "pretraining_report_sha256":hashlib.sha256(report_path.read_bytes()).hexdigest(),
+        "heldout_continuations_sha256":hashlib.sha256(samples_path.read_bytes()).hexdigest(),
+    })
+    if manifest["global_step"] < 1:
+        raise ValueError("completed pretraining report must contain a positive global_step")
+    manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    return manifest
+
 def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=4096,max_validation_trees=1024,epochs=2,max_steps=8192,d_model=192,d_ff=528,heads=6,kv_heads=3,tokenizer_sample_bytes=4000000):
     out=Path(out_dir); manifest=prepare_corpus(archive,out,seed=seed,
         max_train_trees=max_train_trees,max_validation_trees=max_validation_trees)
@@ -182,6 +207,7 @@ def train_and_evaluate(archive,out_dir,seed=17,max_train_trees=4096,max_validati
     samples=out/"heldout-continuations.jsonl"
     with samples.open("w",encoding="utf-8",newline="\n") as f:
         for row in generated: f.write(json.dumps(row,ensure_ascii=False)+"\n")
+    manifest=mark_manifest_training_complete(out/"manifest.json",report_path,checkpoint,samples,report)
     result={"run_classification":report["run_classification"],"model_config":report["model_config"],
         "parameter_count":report["parameter_count"],"global_step":report["global_step"],
         "history":report["history"],"heldout_samples":len(generated),
