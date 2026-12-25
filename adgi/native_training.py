@@ -55,6 +55,18 @@ class NativeTrainingConfig:
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
+def _clip_gradients_or_raise(model: Any, max_norm: float):
+    """Reject non-finite gradients before clipping or mutating model parameters."""
+    try:
+        return torch.nn.utils.clip_grad_norm_(
+            model.parameters(), max_norm, error_if_nonfinite=True
+        )
+    except RuntimeError as exc:
+        raise FloatingPointError(
+            "non-finite gradient norm; optimizer step was not applied"
+        ) from exc
+
+
 def _apply_learning_rate_warmup(optimizer: Any, base_learning_rate: float, warmup_steps: int, next_step: int) -> float:
     """Apply deterministic linear warmup; the global optimizer step is checkpointed."""
     scale = 1.0 if warmup_steps == 0 else min(float(next_step) / float(warmup_steps), 1.0)
@@ -1186,10 +1198,12 @@ def train_native_transformer(
 
     model.train()
     stop = False
+    checkpoint_written_at_stop = False
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         pending_target_tokens = 0
+        stop_after_epoch = False
         epoch_loss_sum = 0.0
         epoch_language_model_loss_sum = 0.0
         epoch_target_tokens = 0
@@ -1262,7 +1276,7 @@ def train_native_transformer(
                 for parameter in model.parameters():
                     if parameter.grad is not None:
                         parameter.grad.div_(pending_target_tokens)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+                _clip_gradients_or_raise(model, config.grad_clip_norm)
                 learning_rate_history.append(
                     _apply_learning_rate_warmup(
                         optimizer, config.learning_rate, config.warmup_steps, global_step + 1
@@ -1282,7 +1296,7 @@ def train_native_transformer(
             for parameter in model.parameters():
                 if parameter.grad is not None:
                     parameter.grad.div_(pending_target_tokens)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+            _clip_gradients_or_raise(model, config.grad_clip_norm)
             learning_rate_history.append(
                 _apply_learning_rate_warmup(
                     optimizer, config.learning_rate, config.warmup_steps, global_step + 1
@@ -1291,6 +1305,8 @@ def train_native_transformer(
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
+            if config.max_steps is not None and global_step >= config.max_steps:
+                stop_after_epoch = True
         if batch_count == 0:
             raise ValueError("training batches must not be empty")
         # A max_steps stop can interrupt the epoch and replay stream. Do not
@@ -1360,6 +1376,12 @@ def train_native_transformer(
                 replay_buffer_state=checkpoint_replay_state,
                 data_source_state=checkpoint_data_source_state,
             )
+        if stop_after_epoch:
+            stop = True
+            checkpoint_written_at_stop = (
+                checkpoint_path is not None or checkpoint_callback is not None
+            )
+            break
         if stop:
             break
     return {
@@ -1369,7 +1391,10 @@ def train_native_transformer(
         "model": model,
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
-        "checkpoint_may_be_stale": bool(stop and (checkpoint_path is not None or checkpoint_callback is not None)),
+        "checkpoint_may_be_stale": bool(
+            stop and not checkpoint_written_at_stop
+            and (checkpoint_path is not None or checkpoint_callback is not None)
+        ),
         "execution_profile_compatibility": execution_profile_compatibility,
         "rng_state_restored": rng_state_restored,
         "data_source_state_restored": data_source_state_restored,
