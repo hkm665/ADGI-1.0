@@ -98,7 +98,7 @@ def _apply_learning_rate_warmup(optimizer: Any, base_learning_rate: float, warmu
     return learning_rate
 
 
-def _validate_training_optimizer(optimizer: Any, config: NativeTrainingConfig) -> None:
+def _validate_training_optimizer(optimizer: Any, config: NativeTrainingConfig, model: Any) -> None:
     """Keep caller-supplied optimizers consistent with the declared AdamW schedule."""
     if not isinstance(optimizer, torch.optim.AdamW):
         raise TypeError("native transformer training requires a torch.optim.AdamW optimizer")
@@ -1250,7 +1250,7 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
-    _validate_training_optimizer(optimizer, config)
+    _validate_training_optimizer(optimizer, config, model)
     execution_profile_compatibility = None
     if resume_from is not None:
         current_data_source_state = _read_data_source_state(data_stateful)
