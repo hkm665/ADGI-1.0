@@ -52,21 +52,12 @@ def _target_block_language(tokenizer, target_token_ids, fallback_language: str) 
     try:
         target_text = tokenizer.decode(target_token_ids, errors="strict")
     except UnicodeDecodeError:
-        decode_failed = True
-        # Preserve complete characters elsewhere in this byte window, but never
-        # treat the replacement marker itself as language evidence.
-        target_text = tokenizer.decode(target_token_ids, errors="replace")
+        # A byte-level block can begin or end inside a multibyte character.
+        # Incomplete bytes are not valid language evidence. Fall back to the
+        # source document label instead of classifying replacement-decoded text.
+        return fallback_language
     bucket = _language_bucket(target_text)
-    if bucket == "other":
-        return fallback_language
-    if decode_failed and not any(
-        chr(0x3400) <= char <= chr(0x9fff) for char in target_text
-    ):
-        # E.g. an incomplete final Han byte followed by ASCII "a": no complete
-        # Han character survived decoding, so the source-language fallback is
-        # safer than falsely calling this fragment English.
-        return fallback_language
-    return bucket
+    return fallback_language if bucket == "other" else bucket
 
 @dataclass(frozen=True)
 class TextDocument:
