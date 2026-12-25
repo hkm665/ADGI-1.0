@@ -18,6 +18,7 @@ from .native_data import (
     build_stateful_text_dataloaders,
     load_text_documents,
     split_text_documents,
+    _language_bucket,
 )
 from .native_tokenizer import ByteBPETokenizer
 from .native_training import (
@@ -58,14 +59,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
     return parser
-
-
-def _language_bucket(text: str) -> str:
-    cjk = sum(1 for char in text if "\u3400" <= char <= "\u9fff")
-    latin = sum(1 for char in text if char.isascii() and char.isalpha())
-    if cjk == 0 and latin == 0:
-        return "other"
-    return "zh" if cjk >= latin else "en"
 
 
 def _build_tokenizer_corpus(
