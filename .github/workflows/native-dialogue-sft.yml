@@ -19,6 +19,7 @@ on:
       - "scripts/evaluate_native_dialogue_sft.py"
       - "scripts/diagnose_native_dialogue_sft.py"
       - "scripts/audit_native_dialogue_outputs.py"
+      - "scripts/run_native_dialogue_factorized_probe.py"
       - "tests/test_native_dialogue*.py"
       - ".github/workflows/native-dialogue-sft.yml"
   workflow_dispatch:
@@ -28,7 +29,44 @@ concurrency:
   group: native-dialogue-sft-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run_sft: ${{ steps.filter.outputs.run_sft }}
+      run_factorized: ${{ steps.filter.outputs.run_factorized }}
+    steps:
+      - name: Classify changed paths
+        id: filter
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const event = context.eventName;
+            if (event !== "pull_request") {
+              core.setOutput("run_sft", "true");
+              core.setOutput("run_factorized", "true");
+            } else {
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner: context.repo.owner, repo: context.repo.repo,
+                pull_number: context.issue.number, per_page: 100
+              });
+              const names = files.map(f => f.filename);
+              const factorized = names.includes("scripts/run_native_dialogue_factorized_probe.py");
+              const sft = names.some(n =>
+                n.startsWith("adgi/native_dialogue_sft_data.py") ||
+                n.startsWith("scripts/prepare_oasst1_dialogue.py") ||
+                n.startsWith("scripts/train_native_dialogue_sft.py") ||
+                n.startsWith("scripts/evaluate_native_dialogue_sft.py") ||
+                n.startsWith("scripts/diagnose_native_dialogue_sft.py") ||
+                n.startsWith("scripts/audit_native_dialogue_outputs.py") ||
+                n.startsWith("tests/test_native_dialogue") ||
+                n === ".github/workflows/native-dialogue-sft.yml"
+              );
+              core.setOutput("run_sft", sft ? "true" : "false");
+              core.setOutput("run_factorized", factorized ? "true" : "false");
+            }
   dialogue-sft-pilot:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_sft == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -152,4 +190,51 @@ jobs:
             build/oasst1-dialogue/generation-quality-audit-sampling.json
             build/oasst1-dialogue/token-diagnostic.json
           if-no-files-found: error
+          retention-days: 30
+  factorized-dialogue-probe:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_factorized == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run random-initialized component-isolated probe
+        run: python scripts/run_native_dialogue_factorized_probe.py --output-dir build/factorized-dialogue --epochs 40 --batch-size 16 --seed 17
+      - name: Verify split isolation and archived predictions
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/factorized-dialogue")
+          r=json.loads((root/"probe-report.json").read_text())
+          assert r["train_examples"] == 192 and r["validation_examples"] == 288
+          assert r["split_design"]["category_counts"] == {
+              "seen_head_unseen_tail":128,
+              "unseen_head_seen_tail":96,
+              "unseen_head_unseen_tail":64,
+          }
+          rows=[json.loads(x) for x in (root/"heldout-predictions.jsonl").read_text().splitlines() if x.strip()]
+          assert len(rows)==288 and len({x["id"] for x in rows})==288
+          assert {x["split_category"] for x in rows} == {
+              "seen_head_unseen_tail","unseen_head_seen_tail","unseen_head_unseen_tail"}
+          print(json.dumps({k:r[k] for k in (
+              "parameter_count","global_step","exact_match_count","exact_match_rate",
+              "by_intent","by_language","by_split_category")},ensure_ascii=False,indent=2))
+          PY
+      - name: Upload factorized probe evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-factorized-dialogue-probe-${{ github.sha }}
+          path: build/factorized-dialogue/
+          if-no-files-found: warn
           retention-days: 30
