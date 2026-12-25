@@ -12,6 +12,7 @@ _MODULE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_MODULE)
 StatefulRandomSampler = _MODULE.StatefulRandomSampler
 save_checkpoint_atomic = _MODULE.save_checkpoint_atomic
+sha256_file = _MODULE.sha256_file
 
 
 class StatefulRandomSamplerTests(unittest.TestCase):
@@ -67,7 +68,7 @@ class StatefulRandomSamplerTests(unittest.TestCase):
             saved = torch.load(path, map_location="cpu", weights_only=False)
             self.assertEqual(saved["step"], 12)
             self.assertEqual(saved["value"].tolist(), [1, 2])
-            self.assertFalse(list(Path(directory).glob("*.tmp")))
+            self.assertFalse([item for item in Path(directory).iterdir() if item.name.endswith(".tmp")])
 
     def test_failed_atomic_checkpoint_write_preserves_previous_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -77,7 +78,16 @@ class StatefulRandomSamplerTests(unittest.TestCase):
                 with self.assertRaisesRegex(OSError, "disk full"):
                     save_checkpoint_atomic({"step": 13}, path)
             self.assertEqual(path.read_bytes(), b"last-known-good")
-            self.assertEqual(list(Path(directory).glob("*.tmp")), [])
+            self.assertEqual([item for item in Path(directory).iterdir() if item.name.endswith(".tmp")], [])
+
+    def test_data_fingerprint_matches_streamed_file_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.jsonl"
+            path.write_bytes(b'{"id":"a"}\\n{"id":"b"}\\n')
+            self.assertEqual(
+                sha256_file(path),
+                __import__("hashlib").sha256(path.read_bytes()).hexdigest(),
+            )
 
 
 
