@@ -38,7 +38,11 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         for malformed_replies in ("", {}, ["not-an-object"], [None]):
             tree = {
                 "message_tree_id": "malformed-replies",
-                "prompt": node("root", "prompter", "valid root", replies=malformed_replies),
+                "prompt": {
+                    "message_id": "root", "role": "prompter",
+                    "text": "valid root", "lang": "en",
+                    "replies": malformed_replies,
+                },
             }
             with self.subTest(replies=malformed_replies):
                 with self.assertRaisesRegex(ValueError, "non-list replies|non-object reply"):
