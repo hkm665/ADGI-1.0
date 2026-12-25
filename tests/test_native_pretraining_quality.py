@@ -46,6 +46,22 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertGreater(counts["en"], 0)
         self.assertLessEqual(sum(counts.values()), 4096)
 
+    def test_tokenizer_sample_fill_uses_only_unconsumed_bucket_suffixes(self):
+        docs = [
+            TextDocument("zh-only", "中文", "test"),
+            TextDocument("en-a", "abcdefghij", "test"),
+            TextDocument("en-b", "klmnopqrst", "test"),
+            TextDocument("en-c", "uvwxyzABCD", "test"),
+        ]
+        samples = _build_tokenizer_corpus(
+            docs, include_context=False, max_bytes=36, seed=0
+        )
+        joined = "".join(samples)
+        # The Chinese bucket has only six bytes. Its unused quota may be
+        # redistributed, but the original Chinese sample must not be replayed.
+        self.assertEqual(joined.count("中文"), 1)
+        self.assertEqual(len(joined.encode("utf-8")), 36)
+
     def test_tokenizer_strict_round_trip_for_mixed_unicode(self):
         samples = [
             "中文自然语言，标点！",
@@ -143,6 +159,38 @@ class NativePretrainingQualityTests(unittest.TestCase):
             not torch.equal(before[name], parameter.detach())
             for name, parameter in model.named_parameters()
         ))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_nonfinite_gradient_aborts_before_optimizer_update(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        before = {
+            name: parameter.detach().clone()
+            for name, parameter in model.named_parameters()
+        }
+        parameter = next(model.parameters())
+        hook = parameter.register_hook(
+            lambda gradient: torch.full_like(gradient, float("nan"))
+        )
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12]]),
+            "labels": torch.tensor([[1, 10, 11, 12]]),
+            "attention_mask": torch.ones((1, 4), dtype=torch.long),
+        }
+        try:
+            with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                train_native_transformer(
+                    model, [batch],
+                    config=NativeTrainingConfig(
+                        epochs=1, learning_rate=1e-3, seed=29,
+                    ),
+                )
+        finally:
+            hook.remove()
+        for name, value in model.named_parameters():
+            self.assertTrue(torch.equal(before[name], value.detach()), name)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_resume_rejects_changed_optimizer_schedule(self):
