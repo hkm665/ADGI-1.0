@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--warmup-steps", type=int, default=0)
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--d-model", type=int, default=128)
     parser.add_argument("--layers", type=int, default=4)
@@ -254,6 +255,7 @@ def main(argv=None) -> int:
     training_config = NativeTrainingConfig(
         epochs=args.epochs,
         learning_rate=args.learning_rate,
+        warmup_steps=args.warmup_steps,
         max_steps=args.max_steps,
         seed=args.seed,
     )
