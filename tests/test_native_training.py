@@ -977,6 +977,36 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(len(target_optimizer.state), 0)
             self.assertTrue(torch.equal(torch.get_rng_state(), rng_before))
 
+    def test_resume_rejects_missing_training_schedule_metadata_before_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-without-schedule.pt"
+            source_model = build_model(self.config())
+            save_native_checkpoint(
+                path,
+                source_model,
+                training_state={"completed_epochs": 1, "global_step": 2},
+            )
+            target_model = build_model(self.config())
+            before = {
+                name: value.detach().clone()
+                for name, value in target_model.state_dict().items()
+            }
+            expected_schedule = {
+                "learning_rate": 3e-4,
+                "weight_decay": 0.01,
+                "warmup_steps": 0,
+                "gradient_accumulation_steps": 1,
+                "grad_clip_norm": 1.0,
+            }
+            with self.assertRaisesRegex(ValueError, "missing learning_rate"):
+                load_native_checkpoint(
+                    path,
+                    target_model,
+                    expected_training_config=expected_schedule,
+                )
+            for name, value in target_model.state_dict().items():
+                self.assertTrue(torch.equal(value, before[name]))
+
     def test_non_finite_training_metadata_is_rejected(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
