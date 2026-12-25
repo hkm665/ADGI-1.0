@@ -745,6 +745,9 @@ class NativeTransformerTests(unittest.TestCase):
   )).train()
   tokens=torch.tensor([[1,10,11,12,13]])
   state=torch.randn(1,2,32,requires_grad=True)
+  # Zero-init gates intentionally block state-input gradients; open the gate
+  # to test checkpoint recomputation's state-gradient path itself.
+  model.layers[1].cognitive_state_cross_gate.data.fill_(0.25)
   loss=model(tokens,labels=tokens,cognitive_state_vectors=state,
              cognitive_state_mode="cross_attention")["loss"]
   loss.backward()
