@@ -39,8 +39,27 @@ def _require_integer(value, name: str, *, minimum: int | None = None) -> int:
         raise ValueError(f"{name} must be at least {minimum}")
     return value
 
+def _is_cjk_ideograph(char: str) -> bool:
+    """Return whether one Unicode character is in an assigned CJK ideograph range."""
+    codepoint = ord(char)
+    return (
+        0x3400 <= codepoint <= 0x4DBF
+        or 0x4E00 <= codepoint <= 0x9FFF
+        or 0xF900 <= codepoint <= 0xFAFF
+        # Assigned supplementary CJK Unified Ideograph ranges. Keep gaps excluded.
+        or 0x20000 <= codepoint <= 0x2A6DF
+        or 0x2A700 <= codepoint <= 0x2B73F
+        or 0x2B740 <= codepoint <= 0x2B81F
+        or 0x2B820 <= codepoint <= 0x2CEAF
+        or 0x2CEB0 <= codepoint <= 0x2EBEF
+        or 0x2EBF0 <= codepoint <= 0x2EE5F
+        or 0x30000 <= codepoint <= 0x3134F
+        or 0x31350 <= codepoint <= 0x323AF
+    )
+
+
 def _language_bucket(text: str) -> str:
-    cjk = sum(1 for char in text if chr(0x3400) <= char <= chr(0x9fff))
+    cjk = sum(1 for char in text if _is_cjk_ideograph(char))
     latin = sum(1 for char in text if char.isascii() and char.isalpha())
     if cjk == 0 and latin == 0:
         return "other"
@@ -165,21 +184,7 @@ def language_exposure_counts(documents: Iterable[TextDocument]) -> dict:
             raise TypeError("document text must be a string")
         for char in document.text:
             codepoint = ord(char)
-            if (
-                0x3400 <= codepoint <= 0x4DBF
-                or 0x4E00 <= codepoint <= 0x9FFF
-                or 0xF900 <= codepoint <= 0xFAFF
-                # Assigned supplementary CJK Unified Ideograph ranges:
-                # Extensions B, C, D, E, F, I, G and H. Keep gaps excluded.
-                or 0x20000 <= codepoint <= 0x2A6DF
-                or 0x2A700 <= codepoint <= 0x2B73F
-                or 0x2B740 <= codepoint <= 0x2B81F
-                or 0x2B820 <= codepoint <= 0x2CEAF
-                or 0x2CEB0 <= codepoint <= 0x2EBEF
-                or 0x2EBF0 <= codepoint <= 0x2EE5F
-                or 0x30000 <= codepoint <= 0x3134F
-                or 0x31350 <= codepoint <= 0x323AF
-            ):
+            if _is_cjk_ideograph(char):
                 bucket = "zh"
             elif char.isascii() and char.isalpha():
                 bucket = "en"
