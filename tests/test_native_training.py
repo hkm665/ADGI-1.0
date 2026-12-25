@@ -47,6 +47,37 @@ class NativeTrainingTests(unittest.TestCase):
             _named_tensor_sha256({"weight": standalone}),
         )
 
+    def test_evaluation_does_not_advance_global_rng(self):
+        model = build_model(self.config())
+        torch.manual_seed(8123)
+        expected = torch.rand(4)
+        torch.manual_seed(8123)
+
+        def validation_batches():
+            # DataLoader iterator construction can consume the global generator.
+            torch.rand(19)
+            yield {"input_ids": torch.tensor([[1, 10, 11, 12]])}
+
+        evaluate_native_transformer(model, validation_batches())
+        actual = torch.rand(4)
+        self.assertTrue(torch.equal(actual, expected))
+
+    def test_evaluation_restores_global_rng_when_validation_raises(self):
+        model = build_model(self.config())
+        torch.manual_seed(9127)
+        expected = torch.rand(4)
+        torch.manual_seed(9127)
+
+        def broken_validation_batches():
+            torch.rand(23)
+            raise RuntimeError("synthetic validation failure")
+            yield  # pragma: no cover
+
+        with self.assertRaisesRegex(RuntimeError, "synthetic validation failure"):
+            evaluate_native_transformer(model, broken_validation_batches())
+        actual = torch.rand(4)
+        self.assertTrue(torch.equal(actual, expected))
+
     def test_training_config_rejects_non_integer_counts_and_invalid_numeric_values(self):
         invalid_counts = (
             {"epochs": 1.5},
