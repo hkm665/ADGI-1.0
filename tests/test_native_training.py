@@ -149,6 +149,26 @@ class NativeTrainingTests(unittest.TestCase):
             ))
             self.assertEqual(len(target_optimizer.state), 0)
 
+    def test_checkpoint_writer_rejects_non_finite_model_and_optimizer_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = build_model(self.config())
+            with torch.no_grad():
+                next(model.parameters()).view(-1)[0] = float("inf")
+            with self.assertRaisesRegex(ValueError, "model state contains non-finite values"):
+                save_native_checkpoint(Path(directory) / "bad-model.pt", model)
+
+            model = build_model(self.config())
+            optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+            batch = self.batches()[0]
+            model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
+            optimizer.step()
+            first_state = next(iter(optimizer.state.values()))
+            first_state["exp_avg_sq"].view(-1)[0] = float("nan")
+            with self.assertRaisesRegex(ValueError, "optimizer state contains non-finite tensor values"):
+                save_native_checkpoint(
+                    Path(directory) / "bad-optimizer.pt", model, optimizer=optimizer
+                )
+
     def test_checkpoint_rejects_non_finite_model_weights_before_mutation(self):
         source_model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
