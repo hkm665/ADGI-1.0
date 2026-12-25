@@ -738,6 +738,21 @@ class NativeTransformerTests(unittest.TestCase):
    )["hidden_states"]
   self.assertFalse(torch.allclose(second_plain,second_with_state))
 
+ def test_lcsi_sparse_selection_survives_activation_checkpoint_recompute(self):
+  torch.manual_seed(1411)
+  model=build_model(self.config(
+   enable_lcsi=True,lcsi_layer_indices=(1,),activation_checkpointing=True,
+  )).train()
+  tokens=torch.tensor([[1,10,11,12,13]])
+  state=torch.randn(1,2,32,requires_grad=True)
+  loss=model(tokens,labels=tokens,cognitive_state_vectors=state,
+             cognitive_state_mode="cross_attention")["loss"]
+  loss.backward()
+  self.assertIsNotNone(state.grad)
+  self.assertGreater(state.grad.abs().sum().item(),0.0)
+  self.assertIsNotNone(model.layers[1].cognitive_state_cross_gate.grad)
+  self.assertFalse(hasattr(model.layers[0],"cognitive_state_cross_gate"))
+
  def test_lcsi_layer_selection_rejects_invalid_contracts(self):
   invalid=(
    {"enable_lcsi":False,"lcsi_layer_indices":(0,)},
