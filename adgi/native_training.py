@@ -963,6 +963,7 @@ def evaluate_native_transformer(
     was_training = model.training
     model.eval()
     total_loss = 0.0
+    total_tokens = 0
     count = 0
     try:
         with torch.no_grad():
@@ -980,13 +981,21 @@ def evaluate_native_transformer(
                 loss = output.get("loss")
                 if loss is None or not torch.isfinite(loss).item():
                     raise FloatingPointError("evaluation produced a missing or non-finite loss")
-                total_loss += float(loss.item())
+                token_count = int(output.get("loss_token_count", 0))
+                if token_count <= 0:
+                    raise ValueError("evaluation batch has no valid next-token targets")
+                total_loss += float(loss.item()) * token_count
+                total_tokens += token_count
                 count += 1
     finally:
         model.train(was_training)
     if count == 0:
         raise ValueError("evaluation batches must not be empty")
-    return {"loss": total_loss / count, "batch_count": count}
+    return {
+        "loss": total_loss / total_tokens,
+        "batch_count": count,
+        "target_token_count": total_tokens,
+    }
 
 
 def train_native_transformer(
@@ -1156,8 +1165,9 @@ def train_native_transformer(
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
         optimizer.zero_grad(set_to_none=True)
         pending = 0
-        epoch_loss = 0.0
-        epoch_language_model_loss = 0.0
+        epoch_loss_sum = 0.0
+        epoch_language_model_loss_sum = 0.0
+        epoch_target_tokens = 0
         epoch_moe_aux_loss = 0.0
         epoch_ewc_penalty = 0.0
         batch_count = 0
@@ -1212,8 +1222,12 @@ def train_native_transformer(
                 replay_batch_count += 1
             else:
                 current_batch_count += 1
-            epoch_loss += float(loss.detach().item())
-            epoch_language_model_loss += float(language_model_loss.detach().item())
+            target_tokens = int(output.get("loss_token_count", 0))
+            if target_tokens <= 0:
+                raise ValueError("training batch has no valid next-token targets")
+            epoch_loss_sum += float(loss.detach().item()) * target_tokens
+            epoch_language_model_loss_sum += float(language_model_loss.detach().item()) * target_tokens
+            epoch_target_tokens += target_tokens
             if moe_aux_loss is not None:
                 epoch_moe_aux_loss += float(moe_aux_loss.detach().item())
             epoch_ewc_penalty += float(penalty.detach().item())
@@ -1244,8 +1258,9 @@ def train_native_transformer(
             break
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
-            "train_loss": epoch_loss / batch_count,
-            "language_model_loss": epoch_language_model_loss / batch_count,
+            "train_loss": epoch_loss_sum / epoch_target_tokens,
+            "language_model_loss": epoch_language_model_loss_sum / epoch_target_tokens,
+            "target_token_count": epoch_target_tokens,
             "moe_aux_loss": epoch_moe_aux_loss / batch_count,
             "ewc_penalty": epoch_ewc_penalty / batch_count,
             "batch_count": batch_count,
