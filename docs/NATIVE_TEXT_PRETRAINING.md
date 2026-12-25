@@ -1,13 +1,13 @@
 # ADGI native text pretraining
 
-This is the text-data path for the existing native decoder-only Transformer. New runs train a deterministic UTF-8 byte-level BPE tokenizer from the training partition only and store its merge table in the checkpoint. Legacy byte-token checkpoints remain loadable. This does not claim general language understanding or production-scale pretraining.
+This is the text-data path for the native decoder-only Transformer. The current bootstrap depth is 12 layers by default; explicit depth overrides remain available for diagnostics and controlled comparisons. New runs train a deterministic UTF-8 byte-level BPE tokenizer from the training partition only and store its merge table in the checkpoint. Legacy byte-token checkpoints remain loadable. This does not claim general language understanding or production-scale pretraining.
 
 ## Input corpus
 
 - A UTF-8 `.txt` or `.md` file is one document.
 - A `.jsonl` file contains one JSON object per line, each with a non-empty string `text`; optional `id` values must be unique.
 - A directory is traversed recursively in stable path order and accepts these extensions.
-- At least two unique normalized-content groups are required. Exact duplicates and case/whitespace-only variants are assigned to the same partition. This prevents a direct duplicate crossing train/validation, but near-duplicate and source-lineage leakage still require corpus-level deduplication.
+- At least two independent split groups are required. Exact normalized text duplicates and documents sharing cognitive-context source references are kept in the same partition. Knowledge-candidate splits also keep shared source references together. Near-duplicate semantic leakage and broader source-lineage relationships still require corpus-level deduplication.
 - Only use text you have the right to process. The manifest stores a corpus fingerprint and counts, not raw source text.
 
 ## Run
@@ -22,17 +22,17 @@ python -m adgi.native_pretrain \
   --device cpu
 ```
 
-Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. Resume restores model and optimizer state. It is not a bitwise-exact replay guarantee: data-loader shuffle/RNG state is not yet checkpointed.
+Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. Resume restores model/optimizer state, runtime RNG state, and the stateful training DataLoader's CPU generator state after a completed epoch. Exact mid-epoch replay is deliberately unsupported. If `max_steps` interrupts an epoch, the current checkpoint may be stale; do not treat that partial epoch as committed.
 
 ## Data semantics
 
-Documents are split before tokenizer training using a deterministic seed. The BPE vocabulary is learned only from training documents (and training context text when enabled); validation documents never contribute merges. The checkpoint stores the tokenizer identity, vocabulary size and ordered merge table. Each document receives BOS/EOS tokens. Token blocks overlap by one token so the next-token transition at a block boundary is not dropped. Variable-length final blocks are right-padded; padded positions are excluded from both attention keys and the loss. Training and validation use separate document sets.
+Documents are split before tokenizer training using a deterministic seed. Exact normalized text and shared context source references are grouped to prevent direct lineage leakage. The BPE vocabulary is learned only from training documents (and training context text when enabled); validation documents never contribute merges. The checkpoint stores the tokenizer identity, vocabulary size and ordered merge table. Each document receives BOS/EOS tokens. Token blocks overlap by one token so the next-token transition at a block boundary is not dropped. Variable-length final blocks are right-padded; padded positions are excluded from both attention keys and the loss. Training and validation use separate document sets.
 
 ## Current limitations
 
 - Byte-level UTF-8 remains the lossless base alphabet; BPE merges frequent byte sequences to reduce Chinese sequence length. Tokenizer training is sample-bounded and deterministic.
 - The small end-to-end test proves that data reaches the model and updates weights; it does not establish useful language capability.
-- There is no distributed training, mixed precision, packed cross-document sequence training, corpus deduplication, or exact RNG-state resume yet.
+- There is no distributed training, mixed precision, or packed cross-document sequence training in this bootstrap path. Near-duplicate semantic deduplication and exact mid-epoch resume are not implemented; the supported resume boundary is the end of a completed epoch.
 - Evaluate on a held-out, human-authored language benchmark before making any claim about comprehension.
 
 
