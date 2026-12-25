@@ -94,6 +94,10 @@ def derive_sparse_lcsi_checkpoint(
     if not isinstance(payload, dict) or not isinstance(payload.get("identity"), dict):
         raise ValueError("source checkpoint is missing its identity")
     identity = payload["identity"]
+    if report.get("data_manifest_sha256") != identity.get("data_manifest_sha256"):
+        raise ValueError("source report and checkpoint data-manifest identity do not match")
+    if report.get("tokenizer_sha256") != identity.get("tokenizer_fingerprint"):
+        raise ValueError("source report and checkpoint tokenizer identity do not match")
     metadata = payload.get("metadata", {}).get("tokenizer")
     if not isinstance(metadata, dict):
         raise ValueError("source checkpoint is missing tokenizer/provenance metadata")
