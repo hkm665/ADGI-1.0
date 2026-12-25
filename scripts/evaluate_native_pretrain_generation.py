@@ -122,12 +122,19 @@ def main(argv=None):
     config = NativeTransformerConfig(**payload["model_config"])
     model = build_model(config)
     restored = load_native_checkpoint(args.checkpoint, model, map_location="cpu")
-    tokenizer = ByteBPETokenizer.from_metadata(restored.get("tokenizer_metadata") or {})
+    tokenizer_metadata = restored.get("tokenizer_metadata")
+    if not isinstance(tokenizer_metadata, dict):
+        raise ValueError("checkpoint is missing tokenizer/corpus metadata")
+    tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
     if tokenizer.vocab_size != config.vocab_size:
         raise ValueError("checkpoint tokenizer/model vocabulary mismatch")
     model.eval()
 
     documents = load_text_documents(args.data)
+    actual_corpus_fingerprint = _validate_checkpoint_corpus_manifest(
+        tokenizer_metadata.get("corpus"), documents,
+        seed=args.seed, validation_fraction=args.validation_fraction,
+    )
     _train, validation = split_text_documents(
         documents, validation_fraction=args.validation_fraction, seed=args.seed
     )
@@ -137,7 +144,7 @@ def main(argv=None):
     eligible_validation = [
         document for document in validation
         if len(tokenizer.encode(document.text, add_bos=True, add_eos=True))
-        > args.prompt_tokens
+        >= args.prompt_tokens + args.min_expected_continuation_tokens
     ]
     selected_documents = _select_stratified_documents(
         eligible_validation, samples=args.samples, seed=args.seed
@@ -205,6 +212,10 @@ def main(argv=None):
 
     summary = {
         "record_type": "evaluation_summary",
+        "corpus_fingerprint": actual_corpus_fingerprint,
+        "split_seed": args.seed,
+        "validation_fraction": args.validation_fraction,
+        "min_expected_continuation_tokens": args.min_expected_continuation_tokens,
         "sample_count": len(rows),
         "sample_count_by_language": sample_counts,
         "mean_greedy_repeated_ngram_ratio": sum(
