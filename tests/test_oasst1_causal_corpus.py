@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.prepare_oasst1_causal_corpus import main
+from scripts.prepare_oasst1_causal_corpus import main, tree_document
 
 
 def node(mid, role, text, *, lang="en", replies=None, **extra):
@@ -15,6 +15,42 @@ def node(mid, role, text, *, lang="en", replies=None, **extra):
 
 
 class OASST1CausalCorpusPreparationTests(unittest.TestCase):
+    def test_duplicate_tree_ids_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "duplicate-trees.jsonl.gz"
+            duplicate = {
+                "message_tree_id": "same-tree",
+                "prompt": node("m1", "prompter", "Hello"),
+            }
+            with gzip.open(archive, "wt", encoding="utf-8") as stream:
+                stream.write(json.dumps(duplicate) + "\\n")
+                stream.write(json.dumps(duplicate) + "\\n")
+            with self.assertRaisesRegex(ValueError, "duplicate OASST1 message_tree_id"):
+                main([
+                    "--archive", str(archive), "--output-dir", str(root / "out"),
+                    "--max-trees", "2",
+                ])
+
+    def test_cycles_are_rejected_and_unusable_parent_prunes_descendants(self):
+        cyclic = node("cycle", "prompter", "root")
+        cyclic["replies"] = [node("child", "assistant", "child", replies=[cyclic])]
+        with self.assertRaisesRegex(ValueError, "cycle detected"):
+            tree_document({"message_tree_id": "cycle-tree", "prompt": cyclic})
+
+        tree = {
+            "message_tree_id": "pruned-tree",
+            "prompt": node("root", "prompter", "root", replies=[
+                node("deleted-parent", "assistant", "deleted", deleted=True, replies=[
+                    node("hidden-child", "assistant", "must not leak"),
+                ]),
+                node("valid-leaf", "assistant", "valid"),
+            ]),
+        }
+        _tree_id, text, _languages = tree_document(tree)
+        self.assertIn("valid", text)
+        self.assertNotIn("must not leak", text)
+
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -26,6 +62,10 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                         node("a2", "assistant", "你好！", lang="zh"),
                         node("a3", "assistant", "PII should be removed", lang="en",
                              labels={"pii": {"value": 1}}),
+                        node("a4", "assistant", "PII boolean should be removed", lang="en",
+                             labels={"pii": True}),
+                        node("a5", "assistant", "PII list should be removed", lang="en",
+                             labels=[{"name": "pii", "value": True}]),
                     ]),
                 },
                 {
@@ -60,6 +100,8 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertIn("Hello", joined)
             self.assertIn("Hi there", joined)
             self.assertNotIn("PII should be removed", joined)
+            self.assertNotIn("PII boolean should be removed", joined)
+            self.assertNotIn("PII list should be removed", joined)
             self.assertNotIn("synthetic", joined)
             self.assertNotIn("deleted", joined)
             self.assertNotIn("rejected", joined)
