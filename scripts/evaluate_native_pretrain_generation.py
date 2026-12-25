@@ -24,19 +24,22 @@ def _language_bucket(text: str) -> str:
 
 
 def _select_stratified_documents(documents, *, samples: int, seed: int):
-    buckets = {"zh": [], "en": [], "other": []}
+    """Select equal bilingual quotas; never hide a language shortfall with the other."""
+    buckets = {"zh": [], "en": []}
     for document in documents:
-        buckets[_language_bucket(document.text)].append(document)
+        language = _language_bucket(document.text)
+        if language in buckets:
+            buckets[language].append(document)
     rng = random.Random(seed)
     for values in buckets.values():
         values.sort(key=lambda item: item.document_id)
         rng.shuffle(values)
+
+    zh_target = (samples + 1) // 2
+    en_target = samples // 2
     selected = []
-    order = [key for key in ("zh", "en", "other") if buckets[key]]
-    while len(selected) < samples and any(buckets[key] for key in order):
-        for key in order:
-            if buckets[key] and len(selected) < samples:
-                selected.append(buckets[key].pop())
+    for language, target in (("zh", zh_target), ("en", en_target)):
+        selected.extend(buckets[language][:target])
     return selected
 
 
