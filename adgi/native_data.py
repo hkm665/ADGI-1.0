@@ -47,11 +47,17 @@ def _language_bucket(text: str) -> str:
     return "zh" if cjk >= latin else "en"
 
 def _target_block_language(tokenizer, target_token_ids, fallback_language: str) -> str:
-    """Classify only fully decoded UTF-8 target fragments; otherwise use source language."""
+    """Classify valid language evidence in a block, even at UTF-8 byte boundaries."""
     try:
         target_text = tokenizer.decode(target_token_ids, errors="strict")
     except UnicodeDecodeError:
-        return fallback_language
+        # A byte-level block can begin or end inside a multibyte character.
+        # Replacement decoding preserves any complete CJK/Latin characters in
+        # that same block instead of discarding all its language evidence.
+        try:
+            target_text = tokenizer.decode(target_token_ids, errors="replace")
+        except (TypeError, UnicodeDecodeError):
+            return fallback_language
     bucket = _language_bucket(target_text)
     return fallback_language if bucket == "other" else bucket
 
