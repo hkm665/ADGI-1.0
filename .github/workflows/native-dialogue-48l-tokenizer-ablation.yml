@@ -63,6 +63,10 @@ jobs:
           assert r["train_original_examples"] == 1024 and r["validation_original_examples"] == 256
           assert r["train_target_tokens"] == r["train_supervised_target_tokens"]
           assert r["validation_target_tokens"] == r["validation_supervised_target_tokens"]
+          assert r["train_continuation_windows"] == r["train_continuation_windows_with_user_context"]
+          assert r["validation_continuation_windows"] == r["validation_continuation_windows_with_user_context"]
+          assert r["train_user_conditioned_windows"] == r["train_examples"]
+          assert r["validation_user_conditioned_windows"] == r["validation_examples"]
           assert r["tokenizer"]["vocab_size"] > 512
           print(json.dumps({k:r[k] for k in ("model_config","parameter_count","train_examples","validation_examples","global_step","history","checkpoint_sha256")},indent=2))
           PY
