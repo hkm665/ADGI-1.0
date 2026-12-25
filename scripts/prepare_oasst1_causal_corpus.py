@@ -30,7 +30,7 @@ def sha256_file(path: Path) -> str:
 
 def _positive_pii_label(value) -> bool:
     if isinstance(value, dict):
-        value = value.get("value", False)
+        value = value.get("value", None)
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
@@ -47,7 +47,7 @@ def _positive_pii_label(value) -> bool:
             # Unknown PII label encodings fail closed instead of becoming negatives.
             return True
         return not math.isfinite(score) or score > 0
-    return value is not None
+    return True
 
 
 def usable(node: dict) -> bool:
