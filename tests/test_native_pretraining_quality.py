@@ -10,6 +10,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _generation_output_gate_failures,
     _generation_language_bucket,
     _generation_context_kwargs,
+    _context_contains_expected_continuation,
     _heldout_generation_prefixes,
     _invalid_special_token_ids,
     _select_stratified_documents,
@@ -44,6 +45,43 @@ from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, buil
 
 
 class NativePretrainingQualityTests(unittest.TestCase):
+    def test_generation_evaluator_excludes_context_that_contains_heldout_target(self):
+        from adgi.cognitive_context import CognitiveContextItem
+
+        tokenizer = ByteTokenizer()
+        target = "the complete held out answer has enough words to exceed the minimum continuation threshold"
+        document = TextDocument(
+            "leaky-validation", "Question: what happened? " + target, "fixture",
+            context=(CognitiveContextItem("evidence", target, "evidence:answer", "verified"),),
+        )
+        _, expected = _heldout_generation_prefixes(
+            document, tokenizer, prompt_tokens=8, max_new_tokens=64,
+            min_expected_continuation_tokens=16,
+        )
+        self.assertTrue(_context_contains_expected_continuation(
+            document, tokenizer, expected, max_context_tokens=256, mode="all",
+        ))
+        self.assertFalse(_context_contains_expected_continuation(
+            document, tokenizer, expected, max_context_tokens=256, mode="none",
+        ))
+
+    def test_generation_evaluator_does_not_flag_unrelated_context(self):
+        from adgi.cognitive_context import CognitiveContextItem
+
+        tokenizer = ByteTokenizer()
+        target = "the complete held out answer has enough words to exceed the minimum continuation threshold"
+        document = TextDocument(
+            "clean-validation", "Question: what happened? " + target, "fixture",
+            context=(CognitiveContextItem("evidence", "unrelated background facts", "evidence:1", "verified"),),
+        )
+        _, expected = _heldout_generation_prefixes(
+            document, tokenizer, prompt_tokens=8, max_new_tokens=64,
+            min_expected_continuation_tokens=16,
+        )
+        self.assertFalse(_context_contains_expected_continuation(
+            document, tokenizer, expected, max_context_tokens=256, mode="all",
+        ))
+
     def test_generation_context_modes_match_training_encoding_and_filter_verified(self):
         from adgi.cognitive_context import CognitiveContextItem
 
