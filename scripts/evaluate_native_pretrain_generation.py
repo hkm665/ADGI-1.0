@@ -73,8 +73,15 @@ def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_
 
 
 def _select_stratified_documents(
-    documents, *, samples: int, seed: int, language_by_document_id=None
+    documents, *, samples: int, seed: int, language_by_document_id=None,
+    min_per_language: int = 0,
 ):
+    if isinstance(min_per_language, bool) or not isinstance(min_per_language, int):
+        raise TypeError("min_per_language must be an integer")
+    if min_per_language < 0:
+        raise ValueError("min_per_language must be non-negative")
+    if samples < 0 or 2 * min_per_language > samples:
+        raise ValueError("samples must cover the requested Chinese/English minimum")
     language_by_document_id = language_by_document_id or {}
     buckets = {"zh": [], "en": [], "other": []}
     for document in documents:
@@ -89,6 +96,12 @@ def _select_stratified_documents(
         values.sort(key=lambda item: item.document_id)
         rng.shuffle(values)
     selected = []
+    # Reserve the required bilingual evaluation coverage before optional
+    # "other" samples can consume slots and make a valid corpus fail the gate.
+    for language in ("zh", "en"):
+        for _ in range(min_per_language):
+            if buckets[language] and len(selected) < samples:
+                selected.append(buckets[language].pop())
     order = [key for key in ("zh", "en", "other") if buckets[key]]
     while len(selected) < samples and any(buckets[key] for key in order):
         for key in order:
@@ -261,6 +274,7 @@ def main(argv=None):
     selected_documents = _select_stratified_documents(
         eligible_validation, samples=args.samples, seed=args.seed,
         language_by_document_id=generation_language_by_document_id,
+        min_per_language=args.min_samples_per_language,
     )
     for document in selected_documents:
         tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
