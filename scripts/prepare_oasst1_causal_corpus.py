@@ -61,6 +61,8 @@ def usable(node: dict) -> bool:
 
 
 def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
+    if not isinstance(tree, dict):
+        raise ValueError("OASST1 tree record must be an object")
     tree_id = tree.get("message_tree_id")
     root = tree.get("prompt")
     if not isinstance(tree_id, str) or not tree_id or not isinstance(root, dict):
@@ -78,15 +80,20 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
             next_ancestors = ancestors | {message_id}
         else:
             next_ancestors = ancestors
-        replies = node.get("replies") or []
+        replies = node.get("replies", [])
+        if replies is None:
+            replies = []
         if not isinstance(replies, list):
             raise ValueError(f"tree {tree_id} has a non-list replies field")
         child_paths = []
-        for child in replies:
-            if isinstance(child, dict):
-                path = longest_valid_path(child, next_ancestors)
-                if path:
-                    child_paths.append(path)
+        for child_index, child in enumerate(replies):
+            if not isinstance(child, dict):
+                raise ValueError(
+                    f"tree {tree_id} has a non-object reply at index {child_index}"
+                )
+            path = longest_valid_path(child, next_ancestors)
+            if path:
+                child_paths.append(path)
         if not child_paths:
             return [node]
         # Pick one real root-to-leaf dialogue path rather than concatenating
