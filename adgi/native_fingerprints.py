@@ -69,6 +69,10 @@ def _architecture_payload(config: Any, model: Any | None) -> dict:
     # Activation checkpointing is an execution policy, not an architecture
     # dimension; keep it out of the immutable base-model fingerprint.
     config_data.pop("activation_checkpointing", None)
+    # None means the historical all-layer LCSI behavior. Omit it so adding
+    # this optional selector does not rewrite legacy base identities.
+    if config_data.get("lcsi_layer_indices") is None:
+        config_data.pop("lcsi_layer_indices", None)
     payload = {
         "schema": ARCHITECTURE_SCHEMA,
         "config": config_data,
