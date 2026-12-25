@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.prepare_oasst1_causal_corpus import main
+from scripts.prepare_oasst1_causal_corpus import main, usable
 
 
 def node(mid, role, text, *, lang="en", replies=None, **extra):
@@ -15,6 +15,15 @@ def node(mid, role, text, *, lang="en", replies=None, **extra):
 
 
 class OASST1CausalCorpusPreparationTests(unittest.TestCase):
+    def test_pii_labels_in_supported_shapes_fail_closed(self):
+        self.assertFalse(usable(node("p1", "assistant", "private", labels={"pii": {"value": 1}})))
+        self.assertFalse(usable(node("p2", "assistant", "private", labels={"pii": 1})))
+        self.assertFalse(usable(node("p3", "assistant", "private", labels=[
+            {"name": "pii", "value": "true"}
+        ])))
+        self.assertFalse(usable(node("p4", "assistant", "private", labels={"pii": {"unexpected": "shape"}})))
+        self.assertTrue(usable(node("p5", "assistant", "public", labels={"pii": {"value": 0}})))
+
     def test_duplicate_usable_tree_ids_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
