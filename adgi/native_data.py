@@ -370,7 +370,6 @@ if torch is not None:
             self._bilingual = bilingual
             self._sampled_blocks = {}
             self._sampled_tokens = {}
-            self._sampled_unique = {}
 
         def __len__(self):
             return self.num_samples
