@@ -49,11 +49,11 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             output = root / "prepared"
             self.assertEqual(main([
                 "--archive", str(archive), "--output-dir", str(output),
-                "--max-trees", "2", "--seed", "3",
+                "--max-trees", "3", "--seed", "3",
             ]), 0)
             rows = [json.loads(line) for line in (output / "documents.jsonl").read_text().splitlines()]
             manifest = json.loads((output / "source-manifest.json").read_text())
-            self.assertEqual(len(rows), 2)
+            self.assertEqual(len(rows), 3)
             self.assertEqual(len({row["id"] for row in rows}), 2)
             joined = "\n".join(row["text"] for row in rows)
             self.assertIn("你好", joined)
