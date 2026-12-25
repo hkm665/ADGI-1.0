@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dialogue-48l-tokenizer-ablation:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
