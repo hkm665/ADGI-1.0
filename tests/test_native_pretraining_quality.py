@@ -2,11 +2,12 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from adgi.native_pretrain import _build_tokenizer_corpus
+from adgi.native_pretrain import _build_tokenizer_corpus, build_parser as build_pretrain_parser
 from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _generation_metrics,
     _select_stratified_documents,
+    build_parser as build_generation_parser,
 )
 from adgi.native_data import TextDocument
 
@@ -24,6 +25,20 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
 class NativePretrainingQualityTests(unittest.TestCase):
+    def test_native_pretraining_default_depth_is_twelve_layers(self):
+        self.assertEqual(build_pretrain_parser().get_default("layers"), 12)
+
+    def test_generation_evaluator_exposes_validation_and_language_gates(self):
+        args = build_generation_parser().parse_args([
+            "--checkpoint", "checkpoint.pt",
+            "--data", "corpus",
+            "--output", "generation.jsonl",
+            "--validation-fraction", "0.2",
+            "--min-samples-per-language", "3",
+        ])
+        self.assertEqual(args.validation_fraction, 0.2)
+        self.assertEqual(args.min_samples_per_language, 3)
+
     def test_tokenizer_sample_is_deterministic_and_language_stratified(self):
         docs = [
             TextDocument(f"zh-{i}", "中文自然语言样本" * 40, "test")
