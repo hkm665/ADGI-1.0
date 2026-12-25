@@ -397,6 +397,29 @@ class NativeTextCorpusTests(unittest.TestCase):
                 reordered.validate_state_dict(saved)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_resume_rejects_changed_bpe_merge_table_with_same_vocab_size(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{index}", "text": f"ab and bc are tokenizer test strings {index}"}
+                for index in range(12)
+            ]
+            self.write_jsonl(path, rows)
+            tokenizer_a = ByteBPETokenizer([(ord("a") + 4, ord("b") + 4)])
+            tokenizer_b = ByteBPETokenizer([(ord("b") + 4, ord("c") + 4)])
+            source_a, _, manifest_a = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=79, tokenizer=tokenizer_a,
+            )
+            saved = source_a.state_dict()
+            source_b, _, manifest_b = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=79, tokenizer=tokenizer_b,
+            )
+            self.assertEqual(tokenizer_a.vocab_size, tokenizer_b.vocab_size)
+            self.assertNotEqual(manifest_a["tokenizer_fingerprint"], manifest_b["tokenizer_fingerprint"])
+            with self.assertRaisesRegex(ValueError, "source fingerprint mismatch"):
+                source_b.validate_state_dict(saved)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_stateful_text_loader_restores_next_epoch_shuffle_exactly(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "corpus.jsonl"
