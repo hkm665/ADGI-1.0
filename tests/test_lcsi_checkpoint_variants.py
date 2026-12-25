@@ -95,6 +95,10 @@ def test_sparse_variant_preserves_trunk_and_selected_readers_exactly(tmp_path):
     assert report["status"] == "DERIVED_NOT_TRAINED"
     assert report["selected_physical_layer_indices"] == [0, 2]
     assert report["optimizer_state_reset"] is True
+    assert (
+        report["source_trainable_parameter_count"] - report["retained_parameter_count"]
+        == report["removed_reader_parameter_count"]
+    )
     payload = torch.load(output_checkpoint, map_location="cpu", weights_only=True)
     variant_state = payload["trainer_state"]
     assert payload["global_step"] == 0
@@ -108,6 +112,7 @@ def test_sparse_variant_preserves_trunk_and_selected_readers_exactly(tmp_path):
     assert all(key.startswith("model.layers.1.cognitive_state_") for key in removed)
     assert not any(key.startswith("model.layers.0.cognitive_state_") for key in removed)
     assert not any(key.startswith("model.layers.2.cognitive_state_") for key in removed)
+    assert sum(source_state[key].numel() for key in removed) == report["removed_reader_parameter_count"]
 
     target_config = NativeTransformerConfig(**report["target_model_config"])
     target = LongContextCausalTrainer(
