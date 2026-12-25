@@ -16,12 +16,16 @@ def node(mid, role, text, *, lang="en", replies=None, **extra):
 
 class OASST1CausalCorpusPreparationTests(unittest.TestCase):
     def test_pii_scores_and_unknown_encodings_fail_closed(self):
-        for value in (0.1, float("nan"), "0.9", "NaN", "unknown"):
+        for value in (0.1, float("nan"), "0.9", "NaN", "unknown", None):
             with self.subTest(pii_value=value):
                 self.assertFalse(usable(node(
                     "pii-positive", "prompter", "must be excluded",
                     labels={"pii": {"value": value}},
                 )))
+        self.assertFalse(usable(node(
+            "pii-missing-value", "prompter", "must be excluded",
+            labels={"pii": {}},
+        )))
         for value in (0, 0.0, "0", "false", "no", "negative"):
             with self.subTest(pii_value=value):
                 self.assertTrue(usable(node(
