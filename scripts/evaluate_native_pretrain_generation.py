@@ -42,8 +42,8 @@ def _language_bucket(text: str) -> str:
     return "zh" if cjk >= latin else "en"
 
 
-def _utf8_safe_prompt_prefix(tokenizer, token_ids, max_tokens: int):
-    """Use the longest prompt prefix that ends on a valid UTF-8 boundary."""
+def _utf8_safe_token_prefix(tokenizer, token_ids, max_tokens: int):
+    """Use the longest token prefix that ends on a valid UTF-8 boundary."""
     upper = min(len(token_ids), max_tokens)
     for end in range(upper, 0, -1):
         prefix = token_ids[:end]
@@ -52,14 +52,21 @@ def _utf8_safe_prompt_prefix(tokenizer, token_ids, max_tokens: int):
         except UnicodeDecodeError:
             continue
         return prefix
-    raise ValueError("no UTF-8-safe prompt prefix is available")
+    raise ValueError("no UTF-8-safe token prefix is available")
+
+
+def _utf8_safe_prompt_prefix(tokenizer, token_ids, max_tokens: int):
+    """Use the longest prompt prefix that ends on a valid UTF-8 boundary."""
+    return _utf8_safe_token_prefix(tokenizer, token_ids, max_tokens)
 
 
 def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
     tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
     prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, prompt_tokens)
-    continuation = tokens[len(prompt):len(prompt) + max_new_tokens]
-    text = tokenizer.decode(continuation)
+    continuation = _utf8_safe_token_prefix(
+        tokenizer, tokens[len(prompt):], max_new_tokens
+    )
+    text = tokenizer.decode(continuation, errors="strict")
     # OASST-style role markers are metadata, not evidence of the response language.
     text = text.replace("User:", " ").replace("Assistant:", " ")
     return _language_bucket(text)
@@ -260,7 +267,9 @@ def main(argv=None):
         if len(tokens) <= args.prompt_tokens:
             continue
         prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, args.prompt_tokens)
-        expected = tokens[len(prompt):len(prompt) + args.max_new_tokens]
+        expected = _utf8_safe_token_prefix(
+            tokenizer, tokens[len(prompt):], args.max_new_tokens
+        )
         input_ids = torch.tensor([prompt], dtype=torch.long)
         greedy = model.generate(
             input_ids,
