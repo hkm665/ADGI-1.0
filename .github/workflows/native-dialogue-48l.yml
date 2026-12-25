@@ -45,9 +45,9 @@ jobs:
             --output build/oasst1-dialogue/dialogue-48l.pt \
             --report build/oasst1-dialogue/training-report-48l.json \
             --layers 48 --d-model 256 --heads 8 --kv-heads 4 --ffn-dim 704 \
-            --max-seq-len 512 --batch-size 1 --epochs 1 \
+            --max-seq-len 128 --batch-size 4 --epochs 1 \
             --max-train-examples 1024 --max-validation-examples 256 \
-            --tokenizer-vocab-size 4096 --device cpu
+            --tokenizer-vocab-size 512 --device cpu
       - name: Verify the trained checkpoint is truly the canonical 48-layer profile
         run: |
           python - <<'PY'
