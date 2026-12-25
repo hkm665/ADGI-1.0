@@ -461,10 +461,6 @@ if torch is not None:
             return {
                 "sampler": "token_balanced",
                 "language_label_granularity": "target_block_majority_with_document_fallback",
-            "source_text_exposure": {
-                "train": language_exposure_counts(train_docs),
-                "validation": language_exposure_counts(validation_docs),
-            },
                 "samples_drawn": sum(self._sampled_blocks.values()),
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
                 "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
@@ -840,6 +836,10 @@ if torch is not None:
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
             "language_sampling": language_sampling,
             "language_label_granularity": "target_block_majority_with_document_fallback",
+            "source_text_exposure": {
+                "train": language_exposure_counts(train_docs),
+                "validation": language_exposure_counts(validation_docs),
+            },
             "train_block_count_by_language": dict(sorted({
                 label: train_dataset.language_labels.count(label)
                 for label in set(train_dataset.language_labels)
