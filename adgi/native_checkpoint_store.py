@@ -345,7 +345,9 @@ def restore_native_checkpoint_candidate(
 
         with tempfile.TemporaryDirectory(prefix="adgi-native-restore-") as directory:
             path = Path(directory) / "native-checkpoint.pt"
-            path.write_bytes(head["payload"])
+            checkpoint_bytes = head.pop("payload")
+            path.write_bytes(checkpoint_bytes)
+            del checkpoint_bytes
 
             if candidate_data is not None:
                 validator = getattr(candidate_data, "validate_state_dict", None)
