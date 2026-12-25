@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     import torch
@@ -74,7 +75,11 @@ class NativeTextCorpusTests(unittest.TestCase):
             path = Path(directory) / "corpus.jsonl"
             rows = [{"id": f"d{i}", "text": f"中文样本 {i}"} for i in range(4)]
             self.write_jsonl(path, rows)
-            docs = load_text_documents(path)
+            with patch.object(
+                Path, "read_text",
+                side_effect=AssertionError("JSONL ingestion must not read the entire file at once"),
+            ):
+                docs = load_text_documents(path)
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
 
