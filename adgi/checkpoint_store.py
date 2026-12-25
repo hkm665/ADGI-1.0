@@ -166,10 +166,17 @@ class CheckpointStore:
             raise ValueError("object digest must be a lowercase SHA-256 hex string")
         return self.objects / digest[:2] / digest
 
-    def _publish_object(self, payload: bytes) -> tuple[str, int]:
-        if not isinstance(payload, bytes):
-            raise TypeError("checkpoint payload must be bytes")
-        digest, size = _sha256(payload), len(payload)
+    def _publish_object(self, payload: bytes | str | os.PathLike[str]) -> tuple[str, int]:
+        if isinstance(payload, bytes):
+            digest, size = _sha256(payload), len(payload)
+            source_path = None
+        elif isinstance(payload, (str, os.PathLike)):
+            source_path = Path(payload)
+            if not source_path.is_file():
+                raise FileNotFoundError(f"checkpoint payload file does not exist: {source_path}")
+            digest, size = _sha256_file(source_path)
+        else:
+            raise TypeError("checkpoint payload must be bytes or a filesystem path")
         destination = self._object_path(digest)
         _ensure_directory(destination.parent)
 
@@ -179,7 +186,12 @@ class CheckpointStore:
         temporary_path = Path(temporary_name)
         try:
             with os.fdopen(descriptor, "wb") as stream:
-                stream.write(payload)
+                if source_path is None:
+                    stream.write(payload)
+                else:
+                    with source_path.open("rb") as source_stream:
+                        for chunk in iter(lambda: source_stream.read(1024 * 1024), b""):
+                            stream.write(chunk)
                 stream.flush()
                 os.fsync(stream.fileno())
 
@@ -343,14 +355,20 @@ class CheckpointStore:
             raise ValueError("expected_generation must be a non-negative integer")
         if expected_parent_digest is not None:
             self._object_path(expected_parent_digest)
-        if not isinstance(payload, bytes):
-            raise TypeError("checkpoint payload must be bytes")
+        if not isinstance(payload, bytes) and not isinstance(payload, (str, os.PathLike)):
+            raise TypeError("checkpoint payload must be bytes or a filesystem path")
         if metadata is None:
             metadata = {}
         if not isinstance(metadata, Mapping):
             raise TypeError("metadata must be a mapping")
         metadata_json = _canonical_json(dict(metadata)).decode("utf-8")
-        object_digest, object_size = _sha256(payload), len(payload)
+        if isinstance(payload, bytes):
+            object_digest, object_size = _sha256(payload), len(payload)
+        else:
+            payload_path = Path(payload)
+            if not payload_path.is_file():
+                raise FileNotFoundError(f"checkpoint payload file does not exist: {payload_path}")
+            object_digest, object_size = _sha256_file(payload_path)
         manifest = {
             "schema": MANIFEST_SCHEMA,
             "payload_sha256": object_digest,
