@@ -1,0 +1,32 @@
+name: ADGI Causal Mechanism Dynamics
+
+on:
+  pull_request:
+    paths:
+      - "adgi/acs/dynamics89.py"
+      - "tests/test_dynamics89.py"
+      - "docs/experiments/causal-mechanism-dynamics-v1.md"
+      - "experiments/causal-mechanism-dynamics-v1/**"
+      - ".github/workflows/causal-mechanism-dynamics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  causal-dynamics-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile causal transition baseline
+        run: python -m py_compile adgi/acs/dynamics89.py
+      - name: Run causal transition tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest tests.test_dynamics89 -v
+      - name: Verify preregistration declaration
+        run: python -m json.tool experiments/causal-mechanism-dynamics-v1/preregistration.json > /dev/null
