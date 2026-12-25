@@ -149,6 +149,31 @@ class NativeTrainingTests(unittest.TestCase):
             ))
             self.assertEqual(len(target_optimizer.state), 0)
 
+    def test_checkpoint_rejects_non_finite_model_weights_before_mutation(self):
+        source_model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "non-finite-model.pt"
+            save_native_checkpoint(checkpoint, source_model)
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            weight_name = next(
+                name for name, tensor in payload["model_state"].items()
+                if tensor.is_floating_point()
+            )
+            payload["model_state"][weight_name].view(-1)[0] = float("nan")
+            torch.save(payload, checkpoint)
+
+            target_model = build_model(self.config())
+            before = {
+                name: parameter.detach().clone()
+                for name, parameter in target_model.named_parameters()
+            }
+            with self.assertRaisesRegex(ValueError, "model state contains non-finite values"):
+                load_native_checkpoint(checkpoint, target_model)
+            self.assertTrue(all(
+                torch.equal(before[name], parameter.detach())
+                for name, parameter in target_model.named_parameters()
+            ))
+
     def test_checkpoint_rejects_non_finite_optimizer_slots_before_mutation(self):
         source_model = build_model(self.config())
         source_optimizer = torch.optim.AdamW(source_model.parameters(), lr=1e-3)
