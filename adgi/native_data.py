@@ -52,15 +52,17 @@ def _target_block_language(tokenizer, target_token_ids, fallback_language: str) 
         target_text = tokenizer.decode(target_token_ids, errors="strict")
     except UnicodeDecodeError:
         # Byte blocks can split a multibyte CJK character. Replacement decoding
-        # preserves the complete CJK/Latin characters in the same block. If the
-        # fragment contains no intact CJK evidence, retain the document fallback:
-        # e.g. a trailing partial CJK byte plus one ASCII byte is not enough to
-        # relabel a predominantly Chinese source block as English.
+        # preserves complete CJK/Latin evidence. A single Latin letter beside a
+        # partial CJK code point is too little evidence to override the document
+        # fallback, but a real English fragment must not be hidden by that edge.
         target_text = tokenizer.decode(target_token_ids, errors="replace")
         has_intact_cjk = any(
             chr(0x3400) <= char <= chr(0x9fff) for char in target_text
         )
-        if not has_intact_cjk:
+        intact_latin_count = sum(
+            1 for char in target_text if char.isascii() and char.isalpha()
+        )
+        if not has_intact_cjk and intact_latin_count < 2:
             return fallback_language
     bucket = _language_bucket(target_text)
     return fallback_language if bucket == "other" else bucket
