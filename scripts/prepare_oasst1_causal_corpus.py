@@ -126,16 +126,25 @@ def main(argv=None) -> int:
     ranked = []
     source_tree_count = 0
     message_counts = Counter()
+    seen_tree_ids = set()
     with gzip.open(archive, "rt", encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, 1):
             if not line.strip():
                 continue
-            tree = json.loads(line)
+            try:
+                tree = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSONL at archive line {line_number}") from exc
+            if not isinstance(tree, dict):
+                raise ValueError(f"tree at archive line {line_number} must be an object")
             source_tree_count += 1
             parsed = tree_document(tree)
             if parsed is None:
                 continue
             tree_id, text, languages = parsed
+            if tree_id in seen_tree_ids:
+                raise ValueError(f"duplicate usable message_tree_id: {tree_id}")
+            seen_tree_ids.add(tree_id)
             message_counts.update(languages)
             rank = hashlib.sha256(f"{args.seed}\0{tree_id}".encode("utf-8")).hexdigest()
             ranked.append((rank, tree_id, text, dict(languages)))
