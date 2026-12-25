@@ -3,8 +3,8 @@
 > **Status: historical architecture RFC (2026-12-25).** This RFC targets the earlier 80-layer, 600 KiB+ full-context proposal. It is not part of the current 12-layer natural-language bootstrap baseline and is not a prerequisite for its pretraining work.
 
 
-**Status:** implemented opt-in research prototype; performance/quality promotion gates remain open.  
-**Target:** PR #71, 80-layer shared Transformer, lossless 600 KiB+ request intake.  
+**Status:** implemented opt-in research prototype for a historical long-context research track; performance/quality promotion gates remain open.  
+**Historical target:** PR #71, 80-layer shared Transformer, lossless 600 KiB+ request intake; not the current 12-layer pretraining baseline.  
 **Purpose:** allow distant chunks to exchange learned global information during depth, without dense token-to-token attention across the complete request.
 
 ## 1. Why this is needed
@@ -76,7 +76,7 @@ The design must not create (N	imes N) global token attention. It must not concat
 
 Run the same held-out examples and model initialization across:
 
-1. **A0 — no global exchange:** local full-depth chunks, final fusion only (current baseline).
+1. **A0 — no global exchange:** local full-depth chunks, final fusion only (baseline within this historical PICE comparison).
 2. **A1 — exchange every 8 layers.**
 3. **A2 — exchange every 4 layers.**
 4. **A3 — exchange every 2 layers** (optional cost/quality frontier).
@@ -145,7 +145,7 @@ GPU utilization percentage alone is not an objective. Maximize useful, correct w
 - Phase 4: run long-context held-out evaluation and target-hardware profiling.
 - Phase 5: only then decide whether PICE becomes the default.
 
-**Non-negotiable boundary:** PICE is an information-flow enhancement, not a shortcut around full-context computation. Every valid source token must still traverse every layer of the shared 80-layer backbone.
+**Historical design boundary:** within this PICE proposal, exchange is an information-flow enhancement, not a shortcut around full-context computation. The 80-layer requirement belongs to that research track, not the current native-language bootstrap.
 
 
 ### PICE implementation accounting update
