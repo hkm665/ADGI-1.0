@@ -12,6 +12,8 @@ class DialogueOutputAuditTests(unittest.TestCase):
             "generated": "\ufffd" * 24,
         }])
         self.assertEqual(report["overall_status"], "REVIEW_REQUIRED")
+        self.assertEqual(report["acceptance_status"], "MECHANICAL_FAILURE")
+        self.assertFalse(report["automatic_acceptance"])
         self.assertEqual(report["flagged_sample_count"], 1)
         flags = report["samples"][0]["flags"]
         self.assertIn("invalid_utf8_replacement_characters", flags)
@@ -31,6 +33,8 @@ class DialogueOutputAuditTests(unittest.TestCase):
         self.assertEqual(report["flagged_sample_count"], 0)
         self.assertEqual(report["overall_status"], "HUMAN_REVIEW_REQUIRED")
         self.assertTrue(report["human_review_required"])
+        self.assertEqual(report["acceptance_status"], "PENDING_HUMAN_REVIEW")
+        self.assertFalse(report["automatic_acceptance"])
 
     def test_longest_run(self):
         self.assertEqual(longest_run("abbbbbc"), 5)
