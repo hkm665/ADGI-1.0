@@ -1,5 +1,8 @@
 # ADGI Peer Systems Techniques — Adaptation Notes
 
+> **Current decision notice (2026-12-25): historical PR #71 research scope.** The 80-layer / 600 KiB+ path described below is not the current bootstrap architecture. The current natural-language baseline is 12 layers, with 16 layers as a comparison; 48/80-layer scaling and large-request context execution are later-stage research. The 600 KiB figure is not a pretraining data target or mandatory training-context minimum.
+
+
 **Status:** engineering research baseline for PR #71.  
 **Scope:** adopt proven principles where they fit ADGI's 80-layer, 600 KiB+ full-context path; do not copy a distributed training system into a single-device runtime without evidence.
 
