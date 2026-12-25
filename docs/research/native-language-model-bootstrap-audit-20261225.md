@@ -63,20 +63,21 @@ Still-open non-code prerequisite: the current OASST1 corpus remains an internal 
 
 ## Current repair-branch audit addendum (2026-12-25)
 
-Audit target: \`chatgpt/oasst1-pilot-repair-20261225\`. This addendum supersedes older statements above where they describe tokenizer sampling, token-weighted loss, or generation evaluation as still missing.
+Audit target: `chatgpt/oasst1-pilot-repair-20261225`. This addendum supersedes older statements above where they describe tokenizer sampling, token-weighted loss, or generation evaluation as still missing.
 
 Additional corrections committed in this repair branch:
 
-- \`split_text_documents()\` now forms transitive split groups across normalized duplicate text and shared cognitive-context \`source_ref\` values. This closes the prior text-only split gap for context-enabled corpora; a regression test checks that shared context sources cannot cross train/validation partitions.
-- The final partial gradient-accumulation flush now uses the same non-finite gradient guard as full accumulation groups. \`max_steps\` is checked after that flush too, so a short epoch cannot silently exceed the requested optimizer-step cap.
+- `split_text_documents()` now forms transitive split groups across normalized duplicate text and shared cognitive-context `source_ref` values. This closes the prior text-only split gap for context-enabled corpora; a regression test checks that shared context sources cannot cross train/validation partitions.
+- The final partial gradient-accumulation flush now uses the same non-finite gradient guard as full accumulation groups. `max_steps` is checked after that flush too, so a short epoch cannot silently exceed the requested optimizer-step cap.
 - Both `NativeTransformerConfig` and the pretraining CLI now default to the 12-layer bootstrap depth; explicit diagnostic overrides (such as the 2-layer pilot) remain possible. This aligns the model and training entry points with the 12-layer baseline; it does not establish that the small default width is production-capable.
-- OASST1 corpus preparation now rejects malformed non-object JSONL records with a line-specific error and rejects duplicate usable \`message_tree_id\` values rather than silently collapsing them in the selection dictionary.
+- OASST1 corpus preparation now rejects malformed non-object JSONL records, malformed reply nodes, repeated ancestor message IDs, and duplicate usable `message_tree_id` values. Its PII filter fails closed on supported numeric/string variants and unknown PII label payloads instead of treating unrecognized labels as negative.
+- `NativeTrainingConfig.validate()` now rejects non-integer epoch, accumulation, max-step and seed values (including booleans), as well as boolean/non-finite numeric schedule values, before training starts.
 
 Outstanding evidence gaps:
 
 - No GitHub Actions run or check suite exists for the current repair-branch head. All new and existing tests remain **unverified in cloud CI**.
 - The workflow file on the PR head includes a focused validation job, but GitHub pull-request workflows are evaluated from the PR base branch. The current base branch workflow does not contain that focused job. Its generic CPU job may run, but the exact repair tests are not proven to have run; no run/check records are currently visible.
 - No block-level bilingual training sampler or actual zh/en target-token exposure report exists yet. The OASST1 tree selection and tokenizer sampling controls cannot guarantee balanced training exposure.
-- The OASST1 corpus remains \`INTERNAL_RESEARCH_PILOT_ONLY\` and production \`NOT_APPROVED\`.
+- The OASST1 corpus remains `INTERNAL_RESEARCH_PILOT_ONLY` and production `NOT_APPROVED`.
 
 The following are risks or follow-up tests, not confirmed defects: variable-width tail batches may create shape diversity in CPU kernels, but the current branch has no direct OOM evidence; OASST1 tree-level quotas do not guarantee balanced token exposure; and document-level language classification is coarse for mixed-language text.
