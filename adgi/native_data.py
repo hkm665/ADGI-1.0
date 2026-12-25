@@ -21,6 +21,9 @@ else:
 from .native_transformer import ByteTokenizer
 from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 
+TEXT_SPLIT_ALGORITHM = "normalized-text-context-bundle-components-v1"
+CORPUS_FINGERPRINT_SCHEMA = "adgi-corpus-fingerprint-v2"
+
 
 def _language_bucket(text: str) -> str:
     cjk = sum(1 for char in text if chr(0x3400) <= char <= chr(0x9fff))
@@ -189,16 +192,45 @@ def split_text_documents(
     return train, validation
 
 
-def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
+def document_ids_fingerprint(documents: Iterable[TextDocument]) -> str:
+    """Hash a document-ID set with unambiguous length-prefixed framing."""
     digest = hashlib.sha256()
-    for doc in sorted(documents, key=lambda item: item.document_id):
-        digest.update(doc.document_id.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(doc.text.encode("utf-8"))
-        digest.update(b"\0")
-        for item in doc.context:
-            digest.update(json.dumps({"channel": item.channel, "text": item.text, "source_ref": item.source_ref, "trust": item.trust}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-            digest.update(b"\\0")
+    ids = sorted(document.document_id for document in documents)
+    digest.update(len(ids).to_bytes(8, "big"))
+    for document_id in ids:
+        encoded = document_id.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return digest.hexdigest()
+
+
+def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
+    """Hash canonical document records without delimiter ambiguity."""
+    digest = hashlib.sha256()
+    ordered = sorted(documents, key=lambda item: item.document_id)
+    digest.update(len(ordered).to_bytes(8, "big"))
+    for document in ordered:
+        canonical = json.dumps(
+            {
+                "document_id": document.document_id,
+                "source": document.source,
+                "text": document.text,
+                "context": [
+                    {
+                        "channel": item.channel,
+                        "text": item.text,
+                        "source_ref": item.source_ref,
+                        "trust": item.trust,
+                    }
+                    for item in document.context
+                ],
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        digest.update(len(canonical).to_bytes(8, "big"))
+        digest.update(canonical)
     return digest.hexdigest()
 
 
@@ -634,7 +666,11 @@ if torch is not None:
         )
         manifest = {
             "schema": "adgi-text-corpus-manifest-v1",
+            "corpus_fingerprint_schema": CORPUS_FINGERPRINT_SCHEMA,
             "corpus_fingerprint": corpus_fingerprint(documents),
+            "split_algorithm": TEXT_SPLIT_ALGORITHM,
+            "train_document_ids_sha256": document_ids_fingerprint(train_docs),
+            "validation_document_ids_sha256": document_ids_fingerprint(validation_docs),
             "document_count": len(documents),
             "train_document_count": len(train_docs),
             "validation_document_count": len(validation_docs),
