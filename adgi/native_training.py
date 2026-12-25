@@ -1294,7 +1294,7 @@ def train_native_transformer(
             for parameter in model.parameters():
                 if parameter.grad is not None:
                     parameter.grad.div_(pending_target_tokens)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+            _clip_gradients_or_raise(model, config.grad_clip_norm)
             learning_rate_history.append(
                 _apply_learning_rate_warmup(
                     optimizer, config.learning_rate, config.warmup_steps, global_step + 1
@@ -1303,6 +1303,8 @@ def train_native_transformer(
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
+            if config.max_steps is not None and global_step >= config.max_steps:
+                stop = True
         if batch_count == 0:
             raise ValueError("training batches must not be empty")
         # A max_steps stop can interrupt the epoch and replay stream. Do not
