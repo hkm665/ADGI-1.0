@@ -464,6 +464,8 @@ class NativeTransformerTests(unittest.TestCase):
    m(torch.tensor([[1,2]]),attention_mask=torch.tensor([[1,2]]))
   with self.assertRaisesRegex(ValueError,"valid vocabulary token IDs"):
    m(torch.tensor([[1,2]]),labels=torch.tensor([[1,999]]))
+  with self.assertRaisesRegex(ValueError,"valid vocabulary token IDs"):
+   m(torch.tensor([[1,2]]),labels=torch.tensor([[1,-1]]))
   with self.assertRaisesRegex(ValueError,"finite zero/one values"):
    m(
     torch.tensor([[1,2]]),
