@@ -90,6 +90,9 @@ jobs:
           python scripts/audit_native_dialogue_outputs.py \
             --input build/oasst1-dialogue/generated-samples-48l.jsonl \
             --output build/oasst1-dialogue/generation-audit-48l.json
+          python scripts/audit_native_dialogue_outputs.py \\
+            --input build/oasst1-dialogue/generated-samples-48l-sampling.jsonl \\
+            --output build/oasst1-dialogue/generation-audit-48l-sampling.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -97,13 +100,15 @@ jobs:
           r=json.loads((root/"training-report-48l.json").read_text())
           restore=json.loads((root/"checkpoint-restore-48l.json").read_text())
           audit=json.loads((root/"generation-audit-48l.json").read_text())
+          sampling_audit=json.loads((root/"generation-audit-48l-sampling.json").read_text())
           assert restore["status"] == "restored"
           assert restore["checkpoint_sha256"] == r["checkpoint_sha256"]
           assert audit["sample_count"] == 16 and audit["human_review_required"] is True
+          assert sampling_audit["sample_count"] == 16 and sampling_audit["human_review_required"] is True
           rows=[json.loads(line) for line in (root/"generated-samples-48l.jsonl").read_text().splitlines() if line.strip()]
           assert len(rows) == 16 and {x["language"] for x in rows} == {"zh","en"}
           assert all(x["generated"] is not None for x in rows)
-          print(json.dumps({"checkpoint_sha256":r["checkpoint_sha256"],"restore_status":restore["status"],"generated_samples":len(rows),"flagged_samples":audit["flagged_sample_count"],"semantic_quality":"NOT_AUTOMATICALLY_ACCEPTED; HUMAN REVIEW REQUIRED"},ensure_ascii=False,indent=2))
+          print(json.dumps({"checkpoint_sha256":r["checkpoint_sha256"],"restore_status":restore["status"],"generated_samples":len(rows),"greedy_flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"semantic_quality":"NOT_AUTOMATICALLY_ACCEPTED; HUMAN REVIEW REQUIRED"},ensure_ascii=False,indent=2))
           PY
       - name: Upload canonical 48-layer training evidence and checkpoint
         uses: actions/upload-artifact@v4
@@ -119,5 +124,41 @@ jobs:
             build/oasst1-dialogue/generated-samples-48l.jsonl
             build/oasst1-dialogue/generated-samples-48l-sampling.jsonl
             build/oasst1-dialogue/generation-audit-48l.json
+            build/oasst1-dialogue/generation-audit-48l-sampling.json
           if-no-files-found: error
           retention-days: 30
+      - name: Require checkpoint-bound human review of both decoding modes
+        if: success()
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("build/oasst1-dialogue")
+          review_path = Path("reviews/oasst1-dialogue-48l.json")
+          if not review_path.is_file():
+              raise SystemExit("NOT_ACCEPTED: no human review record for this exact 48-layer checkpoint")
+          review = json.loads(review_path.read_text(encoding="utf-8"))
+          report = json.loads((root / "training-report-48l.json").read_text(encoding="utf-8"))
+          required = {
+              "greedy_output_sha256": "generated-samples-48l.jsonl",
+              "sampling_output_sha256": "generated-samples-48l-sampling.jsonl",
+              "greedy_audit_sha256": "generation-audit-48l.json",
+              "sampling_audit_sha256": "generation-audit-48l-sampling.json",
+          }
+          if review.get("schema") != "adgi-dialogue-human-acceptance-v1" or review.get("status") != "ACCEPTED":
+              raise SystemExit("NOT_ACCEPTED: valid explicit human acceptance is required")
+          for field in ("reviewer", "reviewed_at", "notes"):
+              if not isinstance(review.get(field), str) or not review[field].strip():
+                  raise SystemExit(f"NOT_ACCEPTED: missing {field}")
+          if review.get("reviewed_sample_count") != 32:
+              raise SystemExit("NOT_ACCEPTED: all 16 greedy and 16 sampled outputs must be reviewed")
+          if not {"zh", "en"}.issubset(set(review.get("reviewed_languages", []))):
+              raise SystemExit("NOT_ACCEPTED: both Chinese and English outputs must be reviewed")
+          if review.get("checkpoint_sha256") != report["checkpoint_sha256"]:
+              raise SystemExit("NOT_ACCEPTED: review checkpoint SHA-256 mismatch")
+          for field, filename in required.items():
+              actual = hashlib.sha256((root / filename).read_bytes()).hexdigest()
+              if review.get(field) != actual:
+                  raise SystemExit(f"NOT_ACCEPTED: review does not match {filename}")
+          print("DIALOGUE_QUALITY_ACCEPTANCE=ACCEPTED")
+          PY
