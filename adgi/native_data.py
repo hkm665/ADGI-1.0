@@ -4,13 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
 try:
     import torch
-    from torch.utils.data import DataLoader, Dataset
+    from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 except ImportError as exc:
     torch = None
     DataLoader = Dataset = None
@@ -33,6 +34,14 @@ class TextDocument:
 def _require_torch() -> None:
     if torch is None:
         raise RuntimeError("PyTorch is required for ADGI text data loading") from _TORCH_IMPORT_ERROR
+
+
+def _language_bucket(text: str) -> str:
+    cjk = sum(1 for char in text if "\\u3400" <= char <= "\\u9fff")
+    latin = sum(1 for char in text if char.isascii() and char.isalpha())
+    if cjk == 0 and latin == 0:
+        return "other"
+    return "zh" if cjk >= latin else "en"
 
 
 def load_text_documents(source: str | Path) -> list[TextDocument]:
@@ -167,6 +176,8 @@ if torch is not None:
                 raise ValueError("max_seq_len must be at least two")
             self.blocks: list[list[int]] = []
             self.document_ids: list[str] = []
+            self.block_language_buckets: list[str] = []
+            self.block_target_token_counts: list[int] = []
             for document in documents:
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
                 start = 0
@@ -175,6 +186,8 @@ if torch is not None:
                     if len(block) >= 2:
                         self.blocks.append(block)
                         self.document_ids.append(document.document_id)
+                        self.block_language_buckets.append(_language_bucket(document.text))
+                        self.block_target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
@@ -216,6 +229,8 @@ if torch is not None:
             self.blocks = []
             self.contexts = []
             self.document_ids = []
+            self.block_language_buckets = []
+            self.block_target_token_counts = []
             for document in documents:
                 encoded_context = encode_cognitive_context(document.context, tokenizer)
                 context_ids = encoded_context["input_ids"][:max_context_tokens]
@@ -228,6 +243,8 @@ if torch is not None:
                         self.blocks.append(block)
                         self.contexts.append((context_ids, context_types))
                         self.document_ids.append(document.document_id)
+                        self.block_language_buckets.append(_language_bucket(document.text))
+                        self.block_target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
@@ -419,11 +436,14 @@ if torch is not None:
         tokenizer: ByteTokenizer | None = None,
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
+        language_sampling: str = "none",
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
         if batch_size <= 0:
             raise ValueError("batch_size must be positive")
+        if language_sampling not in {"none", "inverse_sqrt"}:
+            raise ValueError("language_sampling must be 'none' or 'inverse_sqrt'")
         documents = load_text_documents(source)
         train_docs, validation_docs = split_text_documents(
             documents, validation_fraction=validation_fraction, seed=seed
@@ -447,10 +467,35 @@ if torch is not None:
             collator = collate_token_blocks
         generator = torch.Generator()
         generator.manual_seed(seed)
+        block_counts = Counter(train_dataset.block_language_buckets)
+        target_token_counts = {
+            language: sum(
+                count for bucket, count in zip(
+                    train_dataset.block_language_buckets,
+                    train_dataset.block_target_token_counts,
+                ) if bucket == language
+            )
+            for language in ("zh", "en", "other")
+        }
+        sampler = None
+        expected_sampled_block_share = None
+        if language_sampling == "inverse_sqrt":
+            weights = [1.0 / (block_counts[bucket] ** 0.5)
+                       for bucket in train_dataset.block_language_buckets]
+            sampler = WeightedRandomSampler(
+                weights, num_samples=len(train_dataset), replacement=True,
+                generator=generator,
+            )
+            normalizer = sum(block_counts[key] ** 0.5 for key in block_counts)
+            expected_sampled_block_share = {
+                key: (block_counts[key] ** 0.5) / normalizer
+                for key in sorted(block_counts)
+            }
         train_loader = DataLoader(
             train_dataset,
             batch_size=batch_size,
-            shuffle=True,
+            shuffle=(sampler is None),
+            sampler=sampler,
             generator=generator,
             collate_fn=collator,
             num_workers=0,
@@ -475,6 +520,11 @@ if torch is not None:
             "max_seq_len": max_seq_len,
             "seed": seed,
             "validation_fraction": validation_fraction,
+            "language_sampling": language_sampling,
+            "train_block_count_by_language": {key: block_counts.get(key, 0) for key in ("zh", "en", "other")},
+            "train_target_token_count_by_language": target_token_counts,
+            "expected_sampled_block_share_by_language": expected_sampled_block_share,
+            "sampler_replacement": bool(sampler is not None),
             "cognitive_context_enabled": include_cognitive_context,
             "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
             "context_document_count": sum(bool(doc.context) for doc in documents),
@@ -493,6 +543,7 @@ if torch is not None:
         tokenizer: ByteTokenizer | None = None,
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
+        language_sampling: str = "none",
     ):
         """Build train/validation loaders with an epoch-boundary resumable train source."""
         _require_torch()
@@ -504,6 +555,7 @@ if torch is not None:
             "tokenizer": tokenizer,
             "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens,
+            "language_sampling": language_sampling,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(
             source, **options
@@ -514,7 +566,8 @@ if torch is not None:
         source_fingerprint = hashlib.sha256(canonical).hexdigest()
         sampler_contract = {
             "schema": "adgi-stateful-loader-sampler-v1",
-            "sampler": "torch.utils.data.RandomSampler",
+            "sampler": "torch.utils.data.WeightedRandomSampler" if language_sampling == "inverse_sqrt" else "torch.utils.data.RandomSampler",
+            "language_sampling": language_sampling,
             "batch_size": batch_size,
             "shuffle": True,
             "drop_last": False,

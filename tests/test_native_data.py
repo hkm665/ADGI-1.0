@@ -95,6 +95,29 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(batch["labels"][1, 3].item(), -100)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_inverse_sqrt_language_sampler_increases_minority_exposure_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "imbalanced.jsonl"
+            rows = []
+            for i in range(32):
+                rows.append({"id": f"en-{i}", "text": ("English language model training sample. " * 20) + str(i)})
+            for i in range(8):
+                rows.append({"id": f"zh-{i}", "text": ("中文语言模型训练样本。" * 20) + str(i)})
+            self.write_jsonl(path, rows)
+            loader, _, manifest = build_text_dataloaders(
+                path, batch_size=8, max_seq_len=64, seed=11,
+                language_sampling="inverse_sqrt",
+            )
+            self.assertEqual(type(loader.sampler).__name__, "WeightedRandomSampler")
+            counts = manifest["train_block_count_by_language"]
+            expected = manifest["expected_sampled_block_share_by_language"]
+            raw_zh_share = counts["zh"] / sum(counts.values())
+            self.assertGreater(expected["zh"], raw_zh_share)
+            self.assertLess(expected["zh"], 0.5)
+            self.assertEqual(manifest["language_sampling"], "inverse_sqrt")
+            self.assertTrue(manifest["sampler_replacement"])
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_data_loaders_feed_native_training_end_to_end(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "corpus.jsonl"
@@ -132,6 +155,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.write_jsonl(path, rows)
             source, validation_loader, manifest = build_stateful_text_dataloaders(
                 path, batch_size=2, max_seq_len=16, seed=29,
+                language_sampling="inverse_sqrt",
             )
             first_epoch = [
                 batch["input_ids"].clone()

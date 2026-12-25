@@ -70,6 +70,7 @@ def main(argv=None):
     parser.add_argument("--sampling-top-k", type=int, default=50)
     parser.add_argument("--sampling-top-p", type=float, default=0.95)
     parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--validation-fraction", type=float, default=0.1)
     args = parser.parse_args(argv)
     if min(args.samples, args.prompt_tokens, args.max_new_tokens) <= 0:
         parser.error("sample and token counts must be positive")
@@ -89,18 +90,23 @@ def main(argv=None):
 
     documents = load_text_documents(args.data)
     _train, validation = split_text_documents(
-        documents, validation_fraction=0.1, seed=args.seed
+        documents, validation_fraction=args.validation_fraction, seed=args.seed
     )
     if not validation:
         raise ValueError("held-out validation partition is empty")
     rows = []
+    encoded_by_id = {
+        document.document_id: tokenizer.encode(document.text, add_bos=True, add_eos=True)
+        for document in validation
+    }
+    eligible = [document for document in validation
+                if len(encoded_by_id[document.document_id]) > args.prompt_tokens]
+    skipped_short = len(validation) - len(eligible)
     selected_documents = _select_stratified_documents(
-        validation, samples=args.samples, seed=args.seed
+        eligible, samples=args.samples, seed=args.seed
     )
     for document in selected_documents:
-        tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
-        if len(tokens) <= args.prompt_tokens:
-            continue
+        tokens = encoded_by_id[document.document_id]
         prompt = tokens[:args.prompt_tokens]
         expected = tokens[args.prompt_tokens:args.prompt_tokens + args.max_new_tokens]
         input_ids = torch.tensor([prompt], dtype=torch.long)
@@ -144,7 +150,11 @@ def main(argv=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     summary = {
         "record_type": "evaluation_summary",
+        "requested_sample_count": args.samples,
+        "eligible_validation_document_count": len(eligible),
+        "skipped_short_document_count": skipped_short,
         "sample_count": len(rows),
+        "sample_count_shortfall": max(0, args.samples - len(rows)),
         "sample_count_by_language": {
             language: sum(1 for row in rows if row["language_bucket"] == language)
             for language in ("zh", "en", "other")
