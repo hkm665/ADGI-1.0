@@ -193,7 +193,8 @@ def build_parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", required=True, help="document corpus (.txt/.md directory or JSONL)")
     p.add_argument("--tokenizer-artifact", required=True)
-    p.add_argument("--approved-corpus-manifest", required=True,\n                   help="reviewed, corpus-fingerprint-bound per-document model-training rights approval JSON")
+    p.add_argument("--approved-corpus-manifest", required=True,
+                   help="reviewed, corpus-fingerprint-bound per-document model-training rights approval JSON")
     p.add_argument("--output", required=True, help="checkpoint output path")
     p.add_argument("--report", required=True, help="JSON run report path")
     p.add_argument("--profile", choices=("smoke", "adgi_48l"), default="adgi_48l")
@@ -232,7 +233,8 @@ def run(args) -> dict:
     docs = load_text_documents(args.data)
     # Fail closed: license labels and source URLs alone never establish model-training permission.
     rights_approval = _load_approved_corpus_manifest(args.approved_corpus_manifest, docs)
-    rights_identity = {key: value for key, value in rights_approval.items()\n                       if key != "approval_manifest"}
+    rights_identity = {key: value for key, value in rights_approval.items()
+                       if key != "approval_manifest"}
     allowed_training_licenses = {
         "public_domain", "cc0", "cc_by", "licensed",
         "permission_granted", "internal_owned",
@@ -543,7 +545,8 @@ def run(args) -> dict:
     }
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2,
-                                            sort_keys=True, allow_nan=False) + "\n",
+                                            sort_keys=True, allow_nan=False) + "
+",
                                  encoding="utf-8")
     return report
 
