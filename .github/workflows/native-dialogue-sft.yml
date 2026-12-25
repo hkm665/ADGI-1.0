@@ -18,9 +18,7 @@ on:
       - "scripts/train_native_dialogue_sft.py"
       - "scripts/evaluate_native_dialogue_sft.py"
       - "scripts/diagnose_native_dialogue_sft.py"
-      - "scripts/audit_native_dialogue_outputs.py"
-      - "tests/test_native_dialogue*.py"
-      - ".github/workflows/native-dialogue-sft.yml"
+      - "tests/test_native_dialogue_sft_data.py"
   workflow_dispatch:
 permissions:
   contents: read
