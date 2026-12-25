@@ -104,6 +104,16 @@ class NativeTrainingTests(unittest.TestCase):
         )
         self.assertEqual(result["global_step"], 1)
 
+        incomplete_model = build_model(self.config())
+        trainable = [parameter for parameter in incomplete_model.parameters() if parameter.requires_grad]
+        incomplete = torch.optim.AdamW(
+            trainable[:-1], lr=1e-3, weight_decay=0.02
+        )
+        with self.assertRaisesRegex(ValueError, "missing 1 trainable model parameter"):
+            train_native_transformer(
+                incomplete_model, [batch], config=config, optimizer=incomplete
+            )
+
     def test_training_config_rejects_non_integer_counts_and_invalid_numeric_values(self):
         invalid_counts = (
             {"epochs": 1.5},
