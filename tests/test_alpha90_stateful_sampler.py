@@ -1,6 +1,8 @@
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
@@ -9,6 +11,7 @@ _SPEC = importlib.util.spec_from_file_location("adgi_alpha90_continuous_scratch"
 _MODULE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_MODULE)
 StatefulRandomSampler = _MODULE.StatefulRandomSampler
+save_checkpoint_atomic = _MODULE.save_checkpoint_atomic
 
 
 class StatefulRandomSamplerTests(unittest.TestCase):
@@ -55,6 +58,27 @@ class StatefulRandomSamplerTests(unittest.TestCase):
         state = sampler.state_dict()
         state["permutation"].clear()
         self.assertEqual(len(sampler.permutation), 7)
+
+    def test_atomic_checkpoint_save_replaces_file_with_complete_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "m.pt"
+            path.write_bytes(b"old-checkpoint")
+            save_checkpoint_atomic({"step": 12, "value": torch.tensor([1, 2])}, path)
+            saved = torch.load(path, map_location="cpu", weights_only=False)
+            self.assertEqual(saved["step"], 12)
+            self.assertEqual(saved["value"].tolist(), [1, 2])
+            self.assertFalse(list(Path(directory).glob("*.tmp")))
+
+    def test_failed_atomic_checkpoint_write_preserves_previous_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "m.pt"
+            path.write_bytes(b"last-known-good")
+            with patch.object(_MODULE.torch, "save", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    save_checkpoint_atomic({"step": 13}, path)
+            self.assertEqual(path.read_bytes(), b"last-known-good")
+            self.assertEqual(list(Path(directory).glob("*.tmp")), [])
+
 
 
 if __name__ == "__main__":
