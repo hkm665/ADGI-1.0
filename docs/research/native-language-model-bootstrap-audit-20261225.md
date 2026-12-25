@@ -44,3 +44,18 @@ Scope: the eight prerequisites for a from-scratch, decoder-only natural-language
 ## Explicitly out of scope for the bootstrap gate
 
 Causal-state reasoning, LCSI/cognitive memory, continual evolution, dynamic mechanism prediction, automatic depth growth and multi-model collaboration remain later ADGI research/integration stages. They must not be prerequisites for the first competent language-model baseline.
+
+
+## 2026-12-25 remediation pass (code committed; cloud verification pending)
+
+The following weaknesses identified above have now been addressed in code on this same Draft PR:
+
+- Tokenizer sampling now deterministically shuffles training-partition documents with a fixed seed, buckets samples by Chinese/English/other text, allocates a byte budget across present language buckets, and records strategy/seed/requested bytes/actual bytes/sample counts in checkpoint metadata and the training report.
+- ByteBPE decoding now offers an explicit strict UTF-8 mode; the existing replacement mode remains the default for generated output. Tests cover mixed Chinese/English, punctuation, digits, emoji and whitespace round-trips.
+- The model reports the exact number of valid shifted next-token targets. Training loss history, gradient accumulation normalization, and validation loss are now weighted by valid target-token counts rather than giving differently sized batches equal weight.
+- Held-out generation selection is deterministic and language-stratified instead of taking the first sorted documents. Evaluation now records both greedy and temperature/top-k/top-p sampled continuations, per-output uniqueness and repeated 3-gram diagnostics, per-language sample counts, and an explicit human-readability review requirement.
+- New focused tests cover tokenizer sampling determinism/language coverage, strict UTF-8 round-trip, stratified holdout selection, repeated n-gram diagnostics, token-weighted validation counts, and reproducible sampling decode. The pilot workflow invokes these tests before downloading/training.
+
+These changes are **implemented but not yet cloud-verified**: the GitHub connector has not produced an Actions run for the updated PR head. Do not treat these tests as passed until a run on the exact head completes.
+
+Still-open non-code prerequisite: the current OASST1 corpus remains an internal pilot with production eligibility NOT_APPROVED. A sufficiently large, rights-cleared, language/genre-audited foundation corpus cannot be manufactured by code changes and must be sourced and reviewed separately. Human readability review is also deliberately not automated or declared passed.
