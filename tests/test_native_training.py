@@ -879,6 +879,18 @@ class NativeTrainingTests(unittest.TestCase):
             state = load_native_checkpoint(path, resumed, optimizer=optimizer)
             self.assertEqual(state["training_state"]["completed_epochs"], 2)
 
+    def test_moe_evaluation_reports_language_loss_separately_from_auxiliary_objective(self):
+        model = build_model(self.config(ffn_type="moe", moe_aux_loss_coefficient=0.2))
+        batch = {**self.batches()[0], "labels": self.batches()[0]["input_ids"]}
+        model.eval()
+        with torch.no_grad():
+            expected = model(**batch)
+        report = evaluate_native_transformer(model, [batch])
+        self.assertAlmostEqual(report["loss"], float(expected["language_model_loss"].item()), places=6)
+        self.assertAlmostEqual(report["objective_loss"], float(expected["loss"].item()), places=6)
+        self.assertAlmostEqual(report["moe_aux_loss"], float(expected["moe_aux_loss"].item()), places=6)
+        self.assertGreater(report["objective_loss"], report["loss"])
+
     def test_evaluation_restores_training_mode_and_rejects_empty_data(self):
         model = build_model(self.config()).train()
         report = evaluate_native_transformer(model, self.batches())
