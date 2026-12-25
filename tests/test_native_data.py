@@ -343,6 +343,9 @@ class NativeTextCorpusTests(unittest.TestCase):
             saved = source.state_dict()
 
             candidate = source.clone_for_restore()
+            self.assertIs(candidate._loader.dataset, source._loader.dataset)
+            self.assertIsNot(candidate._loader, source._loader)
+            self.assertIsNot(candidate._loader.generator, source._loader.generator)
             candidate.load_state_dict(saved)
             uninterrupted = [batch["input_ids"].clone() for batch in source.iter_batches()]
             resumed = [batch["input_ids"].clone() for batch in candidate.iter_batches()]
