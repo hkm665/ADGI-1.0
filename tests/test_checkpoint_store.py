@@ -97,6 +97,15 @@ class CheckpointStoreTests(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), b"large-ish-checkpoint-payload")
         self.assertNotIn("payload", copied)
 
+    def test_copy_head_to_existing_destination_does_not_delete_user_file(self):
+        lease = self.lease()
+        self.commit(lease, payload=b"checkpoint", key="existing-target")
+        destination = Path(self.temporary.name) / "keep-me.bin"
+        destination.write_bytes(b"pre-existing-user-data")
+        with self.assertRaises(FileExistsError):
+            self.store.copy_head_to_file("training-session-1", destination)
+        self.assertEqual(destination.read_bytes(), b"pre-existing-user-data")
+
     def test_get_head_metadata_does_not_load_checkpoint_payload(self):
         lease = self.lease()
         committed = self.commit(lease, key="head-metadata")
