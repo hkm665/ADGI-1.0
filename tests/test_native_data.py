@@ -246,7 +246,13 @@ class NativeTextCorpusTests(unittest.TestCase):
             path = Path(directory) / "corpus.jsonl"
             checkpoint = Path(directory) / "native-resume.pt"
             rows = [
-                {"id": f"doc-{i}", "text": ("ADGI 数据源状态恢复训练。" * 12) + str(i)}
+                {
+                    "id": f"doc-{i}",
+                    "text": (
+                        ("ADGI 数据源状态恢复训练。" * 12)
+                        if i % 2 == 0 else ("English data-source resume training. " * 12)
+                    ) + str(i),
+                }
                 for i in range(10)
             ]
             self.write_jsonl(path, rows)
