@@ -94,6 +94,14 @@ class StatefulRandomSampler(torch.utils.data.Sampler):
 from adgi.native_dialogue_sft_data import DialogueSFTDataset, collate_dialogue_sft, load_dialogue_jsonl
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def save_checkpoint_atomic(payload, checkpoint_path: Path) -> None:
     """Write a complete checkpoint before replacing the last known-good file."""
     temporary_path = checkpoint_path.with_name(
@@ -140,9 +148,7 @@ def main():
     if device == "cpu":
         torch.set_num_threads(max(1, os.cpu_count() or 2))
     out = Path(a.out_dir); out.mkdir(parents=True, exist_ok=True)
-    training_data_sha256 = hashlib.sha256(
-        Path(a.train_jsonl).read_bytes()
-    ).hexdigest()
+    training_data_sha256 = sha256_file(Path(a.train_jsonl))
     dataset_contract = {
         "max_examples": a.max_examples,
         "max_seq_len": a.max_seq_len,
