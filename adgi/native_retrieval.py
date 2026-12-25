@@ -281,7 +281,7 @@ if torch is not None:
         authorize_training: bool = False,
     ):
         """Create deterministic, leakage-grouped train/validation/sealed-test loaders."""
-        if not authorize_training:
+        if authorize_training is not True:
             raise PermissionError("explicit authorize_training=True is required for retrieval-plan training")
         if batch_size <= 0 or max_seq_len < 2:
             raise ValueError("batch_size must be positive and max_seq_len at least two")
