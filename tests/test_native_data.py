@@ -311,7 +311,7 @@ class NativeTextCorpusTests(unittest.TestCase):
                 atom_id=f"knowledge-{i}",
                 content=f"Reusable semantic principle {i}: language concepts compose into structured meaning.",
                 knowledge_kind="semantic_foundation",
-                source_ref=f"reviewed-source:{i}",
+                source_ref=f"reviewed-source:{2 if i in (2, 3) else i}",
                 confidence=0.99,
                 verification_status="verified",
                 domain="language",
@@ -341,6 +341,11 @@ class NativeTextCorpusTests(unittest.TestCase):
         family_locations = [name for name, ids in locations.items()
                             if {"knowledge-0", "knowledge-1"} <= ids]
         self.assertEqual(len(family_locations), 1)
+        source_locations = [
+            name for name, ids in locations.items()
+            if {"knowledge-2", "knowledge-3"} <= ids
+        ]
+        self.assertEqual(len(source_locations), 1)
         model = build_model(NativeTransformerConfig(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=48, dropout=0.0,
