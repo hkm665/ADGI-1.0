@@ -10,6 +10,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _generation_language_bucket,
     _invalid_special_token_ids,
     _select_stratified_documents,
+    _tokenizer_from_metadata,
     _utf8_safe_prompt_prefix,
     _validate_checkpoint_corpus_manifest,
     _validate_prompt_window,
@@ -35,10 +36,22 @@ from adgi.native_training import (
     evaluate_native_transformer,
     train_native_transformer,
 )
-from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
 class NativePretrainingQualityTests(unittest.TestCase):
+    def test_generation_evaluator_restores_bpe_and_legacy_byte_tokenizers(self):
+        bpe = ByteBPETokenizer.train(["hello 中文"], vocab_size=264)
+        restored_bpe = _tokenizer_from_metadata(bpe.to_metadata())
+        self.assertEqual(restored_bpe.to_metadata(), bpe.to_metadata())
+
+        legacy = _tokenizer_from_metadata({"kind": "byte-utf8-v1"})
+        self.assertIsInstance(legacy, ByteTokenizer)
+        self.assertEqual(legacy.decode(legacy.encode("hello 中文")), "hello 中文")
+
+        with self.assertRaisesRegex(ValueError, "unsupported tokenizer metadata"):
+            _tokenizer_from_metadata({"kind": "unknown"})
+
     def test_native_pretraining_defaults_to_corpus_native_sampling(self):
         parser = build_pretrain_parser()
         self.assertEqual(parser.get_default("language_sampling"), "none")
