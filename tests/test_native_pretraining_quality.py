@@ -18,6 +18,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _utf8_safe_prompt_prefix,
     _utf8_safe_token_prefix,
     _validate_checkpoint_corpus_manifest,
+    _validate_checkpoint_context_manifest,
     _validate_prompt_window,
     build_parser as build_generation_parser,
 )
@@ -45,6 +46,53 @@ from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, buil
 
 
 class NativePretrainingQualityTests(unittest.TestCase):
+    def test_checkpoint_context_manifest_matches_corpus_and_rejects_corruption(self):
+        from adgi.cognitive_context import CognitiveContextItem
+
+        documents = [
+            TextDocument(
+                "with-context", "held-out text", "fixture",
+                context=(CognitiveContextItem("memory", "fact", "memory:1", "verified"),),
+            ),
+            TextDocument("without-context", "other held-out text", "fixture"),
+        ]
+        manifest = {
+            "cognitive_context_enabled": True,
+            "max_context_tokens": 128,
+            "context_document_count": 1,
+            "context_item_count": 1,
+            "context_channels": ["memory"],
+        }
+        self.assertEqual(
+            _validate_checkpoint_context_manifest(manifest, documents), (True, 128)
+        )
+        for field, value, message in (
+            ("cognitive_context_enabled", "false", "must be a boolean"),
+            ("max_context_tokens", True, "non-negative integer"),
+            ("context_item_count", 0, "does not match"),
+            ("context_channels", [], "do not match"),
+        ):
+            corrupted = dict(manifest)
+            corrupted[field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
+                _validate_checkpoint_context_manifest(corrupted, documents)
+
+    def test_checkpoint_without_context_requires_explicit_zero_budget_and_counts(self):
+        documents = [TextDocument("plain", "plain held-out text", "fixture")]
+        manifest = {
+            "cognitive_context_enabled": False,
+            "max_context_tokens": 0,
+            "context_document_count": 0,
+            "context_item_count": 0,
+            "context_channels": [],
+        }
+        self.assertEqual(
+            _validate_checkpoint_context_manifest(manifest, documents), (False, 0)
+        )
+        corrupted = dict(manifest, max_context_tokens=64)
+        with self.assertRaisesRegex(ValueError, "zero context token budget"):
+            _validate_checkpoint_context_manifest(corrupted, documents)
+
     def test_generation_evaluator_excludes_context_that_contains_heldout_target(self):
         from adgi.cognitive_context import CognitiveContextItem
 
