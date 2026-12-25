@@ -257,8 +257,7 @@ if torch is not None:
             tokenizer: ByteTokenizer,
             max_seq_len: int,
         ) -> None:
-            if max_seq_len < 2:
-                raise ValueError("max_seq_len must be at least two")
+            max_seq_len = _require_integer(max_seq_len, "max_seq_len", minimum=2)
             self.blocks: list[list[int]] = []
             self.document_ids: list[str] = []
             self.language_labels: list[str] = []
@@ -409,8 +408,7 @@ if torch is not None:
         def __init__(self, documents, *, tokenizer, max_seq_len, max_context_tokens):
             if max_seq_len < 2:
                 raise ValueError("max_seq_len must be at least two")
-            if max_context_tokens <= 0:
-                raise ValueError("max_context_tokens must be positive")
+            max_context_tokens = _require_integer(max_context_tokens, "max_context_tokens", minimum=1)
             self.blocks = []
             self.contexts = []
             self.document_ids = []
