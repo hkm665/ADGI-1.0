@@ -49,8 +49,9 @@ def usable(node: dict) -> bool:
 def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
     tree_id = tree.get("message_tree_id")
     root = tree.get("prompt")
-    if not isinstance(tree_id, str) or not tree_id or not isinstance(root, dict):
+    if not isinstance(tree_id, str) or not tree_id.strip() or not isinstance(root, dict):
         return None
+    tree_id = tree_id.strip()
 
     def longest_valid_path(node, ancestors):
         if not usable(node):
@@ -58,21 +59,23 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
             # an unusable parent makes its descendant branch ineligible too.
             return []
         message_id = node.get("message_id")
-        if isinstance(message_id, str) and message_id:
-            if message_id in ancestors:
-                raise ValueError(f"cycle detected in tree {tree_id}")
-            next_ancestors = ancestors | {message_id}
-        else:
-            next_ancestors = ancestors
+        if not isinstance(message_id, str) or not message_id.strip():
+            raise ValueError(f"tree {tree_id} contains a node without a valid message_id")
+        if message_id in ancestors:
+            raise ValueError(f"cycle detected in tree {tree_id}")
+        next_ancestors = ancestors | {message_id}
         replies = node.get("replies") or []
         if not isinstance(replies, list):
             raise ValueError(f"tree {tree_id} has a non-list replies field")
         child_paths = []
-        for child in replies:
-            if isinstance(child, dict):
-                path = longest_valid_path(child, next_ancestors)
-                if path:
-                    child_paths.append(path)
+        for child_index, child in enumerate(replies):
+            if not isinstance(child, dict):
+                raise ValueError(
+                    f"tree {tree_id} has a non-object reply at child index {child_index}"
+                )
+            path = longest_valid_path(child, next_ancestors)
+            if path:
+                child_paths.append(path)
         if not child_paths:
             return [node]
         # Pick one real root-to-leaf dialogue path rather than concatenating
