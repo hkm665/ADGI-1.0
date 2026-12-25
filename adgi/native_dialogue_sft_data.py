@@ -15,6 +15,7 @@ except ImportError as exc:
     Dataset = object
     _TORCH_IMPORT_ERROR = exc
 
+from .dialogue_prompt import ASSISTANT_MARKER, iter_turn_ids
 from .native_transformer import ByteTokenizer
 
 
@@ -87,7 +88,7 @@ def split_tree_ids(tree_ids: Sequence[str], *, validation_fraction=0.1, seed=17)
     unique = sorted(set(tree_ids))
     if len(unique) < 2:
         raise ValueError("at least two conversation trees are required")
-    ranked = sorted(unique, key=lambda x: hashlib.sha256(f"{seed}\\0{x}".encode()).digest())
+    ranked = sorted(unique, key=lambda x: hashlib.sha256(f"{seed}\0{x}".encode()).digest())
     n = max(1, min(len(ranked) - 1, round(len(ranked) * validation_fraction)))
     val = set(ranked[:n])
     train = set(ranked[n:])
@@ -135,13 +136,23 @@ def load_dialogue_jsonl(path):
 
 if torch is not None:
     class DialogueSFTDataset(Dataset):
-        """Assistant-only causal loss with bounded, ordered long-target continuation windows."""
+        """Assistant-only causal loss; every supervised window keeps the user turn.
 
-        def __init__(self, examples, *, tokenizer=None, max_seq_len=512):
+        alpha.90 defect: long replies were split into continuation windows whose
+        prefix was ``BOS + assistant marker + prior reply suffix`` only, so 57.7% of
+        supervised rows contained no user turn at all and the model learned to emit
+        generic text regardless of the question. Continuation windows now always keep
+        the user context, and the reply suffix starts exactly where the target begins.
+        """
+
+        def __init__(self, examples, *, tokenizer=None, max_seq_len=512, min_context_tokens=24):
             if max_seq_len < 32:
                 raise ValueError("max_seq_len must be at least 32")
+            if min_context_tokens < 1:
+                raise ValueError("min_context_tokens must be positive")
             self.tokenizer = tokenizer or ByteTokenizer()
             self.max_seq_len = max_seq_len
+            self.min_context_tokens = min_context_tokens
             self.rows = []
             self.truncated_context_count = 0
             self.dropped_long_target_count = 0
@@ -149,87 +160,96 @@ if torch is not None:
             self.original_example_count = len(examples)
             self.target_token_count = 0
             self.supervised_target_token_count = 0
-            marker = self.tokenizer.encode("\nassistant:", add_bos=False)
-            max_target_tokens = max_seq_len - len(marker) - 2
-            # Keep short replies whole. For longer replies, reserve roughly half of
-            # the window for causal continuation history instead of discarding them.
-            continuation_chunk_size = max(1, max_target_tokens // 2)
+            self.windows_without_user_context = 0
+
+            marker = self.tokenizer.encode(ASSISTANT_MARKER, add_bos=False)
+            usable = max_seq_len - 1 - len(marker)
+            if usable - min_context_tokens < 2:
+                raise ValueError("max_seq_len leaves no room for a supervised target token")
+            self.context_budget = min(usable - 2, max(min_context_tokens, usable // 3))
+            remaining = usable - self.context_budget
+            if remaining < 4:
+                raise ValueError("max_seq_len leaves no room for target plus reply history")
+            self.max_target_tokens = max(2, (remaining * 2) // 3)
+            self.history_cap = remaining - self.max_target_tokens
+            if self.history_cap < 1:
+                raise ValueError("max_seq_len leaves no room for reply continuation history")
 
             for ex in examples:
+                if len(ex.turns) < 2 or ex.turns[-1][0] != "assistant":
+                    raise ValueError("dialogue example must end with an assistant reply")
                 target_with_eos = self.tokenizer.encode(ex.turns[-1][1], add_bos=False, add_eos=True)
                 if not target_with_eos:
                     self.dropped_long_target_count += 1
                     continue
                 eos = target_with_eos[-1]
-                target_body = target_with_eos[:-1]
-                self.target_token_count += len(target_body) + 1
-                is_segmented = len(target_with_eos) > max_target_tokens
-                if is_segmented:
+                body = target_with_eos[:-1]
+                self.target_token_count += len(body) + 1
+                if not body:
+                    continue
+                context_ids, truncated = self._context_ids(ex.turns[:-1], self.context_budget)
+                if truncated:
+                    self.truncated_context_count += 1
+                if not context_ids:
+                    raise AssertionError("dialogue prompt lost the user turn")
+                windows = self._reply_windows(body)
+                if len(windows) > 1:
                     self.segmented_target_count += 1
-                    chunks = [
-                        target_body[start:start + continuation_chunk_size]
-                        for start in range(0, len(target_body), continuation_chunk_size)
-                    ]
-                else:
-                    chunks = [target_body]
-
-                previous_target_tokens = []
-                for chunk_index, chunk in enumerate(chunks):
-                    final_chunk = chunk_index == len(chunks) - 1
-                    supervised = list(chunk)
-                    if final_chunk:
+                for start in windows:
+                    supervised = list(body[start:start + self.max_target_tokens])
+                    if start + len(supervised) >= len(body):
                         supervised.append(eos)
-                    prefix_budget = max_seq_len - 1 - len(marker) - len(supervised)
-                    if prefix_budget < 1:
-                        raise AssertionError("target chunk leaves no room for causal prefix")
-
-                    prefix_parts = []
-                    used = 0
-                    if chunk_index == 0:
-                        for role, content in reversed(ex.turns[:-1]):
-                            part = self.tokenizer.encode(f"\n{role}: {content}\n", add_bos=False)
-                            if used + len(part) <= prefix_budget:
-                                prefix_parts.append(part)
-                                used += len(part)
-                            else:
-                                remaining = prefix_budget - used
-                                if remaining > 0 and not prefix_parts:
-                                    prefix_parts.append(part[-remaining:])
-                                    used += remaining
-                                self.truncated_context_count += 1
-                                break
-                    else:
-                        # The continuation prefix is the immediate suffix of the
-                        # already-seen assistant response, never future target text.
-                        history = previous_target_tokens[-prefix_budget:]
-                        if history:
-                            prefix_parts.append(history)
-
-                    prompt = [self.tokenizer.BOS]
-                    if chunk_index == 0:
-                        for part in reversed(prefix_parts):
-                            prompt.extend(part)
-                        prompt.extend(marker)
-                    else:
-                        prompt.extend(marker)
-                        if prefix_parts:
-                            prompt.extend(prefix_parts[-1])
+                    history = []
+                    if start:
+                        history = list(body[max(0, start - self.history_cap):start])
+                        if not history:
+                            raise AssertionError("continuation window lost its reply history")
+                    prompt = [self.tokenizer.BOS] + context_ids + marker + history
+                    if not context_ids:
+                        self.windows_without_user_context += 1
+                        raise AssertionError("every supervised window must carry user context")
                     ids = prompt + supervised
                     labels = [-100] * len(prompt) + supervised
                     if len(ids) > max_seq_len:
-                        raise AssertionError("dialogue continuation window exceeds max_seq_len")
+                        raise AssertionError("dialogue window exceeds max_seq_len")
                     self.rows.append({
                         "input_ids": torch.tensor(ids, dtype=torch.long),
                         "labels": torch.tensor(labels, dtype=torch.long),
                         "attention_mask": torch.ones(len(ids), dtype=torch.long),
                     })
                     self.supervised_target_token_count += len(supervised)
-                    previous_target_tokens.extend(chunk)
 
             if self.supervised_target_token_count != self.target_token_count:
                 raise AssertionError("assistant target token coverage is not exactly once")
+            if self.windows_without_user_context:
+                raise AssertionError("dialogue supervision lost user context")
             if not self.rows:
                 raise ValueError("no dialogue examples fit configured context length")
+
+        def _reply_windows(self, body):
+            stride = self.max_target_tokens
+            return [start for start in range(0, len(body), stride)]
+
+        def _context_ids(self, turns, budget):
+            """Keep the newest turns that fit; truncate only the nearest turn's head."""
+            parts = []
+            used = 0
+            truncated = False
+            role_ids = list(iter_turn_ids(self.tokenizer, turns))
+            nearest_index = len(role_ids) - 1
+            for index in range(len(role_ids) - 1, -1, -1):
+                _role, ids = role_ids[index]
+                if used + len(ids) <= budget:
+                    parts.insert(0, list(ids))
+                    used += len(ids)
+                    continue
+                remaining = budget - used
+                if remaining > 0 and index == nearest_index:
+                    parts.insert(0, list(ids)[:remaining])
+                    used += remaining
+                truncated = True
+                break
+            return [token for part in parts for token in part], truncated
 
         def __len__(self):
             return len(self.rows)
