@@ -1,11 +1,17 @@
 import unittest
-from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree
+from scripts.run_oasst1_2layer_pretrain import is_usable, collect_tree, _cap_tree_ids
 
 class OASST1PretrainTests(unittest.TestCase):
     def node(self, **kw):
         row={"message_id":"m1","role":"assistant","lang":"zh","text":"你好，世界",
              "deleted":False,"review_result":True,"synthetic":False,"labels":{},"replies":[]}
         row.update(kw); return row
+    def test_tree_cap_is_deterministic_and_partition_specific(self):
+        ids=[f"tree-{i}" for i in range(20)]
+        a=_cap_tree_ids(ids,6,17,"train")
+        self.assertEqual(a,_cap_tree_ids(list(reversed(ids)),6,17,"train"))
+        self.assertEqual(len(a),6)
+        self.assertNotEqual(a,_cap_tree_ids(ids,6,17,"validation"))
     def test_accepts_zh_and_en(self):
         self.assertTrue(is_usable(self.node()))
         self.assertTrue(is_usable(self.node(lang="en",text="Hello world")))
