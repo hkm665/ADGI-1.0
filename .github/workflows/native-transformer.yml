@@ -23,7 +23,7 @@ jobs:
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
   native-transformer-cpu:
-    if: github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225'))
+    if: github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.ref_name != 'chatgpt/native-language-bucket-fix-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-language-bucket-fix-20261225'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -254,6 +254,8 @@ jobs:
           python -m unittest tests.test_oasst1_causal_corpus -v
       - name: Native pretraining quality contracts
         run: python -m unittest tests.test_native_pretraining_quality -v
+      - name: Native text data and weighted sampler contracts
+        run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: Native training checkpoint and resume regression suite
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
       - name: Download pinned OASST1 archive and verify source digest
@@ -282,7 +284,8 @@ jobs:
             --layers 2 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
             --max-seq-len 128 --batch-size 8 --epochs 5 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
-            --validation-fraction 0.1 --seed 17 --learning-rate 3e-4 --device cpu \
+            --validation-fraction 0.1 --language-sampling inverse_sqrt \
+            --seed 17 --learning-rate 3e-4 --device cpu \
             | tee build/oasst1-causal/training-report.json
       - name: Verify real training and held-out validation evidence
         run: |
@@ -305,7 +308,8 @@ jobs:
             --checkpoint build/oasst1-causal/native-2l-causal.pt \
             --data "${DATA_DIR}" \
             --output build/oasst1-causal/heldout-generations.jsonl \
-            --samples 12 --prompt-tokens 48 --max-new-tokens 80 --seed 17
+            --samples 12 --prompt-tokens 48 --max-new-tokens 80 \
+            --validation-fraction 0.1 --seed 17
       - name: Upload complete real-corpus pilot evidence
         uses: actions/upload-artifact@v4
         with:
