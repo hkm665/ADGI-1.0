@@ -2,6 +2,7 @@
 from __future__ import annotations
 from dataclasses import asdict, dataclass
 import math
+import operator
 from typing import Optional
 try:
  import torch
@@ -138,14 +139,25 @@ class ByteTokenizer:
  vocab_size=260
  def encode(self,text,*,add_bos=True,add_eos=False):
   if not isinstance(text,str): raise TypeError("text must be str")
+  if not isinstance(add_bos,bool) or not isinstance(add_eos,bool):
+   raise TypeError("add_bos and add_eos must be bool")
   ids=[b+4 for b in text.encode("utf-8")]
   return ([self.BOS] if add_bos else [])+ids+([self.EOS] if add_eos else [])
- def decode(self,ids):
+ def decode(self,ids,*,errors="replace"):
+  if errors not in ("strict","replace","ignore"):
+   raise ValueError("errors must be 'strict', 'replace', or 'ignore'")
   data=bytearray()
   for token in ids:
-   value=int(token)
+   if isinstance(token,bool):
+    raise TypeError("token ID must be an integer, not bool")
+   try:
+    value=operator.index(token)
+   except TypeError as exc:
+    raise TypeError("token ID must be an integer") from exc
+   if value<0 or value>=self.vocab_size:
+    raise ValueError("token ID is outside the byte tokenizer vocabulary")
    if value>=4: data.append(value-4)
-  return data.decode("utf-8",errors="replace")
+  return data.decode("utf-8",errors=errors)
 
 if torch is not None:
  class RMSNorm(nn.Module):
