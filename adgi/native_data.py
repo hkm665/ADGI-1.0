@@ -518,11 +518,14 @@ if torch is not None:
         tokenizer: ByteTokenizer | None = None,
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
+        language_sampling: str = "none",
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
         if batch_size <= 0:
             raise ValueError("batch_size must be positive")
+        if language_sampling not in ("none", "token_balanced"):
+            raise ValueError("language_sampling must be 'none' or 'token_balanced'")
         documents = load_text_documents(source)
         train_docs, validation_docs = split_text_documents(
             documents, validation_fraction=validation_fraction, seed=seed
@@ -546,10 +549,15 @@ if torch is not None:
             collator = collate_token_blocks
         generator = torch.Generator()
         generator.manual_seed(seed)
+        train_sampler = (
+            TokenBalancedLanguageSampler(train_dataset, generator=generator)
+            if language_sampling == "token_balanced" else None
+        )
         train_loader = DataLoader(
             train_dataset,
             batch_size=batch_size,
-            shuffle=True,
+            shuffle=train_sampler is None,
+            sampler=train_sampler,
             generator=generator,
             collate_fn=collator,
             num_workers=0,
@@ -579,6 +587,23 @@ if torch is not None:
             "context_document_count": sum(bool(doc.context) for doc in documents),
             "context_item_count": sum(len(doc.context) for doc in documents),
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
+            "language_sampling": language_sampling,
+            "train_block_count_by_language": dict(sorted({
+                label: train_dataset.language_labels.count(label)
+                for label in set(train_dataset.language_labels)
+            }.items())),
+            "train_target_tokens_by_language": dict(sorted({
+                label: sum(
+                    count for bucket, count in zip(
+                        train_dataset.language_labels, train_dataset.target_token_counts
+                    ) if bucket == label
+                )
+                for label in set(train_dataset.language_labels)
+            }.items())),
+            "validation_block_count_by_language": dict(sorted({
+                label: validation_dataset.language_labels.count(label)
+                for label in set(validation_dataset.language_labels)
+            }.items())),
         }
         return train_loader, validation_loader, manifest
 
