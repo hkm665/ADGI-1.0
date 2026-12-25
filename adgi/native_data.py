@@ -357,6 +357,7 @@ if torch is not None:
             balance_ratio = min(zh_tokens, en_tokens) / max(zh_tokens, en_tokens) if zh_tokens and en_tokens else None
             return {
                 "sampler": "token_balanced",
+                "language_label_granularity": "target_block_majority_with_document_fallback",
                 "samples_drawn": sum(self._sampled_blocks.values()),
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
                 "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
@@ -692,6 +693,7 @@ if torch is not None:
             "context_item_count": sum(len(doc.context) for doc in documents),
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
             "language_sampling": language_sampling,
+            "language_label_granularity": "target_block_majority_with_document_fallback",
             "train_block_count_by_language": dict(sorted({
                 label: train_dataset.language_labels.count(label)
                 for label in set(train_dataset.language_labels)
@@ -750,6 +752,7 @@ if torch is not None:
                 else "torch.utils.data.RandomSampler"
             ),
             "language_sampling": language_sampling,
+            "language_label_granularity": manifest["language_label_granularity"],
             "train_block_count_by_language": manifest["train_block_count_by_language"],
             "train_target_tokens_by_language": manifest["train_target_tokens_by_language"],
             "weight_formula": (
