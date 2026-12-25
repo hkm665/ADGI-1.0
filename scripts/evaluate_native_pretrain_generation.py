@@ -20,8 +20,18 @@ from adgi.native_data import (
     split_text_documents,
 )
 from adgi.native_training import load_native_checkpoint
-from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
+
+
+def _tokenizer_from_metadata(metadata):
+    if not isinstance(metadata, dict):
+        raise ValueError("checkpoint tokenizer metadata must be a dictionary")
+    if metadata.get("tokenizer") == ByteBPETokenizer.tokenizer_id:
+        return ByteBPETokenizer.from_metadata(metadata)
+    if metadata.get("kind") == "byte-utf8-v1":
+        return ByteTokenizer()
+    raise ValueError("checkpoint has unsupported tokenizer metadata")
 
 
 def _language_bucket(text: str) -> str:
@@ -213,7 +223,7 @@ def main(argv=None):
     tokenizer_metadata = restored.get("tokenizer_metadata")
     if not isinstance(tokenizer_metadata, dict):
         raise ValueError("checkpoint is missing tokenizer/corpus metadata")
-    tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+    tokenizer = _tokenizer_from_metadata(tokenizer_metadata)
     if tokenizer.vocab_size != config.vocab_size:
         raise ValueError("checkpoint tokenizer/model vocabulary mismatch")
     model.eval()
