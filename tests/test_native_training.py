@@ -418,7 +418,14 @@ class NativeTrainingTests(unittest.TestCase):
                     "global_step": 0,
                     "history": [],
                     "continual_learning": {"method": "disabled", "strength": 0.0},
-                    "training_config": {"cognitive_state_mode": "pooled"},
+                    "training_config": {
+                        "learning_rate": 3e-4,
+                        "weight_decay": 0.01,
+                        "warmup_steps": 0,
+                        "gradient_accumulation_steps": 1,
+                        "grad_clip_norm": 1.0,
+                        "cognitive_state_mode": "pooled",
+                    },
                 },
                 data_source_state={
                     "schema": "adgi-data-source-state-v1",
