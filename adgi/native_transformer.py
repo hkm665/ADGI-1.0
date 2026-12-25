@@ -14,6 +14,18 @@ except ImportError as exc:
 else:
  _TORCH_IMPORT_ERROR=None
 
+def _validate_binary_mask(mask, name, device):
+ if not isinstance(mask, torch.Tensor):
+  raise TypeError(f"{name} must be a torch.Tensor")
+ if mask.device != device:
+  raise ValueError(f"{name} must be on the input device")
+ if mask.is_complex():
+  raise TypeError(f"{name} must use a real numeric or bool dtype")
+ if mask.is_floating_point() and not torch.isfinite(mask).all().item():
+  raise ValueError(f"{name} must contain only finite zero/one values")
+ if not torch.all((mask == 0) | (mask == 1)).item():
+  raise ValueError(f"{name} must contain only zero/one values")
+
 @dataclass(frozen=True)
 class NativeTransformerConfig:
  vocab_size:int=260
@@ -527,9 +539,27 @@ if torch is not None:
     cognitive_state_vectors,cognitive_state_mask=self.encode_cognitive_state_records(*record_fields)
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive state mode requires state inputs")
-   if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
-   if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
+   if not isinstance(input_ids, torch.Tensor):
+    raise TypeError("input_ids must be a torch.Tensor")
+   if input_ids.dtype not in (torch.int32, torch.int64):
+    raise TypeError("input_ids must use an integer tensor dtype")
+   if input_ids.ndim != 2 or input_ids.shape[0] <= 0 or input_ids.shape[1] <= 0:
+    raise ValueError("input_ids must be a non-empty [batch, sequence] tensor")
+   if input_ids.numel() and (input_ids.min() < 0 or input_ids.max() >= self.config.vocab_size):
     raise ValueError("token ID outside vocabulary")
+   if labels is not None:
+    if not isinstance(labels, torch.Tensor) or labels.dtype != torch.int64:
+     raise TypeError("labels must be a torch.int64 tensor")
+    if labels.device != input_ids.device:
+     raise ValueError("labels must be on the input device")
+    if labels.shape != input_ids.shape:
+     raise ValueError("labels must match input_ids before context prefixing")
+    if labels.numel() and torch.any((labels < -100) | (labels >= self.config.vocab_size)):
+     raise ValueError("labels must be -100 or valid vocabulary token IDs")
+   if attention_mask is not None:
+    _validate_binary_mask(attention_mask, "attention_mask", input_ids.device)
+    if attention_mask.ndim != 2:
+     raise ValueError("attention_mask must be [batch, key_sequence]")
    past_len=0
    if past_key_values is not None:
     if len(past_key_values)!=len(self.layers): raise ValueError("past_key_values must contain one entry per layer")
@@ -552,17 +582,24 @@ if torch is not None:
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
    if context_input_ids is not None:
-    if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]:
+    if not isinstance(context_input_ids, torch.Tensor) or context_input_ids.dtype not in (torch.int32, torch.int64):
+     raise TypeError("context_input_ids must be an integer tensor")
+    if context_input_ids.ndim != 2 or context_input_ids.shape[0] != input_ids.shape[0]:
      raise ValueError("context_input_ids must be [batch, context_sequence]")
-    if context_type_ids is None or context_type_ids.shape!=context_input_ids.shape:
+    if context_input_ids.device != input_ids.device:
+     raise ValueError("context_input_ids must be on the input device")
+    if context_type_ids is None or not isinstance(context_type_ids, torch.Tensor) or context_type_ids.shape != context_input_ids.shape:
      raise ValueError("context_type_ids must match context_input_ids")
-    if context_input_ids.numel() and (context_input_ids.min()<0 or context_input_ids.max()>=self.config.vocab_size):
+    if context_type_ids.dtype not in (torch.int32, torch.int64) or context_type_ids.device != input_ids.device:
+     raise TypeError("context_type_ids must be an integer tensor on the input device")
+    if context_input_ids.numel() and (context_input_ids.min() < 0 or context_input_ids.max() >= self.config.vocab_size):
      raise ValueError("context token ID outside vocabulary")
-    if context_type_ids.numel() and (context_type_ids.min()<0 or context_type_ids.max()>=self.config.context_types):
+    if context_type_ids.numel() and (context_type_ids.min() < 0 or context_type_ids.max() >= self.config.context_types):
      raise ValueError("context type ID outside configured channels")
     if context_attention_mask is not None:
-     if context_attention_mask.shape!=context_input_ids.shape: raise ValueError("context_attention_mask must match context_input_ids")
-     if context_attention_mask.device!=input_ids.device: raise ValueError("context_attention_mask must be on the input device")
+     if context_attention_mask.shape != context_input_ids.shape:
+      raise ValueError("context_attention_mask must match context_input_ids")
+     _validate_binary_mask(context_attention_mask, "context_attention_mask", input_ids.device)
     context=self.token_embedding(context_input_ids)+self.context_type_embedding(context_type_ids)
     x=torch.cat((context,x),dim=1)
     if attention_mask is not None:
