@@ -1,10 +1,13 @@
-# ADGI 1.0-alpha.87 — A structure is only claimed when it is the only one alive
+# ADGI 1.0 — research repository and native-model bootstrap
 
-## 架构能力边界：A + P1
+## Legacy system architecture and current Native Transformer status
 
-ADGI 当前采用符号化控制/验证/权限/执行/审计内核，语言理解与生成通过可插拔外部 LLM Provider 提供。ADGI 不自建通用稠密 embedding 表示空间，不声称已训练通用神经模型；Provider 输出只是 intent draft。内部 FoundationSkill 是从有来源哈希的示例中合成的有界声明式规则，不是参数训练或模型 checkpoint。当前参数训练状态为 NOT_TRAINED，model_checkpoint 为 null。
+本仓库包含两条必须分开报告的研发线：
 
-现有中文字符级 BIO 感知机仅是一个窄任务跨度标注器；它不是通用语义理解器。因果/结构模型是可检验假设，不应与神经模型混称。
+1. **系统运行时 / FoundationSkill**：既有 ADGI Runtime 仍以符号化控制、验证、权限、执行与审计为核心；外部 LLM Provider 输出是待验证的语义候选。FoundationSkill 是有来源哈希的声明式规则/技能，不是神经参数训练；它自己的参数训练状态为 `NOT_TRAINED`，也没有 FoundationSkill 神经 checkpoint。
+2. **Native Transformer 神经模型**：仓库另有独立的 decoder-only Transformer、Tokenizer、预训练、训练恢复与生成评估路径。默认自然语言雏形基线为12层；此前2层 OASST1 pilot 的中英文生成质量未通过验收，12层基线尚未完成真实训练与双语能力验收。OASST1 仍是 `INTERNAL_RESEARCH_PILOT_ONLY`，生产训练资格为 `NOT_APPROVED`。
+
+因此，不能把 FoundationSkill 的 `NOT_TRAINED` 概括成整个仓库从未进行神经训练；也不能把研究级训练记录、可加载 checkpoint 或 Provider 接线说成模型已经具备合格的自然语言能力。现有中文字符级 BIO 感知机仍只是窄任务跨度标注器；因果/结构模型也不应与神经语言模型混称。
 
 
 Alpha.85 could admit a hidden cause. It could not find one: the family was pre-written, and the
