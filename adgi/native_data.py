@@ -412,8 +412,7 @@ if torch is not None:
         """Text blocks paired with a bounded, provenance-labelled cognitive prefix."""
 
         def __init__(self, documents, *, tokenizer, max_seq_len, max_context_tokens):
-            if max_seq_len < 2:
-                raise ValueError("max_seq_len must be at least two")
+            max_seq_len = _require_integer(max_seq_len, "max_seq_len", minimum=2)
             max_context_tokens = _require_integer(max_context_tokens, "max_context_tokens", minimum=1)
             self.blocks = []
             self.contexts = []
@@ -433,13 +432,14 @@ if torch is not None:
                         self.blocks.append(block)
                         self.contexts.append((context_ids, context_types))
                         self.document_ids.append(document.document_id)
-                        block_language = _language_bucket(tokenizer.decode(block))
+                        block_language = _language_bucket(tokenizer.decode(block[1:]))
                         self.language_labels.append(
                             document_language if block_language == "other" else block_language
                         )
-                        # The context prefix predicts the first text token, so
-                        # every text token (including block[0]) is a target.
-                        self.target_token_counts.append(len(block))
+                        # The first text token is the causal prefix for this block.
+                        # The context prefix conditions it but must not predict it;
+                        # this also keeps the one-token block overlap context-only.
+                        self.target_token_counts.append(len(block) - 1)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
@@ -475,6 +475,7 @@ if torch is not None:
             text_length = int(text.numel())
             input_ids[row, :text_length] = text
             labels[row, :text_length] = text
+            labels[row, 0] = -100
             attention_mask[row, :text_length] = 1
             ctx = sample["context_input_ids"]
             typ = sample["context_type_ids"]
