@@ -6,16 +6,16 @@ This change introduces an executable, randomly initialized decoder-only Transfor
 architecture and numerical smoke tests. It is **not pretrained, not trained, and not
 evidence of useful Chinese understanding**. No checkpoint or language-quality claim
 is made. It gives ADGI an owned neural architecture instead of treating an external
-chat API as its language engine. The native Transformer and the provider-backed NLP serving path are currently separate: NLPSystem calls the configured LanguageProvider (normally the OpenAI-compatible adapter), and does not load or invoke an ADGI-native Transformer checkpoint.
+chat API as its language engine. The repository now includes `NativeTransformerLanguageProvider`, which loads a validated native checkpoint and implements the existing `LanguageProvider` contract. `NLPSystem.from_environment` selects an explicitly configured in-process provider first; otherwise it selects the native provider when `ADGI_NATIVE_CHECKPOINT` is set, and falls back to the OpenAI-compatible provider when no native checkpoint is configured. This adapter is optional and does not establish language-quality acceptance.
 
 ## Integration status and required bridge
 
-The native Transformer is **not yet the serving model behind NLPSystem**. The current boundary is:
+The native Transformer is an **optional candidate provider**, not an accepted production-quality language model. The current boundary is:
 
-- NLPSystem -> LanguageProvider -> configured OpenAI-compatible serving endpoint.
-- Native training -> ADGI checkpoint -> native Transformer generate() API.
+- NLPSystem -> LanguageProvider -> explicitly configured in-process provider, otherwise native checkpoint when `ADGI_NATIVE_CHECKPOINT` is set, otherwise OpenAI-compatible provider.
+- Native training -> ADGI checkpoint -> `NativeTransformerLanguageProvider` / native `generate()` API.
 
-Do not describe the native Transformer as the model currently understanding user conversations. A future native provider adapter must not be enabled until all of these are implemented and tested:
+Do not infer language competence from provider wiring. Before the native checkpoint can be treated as a capable conversation model, the following acceptance requirements must pass:
 
 1. A checkpoint-backed loader that validates model and tokenizer schema/version and fails closed on incompatible artifacts.
 2. A deterministic prompt/response protocol for Chinese multi-turn input, including provenance-labelled context and an explicit semantic-frame output contract.
