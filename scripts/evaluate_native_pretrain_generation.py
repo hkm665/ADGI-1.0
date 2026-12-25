@@ -64,6 +64,8 @@ def main(argv=None):
     parser.add_argument("--data", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--samples", type=int, default=12)
+    parser.add_argument("--min-samples-per-language", type=int, default=2)
+    parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--prompt-tokens", type=int, default=48)
     parser.add_argument("--max-new-tokens", type=int, default=80)
     parser.add_argument("--sampling-temperature", type=float, default=0.8)
@@ -71,8 +73,10 @@ def main(argv=None):
     parser.add_argument("--sampling-top-p", type=float, default=0.95)
     parser.add_argument("--seed", type=int, default=17)
     args = parser.parse_args(argv)
-    if min(args.samples, args.prompt_tokens, args.max_new_tokens) <= 0:
+    if min(args.samples, args.min_samples_per_language, args.prompt_tokens, args.max_new_tokens) <= 0:
         parser.error("sample and token counts must be positive")
+    if not 0.0 < args.validation_fraction < 1.0:
+        parser.error("validation-fraction must be between 0 and 1")
     if args.sampling_temperature <= 0 or args.sampling_top_k <= 0 or not 0 < args.sampling_top_p <= 1:
         parser.error("sampling temperature/top-k/top-p must be positive and top-p <= 1")
 
@@ -89,13 +93,18 @@ def main(argv=None):
 
     documents = load_text_documents(args.data)
     _train, validation = split_text_documents(
-        documents, validation_fraction=0.1, seed=args.seed
+        documents, validation_fraction=args.validation_fraction, seed=args.seed
     )
     if not validation:
         raise ValueError("held-out validation partition is empty")
     rows = []
+    eligible_validation = [
+        document for document in validation
+        if len(tokenizer.encode(document.text, add_bos=True, add_eos=True))
+        > args.prompt_tokens
+    ]
     selected_documents = _select_stratified_documents(
-        validation, samples=args.samples, seed=args.seed
+        eligible_validation, samples=args.samples, seed=args.seed
     )
     for document in selected_documents:
         tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
@@ -142,13 +151,26 @@ def main(argv=None):
         raise ValueError("no held-out document was long enough for generation")
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if len(rows) < args.samples:
+        raise RuntimeError(
+            f"held-out generation produced {len(rows)} valid samples; "
+            f"required {args.samples}. Increase validation data or reduce prompt length."
+        )
+    sample_counts = {
+        language: sum(1 for row in rows if row["language_bucket"] == language)
+        for language in ("zh", "en", "other")
+    }
+    for language in ("zh", "en"):
+        if sample_counts[language] < args.min_samples_per_language:
+            raise RuntimeError(
+                f"held-out generation produced {sample_counts[language]} {language} samples; "
+                f"required at least {args.min_samples_per_language}"
+            )
+
     summary = {
         "record_type": "evaluation_summary",
         "sample_count": len(rows),
-        "sample_count_by_language": {
-            language: sum(1 for row in rows if row["language_bucket"] == language)
-            for language in ("zh", "en", "other")
-        },
+        "sample_count_by_language": sample_counts,
         "mean_greedy_repeated_ngram_ratio": sum(
             row["greedy_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
