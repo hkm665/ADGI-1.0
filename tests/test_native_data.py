@@ -24,6 +24,7 @@ from adgi.native_data import (
     ordered_document_ids_fingerprint,
     load_text_documents,
     split_text_documents,
+    _target_block_language,
 )
 from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -249,6 +250,23 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
         self.assertIn("zh", dataset.language_labels)
         self.assertIn("en", dataset.language_labels)
+
+    def test_partial_utf8_prefix_does_not_hide_real_latin_evidence(self):
+        tokenizer = ByteTokenizer()
+        partial_cjk = [0xE6, 0xB1]  # incomplete UTF-8 prefix of a CJK character
+        english_fragment = list("English words".encode("utf-8"))
+        self.assertEqual(
+            _target_block_language(
+                tokenizer, partial_cjk + english_fragment, "zh"
+            ),
+            "en",
+        )
+        # One stray ASCII letter beside a broken CJK character remains
+        # insufficient evidence to override the source-document fallback.
+        self.assertEqual(
+            _target_block_language(tokenizer, partial_cjk + [ord("a")], "zh"),
+            "zh",
+        )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_cognitive_block_target_count_matches_model_loss_targets(self):
