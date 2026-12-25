@@ -177,6 +177,37 @@ class NativeTrainingTests(unittest.TestCase):
             ))
             self.assertEqual(len(target_optimizer.state), 0)
 
+    def test_checkpoint_rejects_invalid_or_changed_adamw_hyperparameters(self):
+        source_model = build_model(self.config())
+        source_optimizer = torch.optim.AdamW(source_model.parameters(), lr=1e-3)
+        source_model(**{**self.batches()[0], "labels": self.batches()[0]["input_ids"]})["loss"].backward()
+        source_optimizer.step()
+
+        for mutate, message in (
+            (lambda group: group.__setitem__("lr", float("nan")), "invalid lr"),
+            (lambda group: group.__setitem__("betas", (0.8, 0.99)), "betas does not match"),
+        ):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
+                checkpoint = Path(directory) / "invalid-optimizer-groups.pt"
+                save_native_checkpoint(checkpoint, source_model, optimizer=source_optimizer)
+                payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+                mutate(payload["optimizer_state"]["param_groups"][0])
+                torch.save(payload, checkpoint)
+
+                target_model = build_model(self.config())
+                target_optimizer = torch.optim.AdamW(target_model.parameters(), lr=1e-3)
+                before = {
+                    name: parameter.detach().clone()
+                    for name, parameter in target_model.named_parameters()
+                }
+                with self.assertRaisesRegex(ValueError, message):
+                    load_native_checkpoint(checkpoint, target_model, optimizer=target_optimizer)
+                self.assertTrue(all(
+                    torch.equal(before[name], parameter.detach())
+                    for name, parameter in target_model.named_parameters()
+                ))
+                self.assertEqual(len(target_optimizer.state), 0)
+
     def test_legacy_optimizer_checkpoint_requires_explicit_parameter_order_opt_in(self):
         source_model = build_model(self.config())
         source_optimizer = torch.optim.AdamW(
