@@ -25,7 +25,7 @@ jobs:
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
   native-transformer-cpu:
-    if: github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-language-exposure-eval-20261225'))
+    if: github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.ref_name != 'chatgpt/native-language-bucket-fix-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-language-bucket-fix-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-language-exposure-eval-20261225'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -234,7 +234,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v && python -m unittest discover -s tests -p 'test_native_training.py' -v
 
   oasst1-causal-pretraining-pilot:
-    if: (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'chatgpt/oasst1-causal-pretraining-pilot-20261225' || github.event.pull_request.head.ref == 'chatgpt/native-language-exposure-eval-20261225')) || (github.event_name == 'push' && (github.ref_name == 'chatgpt/oasst1-causal-pretraining-pilot-20261225' || github.ref_name == 'chatgpt/native-language-exposure-eval-20261225'))
+    if: (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'chatgpt/oasst1-causal-pretraining-pilot-20261225' || github.event.pull_request.head.ref == 'chatgpt/native-language-exposure-eval-20261225' || github.event.pull_request.head.ref == 'chatgpt/native-language-bucket-fix-20261225')) || (github.event_name == 'push' && (github.ref_name == 'chatgpt/oasst1-causal-pretraining-pilot-20261225' || github.ref_name == 'chatgpt/native-language-exposure-eval-20261225'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -256,6 +256,8 @@ jobs:
           python -m unittest tests.test_oasst1_causal_corpus -v
       - name: Native pretraining quality contracts
         run: python -m unittest tests.test_native_pretraining_quality -v
+      - name: Native text data and weighted sampler contracts
+        run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: Native training checkpoint and resume regression suite
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
       - name: Download pinned OASST1 archive and verify source digest
