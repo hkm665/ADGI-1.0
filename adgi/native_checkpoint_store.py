@@ -304,7 +304,7 @@ def restore_native_checkpoint_candidate(
     map_location: Any = "cpu",
     **load_options: Any,
 ) -> NativeCheckpointCandidate:
-    """Prepare a checkpoint restore on isolated copies without mutating live state.
+    """Prepare an isolated restore using a verified, bounded-memory file copy.
 
     The optimizer is deep-copied together with its model so parameter references
     remain connected to the candidate model. A stateful data provider must expose
@@ -313,33 +313,29 @@ def restore_native_checkpoint_candidate(
     The returned candidate is not active until the caller atomically switches its
     training references and restores its RNG state.
     """
-    head = store.get_head(session_id)
-    if head is None:
-        raise ValueError(f"checkpoint session {session_id!r} has no committed head")
+    with tempfile.TemporaryDirectory(prefix="adgi-native-restore-") as directory:
+        path = Path(directory) / "native-checkpoint.pt"
+        head = store.copy_head_to_file(session_id, path)
+        if head is None:
+            raise ValueError(f"checkpoint session {session_id!r} has no committed head")
 
-    original_rng = _capture_runtime_state()
-    try:
-        candidate_model, candidate_optimizer, candidate_replay = copy.deepcopy(
-            (model, optimizer, replay_buffer)
-        )
-        candidate_data = None
-        if data_stateful is not None:
-            clone = getattr(data_stateful, "clone_for_restore", None)
-            if not callable(clone):
-                raise TypeError("stateful data provider must implement clone_for_restore()")
-            candidate_data = clone()
-            if candidate_data is data_stateful or candidate_data is None:
-                raise ValueError("clone_for_restore() must return an independent provider")
-            if not callable(getattr(candidate_data, "state_dict", None)) or not callable(
-                getattr(candidate_data, "load_state_dict", None)
-            ):
-                raise TypeError("candidate data provider must implement state_dict/load_state_dict")
-
-        with tempfile.TemporaryDirectory(prefix="adgi-native-restore-") as directory:
-            path = Path(directory) / "native-checkpoint.pt"
-            checkpoint_bytes = head.pop("payload")
-            path.write_bytes(checkpoint_bytes)
-            del checkpoint_bytes
+        original_rng = _capture_runtime_state()
+        try:
+            candidate_model, candidate_optimizer, candidate_replay = copy.deepcopy(
+                (model, optimizer, replay_buffer)
+            )
+            candidate_data = None
+            if data_stateful is not None:
+                clone = getattr(data_stateful, "clone_for_restore", None)
+                if not callable(clone):
+                    raise TypeError("stateful data provider must implement clone_for_restore()")
+                candidate_data = clone()
+                if candidate_data is data_stateful or candidate_data is None:
+                    raise ValueError("clone_for_restore() must return an independent provider")
+                if not callable(getattr(candidate_data, "state_dict", None)) or not callable(
+                    getattr(candidate_data, "load_state_dict", None)
+                ):
+                    raise TypeError("candidate data provider must implement state_dict/load_state_dict")
 
             if candidate_data is not None:
                 validator = getattr(candidate_data, "validate_state_dict", None)
@@ -387,20 +383,20 @@ def restore_native_checkpoint_candidate(
                     )
                 _restore_data_source_state(candidate_data, saved_data_state)
 
-        return NativeCheckpointCandidate(
-            model=candidate_model,
-            optimizer=candidate_optimizer,
-            replay_buffer=candidate_replay,
-            data_stateful=candidate_data,
-            training_state=restored["training_state"],
-            tokenizer_metadata=restored["tokenizer_metadata"],
-            runtime_state=restored.get("runtime_state"),
-            store_head={key: value for key, value in head.items() if key != "payload"},
-            continual_learning_state=restored.get("continual_learning_state"),
-        )
-    finally:
-        # Candidate validation must not advance the live process RNG stream.
-        _restore_runtime_state(original_rng)
+            return NativeCheckpointCandidate(
+                model=candidate_model,
+                optimizer=candidate_optimizer,
+                replay_buffer=candidate_replay,
+                data_stateful=candidate_data,
+                training_state=restored["training_state"],
+                tokenizer_metadata=restored["tokenizer_metadata"],
+                runtime_state=restored.get("runtime_state"),
+                store_head=head,
+                continual_learning_state=restored.get("continual_learning_state"),
+            )
+        finally:
+            # Candidate validation must not advance the live process RNG stream.
+            _restore_runtime_state(original_rng)
 
 
 def activate_native_checkpoint_candidate_rng(candidate: NativeCheckpointCandidate) -> None:
