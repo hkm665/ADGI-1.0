@@ -19,6 +19,7 @@ on:
       - "scripts/evaluate_native_dialogue_sft.py"
       - "scripts/diagnose_native_dialogue_sft.py"
       - "scripts/audit_native_dialogue_outputs.py"
+      - "scripts/run_native_dialogue_controlled_probe.py"
       - "tests/test_native_dialogue*.py"
       - ".github/workflows/native-dialogue-sft.yml"
   workflow_dispatch:
@@ -113,6 +114,22 @@ jobs:
           assert audit["human_review_required"] is True
           print(json.dumps({"global_step":r["global_step"],"train_examples":r["train_examples"],"validation_examples":r["validation_examples"],"samples":len(samples),"generation_audit":audit["overall_status"],"flagged_samples":audit["flagged_sample_count"],"sampling_flagged_samples":sampling_audit["flagged_sample_count"],"history":r["history"]},indent=2))
           PY
+      - name: Run controlled eight-intent dialogue probe from random initialization
+        run: python scripts/run_native_dialogue_controlled_probe.py --output-dir build/controlled-dialogue --epochs 40 --batch-size 16 --seed 17
+      - name: Verify controlled probe evidence
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/controlled-dialogue")
+          r=json.loads((root/"probe-report.json").read_text())
+          assert r["train_examples"] == 352 and r["validation_examples"] == 128
+          assert r["parameter_count"] > 1000000 and r["global_step"] > 0
+          assert r["checkpoint_restore_status"] == "restored" and r["sample_count"] == 128
+          rows=[json.loads(x) for x in (root/"heldout-predictions.jsonl").read_text().splitlines() if x.strip()]
+          assert len(rows) == 128 and len({x["id"] for x in rows}) == 128
+          print(json.dumps({k:r[k] for k in ("parameter_count","global_step","exact_match_count","exact_match_rate","prefix_match_rate","by_intent","by_language")},ensure_ascii=False,indent=2))
+          PY
       - name: Bind training, restore and evaluation evidence to corpus manifest
         run: |
           python - <<'PY'
@@ -151,5 +168,10 @@ jobs:
             build/oasst1-dialogue/generation-quality-audit.json
             build/oasst1-dialogue/generation-quality-audit-sampling.json
             build/oasst1-dialogue/token-diagnostic.json
+            build/controlled-dialogue/train.jsonl
+            build/controlled-dialogue/validation.jsonl
+            build/controlled-dialogue/controlled-dialogue.pt
+            build/controlled-dialogue/probe-report.json
+            build/controlled-dialogue/heldout-predictions.jsonl
           if-no-files-found: error
           retention-days: 30
