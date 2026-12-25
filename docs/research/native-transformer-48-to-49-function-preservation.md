@@ -1,5 +1,8 @@
 # ADGI 48→49 函数保持插层实验（阶段一）
 
+> **Status: historical mechanism research, not the current base-model specification (2026-12-25).** The 48→49 experiments below study structural growth mechanics only. They do not override the current 12-layer natural-language bootstrap baseline, do not establish a 48-layer starting requirement, and do not prove language-capability gains.
+
+
 ## 研究问题
 
 在现有 48 层 ADGI-native Transformer 中插入一个新 Transformer Block，能否在初始化时严格保持父模型 logits，并通过分阶段激活避免零输出投影导致的上游梯度阻断与 AdamW 权重衰减副作用？
