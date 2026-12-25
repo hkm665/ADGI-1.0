@@ -149,6 +149,48 @@ class NativeTrainingTests(unittest.TestCase):
             ))
             self.assertEqual(len(target_optimizer.state), 0)
 
+    def test_legacy_optimizer_checkpoint_requires_explicit_parameter_order_opt_in(self):
+        source_model = build_model(self.config())
+        source_optimizer = torch.optim.AdamW(
+            source_model.parameters(), lr=1e-3, weight_decay=0.01
+        )
+        for parameter in source_model.parameters():
+            parameter.grad = torch.ones_like(parameter)
+        source_optimizer.step()
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "legacy-no-optimizer-manifest.pt"
+            save_native_checkpoint(
+                checkpoint, source_model, optimizer=source_optimizer
+            )
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            payload.pop("optimizer_parameter_manifest")
+            torch.save(payload, checkpoint)
+
+            target_model = build_model(self.config())
+            target_optimizer = torch.optim.AdamW(
+                target_model.parameters(), lr=1e-3, weight_decay=0.01
+            )
+            before = {
+                name: parameter.detach().clone()
+                for name, parameter in target_model.named_parameters()
+            }
+            with self.assertRaisesRegex(ValueError, "no optimizer parameter identity manifest"):
+                load_native_checkpoint(
+                    checkpoint, target_model, optimizer=target_optimizer
+                )
+            self.assertTrue(all(
+                torch.equal(before[name], parameter.detach())
+                for name, parameter in target_model.named_parameters()
+            ))
+            self.assertEqual(len(target_optimizer.state), 0)
+
+            metadata = load_native_checkpoint(
+                checkpoint, target_model, optimizer=target_optimizer,
+                allow_legacy_optimizer_parameter_order=True,
+            )
+            self.assertTrue(metadata["optimizer_state_restored"])
+
     def test_training_config_rejects_non_integer_counts_and_invalid_numeric_values(self):
         invalid_counts = (
             {"epochs": 1.5},
