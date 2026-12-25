@@ -12,7 +12,7 @@ This is the text-data path for the existing native decoder-only Transformer. New
 
 ## Run
 
-Generic pretraining defaults to `--language-sampling none`, preserving the corpus's natural proportions. Pass `--language-sampling token_balanced` only when both Chinese and English target blocks exist; the example below explicitly opts into that bilingual mode. The default native pretraining depth is 12 Transformer layers. Smaller layer counts are reserved for isolated pipeline diagnostics; they are not the natural-language bootstrap acceptance baseline. The 16-layer profile is a comparison arm, while 48 layers remain a later expansion direction.
+Generic pretraining defaults to `--language-sampling none`, preserving the corpus's natural proportions. Pass `--language-sampling token_balanced` only when both Chinese and English target blocks exist; the example below explicitly opts into that bilingual mode. The default native pretraining depth is 12 Transformer layers. Smaller layer counts are reserved for isolated pipeline diagnostics; they are not the natural-language bootstrap acceptance baseline. The 16-layer profile is a comparison arm, while 48 layers remain a later expansion direction. The actual CLI bootstrap defaults are `d_model=128`, `layers=12`, `heads=4`, `kv_heads=2`, and `d_ff=352` (with `batch_size=8` and `max_seq_len=768`). These are the pretraining command defaults, not the `NativeTransformerConfig` library-constructor defaults (`d_model=256`, `n_heads=8`, `n_kv_heads=4`, `d_ff=704`). Tests or callers that instantiate the config directly must set the intended profile explicitly; do not assume the library defaults describe the CLI training baseline.
 
 ```bash
 python -m adgi.native_pretrain \
