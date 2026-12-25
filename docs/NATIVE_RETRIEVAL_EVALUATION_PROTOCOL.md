@@ -1,5 +1,7 @@
 # Native Retrieval Evaluation Protocol
 
+> **Status:** evaluation protocol only. Do not claim BM25/dense/hybrid retrieval quality until a sealed held-out query set has been evaluated and the exact corpus, checkpoint and relevance-label fingerprints are recorded.
+
 This protocol compares BM25, Native dense retrieval and hybrid RRF on the same
 held-out query set. Relevance labels must be sealed from the providers and must
 not be used for training, tuning, or query construction.
