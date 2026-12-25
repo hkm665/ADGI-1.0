@@ -58,6 +58,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             joined = "\n".join(row["text"] for row in rows)
             self.assertIn("你好", joined)
             self.assertIn("Hello", joined)
+            self.assertIn("Hi there", joined)
             self.assertNotIn("PII should be removed", joined)
             self.assertNotIn("synthetic", joined)
             self.assertNotIn("deleted", joined)
