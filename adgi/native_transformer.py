@@ -37,6 +37,11 @@ class NativeTransformerConfig:
  moe_top_k:int=2
  moe_aux_loss_coefficient:float=0.01
  moe_max_routed_tokens:int=16384
+ def __post_init__(self):
+  # JSON decoders produce lists; freeze them immediately because config identity
+  # and layer topology must not change after validation/model construction.
+  if isinstance(self.lcsi_layer_indices,list):
+   object.__setattr__(self,"lcsi_layer_indices",tuple(self.lcsi_layer_indices))
  def validate(self):
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
