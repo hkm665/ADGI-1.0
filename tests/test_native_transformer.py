@@ -51,6 +51,21 @@ class NativeTransformerTests(unittest.TestCase):
    self.config(max_seq_len=64,max_position_embeddings=32).validate()
   self.assertEqual(self.config(max_seq_len=64,max_position_embeddings=128).max_position_embeddings,128)
 
+ def test_model_config_rejects_invalid_dimensions_and_numerical_values(self):
+  invalid_configs=(
+   {"n_layers":1.5},
+   {"max_seq_len":8.5},
+   {"norm_eps":0.0},
+   {"norm_eps":float("nan")},
+   {"rope_theta":float("inf")},
+   {"dropout":float("nan")},
+   {"tie_embeddings":1},
+  )
+  for overrides in invalid_configs:
+   with self.subTest(overrides=overrides):
+    with self.assertRaises(ValueError):
+     self.config(**overrides).validate()
+
  def test_moe_is_opt_in_and_default_ffn_remains_dense(self):
   dense=build_model(self.config())
   self.assertEqual(self.config().ffn_type,"swiglu")
