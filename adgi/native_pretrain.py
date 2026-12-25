@@ -200,7 +200,9 @@ def main(argv=None) -> int:
         resume_payload = torch.load(args.resume, map_location="cpu", weights_only=True)
         if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
             raise ValueError("resume checkpoint has an unsupported schema")
-        tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
+        tokenizer_metadata = resume_payload.get("tokenizer_metadata")
+        if not isinstance(tokenizer_metadata, dict):
+            raise ValueError("resume checkpoint is missing tokenizer metadata")
         tokenizer_name = tokenizer_metadata.get("tokenizer")
         if tokenizer_name == ByteBPETokenizer.tokenizer_id:
             tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
@@ -208,7 +210,10 @@ def main(argv=None) -> int:
             tokenizer = ByteTokenizer()
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
-        model_config = NativeTransformerConfig(**resume_payload["model_config"])
+        model_config_data = resume_payload.get("model_config")
+        if not isinstance(model_config_data, dict):
+            raise ValueError("resume checkpoint is missing model configuration")
+        model_config = NativeTransformerConfig(**model_config_data)
         is_resuming = True
         del resume_payload
         resume_payload = None
