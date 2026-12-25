@@ -7,6 +7,7 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _generation_metrics,
     _select_stratified_documents,
+    _utf8_safe_prompt_length,
 )
 from adgi.native_data import TextDocument
 
@@ -70,6 +71,18 @@ class NativePretrainingQualityTests(unittest.TestCase):
             "zh" if any("\u3400" <= c <= "\u9fff" for c in d.text) else "en"
             for d in first
         })
+
+    def test_generation_prompt_prefix_never_splits_utf8_codepoint(self):
+        tokenizer = ByteBPETokenizer()
+        tokens = tokenizer.encode("你好世界", add_bos=True, add_eos=True)
+        # BOS + the three UTF-8 bytes for the first Chinese character is safe;
+        # a two-token prefix would end inside that character and must be shortened.
+        safe_length = _utf8_safe_prompt_length(tokenizer, tokens, 4)
+        self.assertEqual(safe_length, 4)
+        self.assertEqual(tokenizer.decode(tokens[:safe_length], errors="strict"), "你")
+        shorter_safe_length = _utf8_safe_prompt_length(tokenizer, tokens, 3)
+        self.assertEqual(shorter_safe_length, 1)
+        self.assertEqual(tokenizer.decode(tokens[:shorter_safe_length], errors="strict"), "")
 
     def test_generation_metrics_detect_repeated_ngrams(self):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
