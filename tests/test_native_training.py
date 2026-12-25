@@ -1824,6 +1824,81 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed["completed_epochs"], 1)
             self.assertTrue(resumed["stopped_at_max_steps"])
 
+    def test_stateful_source_checkpoints_when_max_steps_hits_final_full_accumulation_batch(self):
+        class Provider:
+            def __init__(self, batches):
+                self.batches = batches
+                self.epoch = 0
+                self.cursor = 0
+                self.active = False
+                self.source_fingerprint = "max-steps-final-batch-source"
+                self.sampler_fingerprint = "max-steps-final-batch-sampler"
+
+            def iter_batches(self):
+                if self.active or self.cursor != 0:
+                    raise RuntimeError("provider is not at an epoch boundary")
+                self.active = True
+                completed = False
+                try:
+                    for batch in self.batches:
+                        self.cursor += 1
+                        yield batch
+                    completed = True
+                finally:
+                    self.active = False
+                    if completed:
+                        self.epoch += 1
+                        self.cursor = 0
+
+            def state_dict(self):
+                if self.active or self.cursor != 0:
+                    raise RuntimeError("provider snapshot requires an epoch boundary")
+                return {
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": self.source_fingerprint,
+                    "sampler_fingerprint": self.sampler_fingerprint,
+                    "epoch": self.epoch,
+                    "cursor": 0,
+                }
+
+            def validate_state_dict(self, state):
+                if state["source_fingerprint"] != self.source_fingerprint:
+                    raise ValueError("source fingerprint mismatch")
+                if state["sampler_fingerprint"] != self.sampler_fingerprint:
+                    raise ValueError("sampler fingerprint mismatch")
+                if state["cursor"] != 0:
+                    raise ValueError("provider restore requires cursor zero")
+
+            def load_state_dict(self, state):
+                self.validate_state_dict(state)
+                self.epoch = state["epoch"]
+                self.cursor = state["cursor"]
+
+        provider = Provider(self.batches())
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "final-full-batch.pt"
+            result = train_native_transformer(
+                model,
+                None,
+                train_batch_factory=lambda source: source.iter_batches(),
+                data_stateful=provider,
+                require_data_source_state=True,
+                config=NativeTrainingConfig(epochs=3, max_steps=2, seed=109),
+                checkpoint_path=checkpoint,
+            )
+            self.assertEqual(result["global_step"], 2)
+            self.assertEqual(result["completed_epochs"], 1)
+            self.assertTrue(result["stopped_at_max_steps"])
+            self.assertFalse(result["checkpoint_may_be_stale"])
+            self.assertEqual(provider.epoch, 1)
+            self.assertEqual(provider.cursor, 0)
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(payload["training_state"]["completed_epochs"], 1)
+            self.assertEqual(payload["training_state"]["global_step"], 2)
+            self.assertEqual(payload["data_source_state"]["epoch"], 1)
+            self.assertEqual(payload["data_source_state"]["cursor"], 0)
+
     def test_partial_epoch_stop_skips_checkpoint_callback_and_marks_store_stale(self):
         model = build_model(self.config())
         committed = []
