@@ -446,6 +446,10 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertIsNotNone(ratio)
         self.assertGreater(ratio, 0.90)
         self.assertLess(ratio, 1.10)
+        self.assertEqual(
+            stats["sampled_unique_block_count_by_language"],
+            stats["dataset_block_count_by_language"],
+        )
         self.assertEqual(stats["samples_drawn"], 4000)
         self.assertTrue(stats["expected_zh_en_target_token_balance"])
         sampled = stats["sampled_target_tokens_by_language"]
@@ -493,7 +497,12 @@ class NativeTextCorpusTests(unittest.TestCase):
             first_epoch = [batch["input_ids"].clone() for batch in source.iter_batches()]
             self.assertTrue(first_epoch)
             exposure = source.epoch_stats()
-            self.assertEqual(exposure["samples_drawn"], manifest["train_block_count"])
+            self.assertGreater(exposure["samples_drawn"], manifest["train_block_count"])
+            self.assertEqual(
+                exposure["sampled_unique_block_count_by_language"],
+                exposure["dataset_block_count_by_language"],
+            )
+            self.assertEqual(exposure["sampling_mode"], "full_coverage_with_minority_replay")
             self.assertGreater(exposure["sampled_target_tokens_by_language"].get("zh", 0), 0)
             self.assertGreater(exposure["sampled_target_tokens_by_language"].get("en", 0), 0)
             saved = source.state_dict()
