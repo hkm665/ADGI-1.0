@@ -2,11 +2,21 @@
 
 ## Status and truth boundary
 
-This change introduces an executable, randomly initialized decoder-only Transformer
-architecture and numerical smoke tests. It is **not pretrained, not trained, and not
-evidence of useful Chinese understanding**. No checkpoint or language-quality claim
-is made. It gives ADGI an owned neural architecture instead of treating an external
-chat API as its language engine. The repository now includes `NativeTransformerLanguageProvider`, which loads a validated native checkpoint and implements the existing `LanguageProvider` contract. `NLPSystem.from_environment` selects an explicitly configured in-process provider first; otherwise it selects the native provider when `ADGI_NATIVE_CHECKPOINT` is set, and falls back to the OpenAI-compatible provider when no native checkpoint is configured. This adapter is optional and does not establish language-quality acceptance.
+The initial architecture milestone introduced a randomly initialized decoder-only
+Transformer. Subsequent work added a native pretraining pipeline, byte-level BPE
+tokenizer, train/validation data path, token-balanced bilingual sampler, optimizer
+and checkpoint lifecycle, generation evaluator, and an optional
+`NativeTransformerLanguageProvider`. The default model and pretraining CLI depth is
+12 Transformer layers; smaller diagnostic runs are not the language-quality baseline.
+
+These are implementation and integration facts, **not evidence that the 12-layer
+model has learned useful Chinese or English**. The OASST1 corpus remains an internal
+research pilot, production training is not approved, and no production-quality
+checkpoint has passed human-reviewed bilingual generation and held-out capability
+acceptance. `NLPSystem.from_environment` selects an explicitly configured in-process
+provider first; otherwise it selects the native provider when
+`ADGI_NATIVE_CHECKPOINT` is set, and falls back to the OpenAI-compatible provider
+when no native checkpoint is configured.
 
 ## Integration status and required bridge
 
@@ -15,26 +25,30 @@ The native Transformer is an **optional candidate provider**, not an accepted pr
 - NLPSystem -> LanguageProvider -> explicitly configured in-process provider, otherwise native checkpoint when `ADGI_NATIVE_CHECKPOINT` is set, otherwise OpenAI-compatible provider.
 - Native training -> ADGI checkpoint -> `NativeTransformerLanguageProvider` / native `generate()` API.
 
-Do not infer language competence from provider wiring. Before the native checkpoint can be treated as a capable conversation model, the following acceptance requirements must pass:
+Do not infer language competence from provider wiring. Current implementation status:
 
-1. A checkpoint-backed loader that validates model and tokenizer schema/version and fails closed on incompatible artifacts.
-2. A deterministic prompt/response protocol for Chinese multi-turn input, including provenance-labelled context and an explicit semantic-frame output contract.
-3. Bounded generation, EOS handling, context-window accounting, timeout/cancellation and malformed-output handling.
-4. A parser/validator that treats generated JSON as untrusted candidate data; no capability selection, policy approval or side effects.
-5. The live ten-scenario benchmark and held-out Chinese evaluation against the same cases used for external providers, with per-case results and latency.
-6. A comparative acceptance gate showing when the native model is usable; until then the external provider remains the serving path and native model status remains research-only.
+1. **Checkpoint loading — implemented.** The loader validates model/checkpoint structure and restores the checkpoint-bound tokenizer metadata; incompatible artifacts fail closed.
+2. **Prompt/output contracts — partial.** Semantic SFT and retrieval-plan paths share deterministic prompt builders and strict candidate-only validators. This is not yet a generally accepted Chinese multi-turn dialogue protocol.
+3. **Generation — partially implemented.** Token limits, EOS handling, KV cache and context-window limits exist. A serving-grade timeout/cancellation contract is still missing.
+4. **Untrusted output handling — implemented for defined tasks.** Semantic-frame and retrieval-plan parsers validate candidate data and do not grant execution authority. This does not make arbitrary generated text safe to execute.
+5. **Evaluation tooling — implemented; capability acceptance pending.** Held-out generation and task evaluators exist. The required 12-layer bilingual human review and per-case acceptance report have not passed.
+6. **Production acceptance — not passed.** The native provider remains an optional research candidate; the external provider remains the default serving path.
 
 ## Implemented
 
-- Deterministic UTF-8 byte tokenizer (reserved PAD/BOS/EOS/UNK); lossless but
-  inefficient bootstrap tokenizer, not the final learned subword tokenizer.
-- Multi-layer decoder-only Transformer.
+- Deterministic byte-level BPE tokenizer fitted on the training partition and stored in checkpoint metadata; the legacy byte tokenizer remains available for fixtures and compatibility.
+- Multi-layer decoder-only Transformer with a 12-layer default configuration.
 - Grouped-query self-attention (GQA), causal masking and PyTorch SDPA.
 - Rotary position embeddings (RoPE).
 - Pre-norm residual blocks and RMSNorm.
 - SwiGLU feed-forward network.
 - Optional tied token embedding/output projection.
-- Shifted next-token cross entropy, autograd and greedy generation.
+- Shifted next-token cross entropy, autograd, greedy/top-k/top-p generation and KV caching.
+- Native AdamW training with warmup, gradient accumulation, finite-gradient rejection,
+  checkpointed optimizer/RNG/DataLoader state, and epoch-boundary resume.
+- Token-balanced Chinese/English block sampling with realized target-token exposure
+  recorded in training history.
+- Optional checkpoint-backed NativeTransformerLanguageProvider adapter.
 
 ## Tensor contract
 
@@ -54,26 +68,37 @@ head width Dh=D/H and FFN width F:
 
 Install PyTorch, then run:
 
-    python -m unittest tests.test_native_transformer -v
+    python -m unittest discover -s tests -p 'test_native_transformer.py' -v
 
 Tests cover tensor shapes, causal non-leakage, finite loss, gradient flow, bounded
 plain and context-conditioned generation, combined context/text window limits, and Chinese UTF-8 round-trip. They do not validate convergence or language
 skill.
 
-## Mandatory gates before calling this an LLM
+## Remaining acceptance gates before calling this a capable language model
 
-1. Compare attention/loss against independent references; test padding masks, mixed
-   precision, deterministic seeds and checkpoint round-trip.
-2. Build a learned, versioned subword tokenizer; report vocabulary coverage.
-3. Build streaming/sharded corpus ingestion, deduplication, data provenance/licensing,
-   train/validation/test isolation, optimizer schedule, gradient clipping, AMP,
-   accumulation, checkpoint/resume and metrics.
-4. Add parameter/FLOP/memory estimation and scale experiments. Select size only after
-   accelerator memory and data volume are measured.
-5. Add ADGI task/constraint/evidence/uncertainty objectives after base LM numerical
-   stability; expose each loss separately for ablation.
-6. Evaluate on human-reviewed held-out Chinese tasks with contamination controls,
-   calibration, abstention and multi-turn tests.
+1. **Numerical and architecture coverage:** core causal-mask, padding, RoPE, GQA,
+   checkpoint and gradient tests exist. Mixed-precision and distributed execution
+   are not implemented; cross-hardware bitwise replay is not promised.
+2. **Tokenizer quality:** byte-level BPE is implemented and versioned. Compare
+   multilingual coverage and compression against 32K/44K BPE baselines before
+   choosing a production vocabulary.
+3. **Corpus quality and isolation:** train/validation splitting groups exact
+   normalized content and complete shared-context bundles. Token-balanced bilingual
+   sampling and exposure telemetry are implemented. Streaming/sharded ingestion,
+   corpus-wide near-duplicate detection and a separately sealed pretraining test set
+   remain incomplete; source/license approval remains corpus-specific.
+4. **Training scale:** AdamW, warmup, accumulation, gradient clipping, finite-gradient
+   checks and epoch-boundary checkpoint/RNG/DataLoader resume are implemented.
+   AMP, distributed training, packed cross-document sequences and resource-scale
+   benchmarking remain outstanding.
+5. **ADGI cognitive objectives:** task/constraint/evidence/uncertainty objectives
+   remain separate research tracks. They must not be used to bypass base language
+   capability failures.
+6. **Capability acceptance:** run the 12-layer baseline on an approved corpus, then
+   inspect sufficient held-out Chinese and English generations for readability,
+   coherence, repetition and generalization. Add human-reviewed multi-turn tasks,
+   calibration, abstention and contamination controls. No such acceptance result is
+   claimed by the current smoke/contract tests.
 
 Do not add attention heads or rename Transformer parts merely to look ADGI-specific.
 ADGI differentiation must be demonstrated by measurable cognitive training objectives,
