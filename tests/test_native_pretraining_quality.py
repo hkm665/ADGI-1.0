@@ -26,10 +26,13 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 class NativePretrainingQualityTests(unittest.TestCase):
     def test_native_pretraining_defaults_to_token_balanced_language_sampling(self):
-        self.assertEqual(
-            build_pretrain_parser().get_default("language_sampling"),
-            "token_balanced",
-        )
+        parser = build_pretrain_parser()
+        self.assertEqual(parser.get_default("language_sampling"), "token_balanced")
+        args = parser.parse_args([
+            "--data", "corpus", "--output", "checkpoint.pt",
+            "--language-sampling", "token_balanced",
+        ])
+        self.assertEqual(args.language_sampling, "token_balanced")
 
     def test_native_pretraining_default_depth_is_twelve_layers(self):
         self.assertEqual(build_pretrain_parser().get_default("layers"), 12)
