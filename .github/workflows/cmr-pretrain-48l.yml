@@ -1,6 +1,14 @@
 name: ADGI 48-Layer CMR Pretraining
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/cmr-pretrain-48l.yml"
+      - "scripts/run_multidocument_cmr_pretrain.py"
+      - "adgi/long_context_causal.py"
+      - "adgi/native_pretrain.py"
+      - "adgi/native_transformer.py"
+      - "tests/test_multidocument_cmr_pretrain.py"
   workflow_dispatch:
     inputs:
       corpus_url:
@@ -46,7 +54,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile CMR runner and verify CLI contract
+        run: |
+          python -m compileall -q adgi scripts/run_multidocument_cmr_pretrain.py
+          python scripts/run_multidocument_cmr_pretrain.py --help > /tmp/cmr-help.txt
+          grep -q -- "--approved-corpus-manifest" /tmp/cmr-help.txt
+          grep -q -- "adgi_48l" /tmp/cmr-help.txt
+      - name: Run rights-bound CMR end-to-end tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_multidocument_cmr_pretrain.py
+
   train-cmr-48l:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
