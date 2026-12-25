@@ -24,12 +24,12 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                 "prompt": node("p1", "prompter", "A valid prompt"),
             }
             with gzip.open(archive, "wt", encoding="utf-8") as stream:
-                stream.write(json.dumps(tree) + "\\n")
+                stream.write(json.dumps(tree) + "\n")
                 second = {
                     "message_tree_id": "duplicate-tree",
                     "prompt": node("p2", "prompter", "A different valid prompt"),
                 }
-                stream.write(json.dumps(second) + "\\n")
+                stream.write(json.dumps(second) + "\n")
             with self.assertRaisesRegex(ValueError, "duplicate usable message_tree_id"):
                 main([
                     "--archive", str(archive),
@@ -42,7 +42,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             root = Path(temp)
             archive = root / "bad-tree.jsonl.gz"
             with gzip.open(archive, "wt", encoding="utf-8") as stream:
-                stream.write(json.dumps(["not", "an", "object"]) + "\\n")
+                stream.write(json.dumps(["not", "an", "object"]) + "\n")
             with self.assertRaisesRegex(ValueError, "line 1 must be an object"):
                 main([
                     "--archive", str(archive),
