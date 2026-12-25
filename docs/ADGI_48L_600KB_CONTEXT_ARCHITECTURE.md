@@ -1,4 +1,4 @@
-# ADGI canonical 48-layer base model and 600 KiB context
+# Historical ADGI 48-layer scaling proposal and 600 KiB context
 
 > **Current decision notice (2026-12-25): historical scaling proposal, not the current bootstrap baseline.** The current natural-language model baseline is 12 Transformer layers; 16 layers is the comparison candidate. The 48-layer profile is a later scaling direction, not the starting point for the first competent language model. The 600 KiB payload proposal in this document is not a pretraining-corpus size target or a mandatory training-context minimum. Keep this document as a record of the earlier full-context architecture proposal; do not treat its "canonical base" wording or release rule as current.
 
