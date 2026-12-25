@@ -131,5 +131,23 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         self.assertEqual(prefix, canonical)
 
 
+    def test_exact_multiple_target_window_reserves_eos_and_respects_max_seq_len(self):
+        from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
+        tokenizer = self.FixedLengthTokenizer()
+        example = DialogueExample(
+            "exact-multiple", "tree-exact-multiple", "en",
+            (("user", "question"), ("assistant", "x" * 34)),
+        )
+        dataset = DialogueSFTDataset([example], tokenizer=tokenizer, max_seq_len=64)
+        self.assertEqual(len(dataset), 2)
+        self.assertEqual(dataset.supervised_target_token_count, dataset.target_token_count)
+        self.assertTrue(all(row["input_ids"].numel() <= 64 for row in dataset.rows))
+        supervised = [
+            token for row in dataset.rows for token in row["labels"].tolist() if token != -100
+        ]
+        self.assertEqual(supervised, tokenizer.encode("x" * 34, add_bos=False, add_eos=True))
+        self.assertEqual(supervised.count(tokenizer.EOS), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
