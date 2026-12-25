@@ -8,6 +8,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _decode_with_utf8_status,
     _generation_metrics,
     _generation_language_bucket,
+    _invalid_special_token_ids,
     _select_stratified_documents,
     _validate_checkpoint_corpus_manifest,
     _validate_prompt_window,
@@ -261,6 +262,16 @@ class NativePretrainingQualityTests(unittest.TestCase):
         valid_text, valid_flag = _decode_with_utf8_status(tokenizer, [4 + ord("a")])
         self.assertTrue(valid_flag)
         self.assertEqual(valid_text, "a")
+
+    def test_generation_evaluator_flags_pad_bos_and_unk_emissions(self):
+        tokenizer = ByteBPETokenizer()
+        self.assertEqual(_invalid_special_token_ids(tokenizer, [4 + ord("a"), tokenizer.EOS]), [])
+        self.assertEqual(
+            _invalid_special_token_ids(
+                tokenizer, [tokenizer.PAD, tokenizer.BOS, tokenizer.UNK],
+            ),
+            [tokenizer.PAD, tokenizer.BOS, tokenizer.UNK],
+        )
 
     def test_generation_metrics_detect_repeated_ngrams(self):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
