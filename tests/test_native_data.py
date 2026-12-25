@@ -97,6 +97,22 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(batch["labels"][1, 3].item(), -100)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_language_labels_use_source_text_when_byte_blocks_split_utf8(self):
+        chinese = TextDocument("zh", "汉" * 12, "fixture")
+        english = TextDocument("en", "a" * 12, "fixture")
+        zh_dataset = TokenBlockDataset(
+            [chinese], tokenizer=ByteTokenizer(), max_seq_len=2
+        )
+        en_dataset = TokenBlockDataset(
+            [english], tokenizer=ByteTokenizer(), max_seq_len=2
+        )
+        # Each target block contains one byte. Most Chinese fragments are
+        # invalid UTF-8 in isolation and must not be relabelled as "other".
+        self.assertTrue(zh_dataset.blocks)
+        self.assertEqual(set(zh_dataset.language_labels), {"zh"})
+        self.assertEqual(set(en_dataset.language_labels), {"en"})
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_balanced_sampler_reproducibly_equalizes_zh_en_target_tokens(self):
         documents = [
             TextDocument(f"zh-{index}", "汉" * 80, "fixture")
