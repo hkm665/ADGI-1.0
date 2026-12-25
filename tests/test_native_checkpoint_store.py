@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 try:
     import torch
@@ -137,6 +138,37 @@ class NativeCheckpointStoreIntegrationTests(unittest.TestCase):
         self.assertEqual(retried["object_digest"], first["object_digest"])
         self.assertTrue(retried["replayed"])
         self.assertEqual(self.store.get_head("native-training-session")["generation"], 1)
+
+    def test_native_checkpoint_store_retry_rejects_changed_parent_preconditions(self):
+        model = build_model(self.config())
+        first = self.save(model)
+        from adgi.checkpoint_store import IdempotencyConflict
+        with self.assertRaises(IdempotencyConflict):
+            save_native_checkpoint_to_store(
+                self.store,
+                "native-training-session",
+                self.lease["owner"],
+                self.lease["fencing_token"],
+                expected_generation=1,
+                expected_parent_digest=first["object_digest"],
+                idempotency_key="native-checkpoint-1",
+                model=model,
+                training_state={"completed_epochs": 2, "global_step": 17},
+                tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "tok-v1"},
+            )
+
+    def test_native_restore_streams_checkpoint_without_get_head_payload(self):
+        model = build_model(self.config())
+        committed = self.save(model)
+        with mock.patch.object(
+            self.store, "get_head",
+            side_effect=AssertionError("restore must not materialize checkpoint bytes"),
+        ):
+            candidate = restore_native_checkpoint_candidate(
+                self.store, "native-training-session", model,
+            )
+        self.assertEqual(candidate.store_head["object_digest"], committed["object_digest"])
+        self.assertNotIn("payload", candidate.store_head)
 
     def test_native_checkpoint_store_retry_rejects_changed_logical_state(self):
         model = build_model(self.config())
