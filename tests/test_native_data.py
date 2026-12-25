@@ -10,6 +10,8 @@ except ImportError:
 
 from adgi.native_data import (
     TextDocument,
+    TokenBlockDataset,
+    TokenBalancedLanguageSampler,
     build_text_dataloaders,
     build_stateful_text_dataloaders,
     build_knowledge_candidate_dataloaders,
@@ -93,6 +95,82 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(tuple(batch["input_ids"].shape), (2, 4))
         self.assertEqual(batch["attention_mask"].tolist(), [[1, 1, 1, 1], [1, 1, 1, 0]])
         self.assertEqual(batch["labels"][1, 3].item(), -100)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_token_balanced_sampler_reproducibly_equalizes_zh_en_target_tokens(self):
+        documents = [
+            TextDocument(f"zh-{index}", "汉" * 80, "fixture")
+            for index in range(8)
+        ] + [
+            TextDocument("en-0", "a" * 240, "fixture")
+        ]
+        dataset = TokenBlockDataset(
+            documents, tokenizer=ByteTokenizer(), max_seq_len=17
+        )
+        dataset_totals = {}
+        for label, count in zip(dataset.language_labels, dataset.target_token_counts):
+            dataset_totals[label] = dataset_totals.get(label, 0) + count
+        self.assertGreater(
+            dataset_totals["zh"], dataset_totals["en"] * 7
+        )
+
+        first = TokenBalancedLanguageSampler(
+            dataset, generator=torch.Generator().manual_seed(41), num_samples=4000
+        )
+        second = TokenBalancedLanguageSampler(
+            dataset, generator=torch.Generator().manual_seed(41), num_samples=4000
+        )
+        third = TokenBalancedLanguageSampler(
+            dataset, generator=torch.Generator().manual_seed(42), num_samples=4000
+        )
+        first_indices = list(first)
+        second_indices = list(second)
+        third_indices = list(third)
+        self.assertEqual(first_indices, second_indices)
+        self.assertNotEqual(first_indices, third_indices)
+        stats = first.epoch_stats()
+        ratio = stats["zh_en_target_token_balance_ratio"]
+        self.assertIsNotNone(ratio)
+        self.assertGreater(ratio, 0.90)
+        self.assertLess(ratio, 1.10)
+        self.assertEqual(stats["samples_drawn"], 4000)
+        self.assertTrue(stats["expected_zh_en_target_token_balance"])
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_token_balanced_loader_restores_sampler_rng_and_exposure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bilingual.jsonl"
+            rows = [
+                {"id": f"zh-{index}", "text": "中文语言训练样本。" * 20 + str(index)}
+                for index in range(10)
+            ] + [
+                {"id": f"en-{index}", "text": "English language training sample. " * 12 + str(index)}
+                for index in range(10)
+            ]
+            self.write_jsonl(path, rows)
+            source, _validation, manifest = build_stateful_text_dataloaders(
+                path, batch_size=4, max_seq_len=32, seed=53,
+                language_sampling="token_balanced",
+            )
+            self.assertEqual(manifest["language_sampling"], "token_balanced")
+            self.assertIn("zh", manifest["train_target_tokens_by_language"])
+            self.assertIn("en", manifest["train_target_tokens_by_language"])
+            first_epoch = [batch["input_ids"].clone() for batch in source.iter_batches()]
+            self.assertTrue(first_epoch)
+            exposure = source.epoch_stats()
+            self.assertEqual(exposure["samples_drawn"], manifest["train_block_count"])
+            self.assertGreater(exposure["sampled_target_tokens_by_language"].get("zh", 0), 0)
+            self.assertGreater(exposure["sampled_target_tokens_by_language"].get("en", 0), 0)
+            saved = source.state_dict()
+
+            candidate = source.clone_for_restore()
+            candidate.load_state_dict(saved)
+            uninterrupted = [batch["input_ids"].clone() for batch in source.iter_batches()]
+            resumed = [batch["input_ids"].clone() for batch in candidate.iter_batches()]
+            self.assertEqual(len(uninterrupted), len(resumed))
+            for expected, actual in zip(uninterrupted, resumed):
+                self.assertTrue(torch.equal(expected, actual))
+            self.assertEqual(source.epoch_stats(), candidate.epoch_stats())
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_data_loaders_feed_native_training_end_to_end(self):
