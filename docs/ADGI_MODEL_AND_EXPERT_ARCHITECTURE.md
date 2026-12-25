@@ -95,7 +95,7 @@ Benchmark dense and MoE providers behind the same contract on fixed held-out cor
 
 ## 9. Current boundary
 
-ADGI has a replaceable OpenAI-compatible language-provider adapter and candidate-oriented NLP/task pipeline. The adapter does not reveal the underlying model's neural architecture. No repository-owned Transformer/MoE weight implementation is implied. After the current regression is green, the next implementation stage is the system-level expert registry and proposal-only router.
+ADGI has a replaceable LanguageProvider boundary and candidate-oriented NLP/task pipeline, and it also contains a repository-owned Native Transformer implementation with a 12-layer default, dense SwiGLU baseline, opt-in neural MoE, cognitive-context prefix and opt-in LCSI reader. This is an implemented research model path, not a quality-accepted production model: the earlier 2-layer OASST1 pilot failed generation-quality review, and the 12-layer baseline still requires real training and held-out bilingual acceptance. The external provider's architecture remains unknown unless declared by a trusted deployment manifest. System-level expert orchestration remains separate from model-internal MoE; no production external-action dispatcher is claimed.
 
 
 ## 10. First system-router implementation (proposal-only)
