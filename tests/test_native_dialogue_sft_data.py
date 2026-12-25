@@ -11,6 +11,14 @@ def node(mid, role, text, replies=None, **extra):
 
 
 class DialogueTreeTests(unittest.TestCase):
+    def test_prompt_serialization_uses_one_shared_newline_boundary(self):
+        from adgi.native_dialogue_sft_data import format_dialogue_context
+        context = (("user", "What is your name?"),)
+        self.assertEqual(
+            format_dialogue_context(context) + "\\nassistant:",
+            "\\nuser: What is your name?\\nassistant:",
+        )
+
     def test_branch_paths(self):
         tree = {"message_tree_id": "t", "prompt": node("u1", "prompter", "hello", [
             node("a1", "assistant", "hi", [node("u2", "prompter", "why", [node("a2", "assistant", "because")])]),
