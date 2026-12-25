@@ -10,6 +10,7 @@ except ImportError:
 
 from adgi.native_data import (
     TextDocument,
+    _language_bucket,
     build_text_dataloaders,
     build_stateful_text_dataloaders,
     build_knowledge_candidate_dataloaders,
@@ -24,6 +25,13 @@ from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
 
 class NativeTextCorpusTests(unittest.TestCase):
+    def test_language_bucket_recognizes_chinese_english_and_other(self):
+        self.assertEqual(_language_bucket("中文语言模型"), "zh")
+        self.assertEqual(_language_bucket("English language model"), "en")
+        self.assertEqual(_language_bucket("123 !!!"), "other")
+        self.assertEqual(_language_bucket("中文 and English"), "en")
+        self.assertEqual(_language_bucket("中文 English 中文"), "zh")
+
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
