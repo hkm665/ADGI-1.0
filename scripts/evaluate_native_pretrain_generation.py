@@ -48,6 +48,14 @@ def _select_stratified_documents(documents, *, samples: int, seed: int):
     return selected
 
 
+def _decode_with_utf8_status(tokenizer, token_ids):
+    """Decode model output and explicitly report malformed UTF-8 byte sequences."""
+    try:
+        return tokenizer.decode(token_ids, errors="strict"), True
+    except UnicodeDecodeError:
+        return tokenizer.decode(token_ids, errors="replace"), False
+
+
 def _generation_metrics(token_ids, *, ngram_size: int = 3):
     values = [int(value) for value in token_ids]
     if not values:
@@ -197,13 +205,17 @@ def main(argv=None):
             top_k=args.sampling_top_k,
             top_p=args.sampling_top_p,
         )[0, len(prompt):].tolist()
+        greedy_text, greedy_utf8_valid = _decode_with_utf8_status(tokenizer, greedy)
+        sampled_text, sampled_utf8_valid = _decode_with_utf8_status(tokenizer, sampled)
         rows.append({
             "document_id": document.document_id,
             "language_bucket": _language_bucket(document.text),
             "prompt": tokenizer.decode(prompt),
             "expected_continuation": tokenizer.decode(expected),
-            "greedy_continuation": tokenizer.decode(greedy),
-            "sampled_continuation": tokenizer.decode(sampled),
+            "greedy_continuation": greedy_text,
+            "sampled_continuation": sampled_text,
+            "greedy_utf8_valid": greedy_utf8_valid,
+            "sampled_utf8_valid": sampled_utf8_valid,
             "prompt_token_count": len(prompt),
             "expected_token_count": len(expected),
             "greedy_token_count": len(greedy),
@@ -245,6 +257,18 @@ def main(argv=None):
         "min_expected_continuation_tokens": args.min_expected_continuation_tokens,
         "sample_count": len(rows),
         "sample_count_by_language": sample_counts,
+        "greedy_utf8_valid_fraction": sum(
+            1 for row in rows if row["greedy_utf8_valid"]
+        ) / len(rows),
+        "sampled_utf8_valid_fraction": sum(
+            1 for row in rows if row["sampled_utf8_valid"]
+        ) / len(rows),
+        "greedy_invalid_utf8_sample_count": sum(
+            1 for row in rows if not row["greedy_utf8_valid"]
+        ),
+        "sampled_invalid_utf8_sample_count": sum(
+            1 for row in rows if not row["sampled_utf8_valid"]
+        ),
         "mean_greedy_repeated_ngram_ratio": sum(
             row["greedy_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
