@@ -33,6 +33,21 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                     labels={"pii": {"value": value}},
                 )))
 
+    def test_malformed_or_conflicting_pii_label_containers_fail_closed(self):
+        for labels in (
+            "unsupported-container",
+            0,
+            False,
+            [None],
+            [{"name": "pii", "value": 0}, {"name": "pii", "value": 1}],
+            [{"name": "pii", "value": "negative"}, {"name": "pii", "value": "unknown"}],
+        ):
+            with self.subTest(labels=labels):
+                self.assertFalse(usable(node(
+                    "malformed-pii", "prompter", "must be excluded",
+                    labels=labels,
+                )))
+
     def test_duplicate_tree_ids_are_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
