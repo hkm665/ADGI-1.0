@@ -88,6 +88,9 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertTrue(math.isfinite(metrics["en"]["loss"]))
         self.assertEqual(metrics["mixed"]["block_count"], 0)
         self.assertIsNone(metrics["mixed"]["loss"])
+        self.assertEqual(
+            sum(item["block_count"] for item in metrics.values()), len(dataset)
+        )
 
     def test_tokenizer_sample_fill_uses_only_unconsumed_bucket_suffixes(self):
         docs = [
