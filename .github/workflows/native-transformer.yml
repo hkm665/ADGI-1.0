@@ -316,7 +316,7 @@ jobs:
             --layers 2 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
             --max-seq-len 128 --batch-size 8 --epochs 5 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
-            --validation-fraction 0.1 --language-sampling inverse_sqrt \
+            --validation-fraction 0.1 \
             --seed 17 --learning-rate 3e-4 --device cpu \
             | tee build/oasst1-causal/training-report.json
       - name: Verify real training and held-out validation evidence
