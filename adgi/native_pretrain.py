@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
-    parser.add_argument("--language-sampling", choices=("none", "token_balanced"), default="token_balanced")
+    parser.add_argument("--language-sampling", choices=("none", "token_balanced"), default="none")
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
