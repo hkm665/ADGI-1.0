@@ -1,5 +1,7 @@
 # Native multi-turn Chinese dialogue evaluation
 
+> **Acceptance status:** benchmark implementation is separate from test mocks. It has not yet established that the current 12-layer bootstrap checkpoint passes multi-turn Chinese capability acceptance; run it only against an exact checkpoint SHA and retain per-case output.
+
 ## Purpose
 
 This benchmark runs an actual native checkpoint through `NativeTransformerLanguageProvider`
