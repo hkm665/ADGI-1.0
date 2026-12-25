@@ -21,6 +21,7 @@ from adgi.native_data import (
     load_text_documents,
     split_text_documents,
 )
+from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
@@ -64,6 +65,35 @@ class NativeTextCorpusTests(unittest.TestCase):
             or ("duplicate-a" in validation_ids and "duplicate-b" in validation_ids)
         )
         self.assertFalse(train_ids & validation_ids)
+
+    def test_repeated_cognitive_context_never_crosses_partitions(self):
+        shared = (CognitiveContextItem(
+            channel="memory", text="shared evidence fact", source_ref="source-a"
+        ),)
+        docs = [
+            TextDocument("shared-a", "target answer A", "fixture", shared),
+            TextDocument("shared-b", "different target answer B", "fixture", shared),
+            TextDocument(
+                "unique-c", "target C", "fixture",
+                (CognitiveContextItem(
+                    channel="memory", text="unique evidence C", source_ref="source-c"
+                ),),
+            ),
+            TextDocument(
+                "unique-d", "target D", "fixture",
+                (CognitiveContextItem(
+                    channel="memory", text="unique evidence D", source_ref="source-d"
+                ),),
+            ),
+        ]
+        train, validation = split_text_documents(docs, seed=43)
+        train_ids = {item.document_id for item in train}
+        validation_ids = {item.document_id for item in validation}
+        self.assertFalse(train_ids & validation_ids)
+        self.assertTrue(
+            ("shared-a" in train_ids and "shared-b" in train_ids)
+            or ("shared-a" in validation_ids and "shared-b" in validation_ids)
+        )
 
     def test_single_unique_content_group_cannot_be_split(self):
         docs = [
