@@ -35,6 +35,27 @@ class ByteBPETokenizerTests(unittest.TestCase):
             first.encode("员工部门查询"),
         )
 
+    def test_tokenizer_rejects_non_integer_and_ambiguous_inputs(self):
+        tokenizer = ByteBPETokenizer.train(["short text"] * 3, vocab_size=270)
+        with self.assertRaises(TypeError):
+            ByteBPETokenizer.train(["text"], vocab_size=260.5)
+        with self.assertRaises(TypeError):
+            ByteBPETokenizer.train(["text"], min_frequency=True)
+        with self.assertRaises(TypeError):
+            ByteBPETokenizer.train("not a document iterable")
+        with self.assertRaises(TypeError):
+            tokenizer.encode("text", add_bos=1)
+        with self.assertRaises(TypeError):
+            tokenizer.decode([4.5])
+        with self.assertRaises(TypeError):
+            tokenizer.decode([True])
+        with self.assertRaises(ValueError):
+            ByteBPETokenizer([[4, 5], [4, 5]])
+        metadata = tokenizer.to_metadata()
+        metadata["vocab_size"] = float(metadata["vocab_size"])
+        with self.assertRaises(TypeError):
+            ByteBPETokenizer.from_metadata(metadata)
+
     def test_rejects_invalid_merge_and_inconsistent_metadata(self):
         with self.assertRaisesRegex(ValueError, "unavailable token"):
             ByteBPETokenizer([[260, 4]])
