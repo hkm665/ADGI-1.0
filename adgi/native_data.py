@@ -21,7 +21,7 @@ else:
 from .native_transformer import ByteTokenizer
 from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 
-TEXT_SPLIT_ALGORITHM = "normalized-text-context-bundle-components-v1"
+TEXT_SPLIT_ALGORITHM = "normalized-text-context-bundle-components-v2"
 CORPUS_FINGERPRINT_SCHEMA = "adgi-corpus-fingerprint-v2"
 
 
@@ -170,9 +170,7 @@ def split_text_documents(
     groups: dict[str, list[TextDocument]] = {}
     group_for_document: dict[str, str] = {}
     for component in components.values():
-        group_id = hashlib.sha256(
-            "\\0".join(sorted(item.document_id for item in component)).encode("utf-8")
-        ).hexdigest()
+        group_id = document_ids_fingerprint(component)
         groups[group_id] = component
         for item in component:
             group_for_document[item.document_id] = group_id
