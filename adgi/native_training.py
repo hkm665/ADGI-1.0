@@ -1218,9 +1218,11 @@ def train_native_transformer(
         raise TypeError("train_batches must be re-iterable when epochs > 1")
 
     model.train()
-    stop = False
+    stop = config.max_steps is not None and global_step >= config.max_steps
     checkpoint_written_at_stop = False
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
+        if stop:
+            break
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         pending_target_tokens = 0
