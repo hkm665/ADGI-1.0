@@ -7,9 +7,10 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _generation_metrics,
     _select_stratified_documents,
+    _validate_checkpoint_corpus_manifest,
     build_parser as build_generation_parser,
 )
-from adgi.native_data import TextDocument
+from adgi.native_data import TextDocument, corpus_fingerprint
 
 try:
     import torch
@@ -44,9 +45,41 @@ class NativePretrainingQualityTests(unittest.TestCase):
             "--output", "generation.jsonl",
             "--validation-fraction", "0.2",
             "--min-samples-per-language", "3",
+            "--min-expected-continuation-tokens", "24",
         ])
         self.assertEqual(args.validation_fraction, 0.2)
         self.assertEqual(args.min_samples_per_language, 3)
+        self.assertEqual(args.min_expected_continuation_tokens, 24)
+
+    def test_generation_evaluator_rejects_corpus_and_split_mismatch(self):
+        documents = [
+            TextDocument("zh-1", "中文验证样本", "fixture"),
+            TextDocument("en-1", "English validation sample", "fixture"),
+        ]
+        manifest = {
+            "corpus_fingerprint": corpus_fingerprint(documents),
+            "seed": 17,
+            "validation_fraction": 0.1,
+        }
+        self.assertEqual(
+            _validate_checkpoint_corpus_manifest(
+                manifest, documents, seed=17, validation_fraction=0.1
+            ),
+            manifest["corpus_fingerprint"],
+        )
+        with self.assertRaisesRegex(ValueError, "fingerprint does not match"):
+            _validate_checkpoint_corpus_manifest(
+                manifest, documents + [TextDocument("extra", "extra", "fixture")],
+                seed=17, validation_fraction=0.1,
+            )
+        with self.assertRaisesRegex(ValueError, "seed does not match"):
+            _validate_checkpoint_corpus_manifest(
+                manifest, documents, seed=18, validation_fraction=0.1
+            )
+        with self.assertRaisesRegex(ValueError, "fraction does not match"):
+            _validate_checkpoint_corpus_manifest(
+                manifest, documents, seed=17, validation_fraction=0.2
+            )
 
     def test_tokenizer_sample_is_deterministic_and_language_stratified(self):
         docs = [
