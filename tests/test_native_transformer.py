@@ -234,6 +234,43 @@ class NativeTransformerTests(unittest.TestCase):
   loss=m(x,labels=x)["loss"]; self.assertTrue(torch.isfinite(loss).item()); loss.backward()
   grad=m.layers[0].attention.q_proj.weight.grad
   self.assertIsNotNone(grad); self.assertGreater(grad.abs().sum().item(),0)
+ def test_12_layer_bootstrap_backpropagates_and_updates_every_block(self):
+  torch.manual_seed(241)
+  config=self.config(n_layers=12)
+  model=build_model(config).train()
+  tokens=torch.tensor([[1,10,11,12,13,14,15,16]])
+  labels=tokens.clone()
+  optimizer=torch.optim.AdamW(model.parameters(),lr=1e-3,weight_decay=0.0)
+  before=[
+   (layer.attention.q_proj.weight.detach().clone(),
+    layer.feed_forward.down_proj.weight.detach().clone())
+   for layer in model.layers
+  ]
+  output=model(tokens,labels=labels)
+  loss=output["loss"]
+  self.assertTrue(torch.isfinite(loss).item())
+  loss.backward()
+  self.assertIsNotNone(model.token_embedding.weight.grad)
+  self.assertGreater(model.token_embedding.weight.grad.abs().sum().item(),0.0)
+  self.assertIsNotNone(model.final_norm.weight.grad)
+  for index,layer in enumerate(model.layers):
+   with self.subTest(layer=index):
+    for parameter in (
+     layer.attention.q_proj.weight,
+     layer.attention.o_proj.weight,
+     layer.feed_forward.gate_proj.weight,
+     layer.feed_forward.up_proj.weight,
+     layer.feed_forward.down_proj.weight,
+    ):
+     self.assertIsNotNone(parameter.grad)
+     self.assertTrue(torch.isfinite(parameter.grad).all().item())
+     self.assertGreater(parameter.grad.abs().sum().item(),0.0)
+  optimizer.step()
+  for index,layer in enumerate(model.layers):
+   with self.subTest(updated_layer=index):
+    self.assertFalse(torch.equal(before[index][0],layer.attention.q_proj.weight.detach()))
+    self.assertFalse(torch.equal(before[index][1],layer.feed_forward.down_proj.weight.detach()))
+
  def test_causal_mask_blocks_future_leakage(self):
   torch.manual_seed(7); m=build_model(self.config()).eval()
   a=torch.tensor([[1,10,11,12]]); b=torch.tensor([[1,10,99,88]])
