@@ -33,8 +33,8 @@ class NativeTextCorpusTests(unittest.TestCase):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
     def test_corpus_fingerprint_uses_unambiguous_field_framing(self):
-        left = [TextDocument("a\\0b", "c", "fixture")]
-        right = [TextDocument("a", "b\\0c", "fixture")]
+        left = [TextDocument("a\0b", "c", "fixture")]
+        right = [TextDocument("a", "b\0c", "fixture")]
         self.assertNotEqual(corpus_fingerprint(left), corpus_fingerprint(right))
 
     def test_jsonl_ingestion_and_fingerprint_are_stable(self):
