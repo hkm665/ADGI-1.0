@@ -101,6 +101,8 @@ jobs:
       - name: Multi-round extraction, source identity and checkpoint lineage
         run: python -m pytest -q tests/test_multi_round_extraction.py tests/test_multi_round_training_metadata.py tests/test_mrke_source_corpus_fingerprint.py tests/test_native_pretrain_mrke.py
       - name: Multi-document CMR runner latent-reducer and causal-retrieval tests
+      - name: Dense-to-sparse LCSI checkpoint derivation preserves selected weights
+        run: python -m pytest -q tests/test_lcsi_checkpoint_variants.py
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_multidocument_cmr_pretrain.py
