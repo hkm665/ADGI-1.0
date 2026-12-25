@@ -817,6 +817,7 @@ if torch is not None:
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
         token_cache_dir: str | Path | None = None,
+        document_split: tuple[Sequence[TextDocument], Sequence[TextDocument]] | None = None,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -828,9 +829,20 @@ if torch is not None:
             documents = list(documents)
             if any(not isinstance(document, TextDocument) for document in documents):
                 raise TypeError("documents must contain TextDocument records")
-        train_docs, validation_docs = split_text_documents(
-            documents, validation_fraction=validation_fraction, seed=seed
-        )
+        if document_split is None:
+            train_docs, validation_docs = split_text_documents(
+                documents, validation_fraction=validation_fraction, seed=seed
+            )
+        else:
+            train_docs, validation_docs = (list(part) for part in document_split)
+            if any(not isinstance(doc, TextDocument) for doc in train_docs + validation_docs):
+                raise TypeError("document_split must contain TextDocument records")
+            source_ids = [doc.document_id for doc in documents]
+            split_ids = [doc.document_id for doc in train_docs + validation_docs]
+            if (len(split_ids) != len(source_ids)
+                    or len(set(split_ids)) != len(split_ids)
+                    or set(split_ids) != set(source_ids)):
+                raise ValueError("document_split must partition the supplied corpus exactly once")
         tokenizer = tokenizer or ByteTokenizer()
         if packing and include_cognitive_context:
             raise ValueError("packing with cognitive context is disabled until per-segment context isolation is implemented")
@@ -1050,6 +1062,7 @@ if torch is not None:
         packing: bool = False,
         documents: Sequence[TextDocument] | None = None,
         token_cache_dir: str | Path | None = None,
+        document_split: tuple[Sequence[TextDocument], Sequence[TextDocument]] | None = None,
     ):
         """Build alpha.89 corpus loaders with deterministic epoch-boundary resume."""
         options = {
@@ -1058,6 +1071,7 @@ if torch is not None:
             "tokenizer": tokenizer, "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens, "packing": packing,
             "documents": documents, "token_cache_dir": token_cache_dir,
+            "document_split": document_split,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(source, **options)
         canonical_manifest = json.dumps(

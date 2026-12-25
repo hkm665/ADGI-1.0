@@ -27,6 +27,32 @@ from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
 
 class NativeTextCorpusTests(unittest.TestCase):
+    def test_stateful_loader_reuses_precomputed_document_split(self):
+        documents = [
+            TextDocument("a", "alpha language training sample", "a"),
+            TextDocument("b", "beta language training sample", "b"),
+            TextDocument("c", "gamma language training sample", "c"),
+            TextDocument("d", "delta language training sample", "d"),
+        ]
+        train_docs, validation_docs = split_text_documents(documents, seed=17)
+        with patch("adgi.native_data.split_text_documents", side_effect=AssertionError("split recomputed")):
+            train_source, validation_loader, manifest = build_stateful_text_dataloaders(
+                ".",
+                batch_size=2,
+                max_seq_len=8,
+                seed=17,
+                tokenizer=ByteTokenizer(),
+                documents=documents,
+                document_split=(train_docs, validation_docs),
+            )
+        self.assertEqual(manifest["document_count"], 4)
+        self.assertEqual(
+            manifest["train_document_count"] + manifest["validation_document_count"],
+            4,
+        )
+        self.assertIsNotNone(train_source)
+        self.assertIsNotNone(validation_loader)
+
     def test_rights_approval_requires_explicit_scope_and_exact_corpus_fingerprint(self):
         from adgi.native_pretrain import _load_approved_corpus_manifest
 
