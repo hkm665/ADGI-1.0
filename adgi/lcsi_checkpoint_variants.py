@@ -171,6 +171,15 @@ def derive_sparse_lcsi_checkpoint(
         lr=float(optimizer_config["learning_rate"]),
         weight_decay=float(optimizer_config["weight_decay"]),
     )
+    removed_reader_tensor_count = sum(len(keys) for keys in removed_by_layer.values())
+    removed_reader_parameter_count = sum(
+        source_state[key].numel() for keys in removed_by_layer.values() for key in keys
+    )
+    source_parameter_count = sum(parameter.numel() for parameter in source_trainer.parameters())
+    retained_parameter_count = sum(parameter.numel() for parameter in target_trainer.parameters())
+    if source_parameter_count - retained_parameter_count != removed_reader_parameter_count:
+        raise RuntimeError("sparse conversion parameter-count delta does not match removed reader tensors")
+
     variant_metadata = {
         **metadata,
         "lcsi_sparse_variant": {
@@ -179,7 +188,8 @@ def derive_sparse_lcsi_checkpoint(
             "source_global_step": int(payload["global_step"]),
             "source_model_config_sha256": identity["model_config_sha256"],
             "selected_physical_layer_indices": list(indices),
-            "removed_reader_parameter_count": sum(len(keys) for keys in removed_by_layer.values()),
+            "removed_reader_tensor_count": removed_reader_tensor_count,
+            "removed_reader_parameter_count": removed_reader_parameter_count,
             "optimizer_state_reset": True,
         },
     }
@@ -194,7 +204,6 @@ def derive_sparse_lcsi_checkpoint(
         optimizer_config=optimizer_config,
         precision_config=precision_config,
     )
-    retained_parameter_count = sum(value.numel() for value in target_state.values())
     result = {
         "schema": "adgi-lcsi-sparse-variant-report-v1",
         "status": "DERIVED_NOT_TRAINED",
@@ -207,7 +216,9 @@ def derive_sparse_lcsi_checkpoint(
         "removed_reader_parameters_by_layer": {
             str(layer): sorted(keys) for layer, keys in sorted(removed_by_layer.items())
         },
-        "removed_reader_parameter_count": sum(len(keys) for keys in removed_by_layer.values()),
+        "removed_reader_tensor_count": removed_reader_tensor_count,
+        "removed_reader_parameter_count": removed_reader_parameter_count,
+        "source_trainable_parameter_count": source_parameter_count,
         "retained_parameter_count": retained_parameter_count,
         "optimizer_state_reset": True,
         "optimizer_state_reset_reason": "parameter topology changed; this is a derived evaluation variant, not an optimizer-resume checkpoint",
