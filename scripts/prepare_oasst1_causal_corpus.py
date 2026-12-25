@@ -29,17 +29,18 @@ def sha256_file(path: Path) -> str:
 
 def usable(node: dict) -> bool:
     labels = node.get("labels") or {}
+    missing_pii = object()
     if isinstance(labels, dict):
-        pii = labels.get("pii")
+        pii = labels.get("pii", missing_pii)
     elif isinstance(labels, list):
         pii = next(
             (item for item in labels if isinstance(item, dict) and item.get("name") == "pii"),
-            None,
+            missing_pii,
         )
     else:
         pii = object()
 
-    if pii is None:
+    if pii is missing_pii:
         pii_positive = False
     else:
         pii_value = pii.get("value") if isinstance(pii, dict) else pii
@@ -49,12 +50,12 @@ def usable(node: dict) -> bool:
             pii_positive = pii_value > 0
         elif isinstance(pii_value, str):
             normalized_pii = pii_value.strip().casefold()
-            if normalized_pii in {"", "0", "false", "no", "none", "null"}:
+            if normalized_pii in {"0", "false", "no"}:
                 pii_positive = False
             elif normalized_pii in {"1", "true", "yes", "positive"}:
                 pii_positive = True
             else:
-                # An unrecognized PII label is not safe to treat as negative.
+                # An unrecognized or empty PII label is not safe to treat as negative.
                 pii_positive = True
         else:
             # Unknown label payloads fail closed for privacy.
