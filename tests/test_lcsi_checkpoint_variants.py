@@ -68,6 +68,8 @@ def _make_dense_source(tmp_path):
             "schema": "adgi-multidocument-cmr-pretrain-v1",
             "status": "MEASURED",
             "model_config": config.to_dict(),
+            "tokenizer_sha256": tokenizer_fingerprint,
+            "data_manifest_sha256": data_manifest_sha256,
             "optimizer_config": optimizer_config,
             "precision_config": precision_config,
             "corpus_rights_approval": tokenizer_metadata["corpus_rights_approval"],
