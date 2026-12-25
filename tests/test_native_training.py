@@ -32,6 +32,22 @@ class NativeTrainingTests(unittest.TestCase):
             _clip_gradients_or_raise(model, 1.0)
         self.assertTrue(torch.equal(parameter.detach(), before))
 
+    def test_training_config_rejects_invalid_step_count_types(self):
+        invalid_configs = (
+            {"epochs": 1.5},
+            {"epochs": True},
+            {"gradient_accumulation_steps": 1.5},
+            {"gradient_accumulation_steps": True},
+            {"max_steps": 1.5},
+            {"max_steps": True},
+            {"seed": 17.5},
+            {"learning_rate": True},
+        )
+        for overrides in invalid_configs:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    NativeTrainingConfig(**overrides).validate()
+
     def config(self, **overrides):
         values = dict(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
