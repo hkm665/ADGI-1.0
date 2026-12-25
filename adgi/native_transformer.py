@@ -35,19 +35,29 @@ class NativeTransformerConfig:
  moe_aux_loss_coefficient:float=0.01
  moe_max_routed_tokens:int=16384
  def validate(self):
+  integer_fields=("vocab_size","d_model","n_layers","n_heads","n_kv_heads","d_ff","max_seq_len","context_types","moe_num_experts","moe_top_k","moe_max_routed_tokens")
+  for name in integer_fields:
+   value=getattr(self,name)
+   if isinstance(value,bool) or not isinstance(value,int):
+    raise ValueError(f"{name} must be an integer")
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
   if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
   if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
   if self.context_types<6: raise ValueError("context_types must cover all ADGI context channels")
-  if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
+  if self.d_ff<=0 or self.max_seq_len<=0: raise ValueError("invalid sequence or FFN configuration")
   if self.max_position_embeddings is not None and (isinstance(self.max_position_embeddings,bool) or not isinstance(self.max_position_embeddings,int) or self.max_position_embeddings<=0): raise ValueError("max_position_embeddings must be a positive integer when set")
   if self.max_position_embeddings is not None and self.max_position_embeddings<self.max_seq_len: raise ValueError("max_position_embeddings must be >= max_seq_len")
-  if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
+  for name,value in (("rope_theta",self.rope_theta),("norm_eps",self.norm_eps)):
+   if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(float(value)) or value<=0:
+    raise ValueError(f"{name} must be finite and positive")
+  if isinstance(self.dropout,bool) or not isinstance(self.dropout,(int,float)) or not math.isfinite(float(self.dropout)) or not 0<=self.dropout<1:
+   raise ValueError("dropout must be finite and in [0,1)")
+  if not isinstance(self.tie_embeddings,bool): raise ValueError("tie_embeddings must be a boolean")
   if not isinstance(self.enable_lcsi,bool): raise ValueError("enable_lcsi must be a boolean")
   if self.ffn_type not in ("swiglu","moe"): raise ValueError("ffn_type must be 'swiglu' or 'moe'")
   for name,value in (("moe_num_experts",self.moe_num_experts),("moe_top_k",self.moe_top_k),("moe_max_routed_tokens",self.moe_max_routed_tokens)):
-   if isinstance(value,bool) or not isinstance(value,int) or value<=0: raise ValueError(f"{name} must be a positive integer")
+   if value<=0: raise ValueError(f"{name} must be a positive integer")
   if self.moe_top_k>self.moe_num_experts: raise ValueError("moe_top_k cannot exceed moe_num_experts")
   if (isinstance(self.moe_aux_loss_coefficient,bool) or not isinstance(self.moe_aux_loss_coefficient,(int,float))
       or not math.isfinite(float(self.moe_aux_loss_coefficient)) or self.moe_aux_loss_coefficient<0):
