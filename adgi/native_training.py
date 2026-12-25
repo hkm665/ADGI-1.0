@@ -1209,6 +1209,9 @@ def train_native_transformer(
             loss = output.get("loss")
             if loss is None or not torch.isfinite(loss).item():
                 raise FloatingPointError("training produced a missing or non-finite loss")
+            target_tokens = int(output.get("loss_token_count", 0))
+            if target_tokens <= 0:
+                raise ValueError("training batch has no valid next-token targets")
             language_model_loss = output.get("language_model_loss", loss)
             moe_aux_loss = output.get("moe_aux_loss")
             penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
@@ -1224,9 +1227,6 @@ def train_native_transformer(
                 replay_batch_count += 1
             else:
                 current_batch_count += 1
-            target_tokens = int(output.get("loss_token_count", 0))
-            if target_tokens <= 0:
-                raise ValueError("training batch has no valid next-token targets")
             epoch_loss_sum += float(loss.detach().item()) * target_tokens
             epoch_language_model_loss_sum += float(language_model_loss.detach().item()) * target_tokens
             epoch_target_tokens += target_tokens
