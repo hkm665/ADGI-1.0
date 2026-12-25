@@ -11,6 +11,7 @@ except ImportError:
 from adgi.native_data import (
     TextDocument,
     TokenBlockDataset,
+    CognitiveTokenBlockDataset,
     _language_bucket,
     build_text_dataloaders,
     build_stateful_text_dataloaders,
@@ -35,6 +36,22 @@ class NativeTextCorpusTests(unittest.TestCase):
 
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_cognitive_block_language_labels_follow_each_block(self):
+        document = TextDocument(
+            "mixed-cognitive-document",
+            ("中文内容与语言模型。" * 35) + ("English language modeling sample. " * 35),
+            "fixture",
+        )
+        dataset = CognitiveTokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=64,
+            max_context_tokens=8,
+        )
+        self.assertIn("zh", dataset.block_language_buckets)
+        self.assertIn("en", dataset.block_language_buckets)
+        self.assertIn("mixed", dataset.block_language_buckets)
+        self.assertEqual(set(dataset.document_ids), {"mixed-cognitive-document"})
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_block_language_labels_follow_each_block_not_document_majority(self):
@@ -109,6 +126,16 @@ class NativeTextCorpusTests(unittest.TestCase):
             split_text_documents([TextDocument("only", "one", "fixture")])
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_heldout_generation_prompt_respects_utf8_character_boundaries(self):
+        from scripts.evaluate_native_pretrain_generation import _utf8_safe_prompt_length
+
+        tokenizer = ByteBPETokenizer()
+        tokens = tokenizer.encode("你好世界", add_bos=True, add_eos=True)
+        safe_length = _utf8_safe_prompt_length(tokenizer, tokens, 4)
+        self.assertEqual(tokenizer.decode(tokens[:safe_length], errors="strict"), "你")
+        shorter_safe_length = _utf8_safe_prompt_length(tokenizer, tokens, 3)
+        self.assertEqual(tokenizer.decode(tokens[:shorter_safe_length], errors="strict"), "")
+
     def test_collation_masks_padding_from_loss_and_attention(self):
         batch = collate_token_blocks([
             torch.tensor([1, 8, 9, 2]),
