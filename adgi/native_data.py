@@ -617,6 +617,7 @@ if torch is not None:
         tokenizer: ByteTokenizer | None = None,
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
+        language_sampling: str = "none",
     ):
         """Build train/validation loaders with an epoch-boundary resumable train source."""
         _require_torch()
@@ -628,6 +629,7 @@ if torch is not None:
             "tokenizer": tokenizer,
             "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens,
+            "language_sampling": language_sampling,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(
             source, **options
@@ -638,9 +640,20 @@ if torch is not None:
         source_fingerprint = hashlib.sha256(canonical).hexdigest()
         sampler_contract = {
             "schema": "adgi-stateful-loader-sampler-v1",
-            "sampler": "torch.utils.data.RandomSampler",
+            "sampler": (
+                "adgi.TokenBalancedLanguageSampler"
+                if language_sampling == "token_balanced"
+                else "torch.utils.data.RandomSampler"
+            ),
+            "language_sampling": language_sampling,
+            "train_block_count_by_language": manifest["train_block_count_by_language"],
+            "train_target_tokens_by_language": manifest["train_target_tokens_by_language"],
+            "weight_formula": (
+                "inverse_total_target_tokens_for_zh_en;other_natural"
+                if language_sampling == "token_balanced" else "uniform_without_replacement"
+            ),
             "batch_size": batch_size,
-            "shuffle": True,
+            "shuffle": language_sampling == "none",
             "drop_last": False,
             "num_workers": 0,
             "seed": seed,
