@@ -74,8 +74,8 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     raise ValueError(f"invalid JSONL at {relative}:{line_number}") from exc
                 if not isinstance(record, dict) or not isinstance(record.get("text"), str):
                     raise ValueError(f"JSONL record at {relative}:{line_number} requires string field 'text'")
-                text_value = record["text"].strip()
-                if not text_value:
+                text_value = record["text"]
+                if not text_value.strip():
                     raise ValueError(f"empty document at {relative}:{line_number}")
                 document_id = record.get("id", f"{relative}:{line_number}")
                 if not isinstance(document_id, str) or not document_id.strip():
@@ -100,8 +100,8 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     context_items.append(context_item)
                 documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
         else:
-            text_value = raw.strip()
-            if text_value:
+            text_value = raw
+            if text_value.strip():
                 documents.append(TextDocument(relative, text_value, relative))
     if not documents:
         raise ValueError("corpus contains no non-empty text documents")
