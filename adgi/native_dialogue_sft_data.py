@@ -158,7 +158,10 @@ if torch is not None:
             self.continuation_windows_with_user_context = 0
             self.user_conditioned_window_count = 0
             marker_text = "\nassistant:"
-            max_target_tokens = max_seq_len - len(self.tokenizer.encode(marker_text, add_bos=False)) - 2
+            minimum_prompt_tokens = len(self.tokenizer.encode("\nuser: x" + marker_text, add_bos=False))
+            max_target_tokens = max_seq_len - minimum_prompt_tokens - 1
+            if max_target_tokens < 1:
+                raise ValueError("max_seq_len cannot fit a user-conditioned assistant prompt")
             continuation_chunk_size = max(1, max_target_tokens // 2)
 
             def encode_prompt_context(turns, budget):
