@@ -23,7 +23,7 @@ jobs:
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
   native-transformer-cpu:
-    if: github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.ref_name != 'chatgpt/native-language-bucket-fix-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-language-bucket-fix-20261225'))
+    if: github.ref_name != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.ref_name != 'chatgpt/native-language-bucket-fix-20261225' && github.ref_name != 'chatgpt/oasst1-pilot-repair-20261225' && (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-integration-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-activation-20261223' && github.event.pull_request.head.ref != 'chatgpt/stateful-dataloader-resume-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-checkpoint-store-trainer-20261223' && github.event.pull_request.head.ref != 'chatgpt/native-pretrain-store-cli-20261223' && github.event.pull_request.head.ref != 'chatgpt/oasst1-causal-pretraining-pilot-20261225' && github.event.pull_request.head.ref != 'chatgpt/native-language-bucket-fix-20261225' && github.event.pull_request.head.ref != 'chatgpt/oasst1-pilot-repair-20261225'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -231,6 +231,30 @@ jobs:
       - name: Native text data and trainer regression
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v && python -m unittest discover -s tests -p 'test_native_training.py' -v
 
+  oasst1-pilot-repair-validation:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/oasst1-pilot-repair-20261225'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile repaired pilot code
+        run: python -m compileall -q adgi scripts tests
+      - name: Tokenizer sampling and native pretraining quality regressions
+        run: python -m unittest tests.test_native_pretraining_quality -v
+      - name: Native data and stateful sampler regressions
+        run: python -m unittest discover -s tests -p 'test_native_data.py' -v
+      - name: OASST1 corpus preparation regressions
+        run: python -m unittest tests.test_oasst1_causal_corpus -v
+      - name: Generation evaluator CLI contract
+        run: python scripts/evaluate_native_pretrain_generation.py --help
+
   oasst1-causal-pretraining-pilot:
     if: (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'chatgpt/oasst1-causal-pretraining-pilot-20261225' || github.event.pull_request.head.ref == 'chatgpt/native-language-exposure-eval-20261225')) || (github.event_name == 'push' && github.ref_name == 'chatgpt/oasst1-causal-pretraining-pilot-20261225')
     runs-on: ubuntu-latest
@@ -284,7 +308,7 @@ jobs:
             --layers 2 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
             --max-seq-len 128 --batch-size 8 --epochs 5 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
-            --validation-fraction 0.1 --language-sampling inverse_sqrt \
+            --validation-fraction 0.1 \
             --seed 17 --learning-rate 3e-4 --device cpu \
             | tee build/oasst1-causal/training-report.json
       - name: Verify real training and held-out validation evidence
