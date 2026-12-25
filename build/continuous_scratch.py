@@ -109,7 +109,7 @@ def save_checkpoint_atomic(payload, checkpoint_path: Path) -> None:
     )
     try:
         torch.save(payload, temporary_path)
-        with temporary_path.open("rb") as stream:
+        with temporary_path.open("rb+") as stream:
             os.fsync(stream.fileno())
         os.replace(temporary_path, checkpoint_path)
     finally:
