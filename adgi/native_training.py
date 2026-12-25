@@ -37,23 +37,44 @@ class NativeTrainingConfig:
     cognitive_state_mode: str = "pooled"
 
     def validate(self) -> None:
+        integer_fields = (
+            ("epochs", self.epochs),
+            ("warmup_steps", self.warmup_steps),
+            ("gradient_accumulation_steps", self.gradient_accumulation_steps),
+            ("seed", self.seed),
+        )
+        for name, value in integer_fields:
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{name} must be an integer")
         if self.epochs <= 0:
             raise ValueError("epochs must be positive")
-        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
-            raise ValueError("learning_rate must be finite and positive")
-        if isinstance(self.warmup_steps, bool) or not isinstance(self.warmup_steps, int) or self.warmup_steps < 0:
+        if self.warmup_steps < 0:
             raise ValueError("warmup_steps must be a non-negative integer")
-        if not math.isfinite(self.weight_decay) or self.weight_decay < 0:
-            raise ValueError("weight_decay must be finite and non-negative")
-        if not math.isfinite(self.grad_clip_norm) or self.grad_clip_norm <= 0:
-            raise ValueError("grad_clip_norm must be finite and positive")
         if self.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive")
-        if self.max_steps is not None and self.max_steps <= 0:
-            raise ValueError("max_steps must be positive when supplied")
+        if self.seed < 0:
+            raise ValueError("seed must be a non-negative integer")
+        if self.max_steps is not None and (
+            isinstance(self.max_steps, bool)
+            or not isinstance(self.max_steps, int)
+            or self.max_steps <= 0
+        ):
+            raise ValueError("max_steps must be a positive integer when supplied")
+        for name, value, allow_zero in (
+            ("learning_rate", self.learning_rate, False),
+            ("weight_decay", self.weight_decay, True),
+            ("grad_clip_norm", self.grad_clip_norm, False),
+        ):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or (value < 0 if allow_zero else value <= 0)
+            ):
+                qualifier = "non-negative" if allow_zero else "positive"
+                raise ValueError(f"{name} must be finite and {qualifier}")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
-
 
 def _clip_gradients_or_raise(model: Any, max_norm: float):
     """Reject non-finite gradients before clipping or mutating model parameters."""
