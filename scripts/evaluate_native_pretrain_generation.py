@@ -93,6 +93,12 @@ def _reference_content_tokens(token_ids, eos_token_id: int):
         values.pop()
     return values
 
+
+def _has_minimum_reference_content(token_ids, eos_token_id: int, minimum_tokens: int) -> bool:
+    if minimum_tokens <= 0:
+        raise ValueError("minimum reference token count must be positive")
+    return len(_reference_content_tokens(token_ids, eos_token_id)) >= minimum_tokens
+
 def _canonical_digest(value) -> str:
     encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -226,10 +232,9 @@ def main(argv=None):
         prompt_length = _utf8_safe_prompt_length(
             tokenizer, tokens, args.prompt_tokens
         )
-        reference_tokens = _reference_content_tokens(
-            tokens[prompt_length:], tokenizer.EOS
-        )
-        if prompt_length < len(tokens) and len(reference_tokens) >= args.min_reference_tokens:
+        if prompt_length < len(tokens) and _has_minimum_reference_content(
+            tokens[prompt_length:], tokenizer.EOS, args.min_reference_tokens
+        ):
             prompt_lengths[document.document_id] = prompt_length
             eligible.append(document)
     skipped_short = len(validation) - len(eligible)
