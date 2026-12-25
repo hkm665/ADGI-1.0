@@ -1,5 +1,8 @@
 # ADGI Periodic Inter-Chunk Exchange (PICE) — Research and Implementation Contract
 
+> **Current decision notice (2026-12-25): opt-in later-stage research, not the current bootstrap path.** The 80-layer / 600 KiB+ target below is historical. The first natural-language baseline is 12 Transformer layers, with 16 layers as a comparison. PICE must not delay basic language-model completion or be treated as a prerequisite for the initial model. The 600 KiB figure is not a pretraining-corpus target.
+
+
 **Status:** implemented opt-in research prototype; performance/quality promotion gates remain open.  
 **Target:** PR #71, 80-layer shared Transformer, lossless 600 KiB+ request intake.  
 **Purpose:** allow distant chunks to exchange learned global information during depth, without dense token-to-token attention across the complete request.
