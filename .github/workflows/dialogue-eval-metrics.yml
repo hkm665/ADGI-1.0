@@ -1,0 +1,30 @@
+name: ADGI dialogue evaluation metrics regression
+
+on:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - "scripts/evaluate_native_dialogue_sft.py"
+      - "tests/test_native_dialogue_generation_metrics.py"
+      - ".github/workflows/dialogue-eval-metrics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile evaluator and tests
+        run: python -m compileall -q scripts/evaluate_native_dialogue_sft.py tests/test_native_dialogue_generation_metrics.py
+      - name: Run bilingual dialogue metric tests
+        run: python -m unittest tests.test_native_dialogue_generation_metrics -v
