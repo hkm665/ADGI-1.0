@@ -213,7 +213,8 @@ def count_sft_batch_tokens(batch):
     mask positions so SFT learning budgets measure tokens that contribute to loss.
     """
     input_tokens = int(batch["attention_mask"].sum().item())
-    target_tokens = int(batch["labels"].ne(-100).sum().item())
+    # Cross-entropy pairs logits[:, :-1] with labels[:, 1:]; label[0] is never scored.
+    target_tokens = int(batch["labels"][:, 1:].ne(-100).sum().item())
     return input_tokens, target_tokens
 
 
