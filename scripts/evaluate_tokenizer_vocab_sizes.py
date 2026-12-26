@@ -42,7 +42,14 @@ def read_rows(path: Path) -> list[dict[str, Any]]:
             for key in ("id", "tree_id"):
                 if not isinstance(row.get(key), str) or not row[key]:
                     raise ValueError(f"{path}:{line_number}: missing {key}")
-            rows.append({"id": row["id"], "tree_id": row["tree_id"], "language": language, "texts": [text for _role, text in normalized]})
+            domain = row.get("domain", "unknown")
+            if not isinstance(domain, str) or not domain:
+                raise ValueError(f"{path}:{line_number}: domain must be a non-empty string when present")
+            rows.append({
+                "id": row["id"], "tree_id": row["tree_id"],
+                "language": language, "domain": domain,
+                "texts": [text for _role, text in normalized],
+            })
     if not rows:
         raise ValueError(f"no usable dialogue texts in {path}")
     return rows
@@ -99,26 +106,18 @@ def corpus_texts(rows: list[dict[str, Any]]) -> list[str]:
     return [text for row in rows for text in row["texts"]]
 
 
-def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    totals: dict[str, dict[str, int]] = defaultdict(lambda: {
-        "examples": 0, "texts": 0, "utf8_bytes": 0, "tokens": 0,
-        "roundtrip_failures": 0, "replacement_characters": 0,
-    })
-    for row in rows:
-        bucket = totals[row["language"]]
-        bucket["examples"] += 1
-        for text in row["texts"]:
-            ids = tokenizer.encode(text, add_bos=False, add_eos=False)
-            decoded = tokenizer.decode(ids)
-            raw_bytes = len(text.encode("utf-8"))
-            bucket["texts"] += 1
-            bucket["utf8_bytes"] += raw_bytes
-            bucket["tokens"] += len(ids)
-            bucket["roundtrip_failures"] += int(decoded != text)
-            bucket["replacement_characters"] += decoded.count("\ufffd")
-    result = {}
-    for language, item in sorted(totals.items()):
-        result[language] = {
+def length_bucket(utf8_bytes: int) -> str:
+    if utf8_bytes < 128:
+        return "short"
+    if utf8_bytes < 1024:
+        return "medium"
+    return "long"
+
+
+def _summarize_totals(totals: dict[str, dict[str, int]]) -> dict[str, Any]:
+    groups = {}
+    for key, item in sorted(totals.items()):
+        groups[key] = {
             **item,
             "tokens_per_utf8_byte": round(item["tokens"] / max(1, item["utf8_bytes"]), 6),
             "utf8_bytes_per_token": round(item["utf8_bytes"] / max(1, item["tokens"]), 4),
@@ -126,8 +125,7 @@ def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[st
     all_bytes = sum(x["utf8_bytes"] for x in totals.values())
     all_tokens = sum(x["tokens"] for x in totals.values())
     return {
-        "vocab_size": tokenizer.vocab_size,
-        "evaluation": result,
+        "groups": groups,
         "overall": {
             "examples": sum(x["examples"] for x in totals.values()),
             "texts": sum(x["texts"] for x in totals.values()),
@@ -137,6 +135,55 @@ def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[st
             "utf8_bytes_per_token": round(all_bytes / max(1, all_tokens), 4),
             "roundtrip_failures": sum(x["roundtrip_failures"] for x in totals.values()),
             "replacement_characters": sum(x["replacement_characters"] for x in totals.values()),
+        },
+    }
+
+
+def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    def blank():
+        return {"examples": 0, "texts": 0, "utf8_bytes": 0, "tokens": 0,
+                "roundtrip_failures": 0, "replacement_characters": 0}
+
+    language_totals = defaultdict(blank)
+    strata_totals = defaultdict(blank)
+    for row in rows:
+        seen_language = False
+        seen_strata = set()
+        for text in row["texts"]:
+            ids = tokenizer.encode(text, add_bos=False, add_eos=False)
+            decoded = tokenizer.decode(ids)
+            byte_count = len(text.encode("utf-8"))
+            length = length_bucket(byte_count)
+            language = row["language"]
+            domain = row.get("domain", "unknown")
+            language_bucket = language_totals[language]
+            strata_key = f"{language}|{length}|{domain}"
+            strata_bucket = strata_totals[strata_key]
+            if not seen_language:
+                language_bucket["examples"] += 1
+                seen_language = True
+            if strata_key not in seen_strata:
+                strata_bucket["examples"] += 1
+                seen_strata.add(strata_key)
+            for bucket in (language_bucket, strata_bucket):
+                bucket["texts"] += 1
+                bucket["utf8_bytes"] += byte_count
+                bucket["tokens"] += len(ids)
+                bucket["roundtrip_failures"] += int(decoded != text)
+                bucket["replacement_characters"] += decoded.count("\\ufffd")
+
+    lang = _summarize_totals(language_totals)
+    strata = _summarize_totals(strata_totals)
+    return {
+        "vocab_size": tokenizer.vocab_size,
+        "evaluation": lang["groups"],
+        "stratified": strata["groups"],
+        "overall": lang["overall"],
+        "stratified_overall": strata["overall"],
+        "stratification": {
+            "length_buckets_utf8_bytes": {"short": "<128", "medium": "128-1023", "long": ">=1024"},
+            "domain_missing_value": "unknown",
+            "group_key": "language|length_bucket|domain",
         },
     }
 
