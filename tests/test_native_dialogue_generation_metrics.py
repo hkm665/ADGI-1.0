@@ -1,13 +1,36 @@
 import unittest
 import math
+import tempfile
+from pathlib import Path
 import torch
 from types import SimpleNamespace
-from scripts.evaluate_native_dialogue_sft import repeated_ngram_rate, summarize_generation_rows, score_reference_targets, summarize_reference_rows
+from scripts.evaluate_native_dialogue_sft import (repeated_ngram_rate, summarize_generation_rows, score_reference_targets, summarize_reference_rows, verify_tree_split, sha256_file)
 
 class DialogueGenerationMetricTests(unittest.TestCase):
     def test_repeated_ngram_rate_counts_repeated_occurrences(self):
         self.assertEqual(repeated_ngram_rate([1, 2, 1, 2, 1, 2], 2), 3 / 5)
         self.assertEqual(repeated_ngram_rate([1, 2], 3), 0.0)
+
+    def test_tree_split_verifier_accepts_disjoint_sources(self):
+        train = [SimpleNamespace(tree_id="train-a"), SimpleNamespace(tree_id="train-b")]
+        validation = [SimpleNamespace(tree_id="val-a")]
+        result = verify_tree_split(train, validation)
+        self.assertEqual(result["status"], "verified_disjoint")
+        self.assertEqual(result["overlapping_trees"], 0)
+
+    def test_tree_split_verifier_rejects_conversation_leakage(self):
+        train = [SimpleNamespace(tree_id="shared")]
+        validation = [SimpleNamespace(tree_id="shared")]
+        with self.assertRaisesRegex(ValueError, "leakage"):
+            verify_tree_split(train, validation)
+
+    def test_file_sha256_is_stable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.jsonl"
+            path.write_bytes(b"adgi")
+            first = sha256_file(path)
+            self.assertEqual(first, sha256_file(path))
+            self.assertEqual(len(first), 64)
 
     def test_invalid_ngram_size_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "positive"):
