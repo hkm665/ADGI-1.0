@@ -5,7 +5,7 @@ The stock trainer only flushes stdout at the end, so a multi-day run is a black 
 This keeps one line per 20 steps and a checkpoint every 500 steps, and stops at a
 token budget rather than at an epoch count: 20 tokens/parameter is the target.
 """
-import argparse, hashlib, json, math, os, sys, time
+import argparse, hashlib, json, math, os, random, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -180,11 +180,17 @@ def count_sft_batch_tokens(batch):
     return input_tokens, target_tokens
 
 
-def select_training_examples(all_examples, max_examples: int):
-    """Apply the trainer's example cap once, before tokenizer and dataset setup."""
+def select_training_examples(all_examples, max_examples: int, *, seed: int = 17):
+    """Select a deterministic random subset across the entire source, not its prefix."""
     if isinstance(max_examples, bool) or not isinstance(max_examples, int) or max_examples < 0:
         raise ValueError("max_examples must be a non-negative integer")
-    return all_examples[:max_examples] if max_examples else list(all_examples)
+    examples = list(all_examples)
+    if not max_examples or max_examples >= len(examples):
+        return examples
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer")
+    selected_indices = sorted(random.Random(seed).sample(range(len(examples)), max_examples))
+    return [examples[index] for index in selected_indices]
 
 
 def load_or_train_tokenizer(
@@ -195,6 +201,7 @@ def load_or_train_tokenizer(
     max_examples: int,
     tokenizer_examples: int,
     vocab_size: int,
+    selection_seed: int = 17,
 ):
     """Load only a tokenizer proven to match this exact corpus/configuration."""
     contract = {
@@ -204,6 +211,8 @@ def load_or_train_tokenizer(
         "tokenizer_examples": tokenizer_examples,
         "vocab_size": vocab_size,
         "sample_strategy": "language-proportional-midpoint-v1",
+        "training_example_selection": "deterministic-global-random-v2",
+        "selection_seed": selection_seed,
     }
     if tokenizer_path.exists():
         metadata = json.loads(tokenizer_path.read_text(encoding="utf-8"))
@@ -267,7 +276,7 @@ def main():
         "vocab_size": a.vocab_size,
     }
     all_examples = load_dialogue_jsonl(a.train_jsonl)
-    examples = select_training_examples(all_examples, a.max_examples)
+    examples = select_training_examples(all_examples, a.max_examples, seed=a.seed)
     tok_path = out / "tokenizer.json"
     tok = load_or_train_tokenizer(
         examples,
@@ -276,6 +285,7 @@ def main():
         max_examples=a.max_examples,
         tokenizer_examples=a.tokenizer_examples,
         vocab_size=a.vocab_size,
+        selection_seed=a.seed,
     )
     ds = DialogueSFTDataset(examples, tokenizer=tok, max_seq_len=a.max_seq_len)
     sampler = StatefulRandomSampler(ds, seed=a.seed)
@@ -381,6 +391,12 @@ def main():
         import gc; gc.collect()
         print(f"resumed at step={step} tokens={tokens:,}", flush=True)
     (out / "config.json").write_text(json.dumps({"parameters": n_params, "rows": len(ds), "args": vars(a)}, indent=1))
+    from collections import Counter
+    source_language_counts = dict(sorted(Counter(ex.language for ex in all_examples).items()))
+    selected_language_counts = dict(sorted(Counter(ex.language for ex in examples).items()))
+    print(f"source_examples={len(all_examples)} source_languages={source_language_counts} "
+          f"selected_examples={len(examples)} selected_languages={selected_language_counts} "
+          f"selection=deterministic-global-random-v2 seed={a.seed}", flush=True)
     print(f"params={n_params:,} windows={len(ds)} steps/epoch={len(dl)} "
           f"assistant_target_token_budget={a.token_budget:,} "
           f"({a.token_budget/n_params:.1f} target tokens/param) "
