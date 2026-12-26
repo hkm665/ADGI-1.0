@@ -49,9 +49,9 @@ jobs:
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/dialogue-pilot.pt \
             --report build/oasst1-dialogue/training-report.json \
-            --layers 2 --d-model 128 --heads 4 --kv-heads 2 --ffn-dim 352 \
-            --max-seq-len 512 --batch-size 4 --epochs 5 \
-            --max-train-examples 1024 --max-validation-examples 256
+            --layers 4 --d-model 256 --heads 8 --kv-heads 4 --ffn-dim 704 \
+            --max-seq-len 512 --batch-size 4 --epochs 4 --tokenizer-vocab-size 4096 \
+            --max-train-examples 2048 --max-validation-examples 512
       - name: Restore model and optimizer in a fresh process
         run: |
           python scripts/verify_native_dialogue_checkpoint_resume.py \
