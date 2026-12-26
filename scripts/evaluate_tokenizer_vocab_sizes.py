@@ -75,7 +75,7 @@ def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[st
             bucket["utf8_bytes"] += raw_bytes
             bucket["tokens"] += len(ids)
             bucket["roundtrip_failures"] += int(decoded != text)
-            bucket["replacement_characters"] += decoded.count("\\ufffd")
+            bucket["replacement_characters"] += decoded.count("\ufffd")
     result = {}
     for language, item in sorted(totals.items()):
         result[language] = {
@@ -141,7 +141,7 @@ def main() -> int:
     }
     rendered = json.dumps(payload, ensure_ascii=False, indent=2)
     if args.output:
-        args.output.write_text(rendered + "\\n", encoding="utf-8")
+        args.output.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
     return 0
 
