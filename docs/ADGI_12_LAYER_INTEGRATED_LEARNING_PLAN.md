@@ -64,6 +64,34 @@ The current 8-query-head / 4-KV-head grouped-query attention shares each KV head
 
 These are depth-wise emphasis hypotheses, not isolated capabilities. A later block may still need lexical or syntactic information, and an earlier block may encode useful discourse signals.
 
+### Executable block-attention intervention diagnostic
+
+The first executable intervention tool is `scripts/diagnose_layer_attention_ablation.py`. It evaluates held-out contrast cases with a positive and negative candidate answer, then repeats scoring while zeroing one Transformer block's self-attention output at a time. Residual and FFN paths remain intact. The report contains baseline preference margins, per-layer sensitivity and Chinese/English breakdowns.
+
+Input is UTF-8 JSONL, one case per line, with these required non-empty string fields:
+
+- `case_id`: unique case identifier;
+- `language`: `zh` or `en`;
+- `context`: controlled preceding context;
+- `question`: query to answer;
+- `positive`: answer supported by the context;
+- `negative`: plausible contrast answer contradicted by the context.
+
+Example only (not an evaluation result):
+
+```json
+{"case_id":"zh-coreference-001","language":"zh","context":"小王把书放在桌上。后来他离开了。","question":"谁离开了？","positive":"小王。","negative":"桌子。"}
+```
+
+Run after a checkpoint and a separately held-out case file exist:
+
+```bash
+python scripts/diagnose_layer_attention_ablation.py --checkpoint path/to/model.pt --cases path/to/heldout-attention-cases.jsonl --output attention-ablation-report.json
+python -m unittest tests.test_layer_attention_diagnostics -v
+```
+
+This first tool measures block-level attention contribution, not individual query-head specialization. Before interpreting it, the suite still needs adequate, balanced coverage of each layer's relation families, lexical-overlap controls, distractors and both languages. Add matched random/control ablations before making causal claims. Do not use the diagnostic cases for training.
+
 ### How these targets are learned
 
 1. Keep causal self-attention, RoPE, residual streams and the shared hidden-state pathway intact. Do not impose layer-specific causal masks that remove useful context.
