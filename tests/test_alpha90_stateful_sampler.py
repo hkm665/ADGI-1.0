@@ -1,6 +1,7 @@
 import importlib.util
 import tempfile
 import unittest
+import json
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
@@ -217,6 +218,22 @@ class TokenizerEvaluationTests(unittest.TestCase):
             path.write_text('{"language":"en","text":"not turns"}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "turns"):
                 read_rows(path)
+            valid = Path(directory) / "valid.jsonl"
+            valid.write_text(
+                json.dumps({
+                    "id": "example-1",
+                    "tree_id": "tree-1",
+                    "language": "en",
+                    "turns": [
+                        {"role": "user", "content": "Hi"},
+                        {"role": "assistant", "content": "Hello"},
+                    ],
+                }) + "\\n",
+                encoding="utf-8",
+            )
+            parsed = read_rows(valid)
+            self.assertEqual(parsed[0]["language"], "en")
+            self.assertEqual(parsed[0]["texts"], ["Hi", "Hello"])
 
 
 if __name__ == "__main__":
