@@ -1,6 +1,7 @@
 import importlib.util
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ _SPEC.loader.exec_module(_MODULE)
 StatefulRandomSampler = _MODULE.StatefulRandomSampler
 save_checkpoint_atomic = _MODULE.save_checkpoint_atomic
 sha256_file = _MODULE.sha256_file
+select_tokenizer_examples = _MODULE.select_tokenizer_examples
 
 
 class StatefulRandomSamplerTests(unittest.TestCase):
@@ -89,6 +91,43 @@ class StatefulRandomSamplerTests(unittest.TestCase):
                 __import__("hashlib").sha256(path.read_bytes()).hexdigest(),
             )
 
+
+
+class TokenizerSampleSelectionTests(unittest.TestCase):
+    def test_sample_is_proportional_and_spread_across_source_order(self):
+        examples = (
+            [SimpleNamespace(language="en", index=i) for i in range(100)]
+            + [SimpleNamespace(language="zh", index=100 + i) for i in range(20)]
+        )
+        selected = select_tokenizer_examples(examples, 12)
+        self.assertEqual(len(selected), 12)
+        self.assertEqual(sum(x.language == "en" for x in selected), 10)
+        self.assertEqual(sum(x.language == "zh" for x in selected), 2)
+        en_indices = [x.index for x in selected if x.language == "en"]
+        zh_indices = [x.index for x in selected if x.language == "zh"]
+        self.assertGreater(en_indices[0], 0)
+        self.assertGreater(en_indices[-1], 90)
+        self.assertEqual(zh_indices, [105, 115])
+
+    def test_sample_selection_is_deterministic_and_keeps_all_when_under_limit(self):
+        examples = (
+            [SimpleNamespace(language="en", index=i) for i in range(7)]
+            + [SimpleNamespace(language="zh", index=7 + i) for i in range(3)]
+        )
+        first = select_tokenizer_examples(examples, 6)
+        second = select_tokenizer_examples(examples, 6)
+        self.assertEqual(
+            [(x.language, x.index) for x in first],
+            [(x.language, x.index) for x in second],
+        )
+        self.assertEqual(select_tokenizer_examples(examples, 10), examples)
+
+    def test_sample_selection_rejects_invalid_limit(self):
+        examples = [SimpleNamespace(language="en", index=0)]
+        for limit in (0, -1, True):
+            with self.subTest(limit=limit):
+                with self.assertRaises(ValueError):
+                    select_tokenizer_examples(examples, limit)
 
 
 if __name__ == "__main__":
