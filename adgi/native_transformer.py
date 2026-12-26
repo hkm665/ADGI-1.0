@@ -66,7 +66,7 @@ class NativeTransformerConfig:
   """
   if "n_layers" in overrides and overrides["n_layers"] != 48:
    raise ValueError("canonical ADGI profile is fixed at exactly 48 physical layers")
-  values={"n_layers":48,"max_seq_len":4096,"max_position_embeddings":1_000_000}
+  values={"d_model":512,"n_layers":48,"n_heads":8,"n_kv_heads":4,"d_ff":1408,"max_seq_len":4096,"max_position_embeddings":1_000_000}
   values.update(overrides)
   config=cls(**values)
   config.validate()
