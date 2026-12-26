@@ -17,6 +17,18 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertEqual(config.max_position_embeddings,1_000_000)
   self.assertTrue(config.tie_embeddings)
 
+ def test_adgi_12_layer_integrated_profile_matches_candidate_dimensions(self):
+  config=NativeTransformerConfig.adgi_12l_profile(vocab_size=4096)
+  self.assertEqual(config.n_layers,12)
+  self.assertEqual(config.d_model,512)
+  self.assertEqual(config.n_heads,8)
+  self.assertEqual(config.n_kv_heads,4)
+  self.assertEqual(config.d_ff,1408)
+  self.assertEqual(config.max_seq_len,512)
+  self.assertTrue(config.tie_embeddings)
+  with self.assertRaisesRegex(ValueError,"fixed at exactly 12"):
+   NativeTransformerConfig.adgi_12l_profile(n_layers=48)
+
  def test_adgi_80_layer_profile_is_explicit_and_keeps_bounded_active_window(self):
   config=NativeTransformerConfig.adgi_80l_profile()
   self.assertEqual(config.n_layers,80)
