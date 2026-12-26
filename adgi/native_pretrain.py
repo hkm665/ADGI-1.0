@@ -245,6 +245,16 @@ def main(argv=None) -> int:
             samples,
             vocab_size=args.tokenizer_vocab_size,
         )
+        if (
+            args.profile == "adgi_48l"
+            and tokenizer.vocab_size != args.tokenizer_vocab_size
+        ):
+            raise ValueError(
+                f"32K foundation profile requested {args.tokenizer_vocab_size} "
+                f"tokenizer entries but corpus produced {tokenizer.vocab_size}; "
+                "increase and diversify --tokenizer-sample-bytes or review corpus "
+                "quality before training"
+            )
         tokenizer_metadata = None
         model_config = None
 
