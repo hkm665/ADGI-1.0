@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Compare byte-BPE vocabulary sizes on a held-out dialogue JSONL split."""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from adgi.native_tokenizer import ByteBPETokenizer
+
+
+def read_rows(path: Path) -> list[dict[str, Any]]:
+    rows = []
+    with path.open("r", encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if not isinstance(row, dict) or not isinstance(row.get("turns"), list):
+                raise ValueError(f"{path}:{line_number}: expected object with turns[]")
+            language = row.get("language") or "unknown"
+            texts = []
+            for turn in row["turns"]:
+                if isinstance(turn, dict) and isinstance(turn.get("content"), str):
+                    if turn["content"].strip():
+                        texts.append(turn["content"])
+            if texts:
+                rows.append({"language": str(language), "texts": texts})
+    if not rows:
+        raise ValueError(f"no usable dialogue texts in {path}")
+    return rows
+
+
+def proportional_sample(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    if limit <= 0 or limit >= len(rows):
+        return rows
+    buckets: dict[str, list[int]] = defaultdict(list)
+    for index, row in enumerate(rows):
+        buckets[row["language"]].append(index)
+    exact = {key: limit * len(indices) / len(rows) for key, indices in buckets.items()}
+    quotas = {key: math.floor(value) for key, value in exact.items()}
+    remaining = limit - sum(quotas.values())
+    order = sorted(buckets, key=lambda key: (-(exact[key] - quotas[key]), key))
+    for key in order[:remaining]:
+        quotas[key] += 1
+    chosen = []
+    for key in sorted(buckets):
+        indices = buckets[key]
+        quota = quotas[key]
+        for slot in range(quota):
+            chosen.append(indices[min(len(indices) - 1, int((slot + 0.5) * len(indices) / quota))])
+    return [rows[index] for index in sorted(chosen)]
+
+
+def corpus_texts(rows: list[dict[str, Any]]) -> list[str]:
+    return [text for row in rows for text in row["texts"]]
+
+
+def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    totals: dict[str, dict[str, int]] = defaultdict(lambda: {
+        "examples": 0, "texts": 0, "utf8_bytes": 0, "tokens": 0,
+        "roundtrip_failures": 0, "replacement_characters": 0,
+    })
+    for row in rows:
+        bucket = totals[row["language"]]
+        bucket["examples"] += 1
+        for text in row["texts"]:
+            ids = tokenizer.encode(text, add_bos=False, add_eos=False)
+            decoded = tokenizer.decode(ids)
+            raw_bytes = len(text.encode("utf-8"))
+            bucket["texts"] += 1
+            bucket["utf8_bytes"] += raw_bytes
+            bucket["tokens"] += len(ids)
+            bucket["roundtrip_failures"] += int(decoded != text)
+            bucket["replacement_characters"] += decoded.count("\\ufffd")
+    result = {}
+    for language, item in sorted(totals.items()):
+        result[language] = {
+            **item,
+            "tokens_per_utf8_byte": round(item["tokens"] / max(1, item["utf8_bytes"]), 6),
+            "utf8_bytes_per_token": round(item["utf8_bytes"] / max(1, item["tokens"]), 4),
+        }
+    all_bytes = sum(x["utf8_bytes"] for x in totals.values())
+    all_tokens = sum(x["tokens"] for x in totals.values())
+    return {
+        "vocab_size": tokenizer.vocab_size,
+        "evaluation": result,
+        "overall": {
+            "examples": sum(x["examples"] for x in totals.values()),
+            "texts": sum(x["texts"] for x in totals.values()),
+            "utf8_bytes": all_bytes,
+            "tokens": all_tokens,
+            "tokens_per_utf8_byte": round(all_tokens / max(1, all_bytes), 6),
+            "utf8_bytes_per_token": round(all_bytes / max(1, all_tokens), 4),
+            "roundtrip_failures": sum(x["roundtrip_failures"] for x in totals.values()),
+            "replacement_characters": sum(x["replacement_characters"] for x in totals.values()),
+        },
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--train-jsonl", required=True, type=Path)
+    parser.add_argument("--eval-jsonl", required=True, type=Path)
+    parser.add_argument("--vocab-sizes", nargs="+", type=int, default=[4096, 8192, 16384, 32768])
+    parser.add_argument("--tokenizer-examples", type=int, default=0,
+                        help="maximum training examples used for BPE; 0 uses all training examples")
+    parser.add_argument("--min-frequency", type=int, default=2)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+
+    train_rows = read_rows(args.train_jsonl)
+    eval_rows = read_rows(args.eval_jsonl)
+    selected = proportional_sample(train_rows, args.tokenizer_examples) if args.tokenizer_examples else train_rows
+    texts = corpus_texts(selected)
+    reports = []
+    for size in args.vocab_sizes:
+        if size < ByteBPETokenizer.BASE_VOCAB_SIZE:
+            parser.error(f"vocab size must be at least {ByteBPETokenizer.BASE_VOCAB_SIZE}")
+        tokenizer = ByteBPETokenizer.train(
+            texts, vocab_size=size, min_frequency=args.min_frequency
+        )
+        reports.append({
+            "tokenizer_training_examples": len(selected),
+            "tokenizer_training_texts": len(texts),
+            **evaluate(tokenizer, eval_rows),
+        })
+    payload = {
+        "schema": "adgi-tokenizer-heldout-evaluation-v1",
+        "train_file": str(args.train_jsonl),
+        "eval_file": str(args.eval_jsonl),
+        "results": reports,
+        "interpretation": (
+            "Lower tokens_per_utf8_byte means more compact encoding. "
+            "Compare languages separately. Round-trip failures must be zero. "
+            "This measures tokenizer efficiency, not model language ability."
+        ),
+    }
+    rendered = json.dumps(payload, ensure_ascii=False, indent=2)
+    if args.output:
+        args.output.write_text(rendered + "\\n", encoding="utf-8")
+    print(rendered)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
