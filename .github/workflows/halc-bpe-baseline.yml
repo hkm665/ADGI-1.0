@@ -1,0 +1,87 @@
+name: HALC standard BPE baseline
+
+on:
+  push:
+    branches:
+      - "chatgpt/halc-bpe-baseline-*"
+  pull_request:
+    branches:
+      - "chatgpt/release-candidate-alpha89-integration-20261217"
+
+permissions:
+  contents: read
+
+jobs:
+  tokenizer-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install tokenizer benchmark dependencies
+        run: python -m pip install --upgrade pip "tokenizers>=0.20,<1.0" "sentencepiece>=0.2,<0.3"
+      - name: Run tokenizer research focused tests
+        run: |
+          python -m unittest discover -s tests -p 'test_halc.py' -v
+          python -m unittest discover -s tests -p 'test_halc_paired_id_adapter.py' -v
+          python -m unittest discover -s tests -p 'test_tokenizer_corpus_dedup_audit.py' -v
+          python -m unittest discover -s tests -p 'test_halc_bpe_baseline.py' -v
+          python -m unittest discover -s tests -p 'test_fixed_phrase_coverage.py' -v
+          python -m unittest discover -s tests -p 'test_compositionality_probe.py' -v
+          python -m unittest discover -s tests -p 'test_codeword_bpe_probe.py' -v
+      - name: Compile HALC and benchmark modules
+        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py scripts/analyze_fixed_phrase_coverage.py scripts/generate_compositionality_probe.py scripts/run_codeword_bpe_probe.py tests/test_codeword_bpe_probe.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py tests/test_fixed_phrase_coverage.py tests/test_compositionality_probe.py
+      - name: Run diagnostic character / ADGI lexical / BPE 32k and 44k baselines
+        run: |
+          python scripts/run_halc_bpe_baseline.py \
+            --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
+            --vocab-sizes 2048 30500 32000 44000 \
+            --self-vocab-size 30500 \
+            --matched-vocab-sizes 2048 2351 \
+            --repeats 3 \
+            --output artifacts/halc_bpe_baseline.json
+      - name: Run codeword-sequence BPE correctness diagnostic (not a quality claim)
+        run: |
+          python scripts/run_codeword_bpe_probe.py \
+            --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
+            --first-layer-vocab-size 2048 \
+            --total-vocab-size 2064 \
+            --max-merges 16 \
+            --output artifacts/codeword_bpe_probe.json
+      - name: Upload codeword-sequence BPE diagnostic
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-codeword-bpe-diagnostic
+          path: artifacts/codeword_bpe_probe.json
+          if-no-files-found: error
+      - name: Generate synthetic paired compositionality probe (pipeline validation only)
+        run: |
+          python scripts/generate_compositionality_probe.py \
+            --spec examples/compositionality/approval_probe_spec.json \
+            --output-dir artifacts/compositionality_probe
+      - name: Upload compositionality probe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-compositionality-probe
+          path: artifacts/compositionality_probe/
+          if-no-files-found: error
+      - name: Generate multi-family compositionality probe (synthetic pipeline validation)
+        run: |
+          python scripts/generate_compositionality_probe.py \
+            --spec examples/compositionality/multi_family_probe_spec.json \
+            --output-dir artifacts/compositionality_probe_multi
+      - name: Upload multi-family compositionality probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-compositionality-probe-multi
+          path: artifacts/compositionality_probe_multi/
+          if-no-files-found: error
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: halc-bpe-baseline
+          path: artifacts/halc_bpe_baseline.json
+          if-no-files-found: error

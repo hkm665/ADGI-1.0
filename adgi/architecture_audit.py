@@ -91,7 +91,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "adgi.context_intake", "adgi.context_retrieval",
         "adgi.full_context_compute", "adgi.inter_chunk_exchange",
         "adgi.long_context_benchmark", "adgi.long_context_causal",
-        "adgi.checkpoint_roundtrip_worker",
+        "adgi.checkpoint_roundtrip_worker", "adgi.halc",
     ) if name in known]
     unreachable = sorted(known - reachable)
     classified_unreachable = set(legacy_entrypoints) | set(low_level_library_modules) | set(standalone_research_modules)
@@ -153,6 +153,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.long_context_benchmark": "Explicit long-context training/benchmark CLI and evaluation harness; not imported by the default runtime.",
             "adgi.long_context_causal": "Causal long-context trainer and checkpoint lifecycle for explicit model-training workflows.",
             "adgi.checkpoint_roundtrip_worker": "Fresh-process checkpoint restoration worker invoked by the benchmark; not a runtime entrypoint.",
+            "adgi.halc": "Opt-in HALC tokenizer and paired-ID research adapter used by isolated tokenizer experiments; not yet the production Native tokenizer path.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {
