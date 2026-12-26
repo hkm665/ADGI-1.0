@@ -102,6 +102,37 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def capture_rng_state():
+    """Capture process RNG streams needed for reproducible checkpoint resume."""
+    return {
+        "python": random.getstate(),
+        "torch_cpu": torch.get_rng_state(),
+        "torch_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+    }
+
+
+def restore_rng_state(state):
+    """Restore RNG streams after model/optimizer/sampler restoration."""
+    if not isinstance(state, dict):
+        raise ValueError("checkpoint RNG state must be a mapping")
+    required = {"python", "torch_cpu", "torch_cuda"}
+    if not required.issubset(state):
+        raise ValueError("checkpoint RNG state is incomplete")
+    cpu_state = state["torch_cpu"]
+    if not isinstance(cpu_state, torch.Tensor):
+        raise ValueError("checkpoint CPU RNG state is invalid")
+    cuda_states = state["torch_cuda"]
+    if not isinstance(cuda_states, list):
+        raise ValueError("checkpoint CUDA RNG states are invalid")
+    # map_location may move RNG byte tensors; generators require CPU state tensors.
+    random.setstate(state["python"])
+    torch.set_rng_state(cpu_state.detach().cpu())
+    if cuda_states and torch.cuda.is_available():
+        if len(cuda_states) != torch.cuda.device_count():
+            raise ValueError("checkpoint CUDA RNG device count mismatch")
+        torch.cuda.set_rng_state_all([item.detach().cpu() for item in cuda_states])
+
+
 def save_checkpoint_atomic(payload, checkpoint_path: Path) -> None:
     """Write a complete checkpoint before replacing the last known-good file."""
     temporary_path = checkpoint_path.with_name(
@@ -259,6 +290,12 @@ def main():
     p.add_argument("--seed", type=int, default=17)
     a = p.parse_args()
 
+    # Seed all process RNG streams before tokenizer/model construction.
+    random.seed(a.seed)
+    torch.manual_seed(a.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(a.seed)
+
     if a.device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
     else:
@@ -389,6 +426,13 @@ def main():
                 "model/optimizer resume is possible but data order restarts from seed",
                 flush=True,
             )
+        if "rng_state" in state:
+            restore_rng_state(state["rng_state"])
+        else:
+            print(
+                "WARNING: checkpoint has no process RNG state; resumed training is not exactly reproducible",
+                flush=True,
+            )
         del state
         import gc; gc.collect()
         print(f"resumed at step={step} tokens={tokens:,}", flush=True)
@@ -508,6 +552,7 @@ def main():
                     "optimization_contract": optimization_contract,
                     "precision_contract": precision_contract,
                     "scaler": scaler.state_dict(),
+                    "rng_state": capture_rng_state(),
                 }, ckpt)
     save_checkpoint_atomic({
         "model": model.state_dict(),
@@ -527,6 +572,7 @@ def main():
         "optimization_contract": optimization_contract,
         "precision_contract": precision_contract,
         "scaler": scaler.state_dict(),
+        "rng_state": capture_rng_state(),
     }, ckpt)
     print(f"DONE steps={step} assistant_target_tokens={tokens:,} input_tokens={input_tokens:,} "
           f"skipped_batches={skipped_batches} skipped_target_tokens={skipped_target_tokens:,} "
