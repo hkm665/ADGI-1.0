@@ -260,6 +260,10 @@ def _canonical_json_sha256(value) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _default_max_seq_len(profile: str) -> int:
+    return {"smoke": 768, "adgi_12l": 512}.get(profile, 4096)
+
+
 def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
     """Resolve an explicit profile without allowing smoke defaults to leak into 48L."""
     if args.profile == "smoke":
@@ -386,7 +390,7 @@ def _validate_round_context(documents, round_metadata):
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_seq_len is None:
-        args.max_seq_len = {"smoke": 768, "adgi_12l": 512}.get(args.profile, 4096)
+        args.max_seq_len = _default_max_seq_len(args.profile)
     if args.checkpoint_store:
         if args.resume:
             raise ValueError("--resume and --checkpoint-store cannot be used together")
