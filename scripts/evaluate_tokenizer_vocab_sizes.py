@@ -111,6 +111,10 @@ def main() -> int:
     parser.add_argument("--min-frequency", type=int, default=2)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.tokenizer_examples < 0:
+        parser.error("--tokenizer-examples must be zero (all examples) or a positive integer")
+    if args.min_frequency < 2:
+        parser.error("--min-frequency must be at least 2")
 
     train_rows = read_rows(args.train_jsonl)
     eval_rows = read_rows(args.eval_jsonl)
