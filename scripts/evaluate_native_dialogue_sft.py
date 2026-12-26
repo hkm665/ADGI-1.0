@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """Compare greedy and seeded top-k/top-p decoding on identical held-out prompts."""
-import argparse, json, random
+import argparse, hashlib, json, random
 from pathlib import Path
 import torch
 from adgi.native_dialogue_sft_data import load_dialogue_jsonl
 from adgi.native_training import load_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def filter_sampling_logits(logits, *, top_k=40, top_p=0.9):
@@ -143,6 +151,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--validation-jsonl", required=True)
+    parser.add_argument("--training-jsonl", help="optional training split; verifies conversation-tree isolation")
     parser.add_argument("--output", required=True)
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--max-new-tokens", type=int, default=96)
@@ -167,6 +176,23 @@ def main():
         raise ValueError("checkpoint tokenizer/model vocabulary mismatch")
     model.to(args.device).eval()
     examples = load_dialogue_jsonl(args.validation_jsonl)
+    validation_tree_ids = {ex.tree_id for ex in examples}
+    split_verification = {"status": "unverified", "validation_trees": len(validation_tree_ids)}
+    if args.training_jsonl:
+        training_examples = load_dialogue_jsonl(args.training_jsonl)
+        training_tree_ids = {ex.tree_id for ex in training_examples}
+        overlap = sorted(training_tree_ids & validation_tree_ids)
+        if overlap:
+            raise ValueError(
+                f"training/validation conversation-tree leakage: {len(overlap)} overlapping trees"
+            )
+        split_verification = {
+            "status": "verified_disjoint",
+            "training_trees": len(training_tree_ids),
+            "validation_trees": len(validation_tree_ids),
+            "overlapping_trees": 0,
+            "training_jsonl_sha256": sha256_file(args.training_jsonl),
+        }
     rng = random.Random(17)
     groups = {lang: [] for lang in ("zh", "en")}
     for ex in examples:
@@ -229,7 +255,16 @@ def main():
                 **generation_fields(sampled_ids)}, ensure_ascii=False) + "\n")
     greedy_rows = [json.loads(line) for line in greedy_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     sampling_rows = [json.loads(line) for line in sampling_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    summary = {"schema": "adgi-native-dialogue-generation-eval-v2", "samples_generated_per_mode": len(selected),
+    from collections import Counter
+    summary = {"schema": "adgi-native-dialogue-generation-eval-v3", "samples_generated_per_mode": len(selected),
+        "provenance": {
+            "checkpoint_sha256": sha256_file(args.checkpoint),
+            "validation_jsonl_sha256": sha256_file(args.validation_jsonl),
+            "validation_examples": len(examples),
+            "validation_language_counts": dict(sorted(Counter(ex.language for ex in examples).items())),
+            "selected_language_counts": dict(sorted(Counter(ex.language for ex in selected).items())),
+            "split_verification": split_verification,
+        },
         "greedy_output": str(greedy_path), "sampling_output": str(sampling_path),
         "greedy_metrics": summarize_generation_rows(greedy_rows),
         "sampling_metrics": summarize_generation_rows(sampling_rows),
