@@ -45,6 +45,7 @@ def load_cases(path):
     return cases
 
 
+@torch.inference_mode()
 def candidate_nll(model, tokenizer, prompt, candidate, device):
     prefix = tokenizer.encode(prompt, add_bos=True, add_eos=False)
     target = tokenizer.encode(candidate, add_bos=False, add_eos=False)
@@ -69,12 +70,55 @@ def score_case(model, tokenizer, row, device):
             "preferred_positive": positive < negative}
 
 
+
+def random_direction_hook(seed, device):
+    generator = torch.Generator(device=device)
+    generator.manual_seed(seed)
+
+    def replace(_module, _inputs, output):
+        if not isinstance(output, torch.Tensor):
+            raise TypeError("attention module must return a tensor when KV cache is disabled")
+        random_values = torch.randn(output.shape, dtype=output.dtype, device=output.device, generator=generator)
+        original_norm = output.float().norm(dim=-1, keepdim=True)
+        random_norm = random_values.float().norm(dim=-1, keepdim=True).clamp_min(1e-8)
+        return (random_values.float() * (original_norm / random_norm)).to(output.dtype)
+
+    return replace
+
+
+def summarize_scores(scores, cases):
+    by_language = {}
+    by_family = {}
+    for language in ("zh", "en"):
+        indices = [i for i, row in enumerate(cases) if row["language"] == language]
+        if indices:
+            by_language[language] = {
+                "case_count": len(indices),
+                "positive_preference_rate": sum(scores[i]["preferred_positive"] for i in indices) / len(indices),
+                "mean_margin": sum(scores[i]["preference_margin"] for i in indices) / len(indices),
+            }
+    for family in sorted({row["relation_family"] for row in cases}):
+        indices = [i for i, row in enumerate(cases) if row["relation_family"] == family]
+        by_family[family] = {
+            "case_count": len(indices),
+            "positive_preference_rate": sum(scores[i]["preferred_positive"] for i in indices) / len(indices),
+            "mean_margin": sum(scores[i]["preference_margin"] for i in indices) / len(indices),
+        }
+    return {
+        "positive_preference_rate": sum(item["preferred_positive"] for item in scores) / len(scores),
+        "mean_margin": sum(item["preference_margin"] for item in scores) / len(scores),
+        "per_language": by_language,
+        "per_relation_family": by_family,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--cases", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--control-seed", type=int, default=20261226)
     args = parser.parse_args()
 
     payload = torch.load(args.checkpoint, map_location=args.device, weights_only=True)
@@ -139,23 +183,27 @@ def main():
             "interpretation_limit": "Ablation sensitivity indicates contribution, not a fixed semantic role or proof of understanding.",
         })
 
-    baseline_by_language = {}
-    baseline_by_family = {}
-    for family in sorted({row["relation_family"] for row in cases}):
-        indices = [i for i, row in enumerate(cases) if row["relation_family"] == family]
-        baseline_by_family[family] = {
-            "case_count": len(indices),
-            "positive_preference_rate": sum(baseline[i]["preferred_positive"] for i in indices) / len(indices),
-            "mean_margin": sum(baseline[i]["preference_margin"] for i in indices) / len(indices),
-        }
-    for language in ("zh", "en"):
-        indices = [i for i, row in enumerate(cases) if row["language"] == language]
-        if indices:
-            baseline_by_language[language] = {
-                "case_count": len(indices),
-                "positive_preference_rate": sum(baseline[i]["preferred_positive"] for i in indices) / len(indices),
-                "mean_margin": sum(baseline[i]["preference_margin"] for i in indices) / len(indices),
-            }
+
+    random_controls = []
+    for layer_index, layer in enumerate(model.layers):
+        handle = layer.attention.register_forward_hook(
+            random_direction_hook(args.control_seed + layer_index, torch.device(args.device))
+        )
+        try:
+            controlled = [score_case(model, tokenizer, row, args.device) for row in cases]
+        finally:
+            handle.remove()
+        random_controls.append({
+            "layer": layer_index + 1,
+            **summarize_scores(controlled, cases),
+            "mean_margin_change_vs_baseline": sum(
+                controlled[i]["preference_margin"] - baseline[i]["preference_margin"]
+                for i in range(len(cases))
+            ) / len(cases),
+            "control": "deterministic random direction, rescaled to preserve each token's original attention-output norm",
+        })
+
+    baseline_summary = summarize_scores(baseline, cases)
     report = {
         "schema": "adgi-layer-attention-ablation-v1",
         "status": "completed",
@@ -163,18 +211,15 @@ def main():
         "case_count": len(cases),
         "case_languages": {language: sum(row["language"] == language for row in cases) for language in ("zh", "en")},
         "case_relation_families": {family: sum(row["relation_family"] == family for row in cases) for family in sorted({row["relation_family"] for row in cases})},
-        "baseline": {
-            "positive_preference_rate": sum(item["preferred_positive"] for item in baseline) / len(baseline),
-            "mean_margin": sum(item["preference_margin"] for item in baseline) / len(baseline),
-            "per_language": baseline_by_language,
-            "per_relation_family": baseline_by_family,
-        },
+        "baseline": baseline_summary,
         "layer_attention_output_ablations": results,
+        "matched_random_direction_controls": random_controls,
+        "control_seed": args.control_seed,
         "method": "For each block independently, zero its self-attention module output while leaving residual and FFN paths intact; compare positive-vs-negative candidate mean token NLL.",
         "limitations": [
             "This tests block-level attention contribution, not individual query-head roles.",
             "Results are only as valid as the controlled contrast cases and do not establish general language competence.",
-            "Ablation may cause distribution shift; use matched random/control interventions before causal claims.",
+            "Ablation may cause distribution shift; compare with the included deterministic random-direction, per-token-norm-matched controls before causal claims.",
             "The suite must be held out from training and report sufficient cases per language and relation family.",
         ],
     }
@@ -183,7 +228,7 @@ def main():
     print(json.dumps({"status": report["status"], "case_count": len(cases),
                       "baseline_margin": report["baseline"]["mean_margin"],
                       "relation_families": len(report["case_relation_families"]),
-                      "layer_count": len(results), "output": args.output}, ensure_ascii=False, indent=2))
+                      "layer_count": len(results), "random_control_count": len(random_controls), "output": args.output}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
