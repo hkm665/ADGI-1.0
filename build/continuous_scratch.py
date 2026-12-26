@@ -350,6 +350,7 @@ def main():
         "cuda", enabled=(device == "cuda" and amp_dtype == torch.float16)
     )
     precision_contract = {
+        "device_type": device,
         "amp_dtype": str(amp_dtype),
         "scaler_enabled": scaler.is_enabled(),
     }
