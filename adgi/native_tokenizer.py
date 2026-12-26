@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import heapq
 import operator
 from typing import Iterable, Mapping, Sequence
 
@@ -112,20 +113,61 @@ class ByteBPETokenizer:
         if not isinstance(add_bos, bool) or not isinstance(add_eos, bool):
             raise TypeError("add_bos and add_eos must be bool")
         tokens = [byte + 4 for byte in text.encode("utf-8")]
-        for rank, (left, right) in enumerate(self.merges):
-            new_id = self.BASE_VOCAB_SIZE + rank
-            merged = []
+        # Apply ranked BPE merges with a min-heap and linked positions.
+        # The heap orders by (merge rank, original left position), matching
+        # the reference algorithm's rank-first, left-to-right semantics.
+        # Each merge invalidates only its two neighboring candidates instead
+        # of rescanning the entire token sequence for every vocabulary entry.
+        if self.merges and len(tokens) > 1:
+            size = len(tokens)
+            previous = [index - 1 for index in range(size)]
+            following = [index + 1 for index in range(size)]
+            following[-1] = -1
+            alive = [True] * size
+            candidates = []
+
+            def push_candidate(left_index):
+                if left_index < 0 or not alive[left_index]:
+                    return
+                right_index = following[left_index]
+                if right_index < 0 or not alive[right_index]:
+                    return
+                rank = self._merge_rank.get(
+                    (tokens[left_index], tokens[right_index])
+                )
+                if rank is not None:
+                    heapq.heappush(
+                        candidates, (rank, left_index, right_index)
+                    )
+
+            for index in range(size - 1):
+                push_candidate(index)
+
+            while candidates:
+                rank, left_index, right_index = heapq.heappop(candidates)
+                if (not alive[left_index] or not alive[right_index]
+                        or following[left_index] != right_index):
+                    continue
+                if self._merge_rank.get(
+                    (tokens[left_index], tokens[right_index])
+                ) != rank:
+                    continue
+                tokens[left_index] = self.BASE_VOCAB_SIZE + rank
+                alive[right_index] = False
+                next_index = following[right_index]
+                following[left_index] = next_index
+                if next_index >= 0:
+                    previous[next_index] = left_index
+                push_candidate(previous[left_index])
+                push_candidate(left_index)
+
+            encoded = []
             index = 0
-            while index < len(tokens):
-                if (index + 1 < len(tokens)
-                        and tokens[index] == left
-                        and tokens[index + 1] == right):
-                    merged.append(new_id)
-                    index += 2
-                else:
-                    merged.append(tokens[index])
-                    index += 1
-            tokens = merged
+            while index >= 0:
+                if alive[index]:
+                    encoded.append(tokens[index])
+                index = following[index]
+            tokens = encoded
         if add_bos:
             tokens.insert(0, self.BOS)
         if add_eos:
