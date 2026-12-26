@@ -40,6 +40,14 @@ class SFTTokenAccountingTests(unittest.TestCase):
         }
         self.assertEqual(count_sft_batch_tokens(batch), (7, 4))
 
+    def test_target_counter_excludes_unscored_position_zero(self):
+        batch = {
+            "attention_mask": torch.tensor([[1, 1, 1]]),
+            "labels": torch.tensor([[99, 5, -100]]),
+        }
+        # The causal loss uses labels[:, 1:], so the label at index zero is not trained.
+        self.assertEqual(count_sft_batch_tokens(batch), (3, 1))
+
     def test_empty_target_batch_has_zero_learning_budget(self):
         batch = {
             "attention_mask": torch.tensor([[1, 1, 0]]),
