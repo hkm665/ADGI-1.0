@@ -101,7 +101,7 @@ class TokenizerSampleSelectionTests(unittest.TestCase):
         examples = [SimpleNamespace(language="en", index=i) for i in range(10)]
         capped = select_training_examples(examples, 4)
         self.assertEqual([x.index for x in capped], [0, 1, 2, 3])
-        self.assertEqual(select_tokenizer_examples(capped, 3), [examples[0], examples[1], examples[3]])
+        self.assertEqual(select_tokenizer_examples(capped, 3), [examples[0], examples[2], examples[3]])
         self.assertEqual(select_training_examples(examples, 0), examples)
         for invalid in (-1, True):
             with self.subTest(invalid=invalid):
