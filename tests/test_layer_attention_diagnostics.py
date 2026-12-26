@@ -21,6 +21,7 @@ class LayerAttentionDiagnosticCaseTests(unittest.TestCase):
         value = {
             "case_id": "zh-coreference-001",
             "language": "zh",
+            "relation_family": "coreference_ellipsis",
             "context": "小王把书放在桌上。后来他离开了。",
             "question": "谁离开了？",
             "positive": "小王。",
@@ -32,7 +33,7 @@ class LayerAttentionDiagnosticCaseTests(unittest.TestCase):
     def test_loads_valid_bilingual_relation_cases(self):
         path = self.write_cases([
             self.row(),
-            self.row(case_id="en-negation-001", language="en",
+            self.row(case_id="en-negation-001", language="en", relation_family="scope_negation_condition",
                      context="Mia did not open the door.",
                      question="Did Mia open it?", positive="No.", negative="Yes."),
         ])
