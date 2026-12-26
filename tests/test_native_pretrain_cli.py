@@ -6,7 +6,12 @@ try:
 except ImportError:
     raise unittest.SkipTest("native pretraining CLI contracts require PyTorch")
 
-from adgi.native_pretrain import _build_model_config, _default_max_seq_len, _training_identity, build_parser
+from unittest.mock import patch
+
+from adgi.native_pretrain import (
+    _build_model_config, _default_max_seq_len, _training_identity,
+    _validate_loader_corpus_binding, _validate_profile_rights_flags, build_parser,
+)
 from adgi.native_transformer import NativeTransformerConfig
 
 
@@ -30,6 +35,40 @@ def _args(profile, **overrides):
 
 
 class NativePretrainCliTests(unittest.TestCase):
+    def test_formal_profiles_require_explicit_rights_and_provenance(self):
+        _validate_profile_rights_flags("smoke", False, False)
+        with self.assertRaisesRegex(PermissionError, "require --require-rights-approval"):
+            _validate_profile_rights_flags("adgi_12l", False, True)
+        with self.assertRaisesRegex(PermissionError, "require --require-provenance"):
+            _validate_profile_rights_flags("adgi_12l", True, False)
+        _validate_profile_rights_flags("adgi_12l", True, True)
+
+    def test_loader_must_use_exact_corpus_that_passed_preflight(self):
+        documents = [object()]
+        with patch("adgi.native_pretrain.corpus_fingerprint", return_value="approved-digest"):
+            _validate_loader_corpus_binding(
+                documents, {"corpus_fingerprint": "approved-digest", "provenance_complete": True},
+                rights_approval={"corpus_fingerprint": "approved-digest"},
+                require_provenance=True,
+            )
+            with self.assertRaisesRegex(ValueError, "changed between rights/provenance"):
+                _validate_loader_corpus_binding(
+                    documents, {"corpus_fingerprint": "changed-digest", "provenance_complete": True},
+                    rights_approval={"corpus_fingerprint": "approved-digest"},
+                    require_provenance=True,
+                )
+            with self.assertRaisesRegex(PermissionError, "rights approval is not bound"):
+                _validate_loader_corpus_binding(
+                    documents, {"corpus_fingerprint": "approved-digest", "provenance_complete": True},
+                    rights_approval={"corpus_fingerprint": "other-digest"},
+                    require_provenance=True,
+                )
+            with self.assertRaisesRegex(PermissionError, "incomplete license provenance"):
+                _validate_loader_corpus_binding(
+                    documents, {"corpus_fingerprint": "approved-digest", "provenance_complete": False},
+                    require_provenance=True,
+                )
+
     def test_native_pretrain_cli_exposes_opt_in_safe_packing(self):
         args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt", "--packing"])
         self.assertTrue(args.packing)
