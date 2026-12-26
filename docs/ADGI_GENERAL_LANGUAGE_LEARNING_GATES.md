@@ -57,9 +57,9 @@ The repository implementation contains several important details:
 1. select_training_examples() applies all_examples[:max_examples]. The dialogue JSONL loader preserves file order. If the source file is grouped by language or source, the training cap can be biased before tokenizer sampling begins.
 2. select_tokenizer_examples() is already better than taking the first 800 examples: it allocates a proportional quota by language and midpoint-samples each language bucket. However, it operates only on the already capped examples, not the complete source file. Its coverage inherits any prefix bias from item 1.
 3. The trainer pads each batch to max_seq_len before the forward pass. This can waste query-side compute on padded positions.
-4. batch_tokens = attention_mask.sum() counts all non-padding input tokens, including user/context prompt tokens. In dialogue SFT this is not the number of supervised assistant target tokens. The printed tokens/parameter ratio and token-budget scheduler are input-token measures, not target-token measures.
+4. **Fixed in the current branch (accounting v2):** `count_sft_batch_tokens()` reports non-padding input tokens and assistant target tokens separately. The optimization token budget, tokens/parameter ratio, throughput numerator, ETA, and LR decay now use successful assistant-target tokens only. Input tokens remain a separate statistic. Focused regression tests cover prompt masking and padding exclusion.
 5. The learning-rate expression is linear in the counted input-token budget, with a 10% floor: lr = base_lr * warmup * (0.1 + 0.9 * (1 - tokens / token_budget)). It is not cosine decay in this implementation. At a small fraction of the 514M budget, the LR remains near its peak.
-6. On non-finite loss/gradient batches, the sampler has already consumed the batch and the script increments tokens while not incrementing step. The run advances its data/token budget without an optimizer update. These skipped batches must be reported separately and must not count as effective learning tokens.
+6. **Fixed in the current branch (accounting v2):** non-finite loss/gradient batches are counted in separate skipped input/target counters and do not advance the successful target-token budget or LR decay. A consecutive-skip guard stops a run that cannot make progress rather than cycling forever. Checkpoints persist the new counters and `token_accounting_version=2`; legacy input-token-budget checkpoints are explicitly rejected for resume because their `tokens` field has incompatible semantics.
 7. Checkpoints atomically save model, optimizer, scaler, sampler permutation/cursor and data/config fingerprints. The sampler uses num_workers=0, making its consumed-batch cursor meaningful. However, Python/Torch/CUDA global RNG states are not saved in this script. With current default model dropout zero this may not alter the ordinary path, but this is not a general RNG-exact resume contract if stochastic model behavior is enabled or added later.
 8. build/eval_checkpoint.py currently evaluates only eight fixed greeting/help prompts with greedy decoding and a maximum generation length. It reports distinct-3 and majority-output share, but not held-out NLL, EOS stop rate, truncation rate, repeated n-gram rate, task coverage, or human-rated quality. It is a lightweight checkpoint smoke probe, not the Gate 1 benchmark.
 
@@ -68,10 +68,11 @@ The above are source-code findings. The claimed GTX 1650 throughput, step-30k/55
 ## Immediate execution order
 
 1. Preserve the current checkpoint and its exact command/configuration; do not expand depth.
-2. Freeze the Gate 1 benchmark schema and evaluator before further tuning.
-3. Recompute the data report from the actual training JSONL, including language distribution before and after max_examples, unique tokens, and supervised target tokens.
-4. Run a checkpoint evaluation at the proposed step boundary only if the checkpoint and run are still available. Compare with the same benchmark and decoding settings; do not use the eight-prompt smoke probe as the acceptance test.
-5. Use the results to decide whether to continue the current 8-layer run, adjust data/LR/batching, or restart with a clean data contract.
+2. Add a frozen Gate 1 benchmark schema and evaluator before further tuning.
+3. Recompute the data report from the actual training JSONL, including language distribution before and after max_examples, unique tokens, input tokens, and supervised target tokens.
+4. Validate accounting v2 with focused CI, then add checkpoint-level resume/skip accounting tests.
+5. Run a checkpoint evaluation at the proposed step boundary only if the checkpoint and run are still available. Compare with the same benchmark and decoding settings; do not use the eight-prompt smoke probe as the acceptance test.
+6. Use the results to decide whether to continue the current 8-layer run, adjust data/LR/batching, or restart with a clean data contract.
 
 ## Scope and limitations
 
