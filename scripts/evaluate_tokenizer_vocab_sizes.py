@@ -43,7 +43,7 @@ def proportional_sample(rows: list[dict[str, Any]], limit: int) -> list[dict[str
     exact = {key: limit * len(indices) / len(rows) for key, indices in buckets.items()}
     quotas = {key: math.floor(value) for key, value in exact.items()}
     remaining = limit - sum(quotas.values())
-    order = sorted(buckets, key=lambda key: (-(exact[key] - quotas[key]), key))
+    order = sorted(buckets, key=lambda key: (-(exact[key] - quotas[key]), len(buckets[key]), key))
     for key in order[:remaining]:
         quotas[key] += 1
     chosen = []
