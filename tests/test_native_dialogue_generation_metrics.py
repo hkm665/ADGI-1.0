@@ -40,11 +40,13 @@ class DialogueGenerationMetricTests(unittest.TestCase):
         self.assertEqual(score["target_tokens"], 3)
         self.assertAlmostEqual(score["nll_sum"], 3 * math.log(10), places=5)
         self.assertEqual(score["top1_correct"], 0)
+        self.assertEqual(score["first_divergence_position"], 0)
+        self.assertEqual(score["eos_false_negative"], 1)
 
     def test_reference_summary_reports_token_weighted_nll_by_language(self):
         rows = [
-            {"language": "zh", "scored": True, "target_tokens": 2, "nll_sum": 4.0, "top1_correct": 1},
-            {"language": "en", "scored": True, "target_tokens": 1, "nll_sum": 3.0, "top1_correct": 0},
+            {"language": "zh", "scored": True, "target_tokens": 2, "nll_sum": 4.0, "top1_correct": 1, "first_divergence_position": 1, "eos_true_positive": 1, "eos_false_positive": 0, "eos_false_negative": 0},
+            {"language": "en", "scored": True, "target_tokens": 1, "nll_sum": 3.0, "top1_correct": 0, "first_divergence_position": 0, "eos_true_positive": 0, "eos_false_positive": 1, "eos_false_negative": 1},
             {"language": "en", "scored": False, "target_tokens": 20, "reason": "target_exceeds_context"},
         ]
         report = summarize_reference_rows(rows)
@@ -52,6 +54,9 @@ class DialogueGenerationMetricTests(unittest.TestCase):
         self.assertAlmostEqual(report["overall"]["nll"], 7 / 3)
         self.assertEqual(report["by_language"]["zh"]["top1_accuracy"], 0.5)
         self.assertEqual(report["by_language"]["en"]["scored_examples"], 1)
+        self.assertEqual(report["overall"]["eos_precision"], 0.5)
+        self.assertEqual(report["overall"]["eos_recall"], 0.5)
+        self.assertEqual(report["overall"]["mean_first_divergence_position"], 0.5)
 
 if __name__ == "__main__":
     unittest.main()
