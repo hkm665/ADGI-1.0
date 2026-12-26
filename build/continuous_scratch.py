@@ -143,6 +143,12 @@ def save_checkpoint_atomic(payload, checkpoint_path: Path) -> None:
         with temporary_path.open("rb+") as stream:
             os.fsync(stream.fileno())
         os.replace(temporary_path, checkpoint_path)
+        # Persist the directory entry update as well as the checkpoint bytes.
+        directory_fd = os.open(str(checkpoint_path.parent), os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     finally:
         if temporary_path.exists():
             temporary_path.unlink()
