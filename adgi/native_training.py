@@ -803,6 +803,13 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    # Reject inference-only partial snapshots before checking training
+    # schedule metadata: these snapshots are intentionally not resumable, and
+    # their absent/partial schedule must not mask the primary safety boundary.
+    if optimizer is not None and training_metadata.get("resume_supported") is False:
+        raise ValueError(
+            "checkpoint is an inference-only partial snapshot and cannot resume training"
+        )
     if expected_training_config is not None:
         if not isinstance(expected_training_config, Mapping):
             raise TypeError("expected_training_config must be a mapping")
@@ -927,13 +934,6 @@ def load_native_checkpoint(
         )
         trainability_state_partially_restored = (
             apply_trainability_state and partial_legacy_trainability
-        )
-    # Partial snapshots are valid for inference/evaluation, but must never be
-    # mistaken for resumable training state. Reject before mutating model or
-    # optimizer objects supplied by the caller.
-    if optimizer is not None and training_metadata.get("resume_supported") is False:
-        raise ValueError(
-            "checkpoint is an inference-only partial snapshot and cannot resume training"
         )
     if not isinstance(require_ewc_state, bool):
         raise TypeError("require_ewc_state must be a boolean")

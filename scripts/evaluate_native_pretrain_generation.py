@@ -208,6 +208,25 @@ def _decode_with_utf8_status(tokenizer, token_ids):
     except UnicodeDecodeError:
         return tokenizer.decode(token_ids, errors="replace"), False
 
+def _utf8_error_kind(tokenizer, token_ids):
+    """Distinguish a truncated multibyte suffix from malformed bytes inside output."""
+    try:
+        tokenizer.decode(token_ids, errors="strict")
+        return "valid"
+    except UnicodeDecodeError as error:
+        if error.reason == "unexpected end of data" and error.end == len(error.object):
+            return "incomplete_utf8_suffix"
+        return "malformed_utf8"
+
+
+def _generation_termination_reason(token_ids, *, eos_token_id, max_new_tokens):
+    """Report whether generation emitted EOS or exhausted its configured token budget."""
+    if token_ids and int(token_ids[-1]) == int(eos_token_id):
+        return "eos"
+    if len(token_ids) >= max_new_tokens:
+        return "max_new_tokens"
+    return "stopped_without_eos"
+
 
 def _invalid_special_token_ids(tokenizer, token_ids):
     forbidden = {
@@ -483,6 +502,14 @@ def main(argv=None):
         )[0, len(prompt):].tolist()
         greedy_text, greedy_utf8_valid = _decode_with_utf8_status(tokenizer, greedy)
         sampled_text, sampled_utf8_valid = _decode_with_utf8_status(tokenizer, sampled)
+        greedy_termination = _generation_termination_reason(
+            greedy, eos_token_id=tokenizer.EOS, max_new_tokens=args.max_new_tokens,
+        )
+        sampled_termination = _generation_termination_reason(
+            sampled, eos_token_id=tokenizer.EOS, max_new_tokens=args.max_new_tokens,
+        )
+        greedy_utf8_error_kind = _utf8_error_kind(tokenizer, greedy)
+        sampled_utf8_error_kind = _utf8_error_kind(tokenizer, sampled)
         greedy_invalid_specials = _invalid_special_token_ids(tokenizer, greedy)
         sampled_invalid_specials = _invalid_special_token_ids(tokenizer, sampled)
         rows.append({
@@ -494,6 +521,10 @@ def main(argv=None):
             "sampled_continuation": sampled_text,
             "greedy_utf8_valid": greedy_utf8_valid,
             "sampled_utf8_valid": sampled_utf8_valid,
+            "greedy_utf8_error_kind": greedy_utf8_error_kind,
+            "sampled_utf8_error_kind": sampled_utf8_error_kind,
+            "greedy_termination_reason": greedy_termination,
+            "sampled_termination_reason": sampled_termination,
             "greedy_invalid_special_token_ids": greedy_invalid_specials,
             "sampled_invalid_special_token_ids": sampled_invalid_specials,
             "greedy_output_valid": greedy_utf8_valid and not greedy_invalid_specials and bool(greedy_text.strip()),
@@ -558,6 +589,26 @@ def main(argv=None):
         "sampled_invalid_utf8_sample_count": sum(
             1 for row in rows if not row["sampled_utf8_valid"]
         ),
+        "greedy_incomplete_utf8_suffix_sample_count": sum(
+            1 for row in rows if row["greedy_utf8_error_kind"] == "incomplete_utf8_suffix"
+        ),
+        "sampled_incomplete_utf8_suffix_sample_count": sum(
+            1 for row in rows if row["sampled_utf8_error_kind"] == "incomplete_utf8_suffix"
+        ),
+        "greedy_malformed_utf8_sample_count": sum(
+            1 for row in rows if row["greedy_utf8_error_kind"] == "malformed_utf8"
+        ),
+        "sampled_malformed_utf8_sample_count": sum(
+            1 for row in rows if row["sampled_utf8_error_kind"] == "malformed_utf8"
+        ),
+        "greedy_termination_counts": {
+            reason: sum(1 for row in rows if row["greedy_termination_reason"] == reason)
+            for reason in ("eos", "max_new_tokens", "stopped_without_eos")
+        },
+        "sampled_termination_counts": {
+            reason: sum(1 for row in rows if row["sampled_termination_reason"] == reason)
+            for reason in ("eos", "max_new_tokens", "stopped_without_eos")
+        },
         "greedy_invalid_special_token_sample_count": sum(
             1 for row in rows if row["greedy_invalid_special_token_ids"]
         ),
