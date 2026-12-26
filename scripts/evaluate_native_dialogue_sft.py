@@ -151,9 +151,15 @@ def summarize_reference_rows(rows):
             if row["scored"] and row.get("first_divergence_position") is not None]
         import math
         mean_nll = nll_sum / count
+        try:
+            ppl = math.exp(mean_nll)
+            ppl_overflow = False
+        except OverflowError:
+            ppl = None
+            ppl_overflow = True
         return {"examples": len(group), "scored_examples": sum(bool(row["scored"]) for row in group),
             "target_tokens": count, "nll": mean_nll,
-            "ppl": math.exp(min(mean_nll, 20)), "top1_accuracy": correct / count,
+            "ppl": ppl, "ppl_overflow": ppl_overflow, "top1_accuracy": correct / count,
             "eos_precision": eos_tp / (eos_tp + eos_fp) if eos_tp + eos_fp else None,
             "eos_recall": eos_tp / (eos_tp + eos_fn) if eos_tp + eos_fn else None,
             "mean_first_divergence_position": sum(divergences) / len(divergences) if divergences else None}
