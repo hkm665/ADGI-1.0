@@ -35,6 +35,16 @@ class BilingualSelectionTests(unittest.TestCase):
    self.assertEqual(metadata["vocab_size"],tokenizer.vocab_size)
    self.assertEqual(len(digest),64)
 
+ def test_base_checkpoint_rejects_file_replacement_during_load(self):
+  from unittest.mock import patch
+  config=NativeTransformerConfig(vocab_size=260,d_model=32,n_layers=1,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=64)
+  with tempfile.TemporaryDirectory() as directory:
+   path=Path(directory)/"base.pt"
+   save_native_checkpoint(path,build_model(config),tokenizer_metadata=ByteBPETokenizer().to_metadata())
+   with patch("scripts.train_native_dialogue_sft.sha", side_effect=["a"*64,"b"*64]):
+    with self.assertRaisesRegex(ValueError,"changed while it was being loaded"):
+     load_base_checkpoint(path,"cpu",32)
+
  def test_base_checkpoint_rejects_sequence_length_beyond_model_limit(self):
   config=NativeTransformerConfig(vocab_size=260,d_model=32,n_layers=1,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=64)
   with tempfile.TemporaryDirectory() as directory:
