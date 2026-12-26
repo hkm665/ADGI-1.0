@@ -77,10 +77,8 @@ class ByteBPETokenizer:
         while cls.BASE_VOCAB_SIZE + len(merges) < vocab_size:
             counts: Counter[tuple[int, int]] = Counter()
             for sequence, weight in sequences:
-                counts.update({
-                    pair: frequency * weight
-                    for pair, frequency in Counter(zip(sequence, sequence[1:])).items()
-                })
+                for pair, frequency in Counter(zip(sequence, sequence[1:])).items():
+                    counts[pair] += frequency * weight
             if not counts:
                 break
             pair, frequency = min(
