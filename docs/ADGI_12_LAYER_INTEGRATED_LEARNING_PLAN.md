@@ -66,12 +66,13 @@ These are depth-wise emphasis hypotheses, not isolated capabilities. A later blo
 
 ### Executable block-attention intervention diagnostic
 
-The first executable intervention tool is `scripts/diagnose_layer_attention_ablation.py`. It evaluates held-out contrast cases with a positive and negative candidate answer, then repeats scoring while zeroing one Transformer block's self-attention output at a time. Residual and FFN paths remain intact. The report contains baseline preference margins, per-layer sensitivity and Chinese/English breakdowns.
+The first executable intervention tool is `scripts/diagnose_layer_attention_ablation.py`. It evaluates held-out contrast cases with a positive and negative candidate answer, then repeats scoring while zeroing one Transformer block's self-attention output at a time. Residual and FFN paths remain intact. The report contains baseline preference margins, per-layer sensitivity, Chinese/English breakdowns and per-relation-family results.
 
 Input is UTF-8 JSONL, one case per line, with these required non-empty string fields:
 
 - `case_id`: unique case identifier;
 - `language`: `zh` or `en`;
+- `relation_family`: one of the controlled dependency families (for example `coreference_ellipsis`, `scope_negation_condition`, `predicate_argument`);
 - `context`: controlled preceding context;
 - `question`: query to answer;
 - `positive`: answer supported by the context;
@@ -90,7 +91,7 @@ python scripts/diagnose_layer_attention_ablation.py --checkpoint path/to/model.p
 python -m unittest discover -s tests -p 'test_layer_attention_diagnostics.py' -v
 ```
 
-This first tool measures block-level attention contribution, not individual query-head specialization. Before interpreting it, the suite still needs adequate, balanced coverage of each layer's relation families, lexical-overlap controls, distractors and both languages. Add matched random/control ablations before making causal claims. Do not use the diagnostic cases for training.
+This first tool measures block-level attention contribution, not individual query-head specialization. `data/diagnostics/12_layer_attention_smoke_v1.jsonl` is a 24-case bilingual smoke suite with one case per relation family per language; it validates the execution path only and is far too small to support layer-role conclusions. A formal suite still needs repeated templates, lexical-overlap controls, distractors, matched-length candidate pairs, source/split provenance and adequate sample counts per family/language. Add matched random/control ablations before making causal claims. Do not use diagnostic cases for training.
 
 ### How these targets are learned
 
