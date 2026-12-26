@@ -10,7 +10,7 @@
 {"case_id":"en-05","language":"en","relation_family":"entity_event_state","context":"On Monday, Ava borrowed a red book. On Tuesday, she returned it.","question":"What is the book's current status?","positive":"It has been returned.","negative":"It is still borrowed."}
 {"case_id":"zh-06","language":"zh","relation_family":"semantic_relations","context":"因为道路结冰，校车比平时晚到了二十分钟。","question":"校车晚到的原因是什么？","positive":"道路结冰。","negative":"道路施工。"}
 {"case_id":"en-06","language":"en","relation_family":"semantic_relations","context":"The train arrived late because a signal failed.","question":"What caused the delay?","positive":"A signal failure.","negative":"A track inspection."}
-{"case_id":"zh-07","language":"zh","relation_family":"coreference_ellipsis","context":"小雨把雨伞递给了小林。随后她走进了商店。","question":"谁走进了商店？","positive":"小雨。","negative":"小林。"}
+{"case_id":"zh-07","language":"zh","relation_family":"coreference_ellipsis","context":"小雨把雨伞递给了小林。随后小雨走进了商店。","question":"谁走进了商店？","positive":"小雨。","negative":"小林。"}
 {"case_id":"en-07","language":"en","relation_family":"coreference_ellipsis","context":"Nora handed the folder to Elise. Then Nora left the office.","question":"Who left the office?","positive":"Nora.","negative":"Elise."}
 {"case_id":"zh-08","language":"zh","relation_family":"discourse_evidence","context":"记录显示周三气温为十度。报告却写着周三气温为二十度。","question":"报告中的温度与记录一致吗？","positive":"不一致，记录是十度。","negative":"一致，记录是二十度。"}
 {"case_id":"en-08","language":"en","relation_family":"discourse_evidence","context":"The log records 10 units. The summary claims 14 units.","question":"Does the summary match the log?","positive":"No, the log records 10.","negative":"Yes, the log records 14."}
