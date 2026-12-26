@@ -4,7 +4,7 @@ from pathlib import Path
 from dataclasses import replace
 from adgi.dsl import compile_spec, DSLValidationError, load_problem
 from adgi.planner import generate_plan
-from adgi.synthesis import generate_candidates
+from adgi.synthesis import generate_candidates_report
 from adgi.verifier import verify_plan
 
 
@@ -31,8 +31,14 @@ class CostOptimizationTests(unittest.TestCase):
 
     def test_candidate_synthesis_returns_cost_ordered_solution(self):
         problem = compile_spec(self.spec)
-        candidates = generate_candidates(problem, limit=2)
+        report = generate_candidates_report(problem, limit=2)
+        candidates = list(report.candidates)
         self.assertEqual(candidates[0].total_cost, 2.0)
+        self.assertEqual(report.objective, "total_cost")
+        self.assertEqual(report.optimality_status, "PROVEN_OPTIMAL_FOR_OBJECTIVE")
+        self.assertEqual(report.optimality_scope, "FIRST_CANDIDATE_ONLY_WITHIN_DECLARED_DEPTH_BOUND")
+        self.assertTrue(report.to_dict()["optimality_proven_for_objective"])
+        self.assertEqual(report.to_dict()["optimality_basis"], "UCS_FIRST_GOAL_MINIMUM_POSITIVE_TOTAL_COST")
         self.assertTrue(all(verify_plan(problem, item).valid for item in candidates))
 
     def test_verifier_rejects_forged_total_cost(self):

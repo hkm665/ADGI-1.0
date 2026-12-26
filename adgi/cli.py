@@ -20,7 +20,7 @@ from .models import RunRecord
 from .planner import NoPlanError
 from .verifier import verify_plan
 from .registry import OperatorRegistry
-from .synthesis import generate_candidates
+from .synthesis import generate_candidates_report
 from .runtime import _HANDLERS, run_workflow
 from .capability_registry import describe_capabilities
 from .architecture_audit import audit_architecture
@@ -53,12 +53,25 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
 
     generated = []
     synthesis_error = None
+    search_report = None
     try:
-        generated = generate_candidates(problem, limit=candidate_limit)
+        search_report = generate_candidates_report(problem, limit=candidate_limit)
+        generated = list(search_report.candidates)
+        if not generated and search_report.status == "RESOURCE_LIMIT":
+            synthesis_error = (
+                f"Candidate synthesis node limit {search_report.max_nodes} reached; "
+                "result is unknown."
+            )
+        elif not generated and search_report.status == "NO_SOLUTION_WITHIN_BOUNDS":
+            synthesis_error = (
+                f"No candidate found within depth {search_report.max_depth}; "
+                "this does not prove global impossibility."
+            )
     except NoPlanError as exc:
         synthesis_error = str(exc)
 
-    verified = recalled + [(candidate, verify_plan(problem, candidate)) for candidate in generated]
+    generated_verifications = [(candidate, verify_plan(problem, candidate)) for candidate in generated]
+    verified = recalled + generated_verifications
     valid_candidates = [(candidate, result) for candidate, result in verified if result.valid]
     if not valid_candidates:
         if synthesis_error:
@@ -74,11 +87,16 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
         problem.problem_id, problem.title, problem.metadata["dsl"]["initial_state"], list(plan.operator_names), final_named,
         {"status": verification.status, "valid": verification.valid, "reason": verification.reason, "checks": verification.checks},
         {"steps": plan.steps, "total_cost": plan.total_cost, "objective": objective, "expanded_nodes": plan.expanded_nodes, "candidates_generated": len(generated),
-         "recalled_candidates": len(recalled), "experience_reused": used_memory},
+         "recalled_candidates": len(recalled), "experience_reused": used_memory,
+         "search_report": search_report.to_dict() if search_report is not None else None,
+         "generated_candidates_verified": sum(1 for _, result in generated_verifications if result.valid),
+         "generated_candidates_rejected": sum(1 for _, result in generated_verifications if not result.valid)},
         "validated", problem.metadata["dsl"])
     JsonlMemory(history_path).append(record)
     source = "经验迁移并通过验证" if used_memory else "当前问题搜索生成"
-    print(f"问题：{problem.title}\n方案来源：{source}\n召回并验证的历史方案：{len(recalled)}\n新生成候选：{len(generated)}\n步骤数：{plan.steps}\n总成本：{plan.total_cost:g}\n优化策略：{objective}\n计划：{' -> '.join(plan.operator_names)}\n最终状态：{final_named}\n验证：{verification.status} — {verification.reason}\n历史：{history_path}")
+    search_state = search_report.status if search_report is not None else "NOT_RUN"
+    search_complete = search_report.search_complete if search_report is not None else False
+    print(f"问题：{problem.title}\n方案来源：{source}\n召回并验证的历史方案：{len(recalled)}\n新生成候选：{len(generated)}\n搜索状态：{search_state}（完整：{search_complete}）\n步骤数：{plan.steps}\n总成本：{plan.total_cost:g}\n优化策略：{objective}\n计划：{' -> '.join(plan.operator_names)}\n最终状态：{final_named}\n验证：{verification.status} — {verification.reason}\n历史：{history_path}")
     return 0 if verification.valid else 2
 
 
@@ -158,6 +176,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     tax_parser.add_argument("--bonus-mode", choices=["separate", "combined", "compare"], default="compare")
     tax_parser.add_argument("--output", default="artifacts/personal_income_tax_report.json")
 
+    raw_nl_parser = sub.add_parser("nl-zh", help="interpret raw Chinese text through the learned natural-language ingress")
+    raw_nl_parser.add_argument("model", help="trained induced Chinese language model JSON")
+    raw_nl_parser.add_argument("text", help="raw, unsegmented Chinese text; multiple sentences supported")
+    raw_nl_parser.add_argument("--lexicon-model", help="optional unsupervised lexical segmentation model JSON")
+    raw_nl_parser.add_argument("--output", default="artifacts/natural_language_report.json")
+
     lang_parser = sub.add_parser("language-core", help="train or query the compositional language cognition core")
     lang_sub = lang_parser.add_subparsers(dest="language_command", required=True)
     lang_train = lang_sub.add_parser("train", help="induce a versioned language model from aligned corpus sections")
@@ -188,6 +212,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     zhlearn_evaluate.add_argument("model")
     zhlearn_evaluate.add_argument("benchmark")
 
+    revise_parser = sub.add_parser("revise-zh", help="train a non-promoted language-model candidate from explicit human span corrections")
+    revise_parser.add_argument("dataset", help="versioned dataset with immutable holdout split")
+    revise_parser.add_argument("feedback", help="JSON file containing an examples list of {id,text,spans}")
+    revise_parser.add_argument("--output", default="artifacts/induced_language_zh_candidate.json")
+    revise_parser.add_argument("--report", default="artifacts/language_revision_report.json")
+    revise_parser.add_argument("--epochs", type=int, default=18)
+    revise_parser.add_argument("--feature-profile", choices=["base", "extended"], default="base")
+
     induce_parser = sub.add_parser("induce-zh", help="learn Chinese constituent/role spans from annotated examples; no pretrained parser")
     induce_sub = induce_parser.add_subparsers(dest="induce_command", required=True)
     induce_train = induce_sub.add_parser("train", help="train and evaluate an induced span model")
@@ -216,7 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     actions_predict.add_argument("--state", required=True, help="JSON state containing facts")
     actions_predict.add_argument("utterance")
 
-    world_parser = sub.add_parser("world-zh", help="map a bounded Chinese event sentence to a world-state delta")
+    world_parser = sub.add_parser("world-zh", help="understand raw Chinese and propose grounded world-model effects")
     world_parser.add_argument("text", help="Chinese event sentence")
     world_parser.add_argument("--state", help="optional JSON state file with facts")
     world_parser.add_argument("--language-model", default="artifacts/induced_language_zh_model.json")
@@ -314,7 +346,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = solve_problem(formulated)
             report = {"formulation": formulated, "solution": result}
             output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
             print(json.dumps({"status": result["status"], "solutions": result["solutions"], "understanding": formulated["understanding"], "output": str(output)}, ensure_ascii=False, indent=2))
             return 0 if result.get("verified") else 1
         except (ValueError, OSError) as exc:
@@ -326,6 +358,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(json.dumps({"status": report["calculation"]["status"], "tax_year": args.year, "selected_bonus_mode": report["calculation"]["selected_bonus_mode"], "tax_before_prepaid": report["calculation"]["tax_before_prepaid"], "settlement_amount": report["calculation"]["settlement_amount"], "settlement_interpretation": report["calculation"]["settlement_interpretation"], "output": str(output)}, ensure_ascii=False, indent=2))
             return 0
+        except (ValueError, OSError) as exc:
+            print(json.dumps({"status": "rejected", "error": str(exc)}, ensure_ascii=False)); return 2
+    if command == "nl-zh":
+        try:
+            from .natural_language import interpret_raw_chinese
+            model = json.loads(Path(args.model).read_text(encoding="utf-8"))
+            lexicon = json.loads(Path(args.lexicon_model).read_text(encoding="utf-8")) if args.lexicon_model else None
+            report = interpret_raw_chinese(args.text, model, lexicon_model=lexicon)
+            output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps({"status": report["status"], "sentence_count": len(report["sentences"]),
+                              "interpreted_count": report["interpreted_sentence_count"],
+                              "speech_acts": report["speech_acts"], "state_mutated": False,
+                              "output": str(output)}, ensure_ascii=False, indent=2))
+            return 0 if report["status"] in {"interpreted", "partially_interpreted", "unknown"} else 1
         except (ValueError, OSError) as exc:
             print(json.dumps({"status": "rejected", "error": str(exc)}, ensure_ascii=False)); return 2
     if command == "language-core":
@@ -370,6 +417,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if result.get("status") in {"segmented", "feature_neighbors", "insufficient_context_model", "evaluated"} else 1
         except (ValueError, OSError) as exc:
             print(json.dumps({"status": "rejected", "error": str(exc)}, ensure_ascii=False)); return 2
+    if command == "revise-zh":
+        try:
+            from .induced_language_grounding import revise_induced_language_model
+            dataset=json.loads(Path(args.dataset).read_text(encoding="utf-8"))
+            feedback=json.loads(Path(args.feedback).read_text(encoding="utf-8"))
+            result=revise_induced_language_model(dataset,feedback,epochs=args.epochs,feature_profile=args.feature_profile)
+            report_path=Path(args.report); report_path.parent.mkdir(parents=True,exist_ok=True)
+            report={k:v for k,v in result.items() if k != "candidate_model"}
+            report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+            candidate_path=None
+            if result["promotion_eligible"]:
+                candidate_path=Path(args.output); candidate_path.parent.mkdir(parents=True,exist_ok=True)
+                candidate_path.write_text(json.dumps(result["candidate_model"],ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            print(json.dumps({"status":result["status"],"promotion_eligible":result["promotion_eligible"],
+                              "training_count_after":result["training_count_after"],"holdout_unchanged":result["holdout_unchanged"],
+                              "candidate_output":str(candidate_path) if candidate_path else None,"report":str(report_path)},
+                             ensure_ascii=False,indent=2))
+            return 0
+        except (ValueError,OSError) as exc:
+            print(json.dumps({"status":"rejected","error":str(exc)},ensure_ascii=False)); return 2
     if command == "induce-zh":
         try:
             from .induced_language_grounding import train_induced_language_model, interpret_with_induced_model, annotation_learning_curve
@@ -412,19 +479,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"status":"rejected","error":str(exc)},ensure_ascii=False)); return 2
     if command == "world-zh":
         try:
-            from .induced_action_models import predict_action
+            from .natural_language import interpret_and_predict_raw_chinese
             state = json.loads(Path(args.state).read_text(encoding="utf-8")) if args.state else {"facts": []}
             if not Path(args.language_model).exists() or not Path(args.action_model).exists():
-                result={"status":"unknown","reason":"learned language/action models are required; legacy regex frames are not used by default","proposed_delta":[],"state_mutated":False}
+                result={"status":"unknown","reason":"trained language and action models are required",
+                        "event_predictions":[],"proposed_deltas":[],"state_mutated":False}
             else:
                 language_model=json.loads(Path(args.language_model).read_text(encoding="utf-8"))
                 action_model=json.loads(Path(args.action_model).read_text(encoding="utf-8"))
-                result=predict_action(args.text,state,language_model,action_model)
+                result=interpret_and_predict_raw_chinese(args.text,language_model,action_model,state=state)
             output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            print(json.dumps({"status": result["status"], "roles": result.get("roles"),
-                              "proposed_delta": result.get("proposed_delta"), "state_mutated":False, "output": str(output)}, ensure_ascii=False, indent=2))
-            return 0 if result["status"] in {"conditional_prediction","not_applicable","unknown"} else 1
+            print(json.dumps({"status": result["status"], "event_count": len(result.get("event_predictions", [])),
+                              "proposed_deltas": result.get("proposed_deltas", []),
+                              "state_mutated":False, "output": str(output)}, ensure_ascii=False, indent=2))
+            return 0 if result["status"] in {"conditional_predictions","partially_grounded","unknown"} else 1
         except (ValueError, OSError) as exc:
             print(json.dumps({"status":"rejected","error":str(exc)}, ensure_ascii=False)); return 2
     if command == "operator":

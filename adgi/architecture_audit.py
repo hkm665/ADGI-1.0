@@ -102,6 +102,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "runtime_reachable_modules": sorted(reachable),
         "unreachable_count": len(unreachable),
         "unreachable_non_entrypoint_count": len(set(unreachable) - set(legacy_entrypoints) - set(low_level_library_modules)),
+        "unreachable_unclassified_modules": sorted(set(unreachable) - set(legacy_entrypoints) - set(low_level_library_modules)),
         "legacy_entrypoint_modules": legacy_entrypoints,
         "legacy_entrypoint_notes": {
             "adgi.cognition_cli": "独立认知账本维护 CLI；runtime 工作流已使用同一 CognitiveStateStore API。",

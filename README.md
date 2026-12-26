@@ -1,5 +1,12 @@
 # ADGI 1.0-alpha.87 — A structure is only claimed when it is the only one alive
 
+## 架构能力边界：A + P1
+
+ADGI 当前采用符号化控制/验证/权限/执行/审计内核，语言理解与生成通过可插拔外部 LLM Provider 提供。ADGI 不自建通用稠密 embedding 表示空间，不声称已训练通用神经模型；Provider 输出只是 intent draft。内部 FoundationSkill 是从有来源哈希的示例中合成的有界声明式规则，不是参数训练或模型 checkpoint。当前参数训练状态为 NOT_TRAINED，model_checkpoint 为 null。
+
+现有中文字符级 BIO 感知机仅是一个窄任务跨度标注器；它不是通用语义理解器。因果/结构模型是可检验假设，不应与神经模型混称。
+
+
 Alpha.85 could admit a hidden cause. It could not find one: the family was pre-written, and the
 review said so — *"it accepted a latent model it was handed."* Alpha.86 removes the handout. The
 task family never says that `U` exists, what it feeds, or how many classes it has.
@@ -1442,3 +1449,43 @@ python -m adgi structure-discover abstract examples/structural_discovery/alpha68
 This controlled synthetic result tests positional slot recombination only. It does not infer semantic roles or demonstrate open-domain Chinese grammar understanding. See `ALPHA68_RELEASE_REPORT.md`.
 
 Alpha.68 verification: 539 unit tests passed, 37/37 integrated validation cases passed, and compile checks passed. Static audit: 70 modules, 66 runtime-reachable, four explicitly isolated historical/legacy modules, zero unclassified unreachable non-entrypoint modules, and 37 `main()` definitions.
+
+## Raw Chinese natural-language ingress (first-stage pipeline)
+
+The `nl-zh` entry point accepts ordinary unsegmented Chinese text. It normalizes Unicode and whitespace, splits sentence boundaries while preserving offsets, runs the learned character-span model, preserves clause-local negation and explicitly evidenced coordinated-subject ellipsis, and emits semantic event graphs only when each clause has an admissible role frame. Questions and requests carry an illocutionary-force marker and are never marked as asserted facts. Unsupported or ambiguous input remains visible as an abstention; this path never mutates world state.
+
+Train the bounded span model and run raw text without pre-tokenizing the utterance:
+
+```bash
+python -m adgi induce-zh train examples/language_grounding_zh/annotated_seed.json --output artifacts/induced_language_zh_model.json
+python -m adgi nl-zh artifacts/induced_language_zh_model.json "小吴买了报纸，而且没有买杂志。"
+```
+
+Optional unsupervised word segmentation is a separate model and must be requested explicitly:
+
+```bash
+python -m adgi learn-zh train examples/chinese_raw/seed.json --output artifacts/chinese_lexicon_model.json
+python -m adgi nl-zh artifacts/induced_language_zh_model.json "小吴买了报纸。" --lexicon-model artifacts/chinese_lexicon_model.json
+```
+
+This is a raw-text ingress, not open-domain comprehension. The underlying parser remains a character-level structured perceptron trained on finite annotated examples; confidence is an uncalibrated margin. Coreference beyond narrowly licensed coordinated-subject ellipsis, nested syntax, modality, quantifier scope, temporal reasoning, discourse relations, and broad pragmatic understanding remain unsolved. No semantic parse is treated as real-world truth, and no action is executed.
+
+
+
+The unified runtime capability `chinese_sentence_to_world_state` uses the same raw-text semantic ingress as `world-zh`: it preserves speech-act and negation scope, then passes only asserted positive event frames to the learned action model. It records proposed effects without committing them to the supplied state.
+
+
+### Human-corrected language-model revision
+
+A parse correction is not silently learned as truth. Supply explicit character-span annotations in a feedback JSON object (`{"examples":[{"id":"fb-001","text":"…","spans":[{"start":0,"end":2,"label":"ACTOR"}]}]}`) and run:
+
+```bash
+python -m adgi revise-zh examples/language_grounding_zh/annotated_seed.json feedback.json
+```
+
+The revision trainer appends feedback only to the training split, rejects ID/text overlap with the original training or holdout, retrains a candidate, and compares it against the unchanged holdout (including fixed-OOV metrics where available). It writes a candidate model only when at least one metric strictly improves and none regress. It never replaces the active model automatically.
+
+
+### Conservative cross-sentence Chinese coreference
+
+Raw-language ingress now emits a discourse layer. Singular `他/她` in agent position can resolve only to a unique prior agent/recipient; singular `它` in patient position can resolve only to a unique prior patient. Ambiguous or absent antecedents remain unresolved, and questions/requests are excluded as antecedent sources. Resolved entity nodes retain their surface pronoun and source offsets. This is a bounded role-compatibility heuristic, not general coreference or entity typing.

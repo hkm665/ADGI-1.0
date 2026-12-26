@@ -1,9 +1,10 @@
-"""Data-induced Chinese constituent/role grounding without pretrained parsers.
+"""Narrow Chinese technical-span tagger; not a general semantic representation model.
 
-A character-level structured perceptron learns BIO spans from annotated examples.
-It does not contain verb lists, hand-written extraction regexes, or a parser.
-The output is a hypothesis over learned spans; state effects are deliberately
-not applied unless a separately learned effect model is supplied.
+A character-level structured perceptron predicts BIO spans from annotated examples.
+It has task-specific scalar feature weights only: no dense embeddings, pretrained
+semantic representation, general language model, or cross-domain knowledge store.
+The output is a span-label hypothesis; state effects are not applied unless a
+separately verified effect model is supplied.
 """
 from __future__ import annotations
 from collections import Counter, defaultdict
@@ -40,6 +41,7 @@ def _features_for(chars: list[str], i: int, prev_label: str, profile: str) -> li
     c=chars[i]; p=chars[i-1] if i else '<BOS>'; n=chars[i+1] if i+1<len(chars) else '<EOS>'
     p2=chars[i-2] if i>1 else '<BOS2>'; n2=chars[i+2] if i+2<len(chars) else '<EOS2>'
     p3=chars[i-3] if i>2 else '<BOS3>'; n3=chars[i+3] if i+3<len(chars) else '<EOS3>'
+    is_cjk = int("\\u4e00" <= c <= "\\u9fff")
     extras=[f'p2={p2}',f'n2={n2}',f'p3={p3}',f'n3={n3}',f'p2c={p2}{c}',f'pcn={p}{c}{n}',
             f'cn2={c}{n}{n2}',f'p2pc={p2}{p}{c}',f'pcnn={p}{c}{n}{n2}',
             f'cat_c={_char_class(c)}',f'cat_p={_char_class(p)}',f'cat_n={_char_class(n)}',
@@ -334,7 +336,7 @@ def interpret_with_induced_model(text: str, model: dict[str,Any]) -> dict[str,An
     starts=[0]+[s['end'] for s in by['CONJ']]
     for a,b in zip(starts,boundaries[1:]):
         local=[s for s in spans if a<=s['start'] and s['end']<=b]
-        clauses.append({'text':text[a:b],'actor':[s['text'] for s in local if s['label']=='ACTOR'],'actions':[s['text'] for s in local if s['label']=='ACTION'],'objects':[s['text'] for s in local if s['label']=='OBJECT'],'adjuncts':[s['text'] for s in local if s['label']=='ADJUNCT'],'negated':bool([s for s in local if s['label']=='NEG'])})
+        clauses.append({'text':text[a:b],'actor':[s['text'] for s in local if s['label']=='ACTOR'],'actions':[s['text'] for s in local if s['label']=='ACTION'],'objects':[s['text'] for s in local if s['label']=='OBJECT'],'recipients':[s['text'] for s in local if s['label']=='RECIPIENT'],'adjuncts':[s['text'] for s in local if s['label']=='ADJUNCT'],'negated':bool([s for s in local if s['label']=='NEG'])})
     threshold=float(model.get('abstention_margin_threshold',0.12))
     training_chars=set(model.get('training_characters',[]))
     structural_labels={'ACTION','ADJUNCT','CONJ','NEG','RECIPIENT'}
@@ -513,3 +515,90 @@ def annotation_learning_curve(dataset: dict[str,Any], fractions=None, epochs=18,
                            'Character OOV is not structural OOV. Skeleton metrics require explicit, stable skeleton_id annotations.',
                            'Without fixed_oov_ids, fixed structural-OOV metrics are None rather than inferred from characters.',
                            'No synthetic labels or extrapolated performance estimates are used.']}
+
+
+
+def revise_induced_language_model(dataset: dict[str, Any], feedback_examples: Any, *,
+                                  epochs: int = 18, feature_profile: str = "base") -> dict[str, Any]:
+    """Train a candidate from human-corrected examples without touching holdout.
+
+    The caller supplies explicit span annotations. Feedback is appended only to
+    the training split; exact-text duplicates, ID collisions, and any overlap
+    with the predeclared holdout are rejected. The candidate is never promoted
+    automatically: a separate decision requires non-regression and improvement
+    on the unchanged holdout metrics.
+    """
+    if not isinstance(dataset, dict):
+        raise InductionError("dataset must be an object")
+    if isinstance(feedback_examples, dict):
+        feedback_examples = feedback_examples.get("examples")
+    if not isinstance(feedback_examples, list) or any(
+        not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"].strip()
+        for row in feedback_examples
+    ):
+        raise InductionError("each feedback example requires an explicit non-empty id")
+    feedback = _valid_rows(feedback_examples, "feedback")
+    training = _valid_rows(dataset.get("training"), "training")
+    holdout = _valid_rows(dataset.get("holdout"), "holdout")
+    existing_ids = {row["id"] for row in training} | {row["id"] for row in holdout}
+    feedback_ids = [row["id"] for row in feedback]
+    if len(set(feedback_ids)) != len(feedback_ids):
+        raise InductionError("feedback IDs must be unique")
+    collisions = sorted(set(feedback_ids) & existing_ids)
+    if collisions:
+        raise InductionError(f"feedback IDs collide with existing train/holdout IDs: {collisions}")
+    heldout_texts = {row["text"] for row in holdout}
+    training_texts = {row["text"] for row in training}
+    feedback_texts = [row["text"] for row in feedback]
+    if len(set(feedback_texts)) != len(feedback_texts):
+        raise InductionError("feedback contains duplicate texts")
+    if set(feedback_texts) & heldout_texts:
+        raise InductionError("feedback text overlaps the immutable holdout")
+    if set(feedback_texts) & training_texts:
+        raise InductionError("feedback text duplicates an existing training example")
+
+    baseline = train_induced_language_model(dataset, epochs=epochs, feature_profile=feature_profile)
+    original_holdout_snapshot = json.dumps(dataset["holdout"], ensure_ascii=False, sort_keys=True)
+    candidate_dataset = json.loads(json.dumps(dataset, ensure_ascii=False))
+    candidate_dataset["training"] = list(candidate_dataset["training"]) + [
+        {"id": row["id"], "text": row["text"], "spans": row["spans"],
+         **({"construction": row["construction"]} if row["construction"] != "unspecified" else {}),
+         **({"skeleton_id": row["skeleton_id"]} if row["skeleton_id"] is not None else {})}
+        for row in feedback
+    ]
+    candidate = train_induced_language_model(candidate_dataset, epochs=epochs, feature_profile=feature_profile)
+    holdout_unchanged = (
+        json.dumps(candidate_dataset["holdout"], ensure_ascii=False, sort_keys=True) == original_holdout_snapshot
+        and candidate.get("holdout_ids") == baseline.get("holdout_ids")
+        and candidate.get("evaluation", {}).get("holdout_used_for_learning") is False
+    )
+    metric_keys = ("span_f1", "exact_match", "oov_span_f1", "skeleton_oov_span_f1")
+    baseline_metrics = {key: baseline["evaluation"].get(key) for key in metric_keys}
+    candidate_metrics = {key: candidate["evaluation"].get(key) for key in metric_keys}
+    comparisons = []
+    for key in metric_keys:
+        old, new = baseline_metrics[key], candidate_metrics[key]
+        if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+            comparisons.append({"metric": key, "baseline": old, "candidate": new,
+                                "non_regressed": new >= old - 1e-12,
+                                "improved": new > old + 1e-12})
+    non_regression = bool(comparisons) and all(item["non_regressed"] for item in comparisons)
+    improvement = any(item["improved"] for item in comparisons)
+    eligible = holdout_unchanged and non_regression and improvement
+    return {
+        "status": "candidate_promotable" if eligible else "candidate_not_promotable",
+        "candidate_model": candidate,
+        "baseline_metrics": baseline_metrics,
+        "candidate_metrics": candidate_metrics,
+        "metric_comparisons": comparisons,
+        "feedback_ids": feedback_ids,
+        "training_count_before": len(training),
+        "training_count_after": len(training) + len(feedback),
+        "holdout_ids": [row["id"] for row in holdout],
+        "holdout_unchanged": holdout_unchanged,
+        "holdout_used_for_learning": False,
+        "promotion_eligible": eligible,
+        "automatic_promotion": False,
+        "promotion_rule": "candidate must strictly improve at least one reported holdout metric and regress on none; fixed OOV metrics are included when available",
+        "claim_scope": "A candidate trained with explicit human annotations and evaluated on the unchanged predeclared holdout. This is not proof of open-domain language understanding."
+    }

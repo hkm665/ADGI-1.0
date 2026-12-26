@@ -29,19 +29,32 @@ def diagnose_and_expand(dataset: dict[str, Any], training: list[dict[str, Any]],
     if not isinstance(dataset, dict) or not isinstance(dataset.get("variables"), list):
         raise RelationReasoningError("dataset.variables must be a list")
     declared = list(dataset["variables"])
+    models = dataset.get("models")
+    if not isinstance(models, list) or not models:
+        raise RelationReasoningError("at least one seed model is required for misspecification diagnosis")
+    if not isinstance(models[0], dict) or not isinstance(models[0].get("coefficients"), dict):
+        raise RelationReasoningError("the first seed model must contain a coefficients object")
     if not training or not holdout:
         raise RelationReasoningError("training and holdout observations are both required")
     all_obs = training + holdout
     if any(not isinstance(o, dict) or not isinstance(o.get("state"), dict) for o in all_obs):
         raise RelationReasoningError("every observation requires a state object")
-    extra_sets = [set(o["state"]) - set(declared) for o in all_obs]
-    extras = sorted(set.union(*extra_sets)) if extra_sets else []
+    # Candidate feature discovery is TRAIN-only. Validation observations may
+    # confirm the schema, but must never introduce a feature into the search.
+    if any(not set(declared).issubset(o["state"]) for o in training):
+        raise RelationReasoningError("every training observation must contain all declared variables")
+    train_extra_sets = [set(o["state"]) - set(declared) for o in training]
+    extras = sorted(set.union(*train_extra_sets)) if train_extra_sets else []
     if not extras:
-        raise RelationReasoningError("no undeclared observed features available for expansion")
-    if any(not set(declared).issubset(o["state"]) for o in all_obs):
-        raise RelationReasoningError("every observation must contain all declared variables")
-    if any(set(o["state"]) != set(declared + extras) for o in all_obs):
-        raise RelationReasoningError("all observations must expose the same declared and candidate features")
+        raise RelationReasoningError("no undeclared feature observed in training data")
+    expected_keys = set(declared + extras)
+    if any(set(o["state"]) != expected_keys for o in training):
+        raise RelationReasoningError("training observations must expose the same declared and candidate features")
+    if any(set(o["state"]) != expected_keys for o in holdout):
+        raise RelationReasoningError(
+            "validation observations must match the training-declared feature schema; "
+            "validation-only features cannot enter candidate generation"
+        )
 
     expanded = {"variables": declared + extras, "models": []}
     for model in dataset.get("models", []):
@@ -69,7 +82,8 @@ def diagnose_and_expand(dataset: dict[str, Any], training: list[dict[str, Any]],
                                 "proposal_signal": "nonzero_residual_association" if covariance_numerator else "no_linear_association_detected"})
 
     competition = compete_model_structures(
-        expanded, training, holdout, edit_deltas=edit_deltas or ["-3", "-2", "-1", "1", "2", "3"],
+        expanded, training, holdout,
+        edit_deltas=["-3", "-2", "-1", "1", "2", "3"] if edit_deltas is None else edit_deltas,
         max_joint_edits=1, max_candidates=max_candidates,
         include_piecewise=False, max_piecewise_candidates=0)
     # Identify candidates that assign a nonzero coefficient to at least one
@@ -85,6 +99,8 @@ def diagnose_and_expand(dataset: dict[str, Any], training: list[dict[str, Any]],
             "interpretation": "Residual-feature association proposes a testable expansion; it does not establish causality or omission."
         },
         "feature_expansion": {"original_variables": declared, "added_candidate_variables": extras,
+                              "candidate_feature_source": "TRAIN_ONLY",
+                              "validation_used_for": "candidate_evaluation_only",
                               "expanded_survivor_count": len(expanded_survivors),
                               "expanded_survivors": expanded_survivors},
         "competition": competition,

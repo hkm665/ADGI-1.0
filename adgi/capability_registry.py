@@ -6,6 +6,9 @@ code or dynamic imports are executed.
 """
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 from typing import Any, Callable
 
 from .active_experiment import design_next_observation
@@ -17,6 +20,16 @@ from .causal_grounding import learn_interventional_grounding
 from .experiment_design import design_discriminating_observations
 from .grammar_induction import induce_sequence_grammar
 from .grounded_learning import learn_grounded_events, update_with_feedback
+from .foundation_corpus import validate_records as validate_foundation_records, build_manifest as build_foundation_manifest
+from .foundation_task_generation import generate_lesson_task_candidates
+from .foundation_scenario_adapter import generate_scenario_task_candidates
+from .foundation_skill_ledger import load_ledger
+from .foundation_skill_runtime import execute_active_skill, payload_sha256
+from .foundation_skill_synthesizer import synthesize_and_record_candidate, screen_rule_candidate_on_validation
+from .foundation_oracles import run_foundation_oracle
+from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvider,
+                                get_configured_language_provider, invoke_language_provider)
+from .language_understanding import understand_text
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -37,8 +50,9 @@ from .structure_revision import revise_model_structure
 from .transfer_diagnosis import diagnose_transfer
 from .personal_income_tax import run_chinese_tax_case
 from .language_core import train_language_core, interpret_language, evaluate_language_core
+from .natural_language import interpret_raw_chinese, interpret_and_predict_raw_chinese
 from .unsupervised_chinese import train_raw_chinese, segment_raw_chinese
-from .induced_action_models import predict_action
+from .induced_action_models import predict_action_from_roles
 from .nested_structure import train_nested_structure_model, parse_nested_structure
 from .annotation_audit import audit_annotation_dataset
 from .structural_grammar import induce_repair_grammar, parse_with_induced_grammar, evaluate_structural_generalization
@@ -181,10 +195,21 @@ def _language_core_interpret(p: dict[str, Any]) -> dict[str, Any]:
                               left_truth=p.get("left_truth"), right_truth=p.get("right_truth"))
 
 
+def _raw_chinese_natural_language_ingress(p: dict[str, Any]) -> dict[str, Any]:
+    report = interpret_raw_chinese(_required(p, "text"), _required(p, "language_model"),
+                                   lexicon_model=p.get("lexicon_model"))
+    # A safe abstention is a successful execution of the ingress, not a
+    # successful semantic claim. Keep those statuses separate for the ledger.
+    return {"status": "succeeded", "interpretation_status": report["status"],
+            "interpretation": report, "state_mutated": False,
+            "epistemic_status": "semantic_hypothesis_not_fact"}
+
+
 # name -> (handler, owning source module, concise input contract, capability family)
 def _zh_world_state(p: dict[str, Any]) -> dict[str, Any]:
-    return predict_action(_required(p, "text"), p.get("state", {"facts": []}),
-                          _required(p, "language_model"), _required(p, "action_model"))
+    return interpret_and_predict_raw_chinese(
+        _required(p, "text"), _required(p, "language_model"), _required(p, "action_model"),
+        state=p.get("state", {"facts": []}), lexicon_model=p.get("lexicon_model"))
 
 
 def _nested_structure_train(p: dict[str, Any]) -> dict[str, Any]:
@@ -205,6 +230,100 @@ def _structural_grammar_induction(p: dict[str, Any]) -> dict[str, Any]:
                                   min_frequency=p.get("min_frequency", 2))
     report = evaluate_structural_generalization(dataset, model) if dataset.get("holdout") else None
     return {"status": "induced", "model": model, "evaluation": report}
+
+
+def _foundation_skill_execute(p: dict[str, Any]) -> dict[str, Any]:
+    ledger_path = _required(p, "ledger_path")
+    if not isinstance(ledger_path, str) or not ledger_path.strip():
+        raise ValueError("ledger_path must be a non-empty path string")
+    payload = _required(p, "payload")
+    anchor_path = p.get("anchor_path")
+    anchor_key_env = p.get("anchor_key_env")
+    require_anchor = p.get("require_external_anchor", False)
+    if not isinstance(require_anchor, bool):
+        raise ValueError("require_external_anchor must be boolean")
+    if bool(anchor_path) != bool(anchor_key_env):
+        raise ValueError("anchor_path and anchor_key_env must be supplied together")
+    anchor = None
+    anchor_key = None
+    if anchor_path:
+        if not isinstance(anchor_path, str) or not isinstance(anchor_key_env, str):
+            raise ValueError("anchor_path and anchor_key_env must be non-empty strings")
+        anchor = json.loads(Path(anchor_path).read_text(encoding="utf-8"))
+        anchor_key = os.environ.get(anchor_key_env)
+        if not anchor_key:
+            raise ValueError(f"external anchor key environment variable is unavailable: {anchor_key_env}")
+        require_anchor = True
+    ledger = load_ledger(ledger_path, anchor=anchor, anchor_key=anchor_key,
+                         require_anchor=require_anchor)
+    result = execute_active_skill(ledger, _required(p, "skill_id"), payload)
+    result["input_sha256"] = payload_sha256(payload)
+    result["state_mutated"] = False
+    result["external_anchor_verified"] = bool(anchor is not None)
+    result["claim_scope"] = ("Executed one hash-verified promoted declarative skill; external HMAC custody anchor verified."
+        if anchor is not None else
+        "Executed one locally loaded, hash-verified promoted declarative skill without an external custody anchor; no external identity, authorization, or business-state verification is implied.")
+    return result
+
+def _language_request(p: dict[str, Any]) -> LanguageRequest:
+    return LanguageRequest(
+        request_id=_required(p, "request_id"), text=_required(p, "text"),
+        context=p.get("context", {}), temperature=p.get("temperature", 0.0),
+        max_tokens=p.get("max_tokens", 1024),
+        prompt_version=p.get("prompt_version", "adgi-intent-draft-v1"))
+
+
+def _configured_language_provider():
+    provider = get_configured_language_provider()
+    return provider if provider is not None else OpenAICompatibleLanguageProvider.from_environment()
+
+
+def _language_provider_intent_draft(p: dict[str, Any]) -> dict[str, Any]:
+    request = _language_request(p)
+    result = invoke_language_provider(_configured_language_provider(), request)
+    result["dispatch_authority"] = "none"
+    result["state_mutated"] = False
+    result["claim_scope"] = (
+        "Provider output is an untrusted intent draft only; capability resolution, "
+        "input validation, permissions, policy and user confirmation remain ADGI Runtime duties.")
+    return result
+
+def _language_understand(p: dict[str, Any]) -> dict[str, Any]:
+    result = understand_text(_configured_language_provider(), _language_request(p))
+    result["claim_scope"] = (
+        "Semantic graph is a model-generated candidate interpretation only; it is not "
+        "verified world truth and has no capability-dispatch authority.")
+    return result
+
+
+def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
+    ledger_path = _required(p, "ledger_path")
+    if not isinstance(ledger_path, str) or not ledger_path.strip():
+        raise ValueError("ledger_path must be a non-empty path string")
+    ledger = load_ledger(ledger_path)
+    report = synthesize_and_record_candidate(
+        ledger, _required(p, "source_examples"),
+        skill_id=_required(p, "skill_id"), task_family=_required(p, "task_family"),
+        description=_required(p, "description"), dataset_id=_required(p, "dataset_id"),
+        dataset_version=_required(p, "dataset_version"), code_version=_required(p, "code_version"),
+        dependency_version=_required(p, "dependency_version"),
+        validator_version=_required(p, "validator_version"),
+        generator_id=_required(p, "generator_id"))
+    if report.get("ledger_candidate"):
+        from .foundation_skill_ledger import save_ledger
+        save_ledger(ledger_path, ledger)
+    return report
+
+
+def _foundation_skill_screen_validation(p: dict[str, Any]) -> dict[str, Any]:
+    return screen_rule_candidate_on_validation(_required(p, "skill"),
+                                         _required(p, "validation_records"),
+                                         validation_run_id=_required(p, "validation_run_id"))
+
+def _foundation_oracle(p: dict[str, Any]) -> dict[str, Any]:
+    return run_foundation_oracle(_required(p, "kind"), _required(p, "case"),
+                                 max_vm_steps=p.get("max_vm_steps", 100_000),
+                                 max_rows=p.get("max_rows", 1_000))
 
 
 CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, str, str]] = {
@@ -242,10 +361,11 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
     "representation_holdout_validation": (_representation_validation, "representation_validation", "dataset[,options]", "representation"),
     "context_transfer_diagnosis": (lambda p: diagnose_transfer(_required(p, "data"), p.get("max_added_features", 2)), "transfer_diagnosis", "data[,max_added_features]", "transfer"),
     "chinese_personal_income_tax_annual_settlement": (_personal_income_tax, "personal_income_tax", "text,tax_year[,bonus_mode]", "business_calculation"),
-    "chinese_sentence_to_world_state": (_zh_world_state, "induced_action_models", "text,language_model,action_model[,state{facts}]", "language_grounding"),
+    "chinese_sentence_to_world_state": (_zh_world_state, "natural_language+induced_action_models", "raw_text,language_model,action_model[,state{facts},lexicon_model]", "language_grounding"),
     "unsupervised_chinese_lexicon_learning": (_raw_chinese_train, "unsupervised_chinese", "corpus{sentences}[,min_frequency,max_word_length]", "language_learning"),
     "unsupervised_chinese_learning_and_segmentation": (_raw_chinese_learn_and_segment, "unsupervised_chinese", "corpus{sentences},text[,min_frequency,max_word_length]", "language_learning"),
     "unsupervised_chinese_text_segmentation": (_raw_chinese_segment, "unsupervised_chinese", "model,text", "language_learning"),
+    "raw_chinese_natural_language_ingress": (_raw_chinese_natural_language_ingress, "natural_language", "text,language_model[,lexicon_model]", "language"),
     "compositional_language_core_training": (_language_core_train, "language_core", "corpus{lexical,relational,negation,connective}", "language"),
     "compositional_language_core_interpretation": (_language_core_interpret, "language_core", "model,utterance[,mode,left_truth,right_truth]", "language"),
     "nested_language_structure_training": (_nested_structure_train, "nested_structure", "dataset{training,holdout}[,epochs,max_span_length]", "language_learning"),
@@ -359,6 +479,33 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
                                   "identity_provenance"),
     "alpha83_autonomous_discovery": (lambda p: _alpha83_report(p), "acs", "[]",
                                      "autonomous_discovery"),
+    "foundation_corpus_validate": (lambda p: validate_foundation_records(_required(p, "records"),
+        near_duplicate_threshold=p.get("near_duplicate_threshold", 0.92)), "foundation_corpus",
+        "records[,near_duplicate_threshold]", "foundation_learning"),
+    "foundation_corpus_manifest": (lambda p: build_foundation_manifest(
+        validate_foundation_records(_required(p, "records"),
+            near_duplicate_threshold=p.get("near_duplicate_threshold", 0.92))),
+        "foundation_corpus", "records[,near_duplicate_threshold]", "foundation_learning"),
+    "foundation_tasks_generate": (lambda p: generate_lesson_task_candidates(
+        _required(p, "curriculum"), source_url=_required(p, "source_url"),
+        source_version=p.get("source_version")), "foundation_task_generation",
+        "curriculum,source_url[,source_version]", "foundation_learning"),
+    "foundation_scenarios_generate": (lambda p: generate_scenario_task_candidates(
+        _required(p, "dataset"), source_url=_required(p, "source_url"),
+        source_version=p.get("source_version")), "foundation_scenario_adapter",
+        "dataset{records},source_url[,source_version]", "foundation_learning"),
+    "foundation_skill_execute_active": (_foundation_skill_execute, "foundation_skill_runtime",
+        "ledger_path,skill_id,payload", "foundation_learning"),
+    "language_provider_intent_draft": (_language_provider_intent_draft, "language_provider",
+        "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
+    "language_understand": (_language_understand, "language_understanding",
+        "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
+    "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
+        "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
+    "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
+        "skill,validation_records,validation_run_id", "foundation_learning"),
+    "foundation_oracle_run": (_foundation_oracle, "foundation_oracles",
+        "kind,case[,max_vm_steps,max_rows]", "foundation_learning"),
 }
 
 
