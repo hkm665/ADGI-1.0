@@ -1,5 +1,8 @@
 import unittest
-from scripts.evaluate_native_dialogue_sft import repeated_ngram_rate, summarize_generation_rows
+import math
+import torch
+from types import SimpleNamespace
+from scripts.evaluate_native_dialogue_sft import repeated_ngram_rate, summarize_generation_rows, score_reference_targets, summarize_reference_rows
 
 class DialogueGenerationMetricTests(unittest.TestCase):
     def test_repeated_ngram_rate_counts_repeated_occurrences(self):
@@ -21,6 +24,34 @@ class DialogueGenerationMetricTests(unittest.TestCase):
         self.assertEqual(report["overall"]["truncation_rate"], 0.5)
         self.assertEqual(report["by_language"]["zh"]["eos_stop_rate"], 1.0)
         self.assertEqual(report["by_language"]["en"]["empty_output_rate"], 1.0)
+
+    def test_reference_scoring_counts_assistant_targets_and_eos_only(self):
+        class FakeTokenizer:
+            def encode(self, text, add_bos=False, add_eos=False):
+                if add_eos:
+                    return [2, 3, 9]
+                return ([1] if add_bos else []) + ([5, 6] if "assistant:" in text else [4])
+        class FakeModel:
+            config = SimpleNamespace(max_seq_len=10)
+            def __call__(self, input_ids):
+                return {"logits": torch.zeros((1, input_ids.shape[1], 10))}
+        score = score_reference_targets(FakeModel(), FakeTokenizer(), (("user", "question"), ("assistant", "answer")), device="cpu")
+        self.assertTrue(score["scored"])
+        self.assertEqual(score["target_tokens"], 3)
+        self.assertAlmostEqual(score["nll_sum"], 3 * math.log(10), places=5)
+        self.assertEqual(score["top1_correct"], 0)
+
+    def test_reference_summary_reports_token_weighted_nll_by_language(self):
+        rows = [
+            {"language": "zh", "scored": True, "target_tokens": 2, "nll_sum": 4.0, "top1_correct": 1},
+            {"language": "en", "scored": True, "target_tokens": 1, "nll_sum": 3.0, "top1_correct": 0},
+            {"language": "en", "scored": False, "target_tokens": 20, "reason": "target_exceeds_context"},
+        ]
+        report = summarize_reference_rows(rows)
+        self.assertEqual(report["overall"]["target_tokens"], 3)
+        self.assertAlmostEqual(report["overall"]["nll"], 7 / 3)
+        self.assertEqual(report["by_language"]["zh"]["top1_accuracy"], 0.5)
+        self.assertEqual(report["by_language"]["en"]["scored_examples"], 1)
 
 if __name__ == "__main__":
     unittest.main()
