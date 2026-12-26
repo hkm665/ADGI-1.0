@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import torch
-from scripts.evaluate_tokenizer_vocab_sizes import evaluate as evaluate_tokenizer, proportional_sample, read_rows
+from scripts.evaluate_tokenizer_vocab_sizes import evaluate as evaluate_tokenizer, proportional_sample, read_rows, validate_split_independence
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "build" / "continuous_scratch.py"
 _SPEC = importlib.util.spec_from_file_location("adgi_alpha90_continuous_scratch", _SCRIPT)
@@ -232,8 +232,37 @@ class TokenizerEvaluationTests(unittest.TestCase):
                 encoding="utf-8",
             )
             parsed = read_rows(valid)
+            self.assertEqual(parsed[0]["id"], "example-1")
+            self.assertEqual(parsed[0]["tree_id"], "tree-1")
             self.assertEqual(parsed[0]["language"], "en")
             self.assertEqual(parsed[0]["texts"], ["Hi", "Hello"])
+
+
+    def test_train_eval_split_rejects_shared_example_ids(self):
+        train = [{"id": "same", "tree_id": "tree-a"}]
+        heldout = [{"id": "same", "tree_id": "tree-b"}]
+        with self.assertRaisesRegex(ValueError, "example id leakage"):
+            validate_split_independence(train, heldout)
+
+    def test_train_eval_split_rejects_shared_conversation_trees(self):
+        train = [{"id": "train-1", "tree_id": "shared-tree"}]
+        heldout = [{"id": "eval-1", "tree_id": "shared-tree"}]
+        with self.assertRaisesRegex(ValueError, "conversation tree leakage"):
+            validate_split_independence(train, heldout)
+
+    def test_split_validator_rejects_duplicate_ids_inside_one_split(self):
+        train = [
+            {"id": "duplicate", "tree_id": "tree-a"},
+            {"id": "duplicate", "tree_id": "tree-a"},
+        ]
+        with self.assertRaisesRegex(ValueError, "duplicate id within train"):
+            validate_split_independence(train, [{"id": "eval", "tree_id": "tree-b"}])
+
+    def test_split_validator_allows_distinct_trees_in_independent_splits(self):
+        train = [{"id": "train-1", "tree_id": "tree-a"}]
+        heldout = [{"id": "eval-1", "tree_id": "tree-b"}]
+        validate_split_independence(train, heldout)
+
 
 
 if __name__ == "__main__":
