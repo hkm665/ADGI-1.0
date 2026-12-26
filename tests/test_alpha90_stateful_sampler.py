@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import torch
+from scripts.evaluate_tokenizer_vocab_sizes import evaluate as evaluate_tokenizer, proportional_sample, read_rows
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "build" / "continuous_scratch.py"
 _SPEC = importlib.util.spec_from_file_location("adgi_alpha90_continuous_scratch", _SCRIPT)
@@ -181,6 +182,37 @@ class TokenizerSampleSelectionTests(unittest.TestCase):
             with self.subTest(limit=limit):
                 with self.assertRaises(ValueError):
                     select_tokenizer_examples(examples, limit)
+
+
+class TokenizerEvaluationTests(unittest.TestCase):
+    def test_heldout_metrics_are_language_separated_and_roundtrip_clean(self):
+        from adgi.native_tokenizer import ByteBPETokenizer
+        rows = [
+            {"language": "en", "texts": ["hello world", "good morning"]},
+            {"language": "zh", "texts": ["你好世界", "中文测试"]},
+        ]
+        report = evaluate_tokenizer(ByteBPETokenizer(), rows)
+        self.assertEqual(report["overall"]["roundtrip_failures"], 0)
+        self.assertIn("en", report["evaluation"])
+        self.assertIn("zh", report["evaluation"])
+        self.assertGreater(report["evaluation"]["zh"]["tokens_per_utf8_byte"], 0)
+
+    def test_proportional_sample_is_bounded_and_deterministic(self):
+        rows = ([{"language": "en", "texts": [str(i)]} for i in range(9)]
+                + [{"language": "zh", "texts": [str(i)]} for i in range(3)])
+        first = proportional_sample(rows, 6)
+        second = proportional_sample(rows, 6)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 6)
+        self.assertEqual(sum(x["language"] == "zh" for x in first), 2)
+
+    def test_jsonl_reader_rejects_invalid_dialogue_shape(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad.jsonl"
+            path.write_text('{"language":"en","text":"not turns"}\\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "turns"):
+                read_rows(path)
 
 
 if __name__ == "__main__":
