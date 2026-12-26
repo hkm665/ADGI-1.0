@@ -49,6 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
+    parser.add_argument("--gradient-accumulation-steps", type=int, default=1, help="micro-batches per optimizer update")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--d-model", type=int)
     parser.add_argument("--layers", type=int)
@@ -319,6 +320,7 @@ def main(argv=None) -> int:
         epochs=args.epochs,
         learning_rate=args.learning_rate,
         warmup_steps=args.warmup_steps,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
         max_steps=args.max_steps,
         seed=args.seed,
     )

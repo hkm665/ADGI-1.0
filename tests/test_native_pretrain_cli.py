@@ -19,14 +19,17 @@ class NativePretrainCliResumeTests(unittest.TestCase):
         parser = build_parser()
         bootstrap = parser.parse_args(["--data", "corpus", "--output", "model"])
         self.assertEqual(bootstrap.profile, "bootstrap")
+        self.assertEqual(bootstrap.gradient_accumulation_steps, 1)
         self.assertIsNone(bootstrap.d_model)
         self.assertIsNone(bootstrap.tokenizer_vocab_size)
         target = parser.parse_args([
             "--data", "corpus", "--output", "model",
             "--profile", "adgi_48l", "--tokenizer-sample-bytes", "20000000",
+            "--gradient-accumulation-steps", "8",
         ])
         self.assertEqual(target.profile, "adgi_48l")
         self.assertEqual(target.tokenizer_sample_bytes, 20000000)
+        self.assertEqual(target.gradient_accumulation_steps, 8)
 
 
     def test_native_pretrain_cli_commits_and_resumes_from_checkpoint_store(self):
