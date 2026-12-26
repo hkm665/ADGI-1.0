@@ -65,13 +65,13 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         dataset = DialogueSFTDataset(examples, tokenizer=self.FixedLengthTokenizer(), max_seq_len=64)
         self.assertEqual(len(dataset), 7)  # both targets are segmented to preserve context and sequence limits
         self.assertEqual(dataset.dropped_long_target_count, 0)
-        self.assertEqual(dataset.segmented_target_count, 1)
+        self.assertEqual(dataset.segmented_target_count, 2)
         row = dataset[0]
         self.assertLessEqual(row["input_ids"].numel(), 64)
         supervised = int((row["labels"] != -100).sum().item())
         self.assertLessEqual(supervised, dataset.max_target_tokens)
-        self.assertEqual(dataset.supervised_target_token_count, 101)
-        self.assertEqual(dataset.target_token_count, 101)
+        self.assertEqual(dataset.supervised_target_token_count, 102)
+        self.assertEqual(dataset.target_token_count, 102)
 
     def test_long_target_is_segmented_with_exact_once_coverage(self):
         from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
