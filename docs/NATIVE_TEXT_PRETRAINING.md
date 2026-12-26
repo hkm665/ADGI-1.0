@@ -12,7 +12,7 @@ This is the text-data path for the existing native decoder-only Transformer. New
 
 ## Run profiles
 
-The CLI defaults to `--profile smoke` (4 layers, reduced dimensions). This default exists for short engineering checks only; it is not the ADGI 48-layer baseline and must never be reported as a canonical pretraining run.
+The CLI defaults to `--profile smoke` (4 layers, reduced dimensions) and a 32K BPE vocabulary target. The canonical `adgi_48l` profile fixes 48 layers, `d_model=512`, 8 attention heads, 4 KV heads, `d_ff=1408`, tied embeddings, and a 4096-token active sequence window. This default exists for short engineering checks only; it is not the ADGI 48-layer baseline and must never be reported as a canonical pretraining run.
 
 For the canonical architecture, select the profile explicitly:
 

@@ -1,8 +1,25 @@
-name: ADGI Real Multi-turn Dialogue SFT Pilot
+name: ADGI 12-Layer Integrated Dialogue SFT Pilot
 on:
+  push:
+    branches:
+      - chatgpt/representative-dialogue-tokenizer-sample-20261226
+    paths:
+      - "adgi/native_dialogue_sft_data.py"
+      - "adgi/native_transformer.py"
+      - "adgi/native_tokenizer.py"
+      - "scripts/prepare_oasst1_dialogue.py"
+      - "scripts/train_native_dialogue_sft.py"
+      - "scripts/evaluate_native_dialogue_sft.py"
+      - "scripts/diagnose_native_dialogue_sft.py"
+      - "scripts/audit_native_dialogue_outputs.py"
+      - "tests/test_native_dialogue*.py"
+      - ".github/workflows/native-dialogue-sft.yml"
   pull_request:
     paths:
       - "adgi/native_dialogue_sft_data.py"
+      - "adgi/native_pretrain.py"
+      - "adgi/native_transformer.py"
+      - "adgi/native_tokenizer.py"
       - "scripts/prepare_oasst1_dialogue.py"
       - "scripts/train_native_dialogue_sft.py"
       - "scripts/evaluate_native_dialogue_sft.py"
@@ -19,7 +36,7 @@ concurrency:
 jobs:
   dialogue-sft-pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
       PYTHONPATH: ${{ github.workspace }}
     steps:
@@ -39,22 +56,23 @@ jobs:
           echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
       - name: Prepare complete paths and tree-isolated splits
         run: python scripts/prepare_oasst1_dialogue.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-dialogue
-      - name: Train a small model on real dialogue and validate held-out loss
+      - name: Train the 12-layer integrated candidate on real dialogue and validate held-out loss
         run: |
           python scripts/train_native_dialogue_sft.py \
             --train-jsonl build/oasst1-dialogue/train.jsonl \
             --validation-jsonl build/oasst1-dialogue/validation.jsonl \
             --output build/oasst1-dialogue/dialogue-pilot.pt \
             --report build/oasst1-dialogue/training-report.json \
-            --layers 2 --d-model 128 --heads 4 --kv-heads 2 --ffn-dim 352 \
-            --max-seq-len 512 --batch-size 4 --epochs 5 \
-            --max-train-examples 1024 --max-validation-examples 256
+            --layers 12 --d-model 512 --heads 8 --kv-heads 4 --ffn-dim 1408 \
+            --max-seq-len 512 --batch-size 2 --epochs 1 --tokenizer-vocab-size 8192 \
+            --max-train-examples 2048 --max-validation-examples 512
       - name: Restore model and optimizer in a fresh process
         run: |
           python scripts/verify_native_dialogue_checkpoint_resume.py \
             --checkpoint build/oasst1-dialogue/dialogue-pilot.pt \
             --output build/oasst1-dialogue/checkpoint-restore-report.json
       - name: Generate held-out conversation samples for human review
+        id: generation
         run: |
           python scripts/evaluate_native_dialogue_sft.py \
             --checkpoint build/oasst1-dialogue/dialogue-pilot.pt \
@@ -78,6 +96,22 @@ jobs:
           python scripts/audit_native_dialogue_outputs.py \
             --input build/oasst1-dialogue/generated-samples.jsonl \
             --output build/oasst1-dialogue/generation-quality-audit.json
+      - name: Evaluate provisional language-generation quality gate
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/oasst1-dialogue")
+          training=json.loads((root/"training-report.json").read_text())
+          token=json.loads((root/"token-diagnostic.json").read_text())
+          greedy=json.loads((root/"generation-quality-audit.json").read_text())
+          sampling=json.loads((root/"generation-quality-audit-sampling.json").read_text())
+          top1=float(token["token_top1_accuracy"])
+          checks={"heldout_token_top1_at_least_2pct":top1>=0.02,"greedy_flagged_at_most_half":greedy["flagged_sample_count"]<=greedy["sample_count"]//2,"sampling_flagged_at_most_half":sampling["flagged_sample_count"]<=sampling["sample_count"]//2}
+          report={"schema":"adgi-dialogue-provisional-generation-gate-v1","status":"PASS_PROVISIONAL" if all(checks.values()) else "NOT_PASSED","checks":checks,"heldout_token_top1_accuracy":top1,"heldout_token_perplexity":token["token_perplexity"],"validation_loss":training["history"][-1]["validation"]["loss"],"greedy_flagged_samples":greedy["flagged_sample_count"],"sampling_flagged_samples":sampling["flagged_sample_count"],"note":"Provisional engineering gate only; passing does not establish conversational competence or replace human evaluation."}
+          (root/"generation-quality-gate.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
       - name: Verify optimizer updates and checkpoint evidence
         run: |
           python - <<'PY'
@@ -139,5 +173,6 @@ jobs:
             build/oasst1-dialogue/generation-quality-audit.json
             build/oasst1-dialogue/generation-quality-audit-sampling.json
             build/oasst1-dialogue/token-diagnostic.json
+            build/oasst1-dialogue/generation-quality-gate.json
           if-no-files-found: error
           retention-days: 30
