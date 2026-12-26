@@ -23,6 +23,26 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def load_base_checkpoint(path, device, requested_seq_len):
+    """Restore model weights and the exact tokenizer from an ADGI checkpoint."""
+    checkpoint_sha256 = sha(path)
+    payload = torch.load(path, map_location=device, weights_only=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
+        raise ValueError("base checkpoint is missing model_config")
+    config = NativeTransformerConfig(**payload["model_config"])
+    model = build_model(config)
+    restored = load_native_checkpoint(path, model, map_location=device)
+    tokenizer_metadata = restored.get("tokenizer_metadata") or {}
+    tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+    if tokenizer.vocab_size != config.vocab_size:
+        raise ValueError("base checkpoint tokenizer/model vocabulary mismatch")
+    if requested_seq_len > config.max_seq_len:
+        raise ValueError(
+            f"requested max_seq_len={requested_seq_len} exceeds base checkpoint limit={config.max_seq_len}"
+        )
+    return model, config, tokenizer, tokenizer_metadata, checkpoint_sha256
+
+
 def select(rows, limit, seed):
     """Select a deterministic bilingual sample without splitting conversation trees."""
     groups = {lang: [row for row in rows if row.language == lang] for lang in ("zh", "en")}
@@ -85,21 +105,9 @@ def main():
 
     base_checkpoint_sha256 = None
     if args.base_checkpoint:
-        base_checkpoint_sha256 = sha(args.base_checkpoint)
-        payload = torch.load(args.base_checkpoint, map_location=args.device, weights_only=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
-            raise ValueError("base checkpoint is missing model_config")
-        config = NativeTransformerConfig(**payload["model_config"])
-        model = build_model(config)
-        restored = load_native_checkpoint(args.base_checkpoint, model, map_location=args.device)
-        tokenizer_metadata = restored.get("tokenizer_metadata") or {}
-        tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
-        if tokenizer.vocab_size != config.vocab_size:
-            raise ValueError("base checkpoint tokenizer/model vocabulary mismatch")
-        if args.max_seq_len > config.max_seq_len:
-            raise ValueError(
-                f"requested max_seq_len={args.max_seq_len} exceeds base checkpoint limit={config.max_seq_len}"
-            )
+        model, config, tokenizer, tokenizer_metadata, base_checkpoint_sha256 = (
+            load_base_checkpoint(args.base_checkpoint, args.device, args.max_seq_len)
+        )
         sequence_length = args.max_seq_len
         initialization = "pretrained_adgi_checkpoint"
         tokenizer_training_scope = "reused_exact_base_checkpoint_tokenizer"
