@@ -228,7 +228,7 @@ class TokenizerEvaluationTests(unittest.TestCase):
                         {"role": "user", "content": "Hi"},
                         {"role": "assistant", "content": "Hello"},
                     ],
-                }) + "\\n",
+                }) + "\n",
                 encoding="utf-8",
             )
             parsed = read_rows(valid)
