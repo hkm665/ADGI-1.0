@@ -24,6 +24,7 @@ class BilingualSelectionTests(unittest.TestCase):
  def test_base_checkpoint_restores_matching_model_and_tokenizer(self):
   config=NativeTransformerConfig(vocab_size=260,d_model=32,n_layers=1,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=64)
   model=build_model(config)
+  expected_state={name:tensor.detach().clone() for name,tensor in model.state_dict().items()}
   tokenizer=ByteBPETokenizer()
   with tempfile.TemporaryDirectory() as directory:
    path=Path(directory)/"base.pt"
@@ -32,6 +33,8 @@ class BilingualSelectionTests(unittest.TestCase):
    self.assertEqual(restored_config.to_dict(),config.to_dict())
    self.assertEqual(restored_tokenizer.to_metadata(),tokenizer.to_metadata())
    self.assertEqual(restored_model.config.vocab_size,config.vocab_size)
+   for name,tensor in restored_model.state_dict().items():
+    self.assertTrue(torch.equal(tensor,expected_state[name]),name)
    self.assertEqual(metadata["vocab_size"],tokenizer.vocab_size)
    self.assertEqual(len(digest),64)
 
