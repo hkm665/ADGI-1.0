@@ -23,6 +23,7 @@ def validate_cases(rows, *, min_per_language=300, min_per_category=10,
     tree_splits = {}
     language_counts = Counter()
     category_counts = defaultdict(Counter)
+    split_language_counts = defaultdict(Counter)
 
     if min_per_language < 1 or min_per_category < 1:
         raise ValueError("minimum case thresholds must be positive")
@@ -46,6 +47,8 @@ def validate_cases(rows, *, min_per_language=300, min_per_category=10,
             errors.append(f"{prefix}: language must be zh or en")
         else:
             language_counts[language] += 1
+            if row.get("split") in SPLITS:
+                split_language_counts[row["split"]][language] += 1
 
         category = row.get("category")
         if category not in CATEGORIES:
@@ -102,6 +105,11 @@ def validate_cases(rows, *, min_per_language=300, min_per_category=10,
         elif require_human_review and review["status"] != "approved":
             errors.append(f"{prefix}: human review is not approved")
 
+    for split in sorted(SPLITS):
+        for language in ("zh", "en"):
+            if split_language_counts[split][language] == 0:
+                errors.append(f"{split}: missing {language} evaluation cases")
+
     for language in ("zh", "en"):
         if language_counts[language] < min_per_language:
             errors.append(
@@ -124,6 +132,10 @@ def validate_cases(rows, *, min_per_language=300, min_per_category=10,
         },
         "tree_count": len(tree_splits),
         "split_tree_counts": dict(sorted(Counter(tree_splits.values()).items())),
+        "split_language_counts": {
+            split: dict(sorted(split_language_counts[split].items()))
+            for split in sorted(SPLITS)
+        },
         "errors": errors,
     }
 
