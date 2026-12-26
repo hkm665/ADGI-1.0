@@ -15,6 +15,7 @@ StatefulRandomSampler = _MODULE.StatefulRandomSampler
 save_checkpoint_atomic = _MODULE.save_checkpoint_atomic
 sha256_file = _MODULE.sha256_file
 select_tokenizer_examples = _MODULE.select_tokenizer_examples
+load_or_train_tokenizer = _MODULE.load_or_train_tokenizer
 
 
 class StatefulRandomSamplerTests(unittest.TestCase):
@@ -121,6 +122,46 @@ class TokenizerSampleSelectionTests(unittest.TestCase):
             [(x.language, x.index) for x in second],
         )
         self.assertEqual(select_tokenizer_examples(examples, 10), examples)
+
+
+    def test_tokenizer_is_reused_only_for_matching_training_contract(self):
+        examples = [
+            SimpleNamespace(language="en", turns=(("user", "hello world"), ("assistant", "hello there"))),
+            SimpleNamespace(language="zh", turns=(("user", "你好世界"), ("assistant", "你好"))),
+            SimpleNamespace(language="en", turns=(("user", "good morning"), ("assistant", "good morning"))),
+            SimpleNamespace(language="zh", turns=(("user", "中文测试"), ("assistant", "中文回答"))),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tokenizer.json"
+            kwargs = {
+                "training_data_sha256": "data-fingerprint-a",
+                "max_examples": 4,
+                "tokenizer_examples": 4,
+                "vocab_size": 264,
+            }
+            first = load_or_train_tokenizer(examples, path, **kwargs)
+            second = load_or_train_tokenizer(examples, path, **kwargs)
+            self.assertEqual(first.to_metadata(), second.to_metadata())
+            with self.assertRaisesRegex(RuntimeError, "training contract mismatch"):
+                load_or_train_tokenizer(
+                    examples, path, **{**kwargs, "training_data_sha256": "data-fingerprint-b"}
+                )
+            with self.assertRaisesRegex(RuntimeError, "training contract mismatch"):
+                load_or_train_tokenizer(
+                    examples, path, **{**kwargs, "vocab_size": 265}
+                )
+
+    def test_legacy_tokenizer_without_training_contract_is_not_silently_reused(self):
+        from adgi.native_tokenizer import ByteBPETokenizer
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tokenizer.json"
+            path.write_text(__import__("json").dumps(ByteBPETokenizer().to_metadata()))
+            examples = [SimpleNamespace(language="en", turns=(("user", "hi"), ("assistant", "hello")))]
+            with self.assertRaisesRegex(RuntimeError, "training contract mismatch"):
+                load_or_train_tokenizer(
+                    examples, path, training_data_sha256="x", max_examples=1,
+                    tokenizer_examples=1, vocab_size=260
+                )
 
     def test_sample_selection_rejects_invalid_limit(self):
         examples = [SimpleNamespace(language="en", index=0)]
