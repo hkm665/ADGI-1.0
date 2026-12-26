@@ -1,12 +1,23 @@
 import unittest
 import random
+import tempfile
+from pathlib import Path
 
 import torch
 
-from build.continuous_scratch import (capture_rng_state, restore_rng_state, count_sft_batch_tokens, select_training_examples)
+from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, select_training_examples)
 
 
 class SFTTokenAccountingTests(unittest.TestCase):
+    def test_atomic_checkpoint_write_leaves_loadable_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "m.pt"
+            save_checkpoint_atomic({"step": 7, "weights": torch.tensor([1.0, 2.0])}, checkpoint)
+            restored = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(restored["step"], 7)
+            self.assertTrue(torch.equal(restored["weights"], torch.tensor([1.0, 2.0])))
+            self.assertEqual(sorted(path.name for path in Path(directory).iterdir()), ["m.pt"])
+
     def test_checkpoint_rng_restore_replays_python_and_torch_streams(self):
         random.seed(123)
         torch.manual_seed(456)
