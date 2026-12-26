@@ -1,0 +1,29 @@
+name: Tokenizer sampling regression
+
+on:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - "adgi/native_pretrain.py"
+      - "tests/test_native_pretrain_tokenizer_sampling.py"
+      - ".github/workflows/tokenizer-sampling-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tokenizer-sampling:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile affected modules
+        run: python -m compileall -q adgi/native_pretrain.py tests/test_native_pretrain_tokenizer_sampling.py
+      - name: Run tokenizer sampling regression tests
+        run: python -m unittest tests.test_native_pretrain_tokenizer_sampling tests.test_native_pretrain_cli -v
