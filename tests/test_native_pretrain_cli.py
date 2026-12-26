@@ -37,9 +37,9 @@ def _args(profile, **overrides):
 class NativePretrainCliTests(unittest.TestCase):
     def test_formal_profiles_require_explicit_rights_and_provenance(self):
         _validate_profile_rights_flags("smoke", False, False)
-        with self.assertRaisesRegex(PermissionError, "require --require-rights-approval"):
+        with self.assertRaisesRegex(PermissionError, "requires --require-rights-approval"):
             _validate_profile_rights_flags("adgi_12l", False, True)
-        with self.assertRaisesRegex(PermissionError, "require --require-provenance"):
+        with self.assertRaisesRegex(PermissionError, "requires --require-provenance"):
             _validate_profile_rights_flags("adgi_12l", True, False)
         _validate_profile_rights_flags("adgi_12l", True, True)
 
