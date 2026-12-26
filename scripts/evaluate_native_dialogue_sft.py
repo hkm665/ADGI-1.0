@@ -96,9 +96,20 @@ def score_reference_targets(model, tokenizer, turns, *, device):
     logits = model(tensor)["logits"][0, len(context_ids) - 1:len(input_ids) - 1].float()
     targets = torch.tensor(target_ids, dtype=torch.long, device=device)
     losses = torch.nn.functional.cross_entropy(logits, targets, reduction="none")
-    correct = int((logits.argmax(dim=-1) == targets).sum().item())
+    predictions = logits.argmax(dim=-1)
+    correct = int((predictions == targets).sum().item())
+    mismatches = (predictions != targets).nonzero(as_tuple=False)
+    first_divergence = int(mismatches[0].item()) if mismatches.numel() else None
+    eos_targets = targets.eq(tokenizer.EOS)
+    eos_predictions = predictions.eq(tokenizer.EOS)
+    eos_tp = int((eos_targets & eos_predictions).sum().item())
+    eos_fp = int((~eos_targets & eos_predictions).sum().item())
+    eos_fn = int((eos_targets & ~eos_predictions).sum().item())
     return {"scored": True, "target_tokens": len(target_ids),
-        "nll_sum": float(losses.sum().item()), "top1_correct": correct}
+        "nll_sum": float(losses.sum().item()), "top1_correct": correct,
+        "first_divergence_position": first_divergence,
+        "eos_true_positive": eos_tp, "eos_false_positive": eos_fp,
+        "eos_false_negative": eos_fn}
 
 
 def summarize_reference_rows(rows):
@@ -109,11 +120,19 @@ def summarize_reference_rows(rows):
                 "nll": None, "ppl": None, "top1_accuracy": None}
         nll_sum = sum(row["nll_sum"] for row in group if row["scored"])
         correct = sum(row["top1_correct"] for row in group if row["scored"])
+        eos_tp = sum(row.get("eos_true_positive", 0) for row in group if row["scored"])
+        eos_fp = sum(row.get("eos_false_positive", 0) for row in group if row["scored"])
+        eos_fn = sum(row.get("eos_false_negative", 0) for row in group if row["scored"])
+        divergences = [row["first_divergence_position"] for row in group
+            if row["scored"] and row.get("first_divergence_position") is not None]
         import math
         mean_nll = nll_sum / count
         return {"examples": len(group), "scored_examples": sum(bool(row["scored"]) for row in group),
             "target_tokens": count, "nll": mean_nll,
-            "ppl": math.exp(min(mean_nll, 20)), "top1_accuracy": correct / count}
+            "ppl": math.exp(min(mean_nll, 20)), "top1_accuracy": correct / count,
+            "eos_precision": eos_tp / (eos_tp + eos_fp) if eos_tp + eos_fp else None,
+            "eos_recall": eos_tp / (eos_tp + eos_fn) if eos_tp + eos_fn else None,
+            "mean_first_divergence_position": sum(divergences) / len(divergences) if divergences else None}
     return {"overall": summarize(rows), "by_language": {
         lang: summarize([row for row in rows if row["language"] == lang])
         for lang in sorted({row["language"] for row in rows})
