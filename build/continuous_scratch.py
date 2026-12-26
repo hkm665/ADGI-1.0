@@ -252,7 +252,7 @@ def main():
     examples = all_examples[:a.max_examples] if a.max_examples else all_examples
     tok_path = out / "tokenizer.json"
     tok = load_or_train_tokenizer(
-        all_examples,
+        examples,
         tok_path,
         training_data_sha256=training_data_sha256,
         max_examples=a.max_examples,
