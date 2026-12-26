@@ -191,8 +191,12 @@ class TokenizerEvaluationTests(unittest.TestCase):
             {"language": "en", "texts": ["hello world", "good morning"]},
             {"language": "zh", "texts": ["你好世界", "中文测试"]},
         ]
-        report = evaluate_tokenizer(ByteBPETokenizer(), rows)
+        tokenizer = ByteBPETokenizer.train(
+            ["hello world hello", "你好世界你好", "good morning good"], vocab_size=280
+        )
+        report = evaluate_tokenizer(tokenizer, rows)
         self.assertEqual(report["overall"]["roundtrip_failures"], 0)
+        self.assertGreater(tokenizer.vocab_size, ByteBPETokenizer.BASE_VOCAB_SIZE)
         self.assertIn("en", report["evaluation"])
         self.assertIn("zh", report["evaluation"])
         self.assertGreater(report["evaluation"]["zh"]["tokens_per_utf8_byte"], 0)
