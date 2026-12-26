@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - doubao/alpha90-dialogue-fix
+      - chatgpt/representative-dialogue-tokenizer-sample-20261226
 
 permissions:
   contents: read
