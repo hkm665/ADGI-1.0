@@ -10,6 +10,8 @@ from adgi.native_pretrain import (
 from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _decode_with_utf8_status,
+    _generation_termination_reason,
+    _utf8_error_kind,
     _generation_metrics,
     _generation_output_gate_failures,
     _generation_language_bucket,
@@ -413,6 +415,30 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(len(prompt), 2)
         complete_character_prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, 5)
         self.assertEqual(tokenizer.decode(complete_character_prompt, errors="strict"), "a中")
+
+    def test_generation_termination_reason_distinguishes_eos_from_token_cap(self):
+        eos = ByteTokenizer.EOS
+        self.assertEqual(
+            _generation_termination_reason([7, 8, eos], eos_token_id=eos, max_new_tokens=3),
+            "eos",
+        )
+        self.assertEqual(
+            _generation_termination_reason([7, 8, 9], eos_token_id=eos, max_new_tokens=3),
+            "max_new_tokens",
+        )
+        self.assertEqual(
+            _generation_termination_reason([7, 8], eos_token_id=eos, max_new_tokens=3),
+            "stopped_without_eos",
+        )
+
+    def test_generation_utf8_diagnostics_distinguish_incomplete_suffix_from_bad_bytes(self):
+        tokenizer = ByteTokenizer()
+        incomplete_chinese = [4 + 0xE4, 4 + 0xB8]
+        malformed_chinese = [4 + 0xE4, 4 + ord("A")]
+        complete_chinese = [4 + 0xE4, 4 + 0xB8, 4 + 0xAD]
+        self.assertEqual(_utf8_error_kind(tokenizer, incomplete_chinese), "incomplete_utf8_suffix")
+        self.assertEqual(_utf8_error_kind(tokenizer, malformed_chinese), "malformed_utf8")
+        self.assertEqual(_utf8_error_kind(tokenizer, complete_chinese), "valid")
 
     def test_heldout_reference_continuation_ends_on_utf8_boundary(self):
         tokenizer = ByteBPETokenizer()
