@@ -43,9 +43,9 @@ jobs:
           path: build/prior-run
       - name: Run layer attention ablations on the actual pilot checkpoint
         run: |
-          python scripts/diagnose_layer_attention_ablation.py \\
-            --checkpoint build/prior-run/dialogue-pilot.pt \\
-            --cases data/diagnostics/12_layer_attention_smoke_v1.jsonl \\
+          python scripts/diagnose_layer_attention_ablation.py \
+            --checkpoint build/prior-run/dialogue-pilot.pt \
+            --cases data/diagnostics/12_layer_attention_smoke_v1.jsonl \
             --output build/attention-ablation-smoke-report.json
       - name: Upload attention ablation report
         uses: actions/upload-artifact@v4
