@@ -30,6 +30,10 @@ Report separately:
 
 Run greedy and one frozen sampling configuration. Any repetition penalty/top-p change is a separate decoder ablation, not a substitute for model evaluation. An EOS gain is rejected if it increases premature stops or reduces answer completeness.
 
+#### Gate 1 benchmark file contract
+
+The validator is `scripts/validate_general_language_gate1.py`. Each JSONL case must carry a stable `case_id`, `language` (`zh`/`en`), one of the ten Gate 1 categories, `split` (`dev`/`test`), `tree_id`, alternating `prompt_turns` ending in a user turn, `expected_behavior`, source dataset/source ID/rights status, and a human-review status. Sources must explicitly say `approved_for_evaluation`; final acceptance requires human-review status `approved`. A conversation tree cannot cross dev/test. Defaults require at least 300 cases per language and at least 10 cases in every category/language cell. Small fixtures may lower thresholds in unit tests, but that does not weaken the real Gate 1 acceptance threshold. The validator is a contract checker, not a benchmark: no production-sized case set is claimed to exist yet.
+
 ### Gate 2 — Establish the data and tokenizer budget
 
 Keep general causal pretraining (CPT) and dialogue supervised fine-tuning (SFT) as distinct datasets and objectives. Record raw/normalized bytes, document/tree counts, unique normalized documents, near-duplicate clusters, language/domain/source distributions, unique token counts, total non-padding input tokens, supervised target tokens, and per-record rights/provenance/split-family identity.
