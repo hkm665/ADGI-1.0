@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.diagnose_layer_attention_ablation import load_cases
+import torch
+
+from scripts.diagnose_layer_attention_ablation import load_cases, random_direction_hook
 
 
 class LayerAttentionDiagnosticCaseTests(unittest.TestCase):
@@ -29,6 +31,16 @@ class LayerAttentionDiagnosticCaseTests(unittest.TestCase):
         }
         value.update(updates)
         return value
+
+    def test_random_direction_control_preserves_per_token_norm_and_is_reproducible(self):
+        source = torch.tensor([[[3.0, 4.0], [1.0, 2.0]]])
+        hook_a = random_direction_hook(17, torch.device("cpu"))
+        hook_b = random_direction_hook(17, torch.device("cpu"))
+        result_a = hook_a(None, None, source)
+        result_b = hook_b(None, None, source)
+        self.assertTrue(torch.allclose(result_a.norm(dim=-1), source.norm(dim=-1), atol=1e-6))
+        self.assertTrue(torch.equal(result_a, result_b))
+        self.assertFalse(torch.equal(result_a, source))
 
     def test_loads_valid_bilingual_relation_cases(self):
         path = self.write_cases([
