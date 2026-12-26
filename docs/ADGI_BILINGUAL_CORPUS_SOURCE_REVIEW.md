@@ -1,0 +1,57 @@
+# ADGI bilingual pretraining corpus source review
+
+**Review date:** 2026-12-26  
+**Purpose:** identify candidate source families for a from-scratch Chinese/English general-language baseline.  
+**Decision status:** research shortlist only. No source in this document is approved for model training. Approval must be recorded against the exact acquired corpus fingerprint using the repository's `adgi-corpus-rights-approval-v1` manifest.
+
+## Current engineering gate
+
+The formal `adgi_12l`, `adgi_48l`, and experimental non-smoke profiles now require both:
+
+- `--require-provenance`
+- `--require-rights-approval --approved-corpus-manifest <reviewed-manifest.json>`
+
+The training loader's corpus fingerprint must equal the fingerprint checked during rights preflight. A mismatch or incomplete provenance fails closed. A dataset card's license label is not, by itself, per-document proof of permission.
+
+## Candidate source review
+
+| Source family | Language fit | Published licensing / terms evidence | Current decision |
+|---|---|---|---|
+| FineWeb2 | Multilingual; dataset card describes 1,000+ languages and identifies Chinese among its evaluation languages. English is directed to the original FineWeb dataset. | FineWeb2 card states ODC-By 1.0 and separately notes CommonCrawl Terms of Use. | **First candidate for Chinese discovery/sample audit.** Need inspect exact Chinese subset/version, source-level metadata, opt-outs/PII handling, CommonCrawl terms, attribution obligations, and the actual acquired records before approval. |
+| Original FineWeb / FineWeb-Edu | English. FineWeb2's card directs English users to original FineWeb. | FineWeb2 card describes the original FineWeb relationship; exact source-card terms and per-record provenance must be checked at acquisition. | **First candidate for English discovery/sample audit.** Do not assume FineWeb2's stated license automatically governs every separate dataset variant. |
+| Chinese and English Wikipedia dumps | Strong encyclopedic/reference coverage, not sufficient as the sole general-language corpus. | Wikimedia states most text is CC BY-SA, with some GFDL material; Creative Commons documents the move to CC BY-SA 4.0 for new edits while older edits remain under BY-SA 3.0. | **Supplementary candidate only.** Need version-aware license tracking, attribution/share-alike review, and treatment of GFDL/other exceptions. |
+| Oasis-Corpus | Dataset card reports large Chinese and English CommonCrawl-derived text collections. | The inspected card did not establish sufficiently clear per-record training-rights evidence for this review. | **Hold.** Do not ingest until exact source, license, opt-out, and training-use evidence can be verified. |
+
+## Required acquisition record
+
+For every acquired document, preserve at minimum:
+
+- stable document ID and exact text bytes;
+- source dataset, version/snapshot, subset/language, original document path or URL;
+- source archive/file hash and document-content SHA-256;
+- explicit license status and license reference;
+- collection timestamp, language identification, and quality metadata;
+- source grouping/split-family identity to prevent near-duplicate leakage across train/validation;
+- PII/opt-out processing record where applicable.
+
+Do not normalize away the original source identity. Any filtering, deduplication, language balancing, or quality selection must be reproducible and reflected in the final corpus fingerprint.
+
+## Minimum acceptance sequence
+
+1. Acquire a small, legally reviewed sample from each candidate; do not download or train on a large corpus before the source review.
+2. Inspect representative Chinese and English documents manually for encoding, boilerplate, spam, duplication, unsafe personal data, and language-label errors.
+3. Quantify document counts, bytes/tokens, language balance, domains, document lengths, duplicates, and quality exclusions.
+4. Ensure split-family and near-duplicate groups cannot cross train/validation/test.
+5. Produce a frozen corpus snapshot and manifest; compute the exact corpus fingerprint.
+6. Obtain explicit human approval for model training, including jurisdiction, permitted use, reviewer, evidence references, and per-document approvals.
+7. Run the formal 12-layer baseline only against that frozen, approved fingerprint. Preserve the corpus snapshot, tokenizer, training config, logs, and checkpoint identity.
+
+## Sources inspected
+
+- FineWeb2 dataset card: https://huggingface.co/datasets/HuggingFaceFW/fineweb-2
+- FineWeb2 repository and pipeline: https://github.com/huggingface/fineweb-2
+- Wikimedia reuse FAQ: https://meta.wikimedia.org/wiki/Ask_a_question/FAQ/en
+- Creative Commons announcement on Wikipedia's CC 4.0 transition: https://creativecommons.org/2023/06/29/wikipedia-moves-to-cc-4-0-licenses/
+- Oasis-Corpus dataset card (held pending clearer rights evidence): https://huggingface.co/datasets/Oasis-Team/Oasis-Corpus
+
+**Important:** this is a source shortlist, not legal advice and not a training authorization. No model training should start from these names alone.
