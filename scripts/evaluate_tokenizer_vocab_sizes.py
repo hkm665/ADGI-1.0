@@ -19,16 +19,30 @@ def read_rows(path: Path) -> list[dict[str, Any]]:
             if not line.strip():
                 continue
             row = json.loads(line)
-            if not isinstance(row, dict) or not isinstance(row.get("turns"), list):
-                raise ValueError(f"{path}:{line_number}: expected object with turns[]")
-            language = row.get("language") or "unknown"
-            texts = []
-            for turn in row["turns"]:
-                if isinstance(turn, dict) and isinstance(turn.get("content"), str):
-                    if turn["content"].strip():
-                        texts.append(turn["content"])
-            if texts:
-                rows.append({"language": str(language), "texts": texts})
+            if not isinstance(row, dict):
+                raise ValueError(f"{path}:{line_number}: expected JSON object")
+            turns = row.get("turns")
+            if not isinstance(turns, list) or len(turns) < 2:
+                raise ValueError(f"{path}:{line_number}: turns must contain user and assistant")
+            language = row.get("language")
+            if not isinstance(language, str) or not language:
+                raise ValueError(f"{path}:{line_number}: missing language")
+            normalized = []
+            for turn in turns:
+                if (not isinstance(turn, dict)
+                        or turn.get("role") not in ("user", "assistant")
+                        or not isinstance(turn.get("content"), str)
+                        or not turn["content"].strip()):
+                    raise ValueError(f"{path}:{line_number}: invalid turn role/content")
+                normalized.append((turn["role"], turn["content"]))
+            if any(left[0] == right[0] for left, right in zip(normalized, normalized[1:])):
+                raise ValueError(f"{path}:{line_number}: roles must alternate")
+            if normalized[-1][0] != "assistant" or normalized[-2][0] != "user":
+                raise ValueError(f"{path}:{line_number}: final turn must be assistant reply to user")
+            for key in ("id", "tree_id"):
+                if not isinstance(row.get(key), str) or not row[key]:
+                    raise ValueError(f"{path}:{line_number}: missing {key}")
+            rows.append({"language": language, "texts": [text for _role, text in normalized]})
     if not rows:
         raise ValueError(f"no usable dialogue texts in {path}")
     return rows
