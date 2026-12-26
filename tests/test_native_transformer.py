@@ -6,6 +6,17 @@ from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_
 class NativeTransformerTests(unittest.TestCase):
  def config(self,**kw):
   v=dict(vocab_size=260,d_model=32,n_layers=2,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=32,dropout=0.0); v.update(kw); return NativeTransformerConfig(**v)
+ def test_adgi_48_layer_profile_matches_frozen_base_dimensions(self):
+  config=NativeTransformerConfig.adgi_48l_profile(vocab_size=32768)
+  self.assertEqual(config.n_layers,48)
+  self.assertEqual(config.d_model,512)
+  self.assertEqual(config.n_heads,8)
+  self.assertEqual(config.n_kv_heads,4)
+  self.assertEqual(config.d_ff,1408)
+  self.assertEqual(config.max_seq_len,4096)
+  self.assertEqual(config.max_position_embeddings,1_000_000)
+  self.assertTrue(config.tie_embeddings)
+
  def test_adgi_80_layer_profile_is_explicit_and_keeps_bounded_active_window(self):
   config=NativeTransformerConfig.adgi_80l_profile()
   self.assertEqual(config.n_layers,80)
