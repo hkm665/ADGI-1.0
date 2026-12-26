@@ -169,6 +169,17 @@ def select_tokenizer_examples(examples, limit: int):
 
 
 
+def count_sft_batch_tokens(batch):
+    """Return non-padding input tokens and assistant target tokens separately.
+
+    Labels use -100 for context/prompt positions; count labels rather than input
+    mask positions so SFT learning budgets measure tokens that contribute to loss.
+    """
+    input_tokens = int(batch["attention_mask"].sum().item())
+    target_tokens = int(batch["labels"].ne(-100).sum().item())
+    return input_tokens, target_tokens
+
+
 def select_training_examples(all_examples, max_examples: int):
     """Apply the trainer's example cap once, before tokenizer and dataset setup."""
     if isinstance(max_examples, bool) or not isinstance(max_examples, int) or max_examples < 0:
@@ -298,7 +309,10 @@ def main():
         "warmup_steps": a.warmup_steps,
         "token_budget": a.token_budget,
     }
+    # `tokens` is now successful assistant-target tokens only (accounting v2).
     step, tokens, best = 0, 0, float("inf")
+    input_tokens = skipped_input_tokens = skipped_target_tokens = skipped_batches = 0
+    consecutive_skips = 0
     ckpt = out / "m.pt"
     if ckpt.exists():
         state = torch.load(ckpt, map_location=device, weights_only=False)
@@ -327,12 +341,21 @@ def main():
             and state["tokenizer_metadata"] != tok.to_metadata()
         ):
             raise RuntimeError("checkpoint tokenizer metadata mismatch")
+        if state.get("token_accounting_version", 1) != 2:
+            raise RuntimeError(
+                "checkpoint uses legacy input-token budgeting; start a fresh output "
+                "directory because token-budget semantics changed to supervised targets"
+            )
         if "sampler" in state:
             # Validate the saved permutation/cursor before loading any weights.
             sampler_probe = StatefulRandomSampler(ds, seed=a.seed)
             sampler_probe.load_state_dict(state["sampler"])
         model.load_state_dict(state["model"]); opt.load_state_dict(state["opt"])
         step = state["step"]; tokens = state["tokens"]
+        input_tokens = int(state.get("input_tokens", 0))
+        skipped_input_tokens = int(state.get("skipped_input_tokens", 0))
+        skipped_target_tokens = int(state.get("skipped_target_tokens", 0))
+        skipped_batches = int(state.get("skipped_batches", 0))
         if "scaler" in state:
             scaler.load_state_dict(state["scaler"])
         elif scaler.is_enabled():
@@ -358,8 +381,10 @@ def main():
         import gc; gc.collect()
         print(f"resumed at step={step} tokens={tokens:,}", flush=True)
     (out / "config.json").write_text(json.dumps({"parameters": n_params, "rows": len(ds), "args": vars(a)}, indent=1))
-    print(f"params={n_params:,} windows={len(ds)} steps/epoch={len(dl)} budget={a.token_budget:,} tokens "
-          f"({a.token_budget/n_params:.1f} tokens/param)", flush=True)
+    print(f"params={n_params:,} windows={len(ds)} steps/epoch={len(dl)} "
+          f"assistant_target_token_budget={a.token_budget:,} "
+          f"({a.token_budget/n_params:.1f} target tokens/param) "
+          f"dataset_target_tokens={ds.supervised_target_token_count:,}", flush=True)
 
     print(f"device={device} amp={amp_dtype} batch={a.batch_size}", flush=True)
     t0 = time.time(); t_last = t0; tok_last = tokens  # after a resume, do not count old tokens as throughput
@@ -379,7 +404,10 @@ def main():
                 batch["input_ids"] = torch.nn.functional.pad(batch["input_ids"], (0, padn), value=0)
                 batch["labels"] = torch.nn.functional.pad(batch["labels"], (0, padn), value=-100)
                 batch["attention_mask"] = torch.nn.functional.pad(batch["attention_mask"], (0, padn), value=0)
+            batch_input_tokens, batch_target_tokens = count_sft_batch_tokens(batch)
             batch = {k: v.to(device) for k, v in batch.items()}
+            # The decay schedule follows successful supervised target tokens, not
+            # context tokens or batches that were skipped without an optimizer update.
             lr = a.lr * min(1.0, (step + 1) / a.warmup_steps) * (0.1 + 0.9 * (1 - tokens / a.token_budget))
             for g in opt.param_groups:
                 g["lr"] = lr
@@ -388,14 +416,18 @@ def main():
                 loss = torch.nn.functional.cross_entropy(
                     logits[:, :-1].reshape(-1, logits.shape[-1]).float(), batch["labels"][:, 1:].reshape(-1),
                     ignore_index=-100)
-            batch_tokens = int(batch["attention_mask"].sum())
             if not torch.isfinite(loss):
                 print(
                     f"step={step} non-finite loss={loss.item()}; skipping batch",
                     flush=True,
                 )
                 opt.zero_grad(set_to_none=True)
-                tokens += batch_tokens
+                skipped_input_tokens += batch_input_tokens
+                skipped_target_tokens += batch_target_tokens
+                skipped_batches += 1
+                consecutive_skips += 1
+                if consecutive_skips >= max(100, len(dl) * 2):
+                    raise RuntimeError("too many consecutive non-finite batches; stopping without advancing target-token budget")
                 continue
 
             opt.zero_grad(set_to_none=True)
@@ -410,13 +442,20 @@ def main():
                 )
                 opt.zero_grad(set_to_none=True)
                 scaler.update()
-                tokens += batch_tokens
+                skipped_input_tokens += batch_input_tokens
+                skipped_target_tokens += batch_target_tokens
+                skipped_batches += 1
+                consecutive_skips += 1
+                if consecutive_skips >= max(100, len(dl) * 2):
+                    raise RuntimeError("too many consecutive non-finite batches; stopping without advancing target-token budget")
                 continue
 
             scaler.step(opt)
             scaler.update()
             step += 1
-            tokens += batch_tokens
+            tokens += batch_target_tokens
+            input_tokens += batch_input_tokens
+            consecutive_skips = 0
             if step % a.log_every == 0:
                 now = time.time()
                 tps = (tokens - tok_last) / max(now - t_last, 1e-6)
@@ -426,7 +465,9 @@ def main():
                 except Exception:
                     rss_mb = -1
                 vram_mb = int(torch.cuda.max_memory_allocated() / 1e6) if device == "cuda" else -1
-                print(f"step={step} tokens={tokens:,} ({tokens/n_params:.2f}/param) loss={loss.item():.4f} "
+                print(f"step={step} target_tokens={tokens:,} ({tokens/n_params:.2f}/param) "
+                      f"input_tokens={input_tokens:,} skipped_batches={skipped_batches} "
+                      f"skipped_target_tokens={skipped_target_tokens:,} loss={loss.item():.4f} "
                       f"lr={lr:.2e} {tps:,.0f} tok/s ETA={eta:.1f}d ppl={math.exp(min(loss.item(),20)):.1f} "
                       f"rss={rss_mb}MB vram={vram_mb}MB", flush=True)
                 t_last, tok_last = now, tokens
@@ -436,6 +477,11 @@ def main():
                     "opt": opt.state_dict(),
                     "step": step,
                     "tokens": tokens,
+                    "token_accounting_version": 2,
+                    "input_tokens": input_tokens,
+                    "skipped_input_tokens": skipped_input_tokens,
+                    "skipped_target_tokens": skipped_target_tokens,
+                    "skipped_batches": skipped_batches,
                     "model_config": cfg.to_dict(),
                     "tokenizer_metadata": tok.to_metadata(),
                     "sampler": sampler.state_dict(),
@@ -450,6 +496,11 @@ def main():
         "opt": opt.state_dict(),
         "step": step,
         "tokens": tokens,
+        "token_accounting_version": 2,
+        "input_tokens": input_tokens,
+        "skipped_input_tokens": skipped_input_tokens,
+        "skipped_target_tokens": skipped_target_tokens,
+        "skipped_batches": skipped_batches,
         "model_config": cfg.to_dict(),
         "tokenizer_metadata": tok.to_metadata(),
         "sampler": sampler.state_dict(),
@@ -459,7 +510,9 @@ def main():
         "precision_contract": precision_contract,
         "scaler": scaler.state_dict(),
     }, ckpt)
-    print(f"DONE steps={step} tokens={tokens:,} elapsed={(time.time()-t0)/3600:.2f}h", flush=True)
+    print(f"DONE steps={step} assistant_target_tokens={tokens:,} input_tokens={input_tokens:,} "
+          f"skipped_batches={skipped_batches} skipped_target_tokens={skipped_target_tokens:,} "
+          f"elapsed={(time.time()-t0)/3600:.2f}h", flush=True)
 
 
 if __name__ == "__main__":
