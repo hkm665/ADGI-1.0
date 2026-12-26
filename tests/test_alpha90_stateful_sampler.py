@@ -15,6 +15,7 @@ StatefulRandomSampler = _MODULE.StatefulRandomSampler
 save_checkpoint_atomic = _MODULE.save_checkpoint_atomic
 sha256_file = _MODULE.sha256_file
 select_tokenizer_examples = _MODULE.select_tokenizer_examples
+select_training_examples = _MODULE.select_training_examples
 load_or_train_tokenizer = _MODULE.load_or_train_tokenizer
 
 
@@ -95,6 +96,17 @@ class StatefulRandomSamplerTests(unittest.TestCase):
 
 
 class TokenizerSampleSelectionTests(unittest.TestCase):
+    def test_training_cap_is_applied_before_tokenizer_sample_selection(self):
+        examples = [SimpleNamespace(language="en", index=i) for i in range(10)]
+        capped = select_training_examples(examples, 4)
+        self.assertEqual([x.index for x in capped], [0, 1, 2, 3])
+        self.assertEqual(select_tokenizer_examples(capped, 3), [examples[0], examples[1], examples[3]])
+        self.assertEqual(select_training_examples(examples, 0), examples)
+        for invalid in (-1, True):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    select_training_examples(examples, invalid)
+
     def test_sample_is_proportional_and_spread_across_source_order(self):
         examples = (
             [SimpleNamespace(language="en", index=i) for i in range(100)]
