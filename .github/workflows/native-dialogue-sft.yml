@@ -36,7 +36,7 @@ concurrency:
 jobs:
   dialogue-sft-pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PYTHONPATH: ${{ github.workspace }}
     steps:
@@ -64,8 +64,8 @@ jobs:
             --output build/oasst1-dialogue/dialogue-pilot.pt \
             --report build/oasst1-dialogue/training-report.json \
             --layers 12 --d-model 512 --heads 8 --kv-heads 4 --ffn-dim 1408 \
-            --max-seq-len 512 --batch-size 2 --epochs 1 --tokenizer-vocab-size 4096 \
-            --max-train-examples 256 --max-validation-examples 128
+            --max-seq-len 512 --batch-size 2 --epochs 1 --tokenizer-vocab-size 8192 \
+            --max-train-examples 2048 --max-validation-examples 512
       - name: Restore model and optimizer in a fresh process
         run: |
           python scripts/verify_native_dialogue_checkpoint_resume.py \
