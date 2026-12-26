@@ -13,10 +13,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   diagnostic-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       PYTHONPATH: ${{ github.workspace }}
     steps:
@@ -32,3 +33,24 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_layer_attention_diagnostics.py' -v
       - name: Compile diagnostic script
         run: python -m py_compile scripts/diagnose_layer_attention_ablation.py
+      - name: Download the completed 12-layer pilot checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-dialogue-sft-pilot-58b8d1845772b43ecd2c969ed3ceab21da90d0ac
+          repository: hkm665/ADGI-1.0
+          run-id: 51895018992
+          github-token: ${{ github.token }}
+          path: build/prior-run
+      - name: Run layer attention ablations on the actual pilot checkpoint
+        run: |
+          python scripts/diagnose_layer_attention_ablation.py \\
+            --checkpoint build/prior-run/dialogue-pilot.pt \\
+            --cases data/diagnostics/12_layer_attention_smoke_v1.jsonl \\
+            --output build/attention-ablation-smoke-report.json
+      - name: Upload attention ablation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-12layer-attention-ablation-smoke-${{ github.sha }}
+          path: build/attention-ablation-smoke-report.json
+          if-no-files-found: error
+          retention-days: 30
