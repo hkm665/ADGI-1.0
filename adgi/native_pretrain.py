@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--allow-multi-round-transition", action="store_true", help="explicitly authorize loading the exact parent-round checkpoint")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--profile", choices=("smoke", "adgi_48l", "experimental_80l"), default="smoke", help="explicit model scale; smoke is non-canonical")
+    parser.add_argument("--profile", choices=("smoke", "adgi_12l", "adgi_48l", "experimental_80l"), default="smoke", help="explicit model scale; smoke is non-canonical")
     parser.add_argument("--max-seq-len", type=int)
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
@@ -268,6 +268,9 @@ def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
             "n_kv_heads": 2, "d_ff": 352, "max_seq_len": 768,
         }
         factory = NativeTransformerConfig
+    elif args.profile == "adgi_12l":
+        defaults = {"max_seq_len": 512}
+        factory = NativeTransformerConfig.adgi_12l_profile
     elif args.profile == "adgi_48l":
         defaults = {"max_seq_len": 4096}
         factory = NativeTransformerConfig.adgi_48l_profile
@@ -287,8 +290,8 @@ def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
     if args.profile == "smoke":
         for key in ("d_model", "n_layers", "n_heads", "n_kv_heads", "d_ff"):
             values.setdefault(key, defaults[key])
-    if args.profile in ("adgi_48l", "experimental_80l") and "n_layers" in values:
-        expected_layers = 48 if args.profile == "adgi_48l" else 80
+    if args.profile in ("adgi_12l", "adgi_48l", "experimental_80l") and "n_layers" in values:
+        expected_layers = {"adgi_12l": 12, "adgi_48l": 48, "experimental_80l": 80}[args.profile]
         if values["n_layers"] != expected_layers:
             raise ValueError(f"{args.profile} fixes n_layers={expected_layers}; use smoke or a dedicated experimental profile for other depths")
     if args.use_cognitive_context:
@@ -383,7 +386,7 @@ def _validate_round_context(documents, round_metadata):
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_seq_len is None:
-        args.max_seq_len = 768 if args.profile == "smoke" else 4096
+        args.max_seq_len = {"smoke": 768, "adgi_12l": 512}.get(args.profile, 4096)
     if args.checkpoint_store:
         if args.resume:
             raise ValueError("--resume and --checkpoint-store cannot be used together")
@@ -639,7 +642,8 @@ def main(argv=None) -> int:
         "run_classification": (
             "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke"
             else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l"
-                  else "CANONICAL_48L_PROFILE")
+                  else ("RESEARCH_12L_LANGUAGE_BASELINE" if args.profile == "adgi_12l"
+                        else "CANONICAL_48L_PROFILE"))
         ),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         "data_source_state_restored": result.get("data_source_state_restored", False),
