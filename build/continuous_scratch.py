@@ -269,6 +269,8 @@ def main():
     training_data_sha256 = sha256_file(Path(a.train_jsonl))
     dataset_contract = {
         "max_examples": a.max_examples,
+        "example_selection_strategy": "deterministic-global-random-v2",
+        "example_selection_seed": a.seed,
         "max_seq_len": a.max_seq_len,
         "batch_size": a.batch_size,
         "seed": a.seed,
