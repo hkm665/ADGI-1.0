@@ -57,19 +57,30 @@ class ByteBPETokenizer:
             raise ValueError("vocab_size cannot be smaller than the byte vocabulary")
         if min_frequency < 2:
             raise ValueError("min_frequency must be at least two")
-        sequences = []
+        # Aggregate identical documents before BPE training. Real corpora often
+        # contain repeated boilerplate and duplicated records; keeping one
+        # sequence plus an exact integer weight preserves pair frequencies and
+        # merge decisions while avoiding repeated scans and rewrites.
+        sequence_weights: Counter[tuple[int, ...]] = Counter()
         for text in texts:
             if not isinstance(text, str):
                 raise TypeError("BPE training corpus must contain strings")
             if text:
-                sequences.append([byte + 4 for byte in text.encode("utf-8")])
-        if not sequences:
+                sequence_weights[tuple(byte + 4 for byte in text.encode("utf-8"))] += 1
+        if not sequence_weights:
             raise ValueError("BPE training corpus must contain non-empty text")
+        sequences = [
+            (list(sequence), weight)
+            for sequence, weight in sorted(sequence_weights.items())
+        ]
         merges: list[tuple[int, int]] = []
         while cls.BASE_VOCAB_SIZE + len(merges) < vocab_size:
             counts: Counter[tuple[int, int]] = Counter()
-            for sequence in sequences:
-                counts.update(zip(sequence, sequence[1:]))
+            for sequence, weight in sequences:
+                counts.update({
+                    pair: frequency * weight
+                    for pair, frequency in Counter(zip(sequence, sequence[1:])).items()
+                })
             if not counts:
                 break
             pair, frequency = min(
@@ -81,7 +92,7 @@ class ByteBPETokenizer:
             merges.append(pair)
             new_id = cls.BASE_VOCAB_SIZE + len(merges) - 1
             updated = []
-            for sequence in sequences:
+            for sequence, weight in sequences:
                 merged = []
                 index = 0
                 while index < len(sequence):
@@ -93,7 +104,7 @@ class ByteBPETokenizer:
                     else:
                         merged.append(sequence[index])
                         index += 1
-                updated.append(merged)
+                updated.append((merged, weight))
             sequences = updated
         return cls(merges)
 
