@@ -81,7 +81,8 @@ def validate_cases(rows, *, min_per_language=300, min_per_category=10,
                     errors.append(f"{prefix}: malformed prompt turn")
                     break
                 roles.append(turn["role"])
-            if roles and (roles[-1] != "user" or any(a == b for a, b in zip(roles, roles[1:]))):
+            if roles and (roles[0] != "user" or roles[-1] != "user"
+                          or any(a == b for a, b in zip(roles, roles[1:]))):
                 errors.append(f"{prefix}: prompt must alternate and end with user")
 
         expected = row.get("expected_behavior")
