@@ -47,6 +47,39 @@ def sample_response(model, input_ids, *, max_new_tokens, eos_token_id, temperatu
     return result
 
 
+def repeated_ngram_rate(token_ids, n=3):
+    if n <= 0:
+        raise ValueError("n must be positive")
+    grams = [tuple(token_ids[i:i + n]) for i in range(max(0, len(token_ids) - n + 1))]
+    if not grams:
+        return 0.0
+    seen, repeated = set(), 0
+    for gram in grams:
+        if gram in seen:
+            repeated += 1
+        else:
+            seen.add(gram)
+    return repeated / len(grams)
+
+
+def summarize_generation_rows(rows):
+    def summarize(group):
+        count = len(group)
+        if not count:
+            return {"count": 0}
+        return {
+            "count": count,
+            "eos_stop_rate": sum(bool(x["stopped_on_eos"]) for x in group) / count,
+            "truncation_rate": sum(bool(x["truncated"]) for x in group) / count,
+            "empty_output_rate": sum(bool(x["empty_output"]) for x in group) / count,
+            "mean_generated_tokens": sum(x["generated_token_count"] for x in group) / count,
+            "mean_repeated_3gram_rate": sum(x["repeated_3gram_rate"] for x in group) / count,
+        }
+    return {"overall": summarize(rows), "by_language": {
+        lang: summarize([row for row in rows if row["language"] == lang])
+        for lang in sorted({row["language"] for row in rows})
+    }}
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
@@ -111,18 +144,35 @@ def main():
             greedy = model.generate(ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS)
             sampled = sample_response(model, ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS,
                 temperature=args.temperature, top_k=args.top_k, top_p=args.top_p, seed=args.sampling_seed + index)
+            greedy_ids = greedy[0, ids.shape[1]:].tolist()
+            sampled_ids = sampled[0, ids.shape[1]:].tolist()
+
+            def generation_fields(generated_ids):
+                stopped = bool(generated_ids and generated_ids[-1] == tokenizer.EOS)
+                content_ids = generated_ids[:-1] if stopped else generated_ids
+                generated_text = tokenizer.decode(content_ids).strip()
+                return {"generated": generated_text, "generated_token_count": len(content_ids),
+                    "stopped_on_eos": stopped,
+                    "truncated": (not stopped and len(generated_ids) >= args.max_new_tokens),
+                    "empty_output": not bool(generated_text),
+                    "repeated_3gram_rate": round(repeated_ngram_rate(content_ids, 3), 6)}
+
             common = {"id": ex.example_id, "tree_id": ex.tree_id, "language": ex.language,
                 "conversation_prefix": [{"role": role, "content": content} for role, content in ex.turns[:-1]],
                 "reference": ex.turns[-1][1]}
-            greedy_stream.write(json.dumps({**common, "decoding": "greedy",
-                "generated": tokenizer.decode(greedy[0, ids.shape[1]:].tolist()).strip()}, ensure_ascii=False) + "\n")
+            greedy_stream.write(json.dumps({**common, "decoding": "greedy", **generation_fields(greedy_ids)}, ensure_ascii=False) + "\n")
             sampling_stream.write(json.dumps({**common, "decoding": "seeded_top_k_top_p",
                 "sampling": {"seed": args.sampling_seed + index, "temperature": args.temperature, "top_k": args.top_k, "top_p": args.top_p},
-                "generated": tokenizer.decode(sampled[0, ids.shape[1]:].tolist()).strip()}, ensure_ascii=False) + "\n")
-    print(json.dumps({"samples_generated_per_mode": len(selected), "greedy_output": str(greedy_path),
-        "sampling_output": str(sampling_path), "sampling": {"seed_base": args.sampling_seed,
-        "temperature": args.temperature, "top_k": args.top_k, "top_p": args.top_p},
-        "scope": "same checkpoint and held-out prompts; human review required"}, indent=2))
+                **generation_fields(sampled_ids)}, ensure_ascii=False) + "\n")
+    greedy_rows = [json.loads(line) for line in greedy_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    sampling_rows = [json.loads(line) for line in sampling_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    summary = {"schema": "adgi-native-dialogue-generation-eval-v2", "samples_generated_per_mode": len(selected),
+        "greedy_output": str(greedy_path), "sampling_output": str(sampling_path),
+        "greedy_metrics": summarize_generation_rows(greedy_rows),
+        "sampling_metrics": summarize_generation_rows(sampling_rows),
+        "sampling": {"seed_base": args.sampling_seed, "temperature": args.temperature, "top_k": args.top_k, "top_p": args.top_p},
+        "scope": "same checkpoint and held-out prompts; automatic metrics are diagnostics only; human review required"}
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
