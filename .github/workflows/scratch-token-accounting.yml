@@ -1,0 +1,30 @@
+name: ADGI scratch SFT token accounting regression
+
+on:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - "build/continuous_scratch.py"
+      - "tests/test_continuous_scratch_accounting.py"
+      - ".github/workflows/scratch-token-accounting.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  accounting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile changed trainer and tests
+        run: python -m compileall -q build/continuous_scratch.py tests/test_continuous_scratch_accounting.py
+      - name: Verify SFT token accounting
+        run: python -m unittest tests.test_continuous_scratch_accounting -v
