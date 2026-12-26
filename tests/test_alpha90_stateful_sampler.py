@@ -202,6 +202,27 @@ class TokenizerEvaluationTests(unittest.TestCase):
         self.assertIn("zh", report["evaluation"])
         self.assertGreater(report["evaluation"]["zh"]["tokens_per_utf8_byte"], 0)
 
+    def test_evaluation_reports_language_length_and_domain_slices(self):
+        from adgi.native_tokenizer import ByteBPETokenizer
+        rows = [
+            {"language": "en", "domain": "general", "texts": ["short text", "x" * 200]},
+            {"language": "zh", "domain": "technical", "texts": ["你好世界"]},
+        ]
+        tokenizer = ByteBPETokenizer.train(["short text", "x" * 200, "你好世界"], vocab_size=280)
+        report = evaluate_tokenizer(tokenizer, rows)
+        self.assertIn("en", report["evaluation"])
+        self.assertIn("en|short|general", report["stratified"])
+        self.assertIn("en|medium|general", report["stratified"])
+        self.assertIn("zh|short|technical", report["stratified"])
+        self.assertEqual(report["overall"]["examples"], 2)
+        self.assertEqual(report["overall"]["texts"], report["stratified_overall"]["texts"])
+
+    def test_missing_domain_is_reported_as_unknown(self):
+        from adgi.native_tokenizer import ByteBPETokenizer
+        tokenizer = ByteBPETokenizer.train(["hello hello"], vocab_size=270)
+        report = evaluate_tokenizer(tokenizer, [{"language": "en", "texts": ["hello"]}])
+        self.assertIn("en|short|unknown", report["stratified"])
+
     def test_proportional_sample_is_bounded_and_deterministic(self):
         rows = ([{"language": "en", "texts": [str(i)]} for i in range(9)]
                 + [{"language": "zh", "texts": [str(i)]} for i in range(3)])
