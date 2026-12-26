@@ -174,6 +174,9 @@ def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[st
 
     lang = _summarize_totals(language_totals)
     strata = _summarize_totals(strata_totals)
+    # A single dialogue may contribute texts to several length buckets; count
+    # each source example once in the stratified corpus-level summary.
+    strata["overall"]["examples"] = len(rows)
     return {
         "vocab_size": tokenizer.vocab_size,
         "evaluation": lang["groups"],
