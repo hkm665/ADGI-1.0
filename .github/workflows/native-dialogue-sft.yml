@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - "adgi/native_dialogue_sft_data.py"
+      - "adgi/native_pretrain.py"
+      - "adgi/native_transformer.py"
+      - "adgi/native_tokenizer.py"
       - "scripts/prepare_oasst1_dialogue.py"
       - "scripts/train_native_dialogue_sft.py"
       - "scripts/evaluate_native_dialogue_sft.py"
