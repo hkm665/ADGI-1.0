@@ -72,6 +72,7 @@ jobs:
             --checkpoint build/oasst1-dialogue/dialogue-pilot.pt \
             --output build/oasst1-dialogue/checkpoint-restore-report.json
       - name: Generate held-out conversation samples for human review
+        id: generation
         run: |
           python scripts/evaluate_native_dialogue_sft.py \
             --checkpoint build/oasst1-dialogue/dialogue-pilot.pt \
@@ -95,6 +96,22 @@ jobs:
           python scripts/audit_native_dialogue_outputs.py \
             --input build/oasst1-dialogue/generated-samples.jsonl \
             --output build/oasst1-dialogue/generation-quality-audit.json
+      - name: Evaluate provisional language-generation quality gate
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/oasst1-dialogue")
+          training=json.loads((root/"training-report.json").read_text())
+          token=json.loads((root/"token-diagnostic.json").read_text())
+          greedy=json.loads((root/"generation-quality-audit.json").read_text())
+          sampling=json.loads((root/"generation-quality-audit-sampling.json").read_text())
+          top1=float(token["token_top1_accuracy"])
+          checks={"heldout_token_top1_at_least_2pct":top1>=0.02,"greedy_flagged_at_most_half":greedy["flagged_sample_count"]<=greedy["sample_count"]//2,"sampling_flagged_at_most_half":sampling["flagged_sample_count"]<=sampling["sample_count"]//2}
+          report={"schema":"adgi-dialogue-provisional-generation-gate-v1","status":"PASS_PROVISIONAL" if all(checks.values()) else "NOT_PASSED","checks":checks,"heldout_token_top1_accuracy":top1,"heldout_token_perplexity":token["token_perplexity"],"validation_loss":training["history"][-1]["validation"]["loss"],"greedy_flagged_samples":greedy["flagged_sample_count"],"sampling_flagged_samples":sampling["flagged_sample_count"],"note":"Provisional engineering gate only; passing does not establish conversational competence or replace human evaluation."}
+          (root/"generation-quality-gate.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
       - name: Verify optimizer updates and checkpoint evidence
         run: |
           python - <<'PY'
@@ -156,5 +173,6 @@ jobs:
             build/oasst1-dialogue/generation-quality-audit.json
             build/oasst1-dialogue/generation-quality-audit-sampling.json
             build/oasst1-dialogue/token-diagnostic.json
+            build/oasst1-dialogue/generation-quality-gate.json
           if-no-files-found: error
           retention-days: 30
