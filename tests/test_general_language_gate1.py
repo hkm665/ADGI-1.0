@@ -25,8 +25,9 @@ class Gate1BenchmarkContractTests(unittest.TestCase):
     def test_accepts_complete_bilingual_minimum_fixture(self):
         rows = []
         for language in ("zh", "en"):
-            for category in CATEGORIES:
-                rows.append(case(f"{language}-{category}", language, category))
+            for index, category in enumerate(sorted(CATEGORIES)):
+                split = "dev" if index % 2 == 0 else "test"
+                rows.append(case(f"{language}-{category}", language, category, split=split))
         result = validate_cases(rows, min_per_language=1, min_per_category=1)
         self.assertTrue(result["valid"], result["errors"])
         self.assertEqual(result["language_counts"], {"en": len(CATEGORIES), "zh": len(CATEGORIES)})
