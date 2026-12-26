@@ -47,6 +47,10 @@ class NativePretrainCliTests(unittest.TestCase):
             _args("adgi_48l", activation_checkpointing=True), vocab_size=512
         ).activation_checkpointing)
 
+    def test_native_pretrain_defaults_to_32k_tokenizer_target(self):
+        args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
+        self.assertEqual(args.tokenizer_vocab_size, 32768)
+
     def test_native_pretrain_defaults_to_noncanonical_smoke_profile(self):
         config = _build_model_config(_args("smoke"), vocab_size=512)
         self.assertEqual(config.n_layers, 4)
@@ -56,7 +60,10 @@ class NativePretrainCliTests(unittest.TestCase):
     def test_native_pretrain_selects_canonical_48_layer_profile(self):
         config = _build_model_config(_args("adgi_48l"), vocab_size=512)
         self.assertEqual(config.n_layers, 48)
-        self.assertEqual(config.d_model, 256)
+        self.assertEqual(config.d_model, 512)
+        self.assertEqual(config.n_heads, 8)
+        self.assertEqual(config.n_kv_heads, 4)
+        self.assertEqual(config.d_ff, 1408)
         self.assertEqual(config.max_seq_len, 4096)
         self.assertEqual(config.max_position_embeddings, 1_000_000)
 
