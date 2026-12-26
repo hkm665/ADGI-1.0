@@ -5,6 +5,8 @@ on:
       - adgi/12-layer-attention-diagnostics-20261226
     paths:
       - "scripts/diagnose_layer_attention_ablation.py"
+      - "data/diagnostics/12_layer_attention_smoke_v1.jsonl"
+      - "data/diagnostics/12_layer_attention_dev_v2.jsonl"
       - "tests/test_layer_attention_diagnostics.py"
       - "adgi/native_transformer.py"
       - "adgi/native_training.py"
@@ -47,10 +49,18 @@ jobs:
             --checkpoint build/prior-run/dialogue-pilot.pt \
             --cases data/diagnostics/12_layer_attention_smoke_v1.jsonl \
             --output build/attention-ablation-smoke-report.json
-      - name: Upload attention ablation report
+      - name: Run expanded bilingual development set on the actual pilot checkpoint
+        run: |
+          python scripts/diagnose_layer_attention_ablation.py \
+            --checkpoint build/prior-run/dialogue-pilot.pt \
+            --cases data/diagnostics/12_layer_attention_dev_v2.jsonl \
+            --output build/attention-ablation-dev-v2-report.json
+      - name: Upload attention ablation reports
         uses: actions/upload-artifact@v4
         with:
-          name: adgi-12layer-attention-ablation-smoke-${{ github.sha }}
-          path: build/attention-ablation-smoke-report.json
+          name: adgi-12layer-attention-ablation-${{ github.sha }}
+          path: |
+            build/attention-ablation-smoke-report.json
+            build/attention-ablation-dev-v2-report.json
           if-no-files-found: error
           retention-days: 30
