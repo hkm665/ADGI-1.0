@@ -24,6 +24,13 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertLess(len(encoded), byte_length)
         self.assertGreater(tokenizer.vocab_size, 260)
 
+    def test_duplicate_document_aggregation_preserves_exact_bpe_merges(self):
+        documents = ["重复文本重复文本", "中文 English mixed", "another repeated phrase"]
+        expanded = documents * 7
+        compact = ByteBPETokenizer.train(documents, vocab_size=420)
+        weighted = ByteBPETokenizer.train(expanded, vocab_size=420)
+        self.assertEqual(compact.to_metadata(), weighted.to_metadata())
+
     def test_training_is_deterministic_and_metadata_round_trips(self):
         corpus = ["员工部门查询", "员工部门调整", "查询员工部门"] * 3
         first = ByteBPETokenizer.train(corpus, vocab_size=350)
