@@ -87,7 +87,7 @@ Run after a checkpoint and a separately held-out case file exist:
 
 ```bash
 python scripts/diagnose_layer_attention_ablation.py --checkpoint path/to/model.pt --cases path/to/heldout-attention-cases.jsonl --output attention-ablation-report.json
-python -m unittest tests.test_layer_attention_diagnostics -v
+python -m unittest discover -s tests -p 'test_layer_attention_diagnostics.py' -v
 ```
 
 This first tool measures block-level attention contribution, not individual query-head specialization. Before interpreting it, the suite still needs adequate, balanced coverage of each layer's relation families, lexical-overlap controls, distractors and both languages. Add matched random/control ablations before making causal claims. Do not use the diagnostic cases for training.
