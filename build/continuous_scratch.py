@@ -169,6 +169,13 @@ def select_tokenizer_examples(examples, limit: int):
 
 
 
+def select_training_examples(all_examples, max_examples: int):
+    """Apply the trainer's example cap once, before tokenizer and dataset setup."""
+    if isinstance(max_examples, bool) or not isinstance(max_examples, int) or max_examples < 0:
+        raise ValueError("max_examples must be a non-negative integer")
+    return all_examples[:max_examples] if max_examples else list(all_examples)
+
+
 def load_or_train_tokenizer(
     examples,
     tokenizer_path: Path,
@@ -249,7 +256,7 @@ def main():
         "vocab_size": a.vocab_size,
     }
     all_examples = load_dialogue_jsonl(a.train_jsonl)
-    examples = all_examples[:a.max_examples] if a.max_examples else all_examples
+    examples = select_training_examples(all_examples, a.max_examples)
     tok_path = out / "tokenizer.json"
     tok = load_or_train_tokenizer(
         examples,
