@@ -248,12 +248,11 @@ def main():
         "tokenizer_examples": a.tokenizer_examples,
         "vocab_size": a.vocab_size,
     }
-    examples = load_dialogue_jsonl(a.train_jsonl)
-    if a.max_examples:
-        examples = examples[:a.max_examples]
+    all_examples = load_dialogue_jsonl(a.train_jsonl)
+    examples = all_examples[:a.max_examples] if a.max_examples else all_examples
     tok_path = out / "tokenizer.json"
     tok = load_or_train_tokenizer(
-        examples,
+        all_examples,
         tok_path,
         training_data_sha256=training_data_sha256,
         max_examples=a.max_examples,
