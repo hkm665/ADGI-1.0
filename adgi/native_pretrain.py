@@ -197,25 +197,58 @@ def _load_approved_corpus_manifest(path, documents):
     }
 
 
-def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
-    if max_bytes <= 0:
-        raise ValueError("tokenizer-sample-bytes must be positive")
-    remaining = max_bytes
-    samples = []
+def _build_tokenizer_corpus(
+    documents, *, include_context: bool, max_bytes: int, seed: int = 17,
+):
+    """Select a deterministic, document-balanced sample across the full train split.
+
+    The previous implementation consumed the byte budget from the first files,
+    making tokenizer vocabulary quality depend on corpus file ordering. This
+    sampler shuffles document candidates with a private RNG and allocates the
+    byte budget in fair rounds. Short documents do not waste their allocation;
+    remaining bytes are redistributed to longer documents.
+    """
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+        raise ValueError("tokenizer-sample-bytes must be a positive integer")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise TypeError("tokenizer sample seed must be an integer")
+
+    candidates = []
     for document in documents:
-        candidates = [document.text]
+        if isinstance(document.text, str) and document.text:
+            candidates.append(document.text.encode("utf-8"))
         if include_context:
-            candidates.extend(item.text for item in document.context)
-        for candidate in candidates:
+            candidates.extend(
+                item.text.encode("utf-8")
+                for item in document.context
+                if isinstance(item.text, str) and item.text
+            )
+    candidates = [item for item in candidates if item]
+    if not candidates:
+        raise ValueError("training partition contains no tokenizer training text")
+
+    rng = random.Random(seed)
+    rng.shuffle(candidates)
+    remaining = max_bytes
+    active = list(candidates)
+    samples = []
+    while remaining > 0 and active:
+        quota = max(1, (remaining + len(active) - 1) // len(active))
+        next_active = []
+        for encoded in active:
             if remaining <= 0:
                 break
-            encoded = candidate.encode("utf-8")[:remaining]
-            sample = encoded.decode("utf-8", errors="ignore")
+            take = min(quota, len(encoded), remaining)
+            if take <= 0:
+                continue
+            start = rng.randrange(len(encoded) - take + 1)
+            sample = encoded[start:start + take].decode("utf-8", errors="ignore")
             if sample:
                 samples.append(sample)
-                remaining -= len(encoded)
-        if remaining <= 0:
-            break
+            remaining -= take
+            if len(encoded) > take:
+                next_active.append(encoded)
+        active = next_active
     if not samples:
         raise ValueError("training partition contains no tokenizer training text")
     return samples
@@ -442,6 +475,7 @@ def main(argv=None) -> int:
             train_documents,
             include_context=args.use_cognitive_context,
             max_bytes=args.tokenizer_sample_bytes,
+            seed=args.seed,
         )
         tokenizer = ByteBPETokenizer.train(
             samples,
