@@ -218,6 +218,11 @@ def count_sft_batch_tokens(batch):
     return input_tokens, target_tokens
 
 
+def has_sft_targets(batch) -> bool:
+    """Whether a batch contains at least one token actually scored by causal SFT loss."""
+    return count_sft_batch_tokens(batch)[1] > 0
+
+
 def select_training_examples(all_examples, max_examples: int, *, seed: int = 17):
     """Select a deterministic random subset across the entire source, not its prefix."""
     if isinstance(max_examples, bool) or not isinstance(max_examples, int) or max_examples < 0:
@@ -475,6 +480,22 @@ def main():
                 batch["labels"] = torch.nn.functional.pad(batch["labels"], (0, padn), value=-100)
                 batch["attention_mask"] = torch.nn.functional.pad(batch["attention_mask"], (0, padn), value=0)
             batch_input_tokens, batch_target_tokens = count_sft_batch_tokens(batch)
+            if batch_target_tokens == 0:
+                # Do not run an optimizer step for an all-masked batch: it would
+                # advance the step counter without advancing the learning budget.
+                skipped_input_tokens += batch_input_tokens
+                skipped_batches += 1
+                consecutive_skips += 1
+                print(
+                    f"step={step} batch has zero scored assistant targets; skipping",
+                    flush=True,
+                )
+                if consecutive_skips >= max(100, len(dl) * 2):
+                    raise RuntimeError(
+                        "too many consecutive batches without scored assistant targets; "
+                        "stopping without advancing target-token budget"
+                    )
+                continue
             batch = {k: v.to(device) for k, v in batch.items()}
             # The decay schedule follows successful supervised target tokens, not
             # context tokens or batches that were skipped without an optimizer update.
