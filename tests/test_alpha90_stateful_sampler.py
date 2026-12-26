@@ -215,6 +215,7 @@ class TokenizerEvaluationTests(unittest.TestCase):
         self.assertIn("en|medium|general", report["stratified"])
         self.assertIn("zh|short|technical", report["stratified"])
         self.assertEqual(report["overall"]["examples"], 2)
+        self.assertEqual(report["stratified_overall"]["examples"], 2)
         self.assertEqual(report["overall"]["texts"], report["stratified_overall"]["texts"])
 
     def test_missing_domain_is_reported_as_unknown(self):
