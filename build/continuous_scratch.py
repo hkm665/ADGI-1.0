@@ -223,6 +223,30 @@ def has_sft_targets(batch) -> bool:
     return count_sft_batch_tokens(batch)[1] > 0
 
 
+def validate_training_dataset(dataset_length: int, supervised_target_tokens: int, *, token_budget: int, warmup_steps: int, batch_size: int) -> None:
+    """Reject configurations that cannot make forward progress before training starts."""
+    values = {
+        "dataset_length": dataset_length,
+        "supervised_target_tokens": supervised_target_tokens,
+        "token_budget": token_budget,
+        "warmup_steps": warmup_steps,
+        "batch_size": batch_size,
+    }
+    for name, value in values.items():
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"{name} must be an integer")
+    if dataset_length <= 0:
+        raise ValueError("training dataset is empty; refusing to enter a no-progress loop")
+    if supervised_target_tokens <= 0:
+        raise ValueError("training dataset contains no scored assistant targets")
+    if token_budget <= 0:
+        raise ValueError("token_budget must be positive")
+    if warmup_steps <= 0:
+        raise ValueError("warmup_steps must be positive")
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+
+
 def select_training_examples(all_examples, max_examples: int, *, seed: int = 17):
     """Select a deterministic random subset across the entire source, not its prefix."""
     if isinstance(max_examples, bool) or not isinstance(max_examples, int) or max_examples < 0:
@@ -339,6 +363,13 @@ def main():
         selection_seed=a.seed,
     )
     ds = DialogueSFTDataset(examples, tokenizer=tok, max_seq_len=a.max_seq_len)
+    validate_training_dataset(
+        len(ds),
+        int(ds.supervised_target_token_count),
+        token_budget=a.token_budget,
+        warmup_steps=a.warmup_steps,
+        batch_size=a.batch_size,
+    )
     sampler = StatefulRandomSampler(ds, seed=a.seed)
     # Exact cursor restoration depends on no worker-side batch prefetch.
     dl = DataLoader(
