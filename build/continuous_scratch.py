@@ -205,7 +205,7 @@ def load_or_train_tokenizer(
 ):
     """Load only a tokenizer proven to match this exact corpus/configuration."""
     contract = {
-        "contract_version": 1,
+        "contract_version": 2,
         "training_data_sha256": training_data_sha256,
         "max_examples": max_examples,
         "tokenizer_examples": tokenizer_examples,
