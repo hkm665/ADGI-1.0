@@ -37,6 +37,54 @@ This is the 12-layer research candidate for the next real-data dialogue training
 4. Do not add 12 independent auxiliary losses by default. First establish a next-token/SFT baseline and run layer-wise probes. Add auxiliary objectives only after controlled ablations demonstrate benefit.
 5. A probe decoding information from a hidden state does not prove generation causally uses it. Use minimal pairs, controlled context changes and, where feasible, activation interventions.
 
+## Layer-wise attention learning contract (required before the next training run)
+
+### What is specified, and what is not
+
+The layer map below specifies the *relations and information dependencies* each block must be tested for. It does not assign a permanent semantic job to an individual attention head, force attention maps to imitate hand-written patterns, or claim that a particular phenomenon is exclusively represented at one depth. All blocks retain causal access to the preceding context, residual communication, and the ability to represent any useful feature.
+
+The current 8-query-head / 4-KV-head grouped-query attention shares each KV head across two query heads. Therefore, do not describe the eight query heads as eight independent memory channels. Head indices are not given fixed language roles. Attention weights alone are not evidence of understanding: each claimed capability needs a held-out behavioral test and, where feasible, a causal intervention.
+
+### Per-layer attention targets and evidence
+
+| Block | Relations attention should be able to use | Controlled evidence (held-out) |
+|---|---|---|
+| 1 | Local token neighborhood, token boundary, punctuation, whitespace, byte/subword continuity, nearby position | Boundary and punctuation minimal pairs; mixed Chinese/English token continuation; compare with local-context masking |
+| 2 | Non-adjacent pieces of a word/phrase, repeated lexical mentions, morphology and contextual sense cues | Rare-word composition, phrase completion and same-word/different-context sense contrasts |
+| 3 | Predicate-to-argument links, subject/object role, modifier attachment, function-word scope within a sentence | Word-order and role-reversal minimal pairs; attachment ambiguity pairs |
+| 4 | Long-distance clause links, nested clause boundaries, negation, conditionals, comparison and quantifier scope | Same-sentence pairs differing only in negation/scope; long-dependency tests with distractors |
+| 5 | Entity mentions across a sentence, entity-to-attribute links, event predicate to participants and temporal/state cues | Entity swaps, attribute binding, event-role swaps and multi-mention tracking |
+| 6 | Cross-token semantic relations: cause/effect, time, space, quantity, purpose, condition and comparison | Relation-controlled pairs; change one relation while holding lexical overlap high |
+| 7 | Coreference, ellipsis recovery, implicit arguments, topic continuity and topic-shift cues across turns/sentences | Antecedent swaps, omitted-argument recovery, topic-switch and history-removal tests |
+| 8 | Evidence-to-claim links, discourse transitions, causal/temporal chains, contradiction and counterexample relations over longer spans | Multi-paragraph evidence questions; reorder/remove one premise and test answer changes |
+| 9 | User-intent cues, dialogue-act dependencies, turn-to-turn constraints, corrections and follow-up references | Multi-turn paired histories; alter one prior constraint and test whether response follows the changed history |
+| 10 | Query-to-relevant-context selection, constraints-to-answer-plan links, evidence selection and comparison dimensions | Distractor-heavy prompts, constraint addition/removal, coverage and relevance tests |
+| 11 | Long-range agreement, collocation, bilingual context, style/register and coherence dependencies during response realization | Chinese and English generation sets; controlled register and agreement changes; human fluency ratings |
+| 12 | Whole-response consistency, unresolved-question coverage, repetition cues, answer-to-prompt alignment and stopping context | Completeness, contradiction, repetition, truncation and EOS tests; compare continuation with stop decisions |
+
+These are depth-wise emphasis hypotheses, not isolated capabilities. A later block may still need lexical or syntactic information, and an earlier block may encode useful discourse signals.
+
+### How these targets are learned
+
+1. Keep causal self-attention, RoPE, residual streams and the shared hidden-state pathway intact. Do not impose layer-specific causal masks that remove useful context.
+2. Keep next-token prediction as the main language-model objective. For dialogue SFT, continue masking user/context tokens and supervising assistant targets plus EOS.
+3. Build a separate, versioned layer-diagnostic suite from controlled minimal pairs and held-out examples. Each example must record the target relation, language, source/split and expected behavioral change.
+4. First measure the baseline with frozen-model probes and behavioral tests. A probe is diagnostic only; it is not itself a training objective and does not prove the model uses the feature.
+5. For causal evidence, compare normal inference with carefully defined attention-head, layer-output or context-edge ablations/interventions. Report loss and task-behavior changes against matched controls. Do not infer causality from attention heatmaps or head visualizations.
+6. Only introduce an auxiliary objective if a reproducible deficit is found and a controlled ablation shows that the objective improves held-out behavior without harming general language modeling. Do not add twelve arbitrary per-layer losses.
+7. Report each layer's diagnostic results separately for Chinese and English, plus aggregate results, confidence intervals or repeated-seed variation where feasible, and negative results. Do not label a layer as having learned a target merely because its attention weights look plausible.
+
+### Training gate
+
+A run must not be described as having validated the 12-layer attention-learning design unless it records:
+- the exact model/configuration and data/tokenizer fingerprints;
+- baseline held-out next-token metrics and generated responses;
+- layer-wise diagnostic results for all twelve blocks;
+- controlled intervention results for the tested dependencies;
+- Chinese/English breakdown and regression checks.
+
+The currently running OASST1 expansion run was launched before this contract was added. It remains useful as a training-pipeline and baseline experiment, but it does **not** validate this layer-wise attention contract. Do not retrofit this claim onto its results. The next training run must include the diagnostic suite; any additional attention-specific training objective requires evidence and a separately reviewed ablation first.
+
 ## Training and evaluation sequence
 
 ### A. Tokenizer and data integrity
