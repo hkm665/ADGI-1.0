@@ -210,7 +210,7 @@ class TokenizerEvaluationTests(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.jsonl"
-            path.write_text('{"language":"en","text":"not turns"}\\n', encoding="utf-8")
+            path.write_text('{"language":"en","text":"not turns"}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "turns"):
                 read_rows(path)
 
