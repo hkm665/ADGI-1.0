@@ -63,14 +63,15 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
             DialogueExample("too-long", "tree-long", "en", (("user", "hi"), ("assistant", "y" * 60))),
         ]
         dataset = DialogueSFTDataset(examples, tokenizer=self.FixedLengthTokenizer(), max_seq_len=64)
-        self.assertEqual(len(dataset), 4)  # one intact short row plus three continuation chunks
+        self.assertEqual(len(dataset), 7)  # both targets are segmented to preserve context and sequence limits
         self.assertEqual(dataset.dropped_long_target_count, 0)
         self.assertEqual(dataset.segmented_target_count, 1)
         row = dataset[0]
         self.assertLessEqual(row["input_ids"].numel(), 64)
         supervised = int((row["labels"] != -100).sum().item())
-        self.assertGreater(supervised, 32)
-        self.assertEqual(supervised, 41)
+        self.assertLessEqual(supervised, dataset.max_target_tokens)
+        self.assertEqual(dataset.supervised_target_token_count, 101)
+        self.assertEqual(dataset.target_token_count, 101)
 
     def test_long_target_is_segmented_with_exact_once_coverage(self):
         from adgi.native_dialogue_sft_data import DialogueExample, DialogueSFTDataset
@@ -107,11 +108,19 @@ class DialogueDatasetLengthBudgetTests(unittest.TestCase):
         marker = tokenizer.encode("\nassistant:", add_bos=False)
         second = dataset[1]["input_ids"].tolist()
         self.assertEqual(second[0], tokenizer.BOS)
-        self.assertEqual(second[1:1 + len(marker)], marker)
+        marker_start = next(
+            i for i in range(1, len(second) - len(marker) + 1)
+            if second[i:i + len(marker)] == marker
+        )
+        self.assertGreater(marker_start, 1)  # user context precedes assistant marker
         first_target = [x for x in dataset[0]["labels"].tolist() if x != -100]
         second_labels = dataset[1]["labels"].tolist()
         masked_prefix = [token for token, label in zip(second, second_labels) if label == -100]
-        second_prefix = masked_prefix[1 + len(marker):]
+        marker_in_prefix = next(
+            i for i in range(1, len(masked_prefix) - len(marker) + 1)
+            if masked_prefix[i:i + len(marker)] == marker
+        )
+        second_prefix = masked_prefix[marker_in_prefix + len(marker):]
         self.assertTrue(second_prefix)
         self.assertEqual(second_prefix, first_target[-len(second_prefix):])
 
