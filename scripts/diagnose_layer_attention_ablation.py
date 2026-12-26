@@ -19,7 +19,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
-REQUIRED = ("case_id", "language", "context", "question", "positive", "negative")
+REQUIRED = ("case_id", "language", "relation_family", "context", "question", "positive", "negative")
 
 
 def load_cases(path):
@@ -32,6 +32,8 @@ def load_cases(path):
             raise ValueError(f"case line {line_number} must contain non-empty string fields: {', '.join(REQUIRED)}")
         if row["language"] not in ("zh", "en"):
             raise ValueError(f"case line {line_number}: language must be zh or en")
+        if not row["relation_family"].strip():
+            raise ValueError(f"case line {line_number}: relation_family must be non-empty")
         if row["positive"] == row["negative"]:
             raise ValueError(f"case line {line_number}: positive and negative candidates must differ")
         cases.append(row)
@@ -102,6 +104,17 @@ def main():
             handle.remove()
 
         per_language = {}
+        per_family = {}
+        for family in sorted({row["relation_family"] for row in cases}):
+            indices = [i for i, row in enumerate(cases) if row["relation_family"] == family]
+            margins = [ablated[i]["preference_margin"] for i in indices]
+            baseline_margins = [baseline[i]["preference_margin"] for i in indices]
+            per_family[family] = {
+                "case_count": len(indices),
+                "positive_preference_rate": sum(ablated[i]["preferred_positive"] for i in indices) / len(indices),
+                "mean_margin": sum(margins) / len(margins),
+                "mean_margin_change_vs_baseline": sum(a - b for a, b in zip(margins, baseline_margins)) / len(indices),
+            }
         for language in ("zh", "en"):
             indices = [i for i, row in enumerate(cases) if row["language"] == language]
             if not indices:
@@ -122,10 +135,19 @@ def main():
             "mean_margin": sum(item["preference_margin"] for item in ablated) / len(ablated),
             "mean_margin_change_vs_baseline": sum(changes) / len(changes),
             "per_language": per_language,
+            "per_relation_family": per_family,
             "interpretation_limit": "Ablation sensitivity indicates contribution, not a fixed semantic role or proof of understanding.",
         })
 
     baseline_by_language = {}
+    baseline_by_family = {}
+    for family in sorted({row["relation_family"] for row in cases}):
+        indices = [i for i, row in enumerate(cases) if row["relation_family"] == family]
+        baseline_by_family[family] = {
+            "case_count": len(indices),
+            "positive_preference_rate": sum(baseline[i]["preferred_positive"] for i in indices) / len(indices),
+            "mean_margin": sum(baseline[i]["preference_margin"] for i in indices) / len(indices),
+        }
     for language in ("zh", "en"):
         indices = [i for i, row in enumerate(cases) if row["language"] == language]
         if indices:
@@ -140,10 +162,12 @@ def main():
         "checkpoint_model_config": config.to_dict(),
         "case_count": len(cases),
         "case_languages": {language: sum(row["language"] == language for row in cases) for language in ("zh", "en")},
+        "case_relation_families": {family: sum(row["relation_family"] == family for row in cases) for family in sorted({row["relation_family"] for row in cases})},
         "baseline": {
             "positive_preference_rate": sum(item["preferred_positive"] for item in baseline) / len(baseline),
             "mean_margin": sum(item["preference_margin"] for item in baseline) / len(baseline),
             "per_language": baseline_by_language,
+            "per_relation_family": baseline_by_family,
         },
         "layer_attention_output_ablations": results,
         "method": "For each block independently, zero its self-attention module output while leaving residual and FFN paths intact; compare positive-vs-negative candidate mean token NLL.",
@@ -158,6 +182,7 @@ def main():
     Path(args.output).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": report["status"], "case_count": len(cases),
                       "baseline_margin": report["baseline"]["mean_margin"],
+                      "relation_families": len(report["case_relation_families"]),
                       "layer_count": len(results), "output": args.output}, ensure_ascii=False, indent=2))
 
 
