@@ -25,7 +25,7 @@ def _args(profile, **overrides):
     }
     values.update(overrides)
     if values["max_seq_len"] is None:
-        values["max_seq_len"] = 768 if profile == "smoke" else 4096
+        values["max_seq_len"] = {"smoke": 768, "adgi_12l": 512}.get(profile, 4096)
     return Namespace(**values)
 
 
@@ -56,6 +56,21 @@ class NativePretrainCliTests(unittest.TestCase):
         self.assertEqual(config.n_layers, 4)
         self.assertEqual(config.d_model, 128)
         self.assertEqual(config.max_seq_len, 768)
+
+    def test_native_pretrain_selects_12_layer_language_baseline(self):
+        args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt", "--profile", "adgi_12l"])
+        self.assertEqual(args.max_seq_len, 512)
+        config = _build_model_config(_args("adgi_12l"), vocab_size=32768)
+        self.assertEqual(config.n_layers, 12)
+        self.assertEqual(config.d_model, 512)
+        self.assertEqual(config.n_heads, 8)
+        self.assertEqual(config.n_kv_heads, 4)
+        self.assertEqual(config.d_ff, 1408)
+        self.assertEqual(config.max_seq_len, 512)
+
+    def test_12_layer_profile_rejects_mislabeled_depth_override(self):
+        with self.assertRaisesRegex(ValueError, "fixes n_layers=12"):
+            _build_model_config(_args("adgi_12l", layers=4), vocab_size=512)
 
     def test_native_pretrain_selects_canonical_48_layer_profile(self):
         config = _build_model_config(_args("adgi_48l"), vocab_size=512)
