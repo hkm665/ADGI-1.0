@@ -5,10 +5,37 @@ from pathlib import Path
 
 import torch
 
-from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, has_sft_targets, select_training_examples)
+from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, has_sft_targets, select_training_examples, validate_training_dataset)
 
 
 class SFTTokenAccountingTests(unittest.TestCase):
+    def test_training_dataset_preflight_accepts_valid_configuration(self):
+        self.assertIsNone(validate_training_dataset(
+            100, 12000, token_budget=500000, warmup_steps=200, batch_size=8
+        ))
+
+    def test_training_dataset_preflight_rejects_empty_dataset(self):
+        with self.assertRaisesRegex(ValueError, "dataset is empty"):
+            validate_training_dataset(
+                0, 0, token_budget=1000, warmup_steps=10, batch_size=4
+            )
+
+    def test_training_dataset_preflight_rejects_no_supervised_targets(self):
+        with self.assertRaisesRegex(ValueError, "no scored assistant targets"):
+            validate_training_dataset(
+                10, 0, token_budget=1000, warmup_steps=10, batch_size=4
+            )
+
+    def test_training_dataset_preflight_rejects_nonpositive_schedule_values(self):
+        for kwargs, message in [
+            ({"token_budget": 0, "warmup_steps": 10, "batch_size": 4}, "token_budget"),
+            ({"token_budget": 1000, "warmup_steps": 0, "batch_size": 4}, "warmup_steps"),
+            ({"token_budget": 1000, "warmup_steps": 10, "batch_size": 0}, "batch_size"),
+        ]:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    validate_training_dataset(10, 100, **kwargs)
+
     def test_atomic_checkpoint_write_leaves_loadable_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "m.pt"
