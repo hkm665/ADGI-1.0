@@ -17,6 +17,22 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def verify_tree_split(training_examples, validation_examples):
+    training_tree_ids = {ex.tree_id for ex in training_examples}
+    validation_tree_ids = {ex.tree_id for ex in validation_examples}
+    overlap = sorted(training_tree_ids & validation_tree_ids)
+    if overlap:
+        raise ValueError(
+            f"training/validation conversation-tree leakage: {len(overlap)} overlapping trees"
+        )
+    return {
+        "status": "verified_disjoint",
+        "training_trees": len(training_tree_ids),
+        "validation_trees": len(validation_tree_ids),
+        "overlapping_trees": 0,
+    }
+
+
 def filter_sampling_logits(logits, *, top_k=40, top_p=0.9):
     if logits.ndim != 1:
         raise ValueError("logits must be a one-dimensional vocabulary vector")
@@ -180,17 +196,8 @@ def main():
     split_verification = {"status": "unverified", "validation_trees": len(validation_tree_ids)}
     if args.training_jsonl:
         training_examples = load_dialogue_jsonl(args.training_jsonl)
-        training_tree_ids = {ex.tree_id for ex in training_examples}
-        overlap = sorted(training_tree_ids & validation_tree_ids)
-        if overlap:
-            raise ValueError(
-                f"training/validation conversation-tree leakage: {len(overlap)} overlapping trees"
-            )
         split_verification = {
-            "status": "verified_disjoint",
-            "training_trees": len(training_tree_ids),
-            "validation_trees": len(validation_tree_ids),
-            "overlapping_trees": 0,
+            **verify_tree_split(training_examples, examples),
             "training_jsonl_sha256": sha256_file(args.training_jsonl),
         }
     rng = random.Random(17)
