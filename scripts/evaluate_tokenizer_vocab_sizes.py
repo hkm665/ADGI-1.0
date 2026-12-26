@@ -42,10 +42,36 @@ def read_rows(path: Path) -> list[dict[str, Any]]:
             for key in ("id", "tree_id"):
                 if not isinstance(row.get(key), str) or not row[key]:
                     raise ValueError(f"{path}:{line_number}: missing {key}")
-            rows.append({"language": language, "texts": [text for _role, text in normalized]})
+            rows.append({"id": row["id"], "tree_id": row["tree_id"], "language": language, "texts": [text for _role, text in normalized]})
     if not rows:
         raise ValueError(f"no usable dialogue texts in {path}")
     return rows
+
+
+
+def validate_split_independence(train_rows: list[dict[str, Any]], eval_rows: list[dict[str, Any]]) -> None:
+    """Reject duplicate examples and conversation-tree leakage across splits."""
+    for split_name, rows in (("train", train_rows), ("eval", eval_rows)):
+        seen_ids = set()
+        for row in rows:
+            example_id = row["id"]
+            if example_id in seen_ids:
+                raise ValueError(f"duplicate id within {split_name} split: {example_id}")
+            seen_ids.add(example_id)
+
+    train_ids = {row["id"] for row in train_rows}
+    eval_ids = {row["id"] for row in eval_rows}
+    shared_ids = train_ids & eval_ids
+    if shared_ids:
+        sample = sorted(shared_ids)[:3]
+        raise ValueError(f"train/eval example id leakage: {sample}")
+
+    train_trees = {row["tree_id"] for row in train_rows}
+    eval_trees = {row["tree_id"] for row in eval_rows}
+    shared_trees = train_trees & eval_trees
+    if shared_trees:
+        sample = sorted(shared_trees)[:3]
+        raise ValueError(f"train/eval conversation tree leakage: {sample}")
 
 
 def proportional_sample(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
@@ -130,8 +156,14 @@ def main() -> int:
     if args.min_frequency < 2:
         parser.error("--min-frequency must be at least 2")
 
+    if args.train_jsonl.resolve() == args.eval_jsonl.resolve():
+        parser.error("--train-jsonl and --eval-jsonl must be different files")
     train_rows = read_rows(args.train_jsonl)
     eval_rows = read_rows(args.eval_jsonl)
+    try:
+        validate_split_independence(train_rows, eval_rows)
+    except ValueError as exc:
+        parser.error(str(exc))
     selected = proportional_sample(train_rows, args.tokenizer_examples) if args.tokenizer_examples else train_rows
     texts = corpus_texts(selected)
     reports = []
