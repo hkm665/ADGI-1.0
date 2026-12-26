@@ -168,6 +168,46 @@ def select_tokenizer_examples(examples, limit: int):
     return [example for index, example in enumerate(examples) if index in selected]
 
 
+
+def load_or_train_tokenizer(
+    examples,
+    tokenizer_path: Path,
+    *,
+    training_data_sha256: str,
+    max_examples: int,
+    tokenizer_examples: int,
+    vocab_size: int,
+):
+    """Load only a tokenizer proven to match this exact corpus/configuration."""
+    contract = {
+        "contract_version": 1,
+        "training_data_sha256": training_data_sha256,
+        "max_examples": max_examples,
+        "tokenizer_examples": tokenizer_examples,
+        "vocab_size": vocab_size,
+        "sample_strategy": "language-proportional-midpoint-v1",
+    }
+    if tokenizer_path.exists():
+        metadata = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+        if metadata.get("_adgi_training_contract") != contract:
+            raise RuntimeError(
+                "existing tokenizer training contract mismatch; use a fresh output "
+                "directory or remove tokenizer.json to rebuild it"
+            )
+        return ByteBPETokenizer.from_metadata(metadata)
+
+    selected = select_tokenizer_examples(examples, tokenizer_examples)
+    tokenizer = ByteBPETokenizer.train(
+        [text for example in selected for _role, text in example.turns],
+        vocab_size=vocab_size,
+    )
+    metadata = tokenizer.to_metadata()
+    metadata["_adgi_training_contract"] = contract
+    tokenizer_path.write_text(
+        json.dumps(metadata, ensure_ascii=False), encoding="utf-8"
+    )
+    return tokenizer
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--train-jsonl", required=True)
@@ -212,13 +252,14 @@ def main():
     if a.max_examples:
         examples = examples[:a.max_examples]
     tok_path = out / "tokenizer.json"
-    if tok_path.exists():
-        tok = ByteBPETokenizer.from_metadata(json.loads(tok_path.read_text()))
-    else:
-        # BPE training over the whole corpus peaks above 2 GB on a 4 GB box; a 800-conversation
-        # sample gives the same merges for this corpus size and keeps the run inside memory.
-        tok = ByteBPETokenizer.train([t for ex in select_tokenizer_examples(examples, a.tokenizer_examples) for _r, t in ex.turns], vocab_size=a.vocab_size)
-        tok_path.write_text(json.dumps(tok.to_metadata()))
+    tok = load_or_train_tokenizer(
+        examples,
+        tok_path,
+        training_data_sha256=training_data_sha256,
+        max_examples=a.max_examples,
+        tokenizer_examples=a.tokenizer_examples,
+        vocab_size=a.vocab_size,
+    )
     ds = DialogueSFTDataset(examples, tokenizer=tok, max_seq_len=a.max_seq_len)
     sampler = StatefulRandomSampler(ds, seed=a.seed)
     # Exact cursor restoration depends on no worker-side batch prefetch.
