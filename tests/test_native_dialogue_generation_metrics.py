@@ -82,5 +82,25 @@ class DialogueGenerationMetricTests(unittest.TestCase):
         self.assertEqual(report["overall"]["eos_recall"], 0.5)
         self.assertEqual(report["overall"]["mean_first_divergence_position"], 0.5)
 
+    def test_reference_ppl_is_not_silently_capped(self):
+        rows = [{
+            "language": "en", "scored": True, "target_tokens": 1,
+            "nll_sum": 21.0, "top1_correct": 0,
+            "first_divergence_position": 0,
+        }]
+        report = summarize_reference_rows(rows)["overall"]
+        self.assertAlmostEqual(report["ppl"], math.exp(21.0))
+        self.assertFalse(report["ppl_overflow"])
+
+    def test_reference_ppl_reports_overflow_instead_of_fabricating_a_cap(self):
+        rows = [{
+            "language": "en", "scored": True, "target_tokens": 1,
+            "nll_sum": 1000.0, "top1_correct": 0,
+            "first_divergence_position": 0,
+        }]
+        report = summarize_reference_rows(rows)["overall"]
+        self.assertIsNone(report["ppl"])
+        self.assertTrue(report["ppl_overflow"])
+
 if __name__ == "__main__":
     unittest.main()
