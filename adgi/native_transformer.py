@@ -72,6 +72,16 @@ class NativeTransformerConfig:
   config.validate()
   return config
  @classmethod
+ def adgi_12l_profile(cls, **overrides):
+  """Return the 12-layer integrated language-learning research candidate."""
+  if "n_layers" in overrides and overrides["n_layers"] != 12:
+   raise ValueError("ADGI 12-layer candidate is fixed at exactly 12 physical layers")
+  values={"d_model":512,"n_layers":12,"n_heads":8,"n_kv_heads":4,"d_ff":1408,"max_seq_len":512}
+  values.update(overrides)
+  config=cls(**values)
+  config.validate()
+  return config
+ @classmethod
  def adgi_test_profile(cls, **overrides):
   """Return an explicitly small profile for unit tests and local development."""
   values={"n_layers":2,"max_seq_len":128}
