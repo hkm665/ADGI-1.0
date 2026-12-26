@@ -330,13 +330,14 @@ jobs:
           PY
       - name: Train native 12-layer bootstrap model from random initialization
         run: |
+          set -euo pipefail
           python -m adgi.native_pretrain \
             --data "${DATA_DIR}" \
             --output build/oasst1-causal/native-12l-causal.pt \
             --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
-            --max-seq-len 128 --batch-size 8 --epochs 5 \
+            --max-seq-len 128 --batch-size 8 --epochs 9 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
-            --validation-fraction 0.1 --language-sampling token_balanced \
+            --validation-fraction 0.1 --language-sampling none \
             --seed 17 --learning-rate 3e-4 --device cpu \
             | tee build/oasst1-causal/training-report.json
       - name: Verify real training and held-out validation evidence
@@ -346,7 +347,7 @@ jobs:
           from pathlib import Path
           report=json.loads(Path("build/oasst1-causal/training-report.json").read_text())
           assert report["global_step"] > 0
-          assert report["completed_epochs"] == 5
+          assert report["completed_epochs"] == 9
           assert report["stopped_at_max_steps"] is False
           assert report["parameter_count"] > 0
           assert report["corpus"]["train_document_count"] > 0
