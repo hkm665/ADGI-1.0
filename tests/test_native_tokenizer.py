@@ -31,6 +31,31 @@ class ByteBPETokenizerTests(unittest.TestCase):
         weighted = ByteBPETokenizer.train(expanded, vocab_size=420)
         self.assertEqual(compact.to_metadata(), weighted.to_metadata())
 
+    def test_heap_encoder_matches_rank_order_reference_for_mixed_text(self):
+        corpus = [
+            "中文分词测试", "English byte pair encoding",
+            "中英混合 English 中文", "🙂emoji and symbols !?"
+        ] * 5
+        tokenizer = ByteBPETokenizer.train(corpus, vocab_size=420)
+        samples = corpus + ["", "未见过的文字", "unseen words and 中文🙂", "aaaabbbbcccc"]
+        for text in samples:
+            reference = [byte + 4 for byte in text.encode("utf-8")]
+            for rank, (left, right) in enumerate(tokenizer.merges):
+                merged = []
+                index = 0
+                while index < len(reference):
+                    if (index + 1 < len(reference)
+                            and reference[index] == left
+                            and reference[index + 1] == right):
+                        merged.append(tokenizer.BASE_VOCAB_SIZE + rank)
+                        index += 2
+                    else:
+                        merged.append(reference[index])
+                        index += 1
+                reference = merged
+            self.assertEqual(tokenizer.encode(text, add_bos=False), reference)
+            self.assertEqual(tokenizer.decode(reference), text)
+
     def test_training_is_deterministic_and_metadata_round_trips(self):
         corpus = ["员工部门查询", "员工部门调整", "查询员工部门"] * 3
         first = ByteBPETokenizer.train(corpus, vocab_size=350)
