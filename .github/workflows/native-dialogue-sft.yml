@@ -1,5 +1,19 @@
 name: ADGI 12-Layer Integrated Dialogue SFT Pilot
 on:
+  push:
+    branches:
+      - chatgpt/representative-dialogue-tokenizer-sample-20261226
+    paths:
+      - "adgi/native_dialogue_sft_data.py"
+      - "adgi/native_transformer.py"
+      - "adgi/native_tokenizer.py"
+      - "scripts/prepare_oasst1_dialogue.py"
+      - "scripts/train_native_dialogue_sft.py"
+      - "scripts/evaluate_native_dialogue_sft.py"
+      - "scripts/diagnose_native_dialogue_sft.py"
+      - "scripts/audit_native_dialogue_outputs.py"
+      - "tests/test_native_dialogue*.py"
+      - ".github/workflows/native-dialogue-sft.yml"
   pull_request:
     paths:
       - "adgi/native_dialogue_sft_data.py"
@@ -42,7 +56,7 @@ jobs:
           echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
       - name: Prepare complete paths and tree-isolated splits
         run: python scripts/prepare_oasst1_dialogue.py --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-dialogue
-      - name: Train a small model on real dialogue and validate held-out loss
+      - name: Train the 12-layer integrated candidate on real dialogue and validate held-out loss
         run: |
           python scripts/train_native_dialogue_sft.py \
             --train-jsonl build/oasst1-dialogue/train.jsonl \
