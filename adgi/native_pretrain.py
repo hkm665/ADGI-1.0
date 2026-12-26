@@ -319,6 +319,13 @@ def _training_identity(profile_id, model_config, tokenizer_metadata, manifest):
         "training_objective_id": "causal_next_token_cross_entropy_v1",
     }
 
+def _validate_profile_rights_flags(profile, require_rights_approval, require_provenance):
+    if profile != "smoke" and not require_rights_approval:
+        raise PermissionError("non-smoke pretraining requires --require-rights-approval")
+    if profile != "smoke" and not require_provenance:
+        raise PermissionError("non-smoke pretraining requires --require-provenance")
+
+
 def _validate_loader_corpus_binding(documents, manifest, rights_approval=None, require_provenance=False):
     """Bind the actual training loader to the corpus that passed rights preflight."""
     expected_fingerprint = corpus_fingerprint(documents)
@@ -406,10 +413,9 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_seq_len is None:
         args.max_seq_len = _default_max_seq_len(args.profile)
-    if args.profile != "smoke" and not args.require_rights_approval:
-        raise PermissionError("non-smoke pretraining requires --require-rights-approval")
-    if args.profile != "smoke" and not args.require_provenance:
-        raise PermissionError("non-smoke pretraining requires --require-provenance")
+    _validate_profile_rights_flags(
+        args.profile, args.require_rights_approval, args.require_provenance
+    )
     if args.checkpoint_store:
         if args.resume:
             raise ValueError("--resume and --checkpoint-store cannot be used together")
