@@ -186,7 +186,7 @@ def main(argv=None) -> int:
         profile_defaults = {
             "d_model": 128, "layers": 12, "heads": 4, "kv_heads": 2,
             "d_ff": 352, "tokenizer_vocab_size": 512,
-            "max_seq_len": 768,
+            "max_seq_len": 768, "tokenizer_sample_bytes": 200000,
         }
     for name, default in profile_defaults.items():
         if getattr(args, name) is None:
