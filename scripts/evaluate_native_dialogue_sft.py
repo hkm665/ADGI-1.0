@@ -80,6 +80,46 @@ def summarize_generation_rows(rows):
         for lang in sorted({row["language"] for row in rows})
     }}
 
+@torch.no_grad()
+def score_reference_targets(model, tokenizer, turns, *, device):
+    """Teacher-force the reference assistant reply and score target tokens only."""
+    from adgi.dialogue_prompt import render_prompt
+    prompt_ids = tokenizer.encode(render_prompt(turns[:-1]), add_bos=True)
+    target_ids = tokenizer.encode(turns[-1][1], add_bos=False, add_eos=True)
+    max_len = model.config.max_seq_len
+    if len(target_ids) >= max_len:
+        return {"scored": False, "reason": "target_exceeds_context", "target_tokens": len(target_ids)}
+    prompt_budget = max_len - len(target_ids)
+    context_ids = prompt_ids[-prompt_budget:]
+    input_ids = context_ids + target_ids
+    tensor = torch.tensor([input_ids], dtype=torch.long, device=device)
+    logits = model(tensor)["logits"][0, len(context_ids) - 1:len(input_ids) - 1].float()
+    targets = torch.tensor(target_ids, dtype=torch.long, device=device)
+    losses = torch.nn.functional.cross_entropy(logits, targets, reduction="none")
+    correct = int((logits.argmax(dim=-1) == targets).sum().item())
+    return {"scored": True, "target_tokens": len(target_ids),
+        "nll_sum": float(losses.sum().item()), "top1_correct": correct}
+
+
+def summarize_reference_rows(rows):
+    def summarize(group):
+        count = sum(row["target_tokens"] for row in group if row["scored"])
+        if not count:
+            return {"examples": len(group), "scored_examples": 0, "target_tokens": 0,
+                "nll": None, "ppl": None, "top1_accuracy": None}
+        nll_sum = sum(row["nll_sum"] for row in group if row["scored"])
+        correct = sum(row["top1_correct"] for row in group if row["scored"])
+        import math
+        mean_nll = nll_sum / count
+        return {"examples": len(group), "scored_examples": sum(bool(row["scored"]) for row in group),
+            "target_tokens": count, "nll": mean_nll,
+            "ppl": math.exp(min(mean_nll, 20)), "top1_accuracy": correct / count}
+    return {"overall": summarize(rows), "by_language": {
+        lang: summarize([row for row in rows if row["language"] == lang])
+        for lang in sorted({row["language"] for row in rows})
+    }}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
@@ -137,9 +177,13 @@ def main():
     greedy_path = Path(args.output)
     sampling_path = greedy_path.with_name(greedy_path.stem + "-sampling" + greedy_path.suffix)
     greedy_path.parent.mkdir(parents=True, exist_ok=True)
+    reference_rows = []
     with greedy_path.open("w", encoding="utf-8") as greedy_stream, sampling_path.open("w", encoding="utf-8") as sampling_stream:
         for index, ex in enumerate(selected):
-            prompt = "".join(f"\n{role}: {content}" for role, content in ex.turns[:-1]) + "\nassistant:"
+            from adgi.dialogue_prompt import render_prompt
+            prompt = render_prompt(ex.turns[:-1])
+            score = score_reference_targets(model, tokenizer, ex.turns, device=args.device)
+            reference_rows.append({"language": ex.language, **score})
             ids = torch.tensor([tokenizer.encode(prompt, add_bos=True)], dtype=torch.long, device=args.device)
             greedy = model.generate(ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS)
             sampled = sample_response(model, ids, max_new_tokens=args.max_new_tokens, eos_token_id=tokenizer.EOS,
@@ -170,6 +214,7 @@ def main():
         "greedy_output": str(greedy_path), "sampling_output": str(sampling_path),
         "greedy_metrics": summarize_generation_rows(greedy_rows),
         "sampling_metrics": summarize_generation_rows(sampling_rows),
+        "teacher_forced_reference_metrics": summarize_reference_rows(reference_rows),
         "sampling": {"seed_base": args.sampling_seed, "temperature": args.temperature, "top_k": args.top_k, "top_p": args.top_p},
         "scope": "same checkpoint and held-out prompts; automatic metrics are diagnostics only; human review required"}
     print(json.dumps(summary, ensure_ascii=False, indent=2))
