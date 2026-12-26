@@ -1,11 +1,26 @@
 import unittest
+import random
 
 import torch
 
-from build.continuous_scratch import count_sft_batch_tokens, select_training_examples
+from build.continuous_scratch import (capture_rng_state, restore_rng_state, count_sft_batch_tokens, select_training_examples)
 
 
 class SFTTokenAccountingTests(unittest.TestCase):
+    def test_checkpoint_rng_restore_replays_python_and_torch_streams(self):
+        random.seed(123)
+        torch.manual_seed(456)
+        state = capture_rng_state()
+        expected_python = random.random()
+        expected_torch = torch.rand(4)
+        restore_rng_state(state)
+        self.assertEqual(random.random(), expected_python)
+        self.assertTrue(torch.equal(torch.rand(4), expected_torch))
+
+    def test_checkpoint_rng_state_rejects_missing_streams(self):
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            restore_rng_state({"python": random.getstate()})
+
     def test_counts_input_and_assistant_targets_separately(self):
         batch = {
             "input_ids": torch.tensor([[1, 2, 3, 4, 0], [1, 2, 3, 0, 0]]),
