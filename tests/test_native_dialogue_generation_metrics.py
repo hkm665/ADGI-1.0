@@ -27,6 +27,7 @@ class DialogueGenerationMetricTests(unittest.TestCase):
 
     def test_reference_scoring_counts_assistant_targets_and_eos_only(self):
         class FakeTokenizer:
+            EOS = 9
             def encode(self, text, add_bos=False, add_eos=False):
                 if add_eos:
                     return [2, 3, 9]
