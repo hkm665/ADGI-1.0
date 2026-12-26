@@ -5,7 +5,7 @@ from pathlib import Path
 
 import torch
 
-from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, select_training_examples)
+from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, has_sft_targets, select_training_examples)
 
 
 class SFTTokenAccountingTests(unittest.TestCase):
@@ -54,6 +54,18 @@ class SFTTokenAccountingTests(unittest.TestCase):
             "labels": torch.tensor([[-100, -100, -100]]),
         }
         self.assertEqual(count_sft_batch_tokens(batch), (2, 0))
+
+    def test_empty_target_batch_is_not_trainable(self):
+        empty = {
+            "attention_mask": torch.tensor([[1, 1, 0]]),
+            "labels": torch.tensor([[-100, -100, -100]]),
+        }
+        valid = {
+            "attention_mask": torch.tensor([[1, 1, 1]]),
+            "labels": torch.tensor([[-100, 7, 8]]),
+        }
+        self.assertFalse(has_sft_targets(empty))
+        self.assertTrue(has_sft_targets(valid))
 
     def test_padding_is_excluded_from_both_counts(self):
         batch = {
