@@ -32,6 +32,11 @@ def load_base_checkpoint(path, device, requested_seq_len):
     config = NativeTransformerConfig(**payload["model_config"])
     model = build_model(config)
     restored = load_native_checkpoint(path, model, map_location=device)
+    # The config read above and the weights read by load_native_checkpoint are
+    # separate file operations. Refuse a moving/replaced checkpoint so the
+    # recorded parent digest always identifies the weights actually restored.
+    if sha(path) != checkpoint_sha256:
+        raise ValueError("base checkpoint changed while it was being loaded")
     tokenizer_metadata = restored.get("tokenizer_metadata") or {}
     tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
     if tokenizer.vocab_size != config.vocab_size:
