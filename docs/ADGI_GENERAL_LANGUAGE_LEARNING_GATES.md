@@ -1,0 +1,78 @@
+# ADGI general-language learning gates and current scratch-run audit
+
+## Decision
+
+Do not increase model depth yet. Separate these claims:
+
+1. **Framework learnability:** the implementation can consume examples, produce finite gradients, update parameters, save/restore state, and reproduce a controlled training result.
+2. **Task-specific acquisition:** a model can memorize or generalize within a narrow synthetic/canary task family.
+3. **General language learning:** the model improves on held-out, source/tree-disjoint Chinese and English language tasks and produces complete, non-looping free responses.
+
+Passing (1) or (2) does not establish (3). Canary PPL near 1 on a tiny memory task is evidence of that task being solved, not broad language ability.
+
+## Four sequential gates
+
+### Gate 1 — Freeze an evaluation contract before further model changes
+
+Build a versioned bilingual benchmark with immutable case IDs and source/tree/document-family separation. Keep development and final test partitions separate; do not tune decoding or prompts on the final test.
+
+Minimum coverage:
+- Chinese and English evaluated separately, with several hundred independent cases per language as an initial floor.
+- Short and long turns, multi-turn reference, paraphrase, clarification, common knowledge with verifiable answers, instruction following, constraint retention, safe refusal, and open-ended conversation.
+- Include ordinary and adversarially confusing examples; prevent near-duplicate templates from crossing splits.
+
+Report separately:
+- assistant-target token NLL and perplexity, with exact supervised-token denominator;
+- teacher-forced token accuracy and EOS precision/recall;
+- free-generation EOS stop rate, max-length truncation, empty output, repeated n-gram/loop rate, and first-divergence position;
+- structured slot/exact-match accuracy where applicable;
+- blinded human readability, relevance, completeness, and consistency ratings.
+
+Run greedy and one frozen sampling configuration. Any repetition penalty/top-p change is a separate decoder ablation, not a substitute for model evaluation. An EOS gain is rejected if it increases premature stops or reduces answer completeness.
+
+### Gate 2 — Establish the data and tokenizer budget
+
+Keep general causal pretraining (CPT) and dialogue supervised fine-tuning (SFT) as distinct datasets and objectives. Record raw/normalized bytes, document/tree counts, unique normalized documents, near-duplicate clusters, language/domain/source distributions, unique token counts, total non-padding input tokens, supervised target tokens, and per-record rights/provenance/split-family identity.
+
+Do not assume a public download is training-authorized. The file train-oasst-coig-zh-v1.jsonl must be located, fingerprinted, checked for provenance/rights, and reviewed before use; its name alone proves neither existence in the active branch nor approval.
+
+A 32K BPE is a candidate, not a fixed conclusion. Compare 4K/8K/32K using the same held-out corpus, reporting fertility, sequence-length distribution, vocabulary coverage, training memory, and encode throughput. Grow tokenizer samples in measured stages; do not blindly feed 1 GB to an in-memory BPE trainer on a 4 GB device.
+
+### Gate 3 — Make the 8-layer baseline earn the right to scale
+
+Hold architecture, tokenizer, data, seed, optimizer, and decoding fixed while testing learning curves by epoch and by supervised target tokens for SFT (or non-padding prediction tokens for CPT); train/validation gap; per-language/per-domain held-out NLL; free-generation metrics; skipped updates; non-finite gradients; gradient norm; effective supervised tokens per update; and wall-clock throughput.
+
+Do not use a universal 20 tokens/parameter rule as an automatic stop/go threshold. It is a rough planning ratio, not a guarantee of sufficient coverage or convergence. Diagnose data reuse, diversity, validation gap, and free-generation behavior directly.
+
+### Gate 4 — Only then compare depth
+
+Compare 8 vs 12 vs 16 layers first, with identical width, tokenizer, corpus, train/validation split, target-token budget, optimizer policy, decoding, and preferably multiple seeds. Report both quality and compute cost. Advance to 24/48 only if the deeper model consistently improves per-language/per-domain held-out NLL and free-generation quality without regressions in older capabilities.
+
+Do not infer that more layers are harmful solely from a lower tokens/parameter ratio. Equally, do not infer that more layers help from parameter count or a lower training loss.
+
+## Code audit: build/continuous_scratch.py
+
+The repository implementation contains several important details:
+
+1. select_training_examples() applies all_examples[:max_examples]. The dialogue JSONL loader preserves file order. If the source file is grouped by language or source, the training cap can be biased before tokenizer sampling begins.
+2. select_tokenizer_examples() is already better than taking the first 800 examples: it allocates a proportional quota by language and midpoint-samples each language bucket. However, it operates only on the already capped examples, not the complete source file. Its coverage inherits any prefix bias from item 1.
+3. The trainer pads each batch to max_seq_len before the forward pass. This can waste query-side compute on padded positions.
+4. batch_tokens = attention_mask.sum() counts all non-padding input tokens, including user/context prompt tokens. In dialogue SFT this is not the number of supervised assistant target tokens. The printed tokens/parameter ratio and token-budget scheduler are input-token measures, not target-token measures.
+5. The learning-rate expression is linear in the counted input-token budget, with a 10% floor: lr = base_lr * warmup * (0.1 + 0.9 * (1 - tokens / token_budget)). It is not cosine decay in this implementation. At a small fraction of the 514M budget, the LR remains near its peak.
+6. On non-finite loss/gradient batches, the sampler has already consumed the batch and the script increments tokens while not incrementing step. The run advances its data/token budget without an optimizer update. These skipped batches must be reported separately and must not count as effective learning tokens.
+7. Checkpoints atomically save model, optimizer, scaler, sampler permutation/cursor and data/config fingerprints. The sampler uses num_workers=0, making its consumed-batch cursor meaningful. However, Python/Torch/CUDA global RNG states are not saved in this script. With current default model dropout zero this may not alter the ordinary path, but this is not a general RNG-exact resume contract if stochastic model behavior is enabled or added later.
+8. build/eval_checkpoint.py currently evaluates only eight fixed greeting/help prompts with greedy decoding and a maximum generation length. It reports distinct-3 and majority-output share, but not held-out NLL, EOS stop rate, truncation rate, repeated n-gram rate, task coverage, or human-rated quality. It is a lightweight checkpoint smoke probe, not the Gate 1 benchmark.
+
+The above are source-code findings. The claimed GTX 1650 throughput, step-30k/55k curves, exact 47,795/25.4M corpus counts, 22 non-finite-gradient events, Canary PPL 1.0057, and EOS probe AUROC values require the original run log, checkpoint/evaluation artifacts, and exact command/configuration to independently reproduce. They are not present in this branch's tracked files and are not certified by this audit.
+
+## Immediate execution order
+
+1. Preserve the current checkpoint and its exact command/configuration; do not expand depth.
+2. Freeze the Gate 1 benchmark schema and evaluator before further tuning.
+3. Recompute the data report from the actual training JSONL, including language distribution before and after max_examples, unique tokens, and supervised target tokens.
+4. Run a checkpoint evaluation at the proposed step boundary only if the checkpoint and run are still available. Compare with the same benchmark and decoding settings; do not use the eight-prompt smoke probe as the acceptance test.
+5. Use the results to decide whether to continue the current 8-layer run, adjust data/LR/batching, or restart with a clean data contract.
+
+## Scope and limitations
+
+This document changes the evaluation and scaling decision rule. It does not declare the current 8-layer model generally capable, does not authorize use of any unapproved corpus, and does not start or claim a new training run.
