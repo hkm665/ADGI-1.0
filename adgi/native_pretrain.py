@@ -319,6 +319,21 @@ def _training_identity(profile_id, model_config, tokenizer_metadata, manifest):
         "training_objective_id": "causal_next_token_cross_entropy_v1",
     }
 
+def _validate_loader_corpus_binding(documents, manifest, rights_approval=None, require_provenance=False):
+    """Bind the actual training loader to the corpus that passed rights preflight."""
+    expected_fingerprint = corpus_fingerprint(documents)
+    actual_fingerprint = manifest.get("corpus_fingerprint") if isinstance(manifest, dict) else None
+    if actual_fingerprint != expected_fingerprint:
+        raise ValueError(
+            "corpus changed between rights/provenance preflight and training loader construction"
+        )
+    if rights_approval is not None:
+        if rights_approval.get("corpus_fingerprint") != expected_fingerprint:
+            raise PermissionError("rights approval is not bound to the training loader corpus")
+    if require_provenance and manifest.get("provenance_complete") is not True:
+        raise PermissionError("training loader corpus has incomplete license provenance")
+
+
 def _load_round_manifest(path):
     if path is None:
         return None
@@ -391,6 +406,10 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_seq_len is None:
         args.max_seq_len = _default_max_seq_len(args.profile)
+    if args.profile != "smoke" and not args.require_rights_approval:
+        raise PermissionError("non-smoke pretraining requires --require-rights-approval")
+    if args.profile != "smoke" and not args.require_provenance:
+        raise PermissionError("non-smoke pretraining requires --require-provenance")
     if args.checkpoint_store:
         if args.resume:
             raise ValueError("--resume and --checkpoint-store cannot be used together")
@@ -501,6 +520,10 @@ def main(argv=None) -> int:
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         packing=args.packing,
+    )
+    _validate_loader_corpus_binding(
+        documents, manifest, rights_approval=rights_approval,
+        require_provenance=args.require_provenance,
     )
     if rights_approval is not None:
         manifest["rights_approval"] = rights_approval
