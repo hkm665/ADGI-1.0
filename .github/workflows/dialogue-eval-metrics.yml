@@ -12,7 +12,9 @@ on:
       - "scripts/validate_general_language_gate1.py"
       - "tests/test_general_language_gate1.py"
       - "adgi/native_pretrain.py"
-      - "tests/test_native_pretrain_cli.py"\n      - "scripts/audit_common_corpus_sample.py"\n      - "tests/test_common_corpus_sample_audit.py"
+      - "tests/test_native_pretrain_cli.py"
+      - "scripts/audit_common_corpus_sample.py"
+      - "tests/test_common_corpus_sample_audit.py"
       - ".github/workflows/dialogue-eval-metrics.yml"
   workflow_dispatch:
 
