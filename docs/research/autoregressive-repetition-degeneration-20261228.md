@@ -394,3 +394,33 @@ The control is deliberately a *repeated alternative phrase*, not a non-repetitio
 Run **52182127080** initially exposed a test-only import defect (`SimpleNamespace` was imported from the wrong module); this was corrected. Run **52182712906** then passed the corrected helper test and native generation regression. The final matched-control run **52182834334** passed every step and its artifact was inspected to verify all six equal-length controls.
 
 No training objective, checkpoint, or baseline PR #349 was changed by this diagnostic work.
+
+## 16. Equal-length non-repeated donor-context control (cloud run 52183073816)
+
+The probe was extended with a second control condition: insert a single non-repeated segment from another held-out prompt in the same language bucket, then append the same final loop span before scoring the expected next-cycle token. For copy counts 2 and 3, the inserted donor segment has exactly the number of tokens needed to match the repeated-loop condition's effective context length. All six samples had equal effective context lengths for both the repeated-alternative control and the donor condition. The one-copy donor condition inserts zero tokens and is therefore identical to the loop condition; it is not an independent comparison.
+
+The corrected workflow run **52183073816** passed end to end:
+- repeated-context probe executed and uploaded its JSON report;
+- artifact-audit, logit-probe, and repeated-context helper tests passed;
+- native Transformer and generation regression tests passed.
+
+### Donor-control target probabilities
+
+Each entry is the probability assigned to the same expected next-loop token. The table compares the repeated loop phrase against a same-language, non-repeated donor segment inserted before the same final loop span. Values are rounded.
+
+| Sample | Loop copies 2 / 3 | Donor context 2 / 3 | Observation |
+|---|---|---|---|
+| 2 (ZH) | 0.390 / 0.378 | 0.321 / 0.310 | Loop context modestly higher. |
+| 7 (ZH) | 0.058 / 0.093 | 0.017 / 0.041 | Loop context higher, but donor is not negligible. |
+| 8 (EN) | 0.154 / 0.190 | 0.041 / 0.115 | Loop context higher in this comparison; the repeated-alternative control had favored the target at one copy. |
+| 9 (ZH) | 0.039 / 0.044 | 0.038 / 0.035 | Near tie; ordering changes with copy count. |
+| 11 (ZH) | 0.082 / 0.095 | 0.100 / 0.106 | Donor context modestly higher. |
+| 12 (EN) | 0.175 / 0.209 | 0.016 / 0.009 | Large loop-context preference after additional copies, despite the one-copy probability collapsing from 0.970 to 0.175. |
+
+**Interpretation:** five of six samples assign a higher probability to the expected loop token under repeated-loop context than under donor context for at least one of the two added-copy conditions; sample 11 instead favors the donor at both counts, and sample 9 remains close. This is not evidence of a universal self-reinforcement law. The magnitude and direction remain strongly sample-dependent. Sample 12 is especially informative: the first loop span alone produces an extreme 0.970 probability, but adding more copies drops it sharply; the model does not simply become more confident as repetitions accumulate.
+
+### Limitations and next step
+
+The donor segment is language-matched and non-repeated within the constructed context, but it is borrowed from a different held-out prompt. It is not a semantically or syntactically valid continuation of the target prefix. The experiment also conditions on six outputs already known to contain greedy loops. Therefore it isolates some token-length and final-suffix effects but does not prove that repetition causes loops in ordinary generation.
+
+Next, construct matched counterfactual contexts from naturally occurring continuation spans with controls for language, prompt length, loop-period width, final suffix, and target token. Expand to a larger held-out set selected before inspecting whether a loop occurs. Keep the checkpoint fixed. Do not change training or decoding policy based on this six-case probe.
