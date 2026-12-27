@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded, revision-pinned Common Corpus sample for human review; never training-ready."""
 from __future__ import annotations
-import argparse, hashlib, json, math, random
+import argparse, hashlib, json, math, random, unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
@@ -59,6 +59,44 @@ def annotate_sample_languages(rows, classifier=None):
         "too_short_count": too_short_count,
         "score_semantics": "raw langid score; not a calibrated probability",
     }
+
+def annotate_text_quality(rows):
+    """Attach conservative, review-only text-quality signals; never auto-reject rows."""
+    totals = {"too_short": 0, "low_alphabetic_density": 0,
+              "high_numeric_density": 0, "replacement_characters": 0,
+              "control_characters": 0}
+    for row in rows:
+        body = row.get("text_preview") or ""
+        length = len(body)
+        denominator = max(1, sum(not char.isspace() for char in body))
+        alpha = sum(char.isalpha() for char in body)
+        digits = sum(char.isdigit() for char in body)
+        replacements = body.count("\\ufffd")
+        controls = sum(unicodedata.category(char) == "Cc" and char not in "\\n\\r\\t" for char in body)
+        flags = []
+        if length < 80:
+            flags.append("too_short")
+        if length >= 80 and alpha / denominator < 0.25:
+            flags.append("low_alphabetic_density")
+        if length >= 80 and digits / denominator > 0.35:
+            flags.append("high_numeric_density")
+        if replacements:
+            flags.append("replacement_characters")
+        if controls > max(3, length * 0.01):
+            flags.append("control_characters")
+        row["text_quality"] = {
+            "review_only": True,
+            "preview_char_count": length,
+            "alphabetic_ratio": round(alpha / denominator, 4),
+            "digit_ratio": round(digits / denominator, 4),
+            "replacement_character_count": replacements,
+            "control_character_count": controls,
+            "flags": flags,
+        }
+        for flag in flags:
+            totals[flag] = totals.get(flag, 0) + 1
+    return {"status": "COMPLETED", "review_only": True, "flagged_row_counts": dict(sorted(totals.items()))}
+
 
 def collect_language_sample(records: Iterable[dict], *, per_language: int,
                             max_records: int, languages=("zh", "en"), seed: int = 1729,
@@ -148,6 +186,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
             rows[lang] = list(by_hash.values())
     selected = [row for lang in sorted(rows) for row in rows[lang]]
     language_detection = annotate_sample_languages(selected, classifier=language_classifier)
+    text_quality = annotate_text_quality(selected)
     collection_language_detection = {}
     for lang in sorted(rows):
         by_collection = {}
@@ -213,6 +252,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         "candidate_missing_identifier_count": sum(missing_identifier.values()),
         "quotas_met": all(selected_counts[k] >= per_language for k in selected_counts),
         "selected_language_detection": language_detection,
+        "selected_text_quality": text_quality,
         "selected_collection_language_detection": collection_language_detection,
         "selected_collection_sample_counts": {
             lang: dict(sorted({name: len(bucket) for name, bucket in collection_rows[lang].items()}.items()))
