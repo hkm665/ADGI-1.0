@@ -18,7 +18,7 @@ concurrency:
 jobs:
   native-generation-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,6 +35,25 @@ jobs:
             --header "Authorization: Bearer ${GH_TOKEN}" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/17985001010/zip" \
             --output baseline-artifact.zip
+      - name: Generate expanded stratified held-out set from the pinned best checkpoint
+        run: |
+          mkdir -p baseline
+          unzip -q baseline-artifact.zip -d baseline
+          python scripts/evaluate_native_pretrain_generation.py \
+            --checkpoint baseline/native-12l-causal.pt.best \
+            --data baseline/documents.jsonl \
+            --output expanded-heldout-generations.jsonl \
+            --samples 100 \
+            --min-samples-per-language 10 \
+            --prompt-tokens 48 \
+            --max-new-tokens 80 \
+            --seed 17
+      - name: Probe repeated contexts across the expanded held-out set
+        run: |
+          sample_indices=$(seq -s, 1 100)
+          python scripts/probe_repeated_context.py baseline-artifact.zip \
+            --samples "$sample_indices" \
+            --output expanded-repeated-context-probe.json
       - name: Audit saved baseline generations and language exposure
         run: python scripts/audit_repetition_artifact.py baseline-artifact.zip --output repetition-baseline-audit.json
       - name: Trace baseline per-token probabilities and cache equivalence
@@ -50,6 +69,8 @@ jobs:
             repetition-baseline-audit.json
             repetition-logit-probe.json
             repeated-context-probe.json
+            expanded-heldout-generations.jsonl
+            expanded-repeated-context-probe.json
           if-no-files-found: warn
       - name: Compile native model and tests
         run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py scripts/audit_repetition_artifact.py tests/test_repetition_artifact_audit.py scripts/probe_repetition_logits.py tests/test_repetition_logit_probe.py scripts/probe_repeated_context.py tests/test_repeated_context_probe.py
