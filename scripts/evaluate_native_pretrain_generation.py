@@ -73,6 +73,9 @@ def _heldout_generation_prefixes(
     continuation = _utf8_safe_token_prefix(
         tokenizer, tokens[len(prompt):], max_new_tokens
     )
+    continuation = _normalize_generated_tokens(
+        continuation, eos_token_id=tokenizer.EOS, max_new_tokens=max_new_tokens,
+    )["token_ids"]
     if len(continuation) < min_expected_continuation_tokens:
         return None
     if not tokenizer.decode(continuation, errors="strict").strip():
@@ -157,6 +160,9 @@ def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_
     continuation = _utf8_safe_token_prefix(
         tokenizer, tokens[len(prompt):], max_new_tokens
     )
+    continuation = _normalize_generated_tokens(
+        continuation, eos_token_id=tokenizer.EOS, max_new_tokens=max_new_tokens,
+    )["token_ids"]
     text = tokenizer.decode(continuation, errors="strict")
     # OASST-style role markers are metadata, not evidence of the response language.
     text = text.replace("User:", " ").replace("Assistant:", " ")
@@ -241,6 +247,56 @@ def _generation_output_gate_failures(summary):
         if value:
             failures.append(f"{message} ({value} samples)")
     return failures
+
+
+def _normalize_generated_tokens(token_ids, *, eos_token_id, max_new_tokens: int):
+    """Separate visible continuation tokens from EOS/padding and length stopping."""
+    values = [int(value) for value in token_ids]
+    eos_position = (
+        values.index(eos_token_id)
+        if eos_token_id is not None and eos_token_id in values else None
+    )
+    if eos_position is not None:
+        body = values[:eos_position]
+        reason = "eos"
+    else:
+        body = values
+        reason = "max_new_tokens" if len(values) >= max_new_tokens else "other"
+    return {
+        "token_ids": body,
+        "raw_token_count": len(values),
+        "generated_token_count": len(body),
+        "termination_reason": reason,
+        "terminated_by_eos": eos_position is not None,
+        "immediate_eos": eos_position == 0,
+        "eos_position": eos_position,
+    }
+
+
+def _termination_summary(rows, prefix: str):
+    """Summarize EOS termination separately from max-length truncation."""
+    states = [row[f"{prefix}_termination"] for row in rows]
+    count = len(states)
+    eos_states = [state for state in states if state["terminated_by_eos"]]
+    positions = {}
+    for state in eos_states:
+        key = str(state["eos_position"])
+        positions[key] = positions.get(key, 0) + 1
+    reasons = {key: sum(state["termination_reason"] == key for state in states)
+               for key in ("eos", "max_new_tokens", "other")}
+    return {
+        "eos_termination_rate": len(eos_states) / count if count else 0.0,
+        "immediate_eos_rate": sum(state["immediate_eos"] for state in states) / count if count else 0.0,
+        "max_length_truncation_rate": reasons["max_new_tokens"] / count if count else 0.0,
+        "mean_tokens_before_eos": (
+            sum(state["generated_token_count"] for state in eos_states) / len(eos_states)
+            if eos_states else None
+        ),
+        "eos_position_distribution": positions,
+        "termination_reason_counts": reasons,
+        "raw_generated_token_count": sum(state["raw_token_count"] for state in states),
+        "generated_token_count_before_eos": sum(state["generated_token_count"] for state in states),
+    }
 
 
 def _generation_metrics(token_ids, *, ngram_size: int = 3):
@@ -465,14 +521,14 @@ def main(argv=None):
         context_length = context_kwargs.get("context_input_ids", input_ids[:, :0]).shape[1]
         if len(prompt) + context_length > config.max_seq_len:
             raise ValueError("held-out prompt plus cognitive context exceeds checkpoint sequence window")
-        greedy = model.generate(
+        greedy_raw = model.generate(
             input_ids,
             max_new_tokens=args.max_new_tokens,
             eos_token_id=tokenizer.EOS,
             **context_kwargs,
         )[0, len(prompt):].tolist()
         torch.manual_seed(args.seed + len(rows) + 1)
-        sampled = model.generate(
+        sampled_raw = model.generate(
             input_ids,
             max_new_tokens=args.max_new_tokens,
             eos_token_id=tokenizer.EOS,
@@ -481,6 +537,14 @@ def main(argv=None):
             top_p=args.sampling_top_p,
             **context_kwargs,
         )[0, len(prompt):].tolist()
+        greedy_termination = _normalize_generated_tokens(
+            greedy_raw, eos_token_id=tokenizer.EOS, max_new_tokens=args.max_new_tokens,
+        )
+        sampled_termination = _normalize_generated_tokens(
+            sampled_raw, eos_token_id=tokenizer.EOS, max_new_tokens=args.max_new_tokens,
+        )
+        greedy = greedy_termination["token_ids"]
+        sampled = sampled_termination["token_ids"]
         greedy_text, greedy_utf8_valid = _decode_with_utf8_status(tokenizer, greedy)
         sampled_text, sampled_utf8_valid = _decode_with_utf8_status(tokenizer, sampled)
         greedy_invalid_specials = _invalid_special_token_ids(tokenizer, greedy)
@@ -504,6 +568,12 @@ def main(argv=None):
             "expected_token_count": len(expected),
             "greedy_token_count": len(greedy),
             "sampled_token_count": len(sampled),
+            "greedy_raw_token_count": len(greedy_raw),
+            "sampled_raw_token_count": len(sampled_raw),
+            "greedy_raw_token_ids": greedy_raw,
+            "sampled_raw_token_ids": sampled_raw,
+            "greedy_termination": greedy_termination,
+            "sampled_termination": sampled_termination,
             "greedy_metrics": _generation_metrics(greedy),
             "sampled_metrics": _generation_metrics(sampled),
             "sampling_config": {
@@ -582,6 +652,8 @@ def main(argv=None):
         "mean_sampled_repeated_ngram_ratio": sum(
             row["sampled_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
+        "greedy_termination": _termination_summary(rows, "greedy"),
+        "sampled_termination": _termination_summary(rows, "sampled"),
         "human_readability_review": "REQUIRED_NOT_AUTOMATICALLY_PASSED",
     }
     output.write_text(

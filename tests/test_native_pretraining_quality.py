@@ -11,6 +11,8 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_pretrain_generation import (
     _decode_with_utf8_status,
     _generation_metrics,
+    _normalize_generated_tokens,
+    _termination_summary,
     _generation_output_gate_failures,
     _generation_language_bucket,
     _generation_context_kwargs,
@@ -545,6 +547,46 @@ class NativePretrainingQualityTests(unittest.TestCase):
         base = ["--checkpoint", "checkpoint.pt", "--data", "corpus", "--output", "review.jsonl"]
         self.assertFalse(build_generation_parser().parse_args(base).allow_invalid_outputs)
         self.assertTrue(build_generation_parser().parse_args(base + ["--allow-invalid-outputs"]).allow_invalid_outputs)
+
+    def test_eos_normalization_excludes_eos_and_batch_padding_from_body(self):
+        state = _normalize_generated_tokens(
+            [10, 11, 2, 2, 2], eos_token_id=2, max_new_tokens=5,
+        )
+        self.assertEqual(state["token_ids"], [10, 11])
+        self.assertEqual(state["termination_reason"], "eos")
+        self.assertTrue(state["terminated_by_eos"])
+        self.assertFalse(state["immediate_eos"])
+        self.assertEqual(state["eos_position"], 2)
+        self.assertEqual(state["raw_token_count"], 5)
+
+    def test_eos_normalization_distinguishes_immediate_eos_and_max_length(self):
+        immediate = _normalize_generated_tokens(
+            [2], eos_token_id=2, max_new_tokens=5,
+        )
+        self.assertEqual(immediate["token_ids"], [])
+        self.assertTrue(immediate["immediate_eos"])
+        truncated = _normalize_generated_tokens(
+            [10, 11, 12], eos_token_id=2, max_new_tokens=3,
+        )
+        self.assertEqual(truncated["termination_reason"], "max_new_tokens")
+        self.assertFalse(truncated["terminated_by_eos"])
+        self.assertEqual(truncated["token_ids"], [10, 11, 12])
+
+    def test_eos_termination_summary_reports_rates_and_position_distribution(self):
+        rows = [
+            {"greedy_termination": _normalize_generated_tokens([2], eos_token_id=2, max_new_tokens=4)},
+            {"greedy_termination": _normalize_generated_tokens([10, 2], eos_token_id=2, max_new_tokens=4)},
+            {"greedy_termination": _normalize_generated_tokens([10, 11, 12, 13], eos_token_id=2, max_new_tokens=4)},
+        ]
+        summary = _termination_summary(rows, "greedy")
+        self.assertAlmostEqual(summary["eos_termination_rate"], 2 / 3)
+        self.assertAlmostEqual(summary["immediate_eos_rate"], 1 / 3)
+        self.assertAlmostEqual(summary["max_length_truncation_rate"], 1 / 3)
+        self.assertEqual(summary["eos_position_distribution"], {"0": 1, "1": 1})
+        self.assertEqual(summary["termination_reason_counts"], {
+            "eos": 2, "max_new_tokens": 1, "other": 0,
+        })
+        self.assertEqual(summary["mean_tokens_before_eos"], 0.5)
 
     def test_generation_metrics_detect_repeated_ngrams(self):
         metrics = _generation_metrics([1, 2, 3, 1, 2, 3, 1, 2, 3])
