@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 import torch
-from scripts.probe_repeated_context import score_context
+from scripts.probe_repeated_context import score_context, select_control_span
 
 class RepeatedContextProbeTests(unittest.TestCase):
     def test_score_reports_probability_of_expected_cycle_token(self):
@@ -16,6 +16,14 @@ class RepeatedContextProbeTests(unittest.TestCase):
         self.assertEqual(result["top1_token_id"], 1)
         self.assertTrue(result["target_is_top1"])
         self.assertEqual(result["context_tokens"], 3)
+
+    def test_control_span_matches_width_and_differs_from_loop(self):
+        selected = select_control_span([1, 2, 3, 4, 5, 6], [2, 3])
+        self.assertEqual(len(selected), 2)
+        self.assertNotEqual(selected, [2, 3])
+
+    def test_control_span_returns_none_when_no_distinct_candidate(self):
+        self.assertIsNone(select_control_span([7, 7, 7], [7]))
 
     def test_context_is_bounded_to_model_window(self):
         class FakeModel:
