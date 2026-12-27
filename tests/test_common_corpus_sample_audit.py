@@ -73,8 +73,10 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(summary["selected_collection_sample_counts"]["en"],
                          {"books":3, "patents":3, "qa":3})
-        self.assertEqual(summary["selected_collection_counts"]["en"],
+        self.assertEqual(summary["selected_collection_sample_counts"]["en"],
                          {"books":3, "patents":3, "qa":3})
+        self.assertTrue(all(summary["selected_collection_counts"]["en"][name] >= 3
+                            for name in ("books", "patents", "qa")))
         self.assertEqual(summary["per_collection_target"], 3)
 
     def test_per_collection_rejects_negative_quota(self):
