@@ -29,6 +29,23 @@
 
 The integration test added in this commit calls the real `collect_language_sample()` export path and asserts that an email is redacted before export, the row-level triage marker is set, and the aggregate summary count is correct.
 
+
+## Source families requiring manual privacy review
+
+The manifest's pre-redaction counts identify seven sampled source families with at least one matching row:
+
+| Collection | Rows with a match | Email matches | US phone matches |
+|---|---:|---:|---:|
+| arXiv | 4 | 12 | 0 |
+| Open-Science-Pile | 1 | 3 | 0 |
+| Marianne-Europe | 1 | 1 | 0 |
+| OpenAlex | 1 | 1 | 0 |
+| WTO | 1 | 1 | 0 |
+| SEC | 1 | 0 | 1 |
+| reg_docs | 1 | 0 | 2 |
+
+These source-level counts are based only on the selected 302 previews. They are prioritization signals, not estimates of prevalence across those collections. The affected source families should receive manual, source-aware review before any larger acquisition. A regex match can be a public institutional contact or other non-sensitive string; it is not by itself a finding that the record is impermissible. Conversely, no detected pattern does not establish that a record is free of personal data.
+
 ## Limits and remaining risks
 
 - Only the first 1,200 characters of each selected record are inspected.
