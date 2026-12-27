@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.practice_feedback_data import (
     PracticeEpisode, PracticeFeedbackDataset, collate_practice_feedback, load_practice_episodes_jsonl,
 )
@@ -108,6 +109,32 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
             self.assertTrue((batch["labels"][index, length:] == -100).all())
             self.assertTrue((batch["attention_mask"][index, length:] == 0).all())
             self.assertTrue((batch["input_ids"][index, length:] == TinyTokenizer.PAD).all())
+
+    def test_real_transformer_forward_backward_smoke(self):
+        import torch
+
+        tokenizer = ByteTokenizer()
+        episodes = [
+            episode(),
+            episode(episode_id="ep-long", corrected_answer="The corrected answer is four."),
+        ]
+        dataset = PracticeFeedbackDataset(episodes, tokenizer=tokenizer, max_seq_len=128)
+        batch = collate_practice_feedback(dataset.rows, pad_token_id=tokenizer.PAD)
+        config = NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size, d_model=16, n_layers=1,
+            n_heads=4, n_kv_heads=2, d_ff=32, max_seq_len=128,
+        )
+        model = build_model(config)
+        output = model(**batch)
+        self.assertTrue(torch.isfinite(output["loss"]).item())
+        expected_targets = int((batch["labels"][:, 1:] != -100).sum().item())
+        self.assertEqual(expected_targets, sum(
+            len(tokenizer.encode(ep.corrected_answer, add_bos=False)) + 1 for ep in episodes
+        ))
+        output["loss"].backward()
+        grads = [p.grad for p in model.parameters() if p.grad is not None]
+        self.assertTrue(grads)
+        self.assertTrue(all(torch.isfinite(grad).all().item() for grad in grads))
 
     def test_collator_rejects_empty_batch(self):
         with self.assertRaisesRegex(ValueError, "empty"):
