@@ -49,6 +49,23 @@ Examples of clear metadata/body mismatches include Spanish text in a `dotgov` ro
 
 The output manifest records `metadata_language_mismatch_count=20`, `too_short_count=4`, and explicitly marks detector scores as uncalibrated. The language-ID run and its uploaded artifact completed successfully.
 
+## Source-level findings from the completed per-collection artifact
+
+The follow-up artifact ([run 52093795726](https://github.com/hkm665/ADGI-1.0/actions/runs/52093795726)) contains the new per-collection breakdown. Examples with non-English predictions:
+
+| Collection | Selected rows | Detected English | Detected non-English | Too short |
+|---|---:|---:|---:|---:|
+| TEDEUTenders | 3 | 1 | 2 | 0 |
+| Eurlex | 5 | 2 | 3 | 0 |
+| French-PD-diverse | 5 | 3 | 2 | 0 |
+| German-PD | 5 | 3 | 2 | 0 |
+| German-Science-Pile | 5 | 3 | 2 | 0 |
+| French-Science-Pile | 6 | 4 | 2 | 0 |
+| dotgov | 6 | 5 | 1 | 0 |
+| Creative Commons Common Crawl (CCC) | 6 | 5 | 1 | 0 |
+
+These are source-stratified review counts, not reliable estimates of each source's true English share: most collections have only 5 or 6 reviewed rows, and the source quota intentionally oversamples smaller collections. The results are useful for prioritizing deeper checks, not for deciding that an entire collection should be kept or discarded. `UN-Digital-Library` had two non-English detector labels on OCR/noisy fragments; manual review is needed because those may be detector errors.
+
 ## Consequences for ADGI corpus preparation
 
 1. Treat source `collection` and metadata `language` as separate dimensions. Do not assume collection name proves text language, or that `language=en` proves the body is English.
@@ -68,4 +85,4 @@ The audit script now supports `--per-collection` deterministic reservoir quotas 
 
 The audit script has now been extended to report the detected-language breakdown separately for each collection, including selected row count, detected-English count, detected-non-English count, too-short count, and language labels. A regression test checks that these source-level counts agree with the row annotations. This avoids hiding source-specific failures behind the aggregate 278/302 figure.
 
-Implementation commits: `b36b73bc4e5d5bfd76417b2530a12cd8fd45bcfa` (source-level summary) and `4d6f36143ad79457af2c42a17a0512c1406c17e7` (regression test). Cloud validation runs: [52093795726](https://github.com/hkm665/ADGI-1.0/actions/runs/52093795726) and [52093795724](https://github.com/hkm665/ADGI-1.0/actions/runs/52093795724); both were still running when this note was added.
+Implementation commits: `b36b73bc4e5d5bfd76417b2530a12cd8fd45bcfa` (source-level summary) and `4d6f36143ad79457af2c42a17a0512c1406c17e7` (regression test). Cloud validation runs [52093795726](https://github.com/hkm665/ADGI-1.0/actions/runs/52093795726) and [52093795724](https://github.com/hkm665/ADGI-1.0/actions/runs/52093795724) both completed successfully. The resulting artifact was downloaded and checked; its per-collection totals reconcile exactly to 302 rows, 278 detected English, 20 detected non-English, and 4 too-short.
