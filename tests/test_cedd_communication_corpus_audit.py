@@ -15,6 +15,7 @@ class CEDDCommunicationAuditTests(unittest.TestCase):
     def test_counts_conversations_turns_and_privacy_patterns_without_exporting_text(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            (root / "README.md").write_text("CC BY-SA 4.0; see source terms.", encoding="utf-8")
             for relative in EXPECTED_FILES:
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
