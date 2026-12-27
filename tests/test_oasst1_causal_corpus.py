@@ -293,6 +293,8 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["production_training_eligibility"], "NOT_APPROVED")
             self.assertEqual(manifest["filters"]["split_unit"], "whole_conversation_tree")
             self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
+            self.assertEqual(manifest["selected_path_message_counts_by_language"], {"en": 3, "zh": 2})
+            self.assertNotIn("selected_message_counts_by_language", manifest)
 
 
 if __name__ == "__main__":
