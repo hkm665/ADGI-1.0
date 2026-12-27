@@ -131,6 +131,7 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
             {"collection": "dockets", "text_preview": repeated + " Contact person@example.org or 212-555-0198. SSN 123-45-6789."},
             {"collection": "books", "text_preview": "  " + repeated.lower().replace("  ", " ") + " "},
             {"collection": "books", "text_preview": repeated + " A distinct final sentence."},
+            {"collection": "books", "text_preview": repeated.lower()},
         ]
         result = annotate_duplicate_and_pii(rows)
         self.assertTrue(result["review_only"])
