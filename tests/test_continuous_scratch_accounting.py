@@ -5,7 +5,7 @@ from pathlib import Path
 
 import torch
 
-from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, grad_scaler_skipped_step, has_sft_targets, select_training_examples, validate_training_dataset)
+from build.continuous_scratch import (StatefulRandomSampler, capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, grad_scaler_skipped_step, has_sft_targets, select_training_examples, validate_training_dataset)
 
 
 class SFTTokenAccountingTests(unittest.TestCase):
@@ -59,6 +59,20 @@ class SFTTokenAccountingTests(unittest.TestCase):
         restore_rng_state(state)
         self.assertEqual(random.random(), expected_python)
         self.assertTrue(torch.equal(torch.rand(4), expected_torch))
+
+    def test_sampler_checkpoint_restores_remaining_order_and_next_epoch(self):
+        original = StatefulRandomSampler(list(range(20)), seed=123)
+        iterator = iter(original)
+        consumed = [next(iterator) for _ in range(5)]
+        state = original.state_dict()
+        expected_remainder = list(iterator)
+        expected_next_epoch = list(original)
+
+        restored = StatefulRandomSampler(list(range(20)), seed=999)
+        restored.load_state_dict(state)
+        self.assertEqual(list(restored), expected_remainder)
+        self.assertEqual(list(restored), expected_next_epoch)
+        self.assertEqual(len(set(consumed + expected_remainder)), 20)
 
     def test_checkpoint_rng_state_rejects_missing_streams(self):
         with self.assertRaisesRegex(ValueError, "incomplete"):
