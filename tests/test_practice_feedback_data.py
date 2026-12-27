@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.native_training import _count_valid_next_token_targets, _prepare_batch
 from adgi.practice_feedback_data import (
     PracticeEpisode, PracticeFeedbackDataset, collate_practice_feedback, load_practice_episodes_jsonl,
 )
@@ -120,14 +121,16 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
         ]
         dataset = PracticeFeedbackDataset(episodes, tokenizer=tokenizer, max_seq_len=128)
         batch = collate_practice_feedback(dataset.rows, pad_token_id=tokenizer.PAD)
+        prepared = _prepare_batch(batch, torch.device("cpu"))
         config = NativeTransformerConfig(
             vocab_size=tokenizer.vocab_size, d_model=16, n_layers=1,
             n_heads=4, n_kv_heads=2, d_ff=32, max_seq_len=128,
         )
         model = build_model(config)
-        output = model(**batch)
+        output = model(**prepared)
         self.assertTrue(torch.isfinite(output["loss"]).item())
-        expected_targets = int((batch["labels"][:, 1:] != -100).sum().item())
+        expected_targets = int((prepared["labels"][:, 1:] != -100).sum().item())
+        self.assertEqual(_count_valid_next_token_targets(prepared), expected_targets)
         self.assertEqual(expected_targets, sum(
             len(tokenizer.encode(ep.corrected_answer, add_bos=False)) + 1 for ep in episodes
         ))
