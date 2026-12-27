@@ -91,7 +91,7 @@ def repeated_paragraph_summary(documents, *, min_chars: int = 80):
         doc_id = row.get("id", "unknown")
         paragraphs = [
             " ".join(unicodedata.normalize("NFKC", part).casefold().split())
-            for part in re.split(r"\\n\\s*\\n", row["text"])
+            for part in re.split(r"\n\s*\n", row["text"])
         ]
         paragraphs = [part for part in paragraphs if len(part) >= min_chars]
         counts = Counter(paragraphs)
