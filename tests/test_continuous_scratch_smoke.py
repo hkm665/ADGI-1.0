@@ -40,7 +40,7 @@ class ContinuousScratchEndToEndSmokeTests(unittest.TestCase):
                 "--heads", "4",
                 "--kv-heads", "2",
                 "--ffn-dim", "64",
-                "--max-seq-len", "32",
+                "--max-seq-len", "64",
                 "--batch-size", "1",
                 "--lr", "0.001",
                 "--warmup-steps", "1",
