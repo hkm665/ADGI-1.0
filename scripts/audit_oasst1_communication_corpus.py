@@ -10,7 +10,6 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from adgi.native_dialogue_sft_data import iter_assistant_examples
 
 EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 SSN_RE = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
@@ -25,6 +24,57 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _eligible_assistant_targets(tree: dict):
+    """Count valid assistant targets without importing the ADGI package runtime."""
+    root = tree.get("prompt")
+    if not isinstance(root, dict):
+        return Counter(), set()
+    counts = Counter()
+    eligible_trees = set()
+    tree_id = tree.get("message_tree_id")
+    if not isinstance(tree_id, str) or not tree_id:
+        return counts, eligible_trees
+
+    def usable(node):
+        labels = node.get("labels") or {}
+        pii_label = labels.get("pii", {}) if isinstance(labels, dict) else {}
+        pii_value = pii_label.get("value", 0) if isinstance(pii_label, dict) else 0
+        return (
+            node.get("deleted") is not True
+            and node.get("review_result") is not False
+            and node.get("synthetic") is not True
+            and not (isinstance(pii_value, (int, float)) and pii_value > 0)
+            and isinstance(node.get("text"), str)
+            and bool(node["text"].strip())
+        )
+
+    def walk(node, previous_role=None, language=None, ancestors=frozenset()):
+        if not isinstance(node, dict) or not usable(node):
+            return
+        message_id = node.get("message_id")
+        if not isinstance(message_id, str) or not message_id or message_id in ancestors:
+            return
+        role = node.get("role")
+        lang = node.get("lang")
+        if role not in ("prompter", "assistant") or not isinstance(lang, str) or not lang:
+            return
+        if language is not None and lang != language:
+            return
+        mapped = "user" if role == "prompter" else "assistant"
+        if previous_role == mapped:
+            return
+        if mapped == "assistant" and previous_role == "user":
+            counts[lang] += 1
+            eligible_trees.add(tree_id)
+        replies = node.get("replies") or []
+        if isinstance(replies, list):
+            for child in replies:
+                walk(child, mapped, lang, ancestors | {message_id})
+
+    walk(root)
+    return counts, eligible_trees
 
 
 def audit_archive(archive: Path) -> dict:
@@ -113,14 +163,11 @@ def audit_archive(archive: Path) -> dict:
                     totals["malformed_replies_fields"] += 1
 
             walk(root, 1)
-            try:
-                examples = list(iter_assistant_examples(tree))
-            except (TypeError, ValueError):
-                totals["parser_rejected_trees"] += 1
-                continue
-            for example in examples:
-                eligible_targets[example.language] += 1
-                eligible_tree_ids[example.language].add(example.tree_id)
+            counts_for_tree, trees_for_tree = _eligible_assistant_targets(tree)
+            for language, count in counts_for_tree.items():
+                eligible_targets[language] += count
+                if count:
+                    eligible_tree_ids[language].update(trees_for_tree)
 
     return {
         "schema": "adgi-oasst1-communication-audit-v1",
