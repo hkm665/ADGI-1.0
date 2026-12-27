@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 import torch
-from scripts.probe_repeated_context import score_context, select_control_span, select_natural_donor_segment
+from scripts.probe_repeated_context import score_context, select_control_span, select_natural_donor_segment, select_aligned_reference_segment
 
 class RepeatedContextProbeTests(unittest.TestCase):
     def test_score_reports_probability_of_expected_cycle_token(self):
@@ -24,6 +24,18 @@ class RepeatedContextProbeTests(unittest.TestCase):
 
     def test_control_span_returns_none_when_no_distinct_candidate(self):
         self.assertIsNone(select_control_span([7, 7, 7], [7]))
+
+    def test_aligned_reference_segment_uses_loop_offset_and_exact_width(self):
+        self.assertEqual(
+            select_aligned_reference_segment([10, 11, 12, 13, 14], 2, 2),
+            [12, 13],
+        )
+
+    def test_aligned_reference_segment_rejects_truncated_reference(self):
+        self.assertIsNone(select_aligned_reference_segment([10, 11, 12], 2, 2))
+
+    def test_zero_length_aligned_reference_segment_is_empty(self):
+        self.assertEqual(select_aligned_reference_segment([10], 4, 0), [])
 
     def test_natural_donor_segment_is_exact_width_and_not_loop_repetition(self):
         selected = select_natural_donor_segment([[1, 2, 3, 4, 5]], [9, 8], 3)
