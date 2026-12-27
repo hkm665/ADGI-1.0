@@ -148,6 +148,19 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertNotIn("212-555-0198", serialized)
 
 
+    def test_collect_language_sample_applies_privacy_redaction_before_export(self):
+        body = ("This is a sufficiently long English paragraph for a bounded corpus review. " * 5
+                + " Contact person@example.org.")
+        rows, summary = collect_language_sample(
+            [{"language": "en", "text": body, "collection": "dockets"}],
+            per_language=1, max_records=2, languages=("en",),
+            language_classifier=lambda text: ("en", -1.0))
+        self.assertNotIn("person@example.org", rows[0]["text_preview"])
+        self.assertIn("[REDACTED_EMAIL]", rows[0]["text_preview"])
+        self.assertTrue(rows[0]["privacy_triage"]["preview_redacted"])
+        self.assertEqual(
+            summary["selected_duplicate_privacy_triage"]["pii_pattern_match_counts"]["email"], 1)
+
     def test_duplicate_and_pii_triage_handles_empty_sample(self):
         from scripts.audit_common_corpus_sample import annotate_duplicate_and_pii
         result = annotate_duplicate_and_pii([])
