@@ -443,6 +443,19 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"outside the model vocabulary"):
    m.generate(torch.tensor([[1,self.config().vocab_size]]),max_new_tokens=1)
 
+ def test_generate_runs_without_autograd_graph(self):
+  model=build_model(self.config()).eval()
+  grad_modes=[]
+  handle=model.register_forward_pre_hook(
+   lambda module,args: grad_modes.append(torch.is_grad_enabled())
+  )
+  try:
+   model.generate(torch.tensor([[1,5,6]]),max_new_tokens=2)
+  finally:
+   handle.remove()
+  self.assertTrue(grad_modes)
+  self.assertFalse(any(grad_modes))
+
  def test_generate_crosses_sliding_window_without_stalling(self):
   torch.manual_seed(239)
   m=build_model(self.config(max_seq_len=8)).eval()

@@ -251,3 +251,33 @@ The learning curve also shows a train/validation divergence at the end:
 - The epoch-9 train/validation gap is about 0.495. This is consistent with mild overfitting or diminishing generalization, but the curve alone cannot establish that overfitting caused repetition. Generation should be compared across the saved epoch-8 best checkpoint and epoch-9 final checkpoint under identical prompts and decoding.
 
 This strengthens the need to report all repetition and quality metrics separately for English and Chinese. A single aggregate score conceals the language-exposure imbalance and may hide substantially different failure modes.
+
+## 10. Artifact-level forensic findings (2026-12-28)
+
+The downloaded baseline artifact was inspected directly. These are measurements from the saved artifact, not new model training:
+
+- The 3,000 normalized documents contain zero exact duplicate documents under NFKC + case-fold + whitespace normalization. Near-duplicate and repeated-span corpus analysis remains pending; zero exact duplicates does not establish a repetition-free corpus.
+- Training target exposure is highly imbalanced: English 2,090,010 tokens (about 90.9%) and Chinese 208,421 tokens (about 9.1%). The tokenizer's 200,000-byte training sample itself was balanced (100,001 English / 99,999 Chinese bytes), so the target-token imbalance is not explained by an imbalanced tokenizer sample.
+- In the 12 saved generations, an exact periodic token loop lasting at least three cycles appears in 6/12 greedy outputs and 0/12 sampled outputs. The greedy cases are: sample 2 (period 5, start 0, span 80); sample 7 (period 3, start 32, span 48); sample 8 (period 11, start 0, span 80); sample 9 (period 3, start 27, span 53); sample 11 (period 5, start 48, span 18); sample 12 (period 1, start 18, span 62). Four of the six are Chinese and two are English.
+- The original mean repeated n-gram ratios remain 50.2% greedy and 3.6% sampling. The periodic-loop count is a stricter additional measure, not a replacement for the original metric.
+- No generated output token in these 12 samples was PAD/BOS/UNK (IDs 0/1/3). The generator still does not explicitly mask these reserved IDs; that is a defensive inference-contract gap, but the artifact does not show it caused this run.
+- Only one of the 12 references had the document EOS within the 80-token horizon. EOS failure therefore remains underpowered as a general claim. The dataset construction adds one EOS per document and uses overlapping windows; a separate audit must still verify exact target counts across all documents.
+
+## 11. Confirmed generation boundary defect
+
+Static control-flow analysis found a reproducible infinite-loop condition in `ADGINativeTransformer.generate()`: when the KV cache reaches `max_seq_len`, the old code cleared the cache and immediately continued the outer loop. The next iteration prefills the same full sliding window, reaches the same cache length, and repeats without sampling a token or advancing the generated-token counter.
+
+The baseline evaluation did not trigger it: each prompt was 47–48 tokens and generation was capped at 80 tokens, so prompt + output was at most 128 tokens, exactly the configured context limit.
+
+The research branch now changes the boundary handling to rebuild the sliding window and compute the next token in the same iteration. Regression tests cover crossing the window both with and without cognitive context. This is an inference-path defect, not evidence that the training objective caused the observed loops.
+
+## 12. Research-branch implementation and validation state
+
+- Fixed sliding-window boundary control flow in `adgi/native_transformer.py`.
+- Added regression tests for generation beyond the active context window, including cognitive-context mode.
+- Marked `generate()` as inference-only with `torch.no_grad()`; added a forward-hook regression test to ensure generation does not build autograd graphs.
+- Added `scripts/audit_repetition_artifact.py` and helper tests to make the artifact-level loop/language audit reproducible.
+- Added a dedicated GitHub Actions workflow for this research branch.
+
+These changes are isolated from PR #349. The workflow has been queued; until its completed result is read, the fixes and tests must be described as committed but not yet cloud-validated. No retraining, merge, release, or deployment has been started.
+

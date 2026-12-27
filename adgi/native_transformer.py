@@ -700,6 +700,7 @@ if torch is not None:
    if context_input_ids is not None: result["input_token_offset"]=context_input_ids.shape[1]
    return result
   @torch.no_grad()
+  @torch.no_grad()
   def generate(
    self,input_ids,*,max_new_tokens,eos_token_id=None,
    temperature=0.0,top_k=None,top_p=1.0,
