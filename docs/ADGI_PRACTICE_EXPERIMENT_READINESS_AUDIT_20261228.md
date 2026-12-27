@@ -58,3 +58,30 @@ The experiment protocol requires a reproducible baseline checkpoint, frozen toke
 ## Decision
 
 **Do not start the practice-feedback training experiment yet.** The next productive step is to build and validate the missing benchmark and episode-data/test infrastructure while corpus approval proceeds. No claim is made that practice-derived learning helps or hurts ADGI.
+
+## Implementation follow-up (2026-12-28)
+
+The initial readiness audit above is a point-in-time snapshot. The engineering gaps it identified for the practice-episode data path have since been partially closed on branch `adgi/12-layer-attention-diagnostics-20261226`:
+
+- Added `adgi/practice_feedback_data.py` with a typed `PracticeEpisode` schema, JSONL loader, strict required-field checks, unique episode IDs, alternating user/assistant prompt turns ending in a user turn, and corrected-answer-only causal supervision.
+- Initial attempt and feedback remain in conditioning context with labels set to `-100`; only corrected-answer tokens plus one EOS are supervised. The data builder preserves the full target and trims older context first when a sequence exceeds its limit.
+- Added right-padding collation. Padding labels are `-100` and padding attention-mask values are `0`. The current `ByteTokenizer.PAD` is `0`; callers should still pass `tokenizer.PAD` explicitly rather than depend on the collator default.
+- Added tests for loss masks, EOS accounting, context truncation, prompt separators, turn alternation, JSONL validation, padding, and a real native Transformer forward/backward pass.
+- Added a disposable one-step `train_native_transformer` smoke inside the same test. It verifies one optimizer update completes and the training history's target-token count matches the corrected-answer targets. It uses synthetic fixtures and a tiny randomly initialized model; it is not a capability experiment or a formal training run.
+- Latest cloud workflow run `52137667482` on commit `497dd31b56cf37122e28eb72eb82c4355e8cf987` completed successfully; 10 tests passed.
+
+### Updated readiness matrix
+
+| Requirement | Current evidence | Status |
+|---|---|---|
+| Practice episode schema and JSONL loader | `adgi/practice_feedback_data.py` | Implemented; tests pass |
+| Initial-attempt and feedback loss masking | Labels masked; corrected answer + EOS supervised | Implemented; tests pass |
+| Variable-length batch collation | Right padding; pad labels ignored; pad attention mask zero | Implemented; tests pass |
+| Native model forward/backward | Real `ByteTokenizer` + native Transformer smoke | Passed on CPU |
+| Training-loop integration | One synthetic disposable step through `train_native_transformer`; no dedicated practice-feedback CLI/production data loader yet | Smoke only |
+| General-dialogue sealed gold set | Existing evaluator contract; no independently human-adjudicated sealed set established | Blocked |
+| Approved training corpus | OASST1, CEDD, Topical-Chat remain `NOT_APPROVED` | Blocked |
+| Frozen independent feedback evaluator | Protocol specified; operational frozen evaluator package not established | Blocked |
+| Five-seed confirmatory experiment | Prerequisites incomplete; no formal run | Not started |
+
+**Updated decision:** The practice-feedback data and minimal training-step engineering path now pass synthetic cloud smoke tests. This does not change the formal decision: do not start practice-feedback training or generate formal episodes from unapproved sources. Next gates remain exact-source rights/privacy approval, an independently adjudicated sealed English dialogue benchmark, frozen evaluator and reproducible baseline, then explicit authorization for paired five-seed experiments.
