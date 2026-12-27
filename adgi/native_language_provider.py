@@ -117,6 +117,8 @@ class NativeTransformerLanguageProvider:
                 raise NativeLanguageProviderError(
                     "checkpoint model vocabulary does not match tokenizer metadata"
                 )
+        except NativeLanguageProviderError:
+            raise
         except Exception as exc:
             raise NativeLanguageProviderError(
                 f"native checkpoint could not be loaded: {type(exc).__name__}"
