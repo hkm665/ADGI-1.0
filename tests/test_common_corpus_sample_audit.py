@@ -58,5 +58,29 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "valid language"):
             collect_language_sample([], per_language=1, max_records=2, languages=("",))
 
+
+    def test_per_collection_reservoir_covers_each_source_deterministically(self):
+        records = [
+            {"language":"en","text":f"{source}-{i}","collection":source,"token_count":i+1}
+            for source in ("books", "qa", "patents") for i in range(12)
+        ]
+        first, summary = collect_language_sample(
+            records, per_language=2, max_records=100, languages=("en",),
+            seed=17, per_collection=3)
+        second, _ = collect_language_sample(
+            records, per_language=2, max_records=100, languages=("en",),
+            seed=17, per_collection=3)
+        self.assertEqual(first, second)
+        self.assertEqual(summary["selected_collection_sample_counts"]["en"],
+                         {"books":3, "patents":3, "qa":3})
+        self.assertEqual(summary["selected_collection_counts"]["en"],
+                         {"books":3, "patents":3, "qa":3})
+        self.assertEqual(summary["per_collection_target"], 3)
+
+    def test_per_collection_rejects_negative_quota(self):
+        with self.assertRaisesRegex(ValueError, "per_collection"):
+            collect_language_sample([], per_language=1, max_records=1,
+                                    languages=("en",), per_collection=-1)
+
 if __name__ == "__main__":
     unittest.main()
