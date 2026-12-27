@@ -1,0 +1,30 @@
+name: Practice feedback data tests
+
+on:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - "adgi/practice_feedback_data.py"
+      - "tests/test_practice_feedback_data.py"
+      - ".github/workflows/practice-feedback-data-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  practice-feedback-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile practice feedback module and tests
+        run: python -m py_compile adgi/practice_feedback_data.py tests/test_practice_feedback_data.py
+      - name: Run practice feedback data and loss-mask tests
+        run: python -m unittest tests.test_practice_feedback_data -v
