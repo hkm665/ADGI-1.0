@@ -51,6 +51,12 @@ Conversation lengths differ substantially by source:
 - AMI/ICSI meetings: hundreds of turns per meeting; these are long meeting transcripts, not ordinary chat sessions.
 - Europarl: formal parliamentary proceedings, not casual dialogue.
 
+## Source documentation reconciliation
+
+The pinned corpus text and `EN/metadata.csv` agree on the Chit-Chat file's structural counts: 4,018 conversations and 133,688 turns. The dataset-card source table currently displays Chit-Chat as approximately 2.3M words, 7.1K turns and 258K conversations. Those turn/conversation figures do not agree with the pinned file and metadata. The 2.3M-word scale is broadly consistent, but the structural figures require clarification from the dataset maintainer; do not use the card's Chit-Chat turn/conversation figures for mixture planning.
+
+This is a source-documentation inconsistency, not evidence that the pinned file is malformed. The corpus-wide audit should therefore distinguish (a) file-to-metadata structural agreement, which passes, from (b) metadata-to-dataset-card source-table agreement, which has at least this unresolved discrepancy. The dataset card's overall corpus totals are also not a substitute for per-source reconciliation.
+
 ## Quality and privacy signals
 
 Across all source files:
