@@ -66,6 +66,26 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
         self.assertLessEqual(row["input_ids"].numel(), 80)
         self.assertEqual(dataset.stats["truncated_episodes"], 1)
 
+
+    def test_practice_context_truncation_keeps_all_targets_masked_and_counters_exact(self):
+        item = episode(
+            initial_attempt="wrong " * 30,
+            feedback="review " * 30,
+            corrected_answer="right",
+        )
+        dataset = PracticeFeedbackDataset([item], tokenizer=TinyTokenizer(), max_seq_len=64)
+        row = dataset[0]
+        labels = row["labels"].tolist()
+        expected = TinyTokenizer().encode("right") + [TinyTokenizer.EOS]
+        self.assertEqual(labels[-len(expected):], expected)
+        self.assertTrue(all(x == -100 for x in labels[:-len(expected)]))
+        self.assertLessEqual(row["input_ids"].numel(), 64)
+        self.assertEqual(
+            dataset.stats["masked_attempt_tokens"] + dataset.stats["masked_feedback_tokens"]
+            + len(TinyTokenizer().encode("\\nassistant: ")),
+            sum(x == -100 for x in labels) - 1,
+        )
+
     def test_rejects_empty_feedback_and_non_user_final_prompt(self):
         with self.assertRaisesRegex(ValueError, "feedback"):
             episode(feedback="").validate()
