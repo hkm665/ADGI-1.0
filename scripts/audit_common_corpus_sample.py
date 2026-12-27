@@ -29,14 +29,17 @@ def select_parquet_files(paths: Iterable[str], *, max_files: int) -> list[str]:
     return [candidates[i] for i in indexes]
 
 def collect_language_sample(records: Iterable[dict], *, per_language: int,
-                            max_records: int, languages=("zh", "en"), seed: int = 1729):
-    if per_language <= 0 or max_records <= 0:
-        raise ValueError("per_language and max_records must be positive")
+                            max_records: int, languages=("zh", "en"), seed: int = 1729,
+                            per_collection: int = 0):
+    if per_language <= 0 or max_records <= 0 or per_collection < 0:
+        raise ValueError("per_language and max_records must be positive; per_collection cannot be negative")
     targets = {_language_code(code) for code in languages}
     if None in targets or not targets:
         raise ValueError("languages must contain valid language codes")
     rng = random.Random(seed)
     rows = {code: [] for code in sorted(targets)}
+    collection_rows = {code: {} for code in sorted(targets)}
+    collection_seen = {code: {} for code in sorted(targets)}
     seen = {code: 0 for code in sorted(targets)}
     missing_license = {code: 0 for code in sorted(targets)}
     missing_identifier = {code: 0 for code in sorted(targets)}
@@ -93,7 +96,24 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
             replacement_index = rng.randrange(seen[lang])
             if replacement_index < per_language:
                 rows[lang][replacement_index] = sample_row
+        if per_collection:
+            bucket = collection_rows[lang].setdefault(collection_name, [])
+            collection_seen[lang][collection_name] = collection_seen[lang].get(collection_name, 0) + 1
+            bucket_seen = collection_seen[lang][collection_name]
+            if len(bucket) < per_collection:
+                bucket.append(sample_row)
+            else:
+                replacement_index = rng.randrange(bucket_seen)
+                if replacement_index < per_collection:
+                    bucket[replacement_index] = sample_row
 
+    if per_collection:
+        for lang in sorted(rows):
+            by_hash = {row["text_sha256"]: row for row in rows[lang]}
+            for bucket in collection_rows[lang].values():
+                for row in bucket:
+                    by_hash[row["text_sha256"]] = row
+            rows[lang] = list(by_hash.values())
     selected = [row for lang in sorted(rows) for row in rows[lang]]
     selected_counts = {lang: len(rows[lang]) for lang in sorted(rows)}
     license_counts, collection_counts, token_counts = {}, {}, {}
@@ -134,13 +154,19 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         "candidate_missing_license_count": sum(missing_license.values()),
         "candidate_missing_identifier_count": sum(missing_identifier.values()),
         "quotas_met": all(selected_counts[k] >= per_language for k in selected_counts),
+        "selected_collection_sample_counts": {
+            lang: dict(sorted({name: len(bucket) for name, bucket in collection_rows[lang].items()}.items()))
+            for lang in sorted(collection_rows)
+        },
+        "per_collection_target": per_collection,
         "sampling_method": "deterministic_reservoir",
         "sampling_seed": seed,
     }
     return selected, summary
 
 def audit_common_corpus(output_dir: Path, *, revision="main", max_files=4,
-                        per_language=100, max_records=20000, seed=1729, languages=("en",)):
+                        per_language=100, max_records=20000, seed=1729, languages=("en",),
+                        per_collection=0):
     try:
         from datasets import load_dataset
         from huggingface_hub import HfApi, hf_hub_url
@@ -155,7 +181,7 @@ def audit_common_corpus(output_dir: Path, *, revision="main", max_files=4,
     selected = select_parquet_files(paths, max_files=max_files)
     urls = [hf_hub_url(DATASET_ID, filename=p, repo_type="dataset", revision=pinned) for p in selected]
     stream = load_dataset("parquet", data_files={"train": urls}, split="train", streaming=True)
-    rows, summary = collect_language_sample(stream, per_language=per_language, max_records=max_records, seed=seed, languages=languages)
+    rows, summary = collect_language_sample(stream, per_language=per_language, max_records=max_records, seed=seed, languages=languages, per_collection=per_collection)
     output_dir.mkdir(parents=True, exist_ok=True)
     sample_path = output_dir / "common-corpus-review-sample.jsonl"
     with sample_path.open("w", encoding="utf-8") as out:
@@ -167,7 +193,8 @@ def audit_common_corpus(output_dir: Path, *, revision="main", max_files=4,
         "dataset_id": DATASET_ID, "requested_revision": revision,
         "pinned_revision": pinned, "selected_parquet_files": selected,
         "max_files": max_files, "per_language_target": per_language,
-        "max_records_scanned": max_records, "sampling_seed": seed, "languages": list(languages), "sample_summary": summary,
+        "max_records_scanned": max_records, "sampling_seed": seed, "languages": list(languages),
+        "per_collection_target": per_collection, "sample_summary": summary,
         "sample_file": sample_path.name,
         "sample_file_sha256": hashlib.sha256(sample_path.read_bytes()).hexdigest(),
         "training_eligibility": "NOT_APPROVED", "training_status": "NOT_TRAINED",
@@ -191,10 +218,11 @@ def main():
     parser.add_argument("--per-language", type=int, default=100)
     parser.add_argument("--max-records", type=int, default=20000)
     parser.add_argument("--seed", type=int, default=1729)
+    parser.add_argument("--per-collection", type=int, default=0, help="additional deterministic reservoir quota per language/collection; 0 disables")
     parser.add_argument("--languages", nargs="+", default=["en"], help="language codes to sample; defaults to English only")
     args = parser.parse_args()
     result = audit_common_corpus(args.output_dir, revision=args.revision,
-        max_files=args.max_files, per_language=args.per_language, max_records=args.max_records, seed=args.seed, languages=tuple(args.languages))
+        max_files=args.max_files, per_language=args.per_language, max_records=args.max_records, seed=args.seed, languages=tuple(args.languages), per_collection=args.per_collection)
     print(json.dumps({k: result[k] for k in ("dataset_id","pinned_revision","sample_summary","training_eligibility","manifest_path","sample_path")}, ensure_ascii=False, indent=2))
     return 0
 
