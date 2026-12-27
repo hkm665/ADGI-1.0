@@ -53,11 +53,18 @@ def _metadata_key(relative_path: str, available_keys) -> str:
     return split_key
 
 
-def _quantile(sorted_values, fraction):
-    if not sorted_values:
+def _histogram_quantile(histogram, fraction):
+    """Return the exact nearest-rank-style quantile without retaining raw observations."""
+    total = sum(histogram.values())
+    if not total:
         return None
-    index = round((len(sorted_values) - 1) * fraction)
-    return sorted_values[index]
+    target_index = round((total - 1) * fraction)
+    cumulative = 0
+    for value in sorted(histogram):
+        cumulative += histogram[value]
+        if cumulative > target_index:
+            return value
+    return max(histogram)
 
 
 def audit_cedd(root: Path) -> dict:
@@ -88,21 +95,17 @@ def audit_cedd(root: Path) -> dict:
         stats = Counter()
         turn_hist = Counter()
         speaker_counts = Counter()
-        turn_lengths = []
-        conversation_turns = []
+        turn_length_hist = Counter()
         current_turns = 0
-        current_words = 0
         current_chars = 0
 
         def finish_conversation():
             nonlocal current_turns, current_words, current_chars
             if current_turns:
                 stats["conversations"] += 1
-                conversation_turns.append(current_turns)
                 stats["conversation_characters"] += current_chars
                 turn_hist[str(current_turns)] += 1
             current_turns = 0
-            current_words = 0
             current_chars = 0
 
         with path.open("r", encoding="utf-8", errors="strict") as stream:
@@ -123,9 +126,8 @@ def audit_cedd(root: Path) -> dict:
                 stats["turns"] += 1
                 current_turns += 1
                 words = body.split()
-                current_words += len(words)
                 current_chars += len(body)
-                turn_lengths.append(len(body))
+                turn_length_hist[len(body)] += 1
                 stats["characters"] += len(body)
                 stats["whitespace_words"] += len(words)
                 stats["pii_email_pattern_matches"] += len(EMAIL_RE.findall(body))
@@ -160,15 +162,15 @@ def audit_cedd(root: Path) -> dict:
             "characters": stats["characters"],
             "mean_turn_characters": round(stats["characters"] / stats["turns"], 2) if stats["turns"] else 0,
             "turn_character_quantiles": {
-                "p50": _quantile(sorted(turn_lengths), 0.50),
-                "p90": _quantile(sorted(turn_lengths), 0.90),
-                "p99": _quantile(sorted(turn_lengths), 0.99),
+                "p50": _histogram_quantile(turn_length_hist, 0.50),
+                "p90": _histogram_quantile(turn_length_hist, 0.90),
+                "p99": _histogram_quantile(turn_length_hist, 0.99),
             },
             "conversation_turn_quantiles": {
-                "p50": _quantile(sorted(conversation_turns), 0.50),
-                "p90": _quantile(sorted(conversation_turns), 0.90),
-                "p99": _quantile(sorted(conversation_turns), 0.99),
-                "max": max(conversation_turns, default=0),
+                "p50": _histogram_quantile(turn_hist, 0.50),
+                "p90": _histogram_quantile(turn_hist, 0.90),
+                "p99": _histogram_quantile(turn_hist, 0.99),
+                "max": max((int(value) for value in turn_hist), default=0),
             },
             "turn_count_histogram": dict(sorted(turn_hist.items(), key=lambda item: int(item[0]))),
             "speaker_label_count": len(speaker_counts),
