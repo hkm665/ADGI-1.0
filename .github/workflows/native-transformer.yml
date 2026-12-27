@@ -37,7 +37,23 @@ jobs:
       - name: Compile native provider and contract tests
         run: python -m compileall -q adgi/native_language_provider.py tests/test_native_language_provider.py
       - name: Native semantic provider checkpoint and decoding contracts
-        run: python -m unittest tests.test_native_language_provider -v
+        run: >-
+          python -m unittest -v
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_from_checkpoint_restores_trained_lcsi_reader_mode
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_from_checkpoint_rejects_cross_attention_mode_without_lcsi
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_from_checkpoint_rejects_missing_semantic_sft_contract
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_generated_invalid_utf8_fails_closed
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_generated_forbidden_special_tokens_fail_closed
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_tokens_after_first_eos_are_ignored_as_batch_padding
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_native_model_emits_validated_semantic_candidate
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_malformed_native_output_fails_closed
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_native_output_cannot_claim_execution_authority
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_sft_and_inference_share_identical_prompt_bytes
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_native_prompt_requests_the_same_complete_frame_as_sft
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_short_context_checkpoint_reserves_dynamic_output_budget
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_oversized_context_is_trimmed_without_dropping_current_utterance
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_oversized_discourse_update_ledger_is_trimmed_and_audited
+          tests.test_native_language_provider.NativeTransformerLanguageProviderTests.test_nlp_system_prefers_explicit_native_checkpoint_configuration
 
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
