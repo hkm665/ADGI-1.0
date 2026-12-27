@@ -134,8 +134,16 @@ def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, st
     result = []
     for path in paths:
         messages, languages, ids = [], Counter(), []
-        for item in path:
-            ids.append(str(item.get("message_id", "")))
+        for position, item in enumerate(path):
+            message_id = item.get("message_id")
+            if not isinstance(message_id, str) or not message_id:
+                fallback = json.dumps(
+                    {"position": position, "role": item["role"], "lang": item["lang"],
+                     "text": item["text"].strip()},
+                    ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                )
+                message_id = "missing:" + hashlib.sha256(fallback.encode("utf-8")).hexdigest()
+            ids.append(message_id)
             lang = item["lang"]
             role = "User" if item["role"] == "prompter" else "Assistant"
             messages.append(f"{role}:\\n{item['text'].strip()}")
@@ -225,7 +233,7 @@ def main(argv=None) -> int:
         "selected_tree_ids_sha256": hashlib.sha256(
             "\n".join(sorted(selected_ids)).encode("utf-8")).hexdigest(),
         "documents_sha256": sha256_file(documents_path),
-        "selected_message_counts_by_language": dict(sorted(message_counts.items())),
+        "selected_path_message_counts_by_language": dict(sorted(message_counts.items())),
         "selected_tree_counts_by_language": dict(sorted(tree_counts.items())),
         "filters": {
             "exclude_deleted": True, "exclude_review_result_false": True,
