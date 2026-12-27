@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: adgi-repetition-degeneration-${{ github.ref }}
@@ -25,6 +26,22 @@ jobs:
           python-version: "3.12"
       - name: Install CPU PyTorch
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Download pinned OASST1 baseline artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/17985001010/zip" \
+            --output baseline-artifact.zip
+      - name: Audit saved baseline generations and language exposure
+        run: python scripts/audit_repetition_artifact.py baseline-artifact.zip --output repetition-baseline-audit.json
+      - name: Preserve forensic report as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: repetition-baseline-forensics
+          path: repetition-baseline-audit.json
       - name: Compile native model and tests
         run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py scripts/audit_repetition_artifact.py tests/test_repetition_artifact_audit.py
       - name: Run repetition artifact audit helper tests
