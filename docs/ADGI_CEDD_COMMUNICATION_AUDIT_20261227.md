@@ -57,6 +57,12 @@ The pinned corpus text and `EN/metadata.csv` agree on the Chit-Chat file's struc
 
 This is a source-documentation inconsistency, not evidence that the pinned file is malformed. The corpus-wide audit should therefore distinguish (a) file-to-metadata structural agreement, which passes, from (b) metadata-to-dataset-card source-table agreement, which has at least this unresolved discrepancy. The dataset card's overall corpus totals are also not a substitute for per-source reconciliation.
 
+## Chit-Chat upstream lineage check
+
+The BYU-PCCL upstream Chit-Chat repository reports 7,168 conversations and 258,145 utterances. The CEDD pinned `DialogStudio_ODD_chitchat-dataset/train.txt` contains 4,018 conversations and 133,688 turns, as confirmed by both the file scan and `EN/metadata.csv`. Thus the packaged CEDD source contains only about 56% of the upstream conversation count and 52% of the upstream utterance count. The CEDD card's Chit-Chat row appears to place the 7.1K and 258K values under the opposite structural columns from the upstream repository's own definitions. The 2.3M-word scale is broadly consistent with the CEDD file's 2.316M whitespace words, but the reason for the reduced conversation/utterance coverage is not documented in the audit evidence.
+
+**Action:** ask the CEDD/DialogStudio maintainers to clarify the extraction/filtering lineage and correct the Chit-Chat table columns. Until clarified, treat the 4,018/133,688 counts as the actual pinned CEDD subset, not as the full original Chit-Chat corpus. Do not silently replace the CEDD file with the upstream original; that would create a new source revision and require a separate rights, privacy, duplicate and split audit.
+
 ## Quality and privacy signals
 
 Across all source files:
