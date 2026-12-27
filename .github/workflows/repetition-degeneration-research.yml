@@ -39,7 +39,7 @@ jobs:
         run: python scripts/audit_repetition_artifact.py baseline-artifact.zip --output repetition-baseline-audit.json
       - name: Trace baseline per-token probabilities and cache equivalence
         run: python scripts/probe_repetition_logits.py baseline-artifact.zip --samples 2,7,8,9,11,12 --max-new-tokens 80 --output repetition-logit-probe.json
-      - name: Probe next-token response to repeated loop context
+      - name: Probe loop contexts against repeated phrase and aligned reference controls
         run: python scripts/probe_repeated_context.py baseline-artifact.zip --samples 2,7,8,9,11,12 --output repeated-context-probe.json
       - name: Preserve forensic report as workflow artifact
         if: always()
