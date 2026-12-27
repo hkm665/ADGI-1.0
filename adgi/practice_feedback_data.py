@@ -130,23 +130,31 @@ if torch is not None:
                 corrected_ids = list(corrected_ids) + [eos]
                 bos = getattr(tokenizer, "BOS", None)
                 prefix = ([bos] if isinstance(bos, int) else []) + list(prompt_ids)
-                conditioning = list(attempt_ids) + list(feedback_ids) + list(correction_prefix_ids)
-                # Preserve the entire correction target. If context is too long, trim
-                # only the oldest prompt tokens first, then the attempt/feedback prefix.
+                # Keep segments separate so truncation and audit counters remain exact.
+                attempt_segment = list(attempt_ids)
+                feedback_segment = list(feedback_ids)
+                correction_segment = list(correction_prefix_ids)
                 target_budget = max_seq_len - len(corrected_ids)
                 if target_budget < 1:
                     raise ValueError(f"episode {episode.episode_id}: corrected answer exceeds max_seq_len")
-                full_prefix = prefix + conditioning
+                full_prefix = prefix + attempt_segment + feedback_segment + correction_segment
                 if len(full_prefix) > target_budget:
                     self.stats["truncated_episodes"] += 1
                     overflow = len(full_prefix) - target_budget
+                    # Drop oldest dialogue context first, retaining BOS when present.
                     trim_prompt = min(overflow, max(0, len(prefix) - 1))
                     if trim_prompt:
                         prefix = prefix[:1] + prefix[1 + trim_prompt:]
                         overflow -= trim_prompt
-                    if overflow:
-                        conditioning = conditioning[overflow:]
-                    full_prefix = prefix + conditioning
+                    # Then trim from the oldest practice-context segment. All retained
+                    # attempt/feedback tokens remain conditioning-only (label=-100).
+                    for segment in (attempt_segment, feedback_segment, correction_segment):
+                        if overflow <= 0:
+                            break
+                        drop = min(overflow, len(segment))
+                        del segment[:drop]
+                        overflow -= drop
+                    full_prefix = prefix + attempt_segment + feedback_segment + correction_segment
                 if not full_prefix:
                     raise ValueError(f"episode {episode.episode_id}: truncation removed all context")
                 input_ids = full_prefix + corrected_ids
@@ -160,11 +168,8 @@ if torch is not None:
                 })
                 self.stats["supervised_corrected_tokens"] += len(corrected_ids)
                 # Only count retained attempt/feedback tokens; all are masked.
-                attempt_start = len(prefix)
-                attempt_end = attempt_start + len(attempt_ids)
-                feedback_end = attempt_end + len(feedback_ids)
-                self.stats["masked_attempt_tokens"] += max(0, min(attempt_end, len(full_prefix)) - attempt_start)
-                self.stats["masked_feedback_tokens"] += max(0, min(feedback_end, len(full_prefix)) - attempt_end)
+                self.stats["masked_attempt_tokens"] += len(attempt_segment)
+                self.stats["masked_feedback_tokens"] += len(feedback_segment)
             if not self.rows:
                 raise ValueError("no practice episodes supplied")
 
