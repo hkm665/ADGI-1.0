@@ -233,3 +233,21 @@ Priority 3 — Add a distinct capability evaluation result. Keep machine validit
 Priority 4 — Audit actual corpus target labels and EOS exposure, including per-document EOS presence, EOS target count/frequency, final-block retention, and target alignment. The existing block overlap is not by itself evidence of a bug.
 
 Current conclusion remains provisional: the artifact strongly supports decoder-amplified repetitive attractors on greedy decoding, but the model-distribution mechanism, cache correctness at rollover, and EOS learning failure are not yet causally isolated. No production source code was changed and no retraining was run during this review.
+
+
+## 11. Additional corpus and learning-curve evidence
+
+The artifact's source manifest and training report expose a major confounder that must be carried into every interpretation:
+- Selected trees: 2,627 English and 373 Chinese (87.6% / 12.4% by tree count).
+- Selected messages: 10,809 English and 1,503 Chinese.
+- Actual training target tokens: 2,090,010 English and 208,421 Chinese (about 10.0:1, or 90.9% English target tokens).
+- Validation target tokens: 250,999 total.
+- Language sampling was explicitly `none`; the model was not trained with balanced language exposure.
+- This imbalance is an important explanation candidate for weak Chinese generation and cross-language contamination. It is not, by itself, proof of the exact repeated-loop mechanism. Do not attribute the 50.2% greedy repeated-3-gram ratio solely to language imbalance.
+
+The learning curve also shows a train/validation divergence at the end:
+- Training loss decreases every epoch, from 4.2769 to 2.2581.
+- Validation loss improves from 3.3226 at epoch 1 to its best 2.7473 at epoch 8, then worsens slightly to 2.7532 at epoch 9.
+- The epoch-9 train/validation gap is about 0.495. This is consistent with mild overfitting or diminishing generalization, but the curve alone cannot establish that overfitting caused repetition. Generation should be compared across the saved epoch-8 best checkpoint and epoch-9 final checkpoint under identical prompts and decoding.
+
+This strengthens the need to report all repetition and quality metrics separately for English and Chinese. A single aggregate score conceals the language-exposure imbalance and may hide substantially different failure modes.
