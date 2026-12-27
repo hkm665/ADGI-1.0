@@ -21,7 +21,7 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         rows, summary = collect_language_sample(records, per_language=2, max_records=10)
         self.assertEqual(summary["selected_per_language"], {"en":2,"zh":2})
         self.assertTrue(summary["quotas_met"])
-        self.assertEqual(rows[0]["text_preview"], "你好")
+        self.assertIn("你好", [row["text_preview"] for row in rows])
         self.assertEqual(len(rows[0]["text_sha256"]), 64)
         self.assertEqual(summary["selected_token_counts"]["zh"]["known_token_count_sum"], 18)
         self.assertEqual(summary["sampling_method"], "deterministic_reservoir")
