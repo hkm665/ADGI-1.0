@@ -104,7 +104,7 @@ def audit_cedd(root: Path) -> dict:
             if current_turns:
                 stats["conversations"] += 1
                 stats["conversation_characters"] += current_chars
-                turn_hist[str(current_turns)] += 1
+                turn_hist[current_turns] += 1
             current_turns = 0
             current_chars = 0
 
@@ -170,9 +170,9 @@ def audit_cedd(root: Path) -> dict:
                 "p50": _histogram_quantile(turn_hist, 0.50),
                 "p90": _histogram_quantile(turn_hist, 0.90),
                 "p99": _histogram_quantile(turn_hist, 0.99),
-                "max": max((int(value) for value in turn_hist), default=0),
+                "max": max(turn_hist, default=0),
             },
-            "turn_count_histogram": dict(sorted(turn_hist.items(), key=lambda item: int(item[0]))),
+            "turn_count_histogram": dict(sorted(turn_hist.items())),
             "speaker_label_count": len(speaker_counts),
             "anonymized_speaker_label_count": sum(
                 1 for label in speaker_counts
