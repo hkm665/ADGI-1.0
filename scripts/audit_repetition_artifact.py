@@ -73,8 +73,9 @@ def near_duplicate_documents(documents, *, threshold: float = 0.80, max_df_fract
     for (left, right), shared in shared_counts.items():
         if shared < 3:
             continue
-        union = len(shingle_sets[left]) + len(shingle_sets[right]) - shared
-        similarity = shared / union if union else 1.0
+        intersection = len(shingle_sets[left] & shingle_sets[right])
+        union = len(shingle_sets[left]) + len(shingle_sets[right]) - intersection
+        similarity = intersection / union if union else 1.0
         if similarity >= threshold:
             matches.append({
                 "left_document_id": documents[left].get("id", str(left)),
