@@ -152,7 +152,11 @@ def audit_cedd(root: Path) -> dict:
             "bytes": path.stat().st_size,
             "actual": actual,
             "metadata_declared": declared,
-            "matches_metadata": actual == declared,
+            "matches_metadata_structure": (
+                actual["conversations"] == declared["conversations"]
+                and actual["turns"] == declared["turns"]
+            ),
+            "whitespace_word_count_delta_vs_metadata": actual["words"] - declared["words"],
             "characters": stats["characters"],
             "mean_turn_characters": round(stats["characters"] / stats["turns"], 2) if stats["turns"] else 0,
             "turn_character_quantiles": {
@@ -187,7 +191,13 @@ def audit_cedd(root: Path) -> dict:
         aggregate.update(stats)
         source_summaries[key] = actual
 
-    total_matches = all(per_file[name]["matches_metadata"] for name in EXPECTED_FILES)
+    total_structure_matches = all(
+        per_file[name]["matches_metadata_structure"] for name in EXPECTED_FILES
+    )
+    declared_totals = {
+        metric: sum(per_file[name]["metadata_declared"][metric] for name in EXPECTED_FILES)
+        for metric in ("conversations", "turns", "words")
+    }
     return {
         "schema": "adgi-cedd-communication-audit-v1",
         "source": SOURCE,
@@ -209,7 +219,9 @@ def audit_cedd(root: Path) -> dict:
                 )
             },
         },
-        "all_file_counts_match_published_metadata": total_matches,
+        "all_file_structure_counts_match_published_metadata": total_structure_matches,
+        "published_metadata_aggregate": declared_totals,
+        "actual_minus_metadata_whitespace_word_count": aggregate["whitespace_words"] - declared_totals["words"],
         "published_metadata_by_source": source_summaries,
         "limitations": [
             "This is a structural, count-only and pattern-based audit; no conversation text is exported.",
@@ -235,7 +247,8 @@ def main():
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "aggregate": report["aggregate"],
-        "all_file_counts_match_published_metadata": report["all_file_counts_match_published_metadata"],
+        "all_file_structure_counts_match_published_metadata": report["all_file_structure_counts_match_published_metadata"],
+        "actual_minus_metadata_whitespace_word_count": report["actual_minus_metadata_whitespace_word_count"],
         "training_eligibility": report["training_eligibility"],
     }, ensure_ascii=False, indent=2))
 
