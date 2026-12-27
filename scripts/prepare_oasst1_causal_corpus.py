@@ -123,10 +123,13 @@ def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, st
         if not children:
             paths.append(prefix + [node])
             return
+        before = len(paths)
         for _rank, child in sorted(children, key=lambda item: item[0]):
             if len(paths) >= max_paths:
                 break
             walk(child, ancestors, prefix + [node])
+        if len(paths) == before:
+            paths.append(prefix + [node])
     walk(root, set(), [])
     result = []
     for path in paths:
