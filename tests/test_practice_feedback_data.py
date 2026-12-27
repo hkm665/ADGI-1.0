@@ -177,6 +177,10 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unique"):
                 load_practice_episodes_jsonl(path)
 
+    def test_rejects_malformed_prompt_turn_shape_without_index_error(self):
+        with self.assertRaisesRegex(ValueError, "exactly role and content"):
+            episode(prompt_turns=((),)).validate()
+
     def test_jsonl_loader_reports_physical_line_for_invalid_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "episodes.jsonl"
