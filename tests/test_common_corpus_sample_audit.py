@@ -26,6 +26,7 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(summary["selected_token_counts"]["zh"]["known_token_count_sum"], 18)
         self.assertEqual(summary["candidate_collection_counts"]["zh"]["MISSING"], 2)
         self.assertEqual(summary["candidate_token_counts"]["zh"]["known_token_count_sum"], 18)
+        self.assertEqual(summary["candidate_collection_token_counts"]["zh"]["MISSING"]["known_token_count_sum"], 18)
         self.assertEqual(summary["sampling_method"], "deterministic_reservoir")
     def test_english_only_sample_excludes_chinese(self):
         records = [{"language":"zh","text":"中文"},{"language":"English","text":"English"}]
