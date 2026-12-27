@@ -18,23 +18,22 @@ The explicit `adgi_12l` research baseline fixes 12 layers, `d_model=512`, 8 atte
 
 The `adgi_48l` profile fixes 48 layers, `d_model=512`, 8 attention heads, 4 KV heads, `d_ff=1408`, tied embeddings, and a 4096-token active sequence window. It remains a separate scale-up profile, not a prerequisite for demonstrating basic language learning.
 
-For the canonical architecture, select the profile explicitly:
+For the first general-language baseline, select the 12-layer profile explicitly:
 
 ```bash
 python -m adgi.native_pretrain \
   --data ./approved-corpus.jsonl \
-  --output ./artifacts/adgi-48l.pt \
-  --profile adgi_48l \
+  --output ./artifacts/adgi-12l.pt \
+  --profile adgi_12l \
   --epochs 3 \
   --batch-size 8 \
   --device cuda \
-  --require-provenance \\
-  --require-rights-approval \\
+  --require-provenance \
+  --require-rights-approval \
   --approved-corpus-manifest ./corpus-rights-approval.json
 ```
 
-This is a command template, not a claim that the supplied corpus or GPU capacity has been approved or benchmarked. Validate the actual corpus, sequence length, batch size, memory headroom, and hardware before starting a long run. The profile fixes the 48-layer architecture; sequence length defaults to 4096 unless explicitly overridden.
-
+This is a command template, not a claim that the supplied corpus or GPU capacity has been approved or benchmarked. Validate the actual corpus, sequence length, batch size, memory headroom, and hardware before starting a long run. The 12-layer profile fixes the architecture and defaults to a 512-token active sequence window. The 48-layer profile is reserved for a later scale-up comparison, not the first baseline.
 A deliberately small CPU smoke check must say so explicitly in its run record:
 
 ```bash
