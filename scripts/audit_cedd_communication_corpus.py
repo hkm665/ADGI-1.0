@@ -54,8 +54,11 @@ def _quantile(sorted_values, fraction):
 
 def audit_cedd(root: Path) -> dict:
     metadata_path = root / "EN" / "metadata.csv"
+    readme_path = root / "README.md"
     if not metadata_path.is_file():
         raise FileNotFoundError(f"missing metadata file: {metadata_path}")
+    if not readme_path.is_file():
+        raise FileNotFoundError(f"missing source license/attribution README: {readme_path}")
     missing = [name for name in EXPECTED_FILES if not (root / name).is_file()]
     if missing:
         raise FileNotFoundError("missing expected CEDD files: " + ", ".join(missing))
@@ -65,8 +68,6 @@ def audit_cedd(root: Path) -> dict:
     metadata_by_dataset = {row["dataset"]: row for row in metadata_rows}
     per_file = {}
     aggregate = Counter()
-    all_turn_lengths = []
-    all_conversation_turns = Counter()
     pii = Counter()
     source_summaries = {}
 
@@ -81,7 +82,6 @@ def audit_cedd(root: Path) -> dict:
         speaker_counts = Counter()
         turn_lengths = []
         conversation_turns = []
-        conversation_words = []
         current_turns = 0
         current_words = 0
         current_chars = 0
@@ -91,10 +91,8 @@ def audit_cedd(root: Path) -> dict:
             if current_turns:
                 stats["conversations"] += 1
                 conversation_turns.append(current_turns)
-                conversation_words.append(current_words)
                 stats["conversation_characters"] += current_chars
                 turn_hist[str(current_turns)] += 1
-                all_conversation_turns[str(current_turns)] += 1
             current_turns = 0
             current_words = 0
             current_chars = 0
@@ -172,7 +170,6 @@ def audit_cedd(root: Path) -> dict:
             },
         }
         aggregate.update(stats)
-        all_turn_lengths.extend(turn_lengths)
         source_summaries[key] = actual
 
     total_matches = all(per_file[name]["matches_metadata"] for name in EXPECTED_FILES)
@@ -182,6 +179,7 @@ def audit_cedd(root: Path) -> dict:
         "source_revision": REVISION,
         "dataset_card_license_declaration": "CC-BY-SA-4.0",
         "metadata_file_sha256": sha256(metadata_path),
+        "source_readme_sha256": sha256(readme_path),
         "files": per_file,
         "aggregate": {
             "conversation_count": aggregate["conversations"],
