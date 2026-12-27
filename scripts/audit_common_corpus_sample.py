@@ -41,6 +41,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
     missing_license = {code: 0 for code in sorted(targets)}
     missing_identifier = {code: 0 for code in sorted(targets)}
     candidate_collection_counts = {code: {} for code in sorted(targets)}
+    candidate_collection_tokens = {code: {} for code in sorted(targets)}
     candidate_token_counts = {code: {"known_token_count_sum": 0, "records_with_token_count": 0} for code in sorted(targets)}
     scanned = 0
     first_record_fields = None
@@ -74,6 +75,10 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         if isinstance(token_count, (int, float)) and not isinstance(token_count, bool):
             candidate_token_counts[lang]["known_token_count_sum"] += int(token_count)
             candidate_token_counts[lang]["records_with_token_count"] += 1
+            collection_stat = candidate_collection_tokens[lang].setdefault(
+                collection_name, {"known_token_count_sum": 0, "records_with_token_count": 0})
+            collection_stat["known_token_count_sum"] += int(token_count)
+            collection_stat["records_with_token_count"] += 1
         sample_row = {
             "identifier": identifier, "collection": record.get("collection"),
             "creator": record.get("creator"), "date": record.get("date"),
@@ -115,6 +120,10 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         "observed_language_values": dict(sorted(observed_language_values.items(), key=lambda item: (-item[1], item[0]))[:30]),
         "candidate_records_per_language": seen,
         "candidate_collection_counts": {lang: dict(sorted(counts.items(), key=lambda item: (-item[1], item[0]))) for lang, counts in candidate_collection_counts.items()},
+        "candidate_collection_token_counts": {
+            lang: dict(sorted(stats.items(), key=lambda item: (-item[1]["known_token_count_sum"], item[0])))
+            for lang, stats in candidate_collection_tokens.items()
+        },
         "candidate_token_counts": candidate_token_counts,
         "selected_per_language": selected_counts,
         "selected_license_counts": license_counts,
