@@ -12,7 +12,7 @@ on:
       - "scripts/validate_general_language_gate1.py"
       - "tests/test_general_language_gate1.py"
       - "adgi/native_pretrain.py"
-      - "tests/test_native_pretrain_cli.py"
+      - "tests/test_native_pretrain_cli.py"\n      - "scripts/audit_common_corpus_sample.py"\n      - "tests/test_common_corpus_sample_audit.py"
       - ".github/workflows/dialogue-eval-metrics.yml"
   workflow_dispatch:
 
@@ -31,6 +31,6 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile evaluator and tests
-        run: python -m compileall -q scripts/evaluate_native_dialogue_sft.py scripts/train_native_dialogue_sft.py tests/test_native_dialogue_generation_metrics.py tests/test_native_dialogue_sft_selection.py scripts/validate_general_language_gate1.py tests/test_general_language_gate1.py adgi/native_pretrain.py tests/test_native_pretrain_cli.py
+        run: python -m compileall -q scripts/evaluate_native_dialogue_sft.py scripts/train_native_dialogue_sft.py tests/test_native_dialogue_generation_metrics.py tests/test_native_dialogue_sft_selection.py scripts/validate_general_language_gate1.py tests/test_general_language_gate1.py adgi/native_pretrain.py tests/test_native_pretrain_cli.py scripts/audit_common_corpus_sample.py tests/test_common_corpus_sample_audit.py
       - name: Run bilingual dialogue metric and pretraining profile tests
-        run: python -m unittest tests.test_native_dialogue_generation_metrics tests.test_native_dialogue_sft_selection tests.test_general_language_gate1 tests.test_native_pretrain_cli -v
+        run: python -m unittest tests.test_native_dialogue_generation_metrics tests.test_native_dialogue_sft_selection tests.test_general_language_gate1 tests.test_native_pretrain_cli tests.test_common_corpus_sample_audit -v
