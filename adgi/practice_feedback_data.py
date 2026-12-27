@@ -38,16 +38,21 @@ class PracticeEpisode:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be non-empty text")
-        if not self.prompt_turns:
-            raise ValueError("prompt_turns must not be empty")
-        if self.prompt_turns[-1][0] != "user":
-            raise ValueError("prompt_turns must end with a user turn")
-        for role, content in self.prompt_turns:
+        if not isinstance(self.prompt_turns, (tuple, list)) or not self.prompt_turns:
+            raise ValueError("prompt_turns must be a non-empty sequence")
+        normalized_turns = []
+        for turn in self.prompt_turns:
+            if not isinstance(turn, (tuple, list)) or len(turn) != 2:
+                raise ValueError("each prompt turn must contain exactly role and content")
+            role, content = turn
             if role not in ("user", "assistant"):
                 raise ValueError("prompt turn role must be user or assistant")
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("prompt turn content must be non-empty text")
-        if any(left[0] == right[0] for left, right in zip(self.prompt_turns, self.prompt_turns[1:])):
+            normalized_turns.append(role)
+        if normalized_turns[-1] != "user":
+            raise ValueError("prompt_turns must end with a user turn")
+        if any(left == right for left, right in zip(normalized_turns, normalized_turns[1:])):
             raise ValueError("prompt turn roles must alternate")
 
 
