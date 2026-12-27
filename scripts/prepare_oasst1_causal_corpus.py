@@ -84,7 +84,7 @@ def usable(node: dict) -> bool:
     )
 
 
-def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, str, Counter]]:
+def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, str, Counter, tuple[str, ...]]]:
     """Return bounded, deterministic, contiguous root-to-leaf paths."""
     if isinstance(max_paths, bool) or not isinstance(max_paths, int) or max_paths < 1:
         raise ValueError("max_paths must be a positive integer")
@@ -132,7 +132,7 @@ def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, st
     walk(root, set(), [])
     result = []
     for path in paths:
-        messages, languages, ids = [], Counter(), []
+        messages, languages, ids, signatures = [], Counter(), [], []
         for position, item in enumerate(path):
             message_id = item.get("message_id")
             if not isinstance(message_id, str) or not message_id:
@@ -146,9 +146,10 @@ def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, st
             lang = item["lang"]
             role = "User" if item["role"] == "prompter" else "Assistant"
             messages.append(f"{role}:\n{item['text'].strip()}")
+            signatures.append(role + ": " + " ".join(item["text"].split()).casefold())
             languages[lang] += 1
         path_id = hashlib.sha256("\0".join(ids).encode("utf-8")).hexdigest()[:16]
-        result.append((tree_id, path_id, "\n\n".join(messages), languages))
+        result.append((tree_id, path_id, "\n\n".join(messages), languages, tuple(signatures)))
     return result
 
 
@@ -158,14 +159,12 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
     return (paths[0][0], paths[0][2], paths[0][3]) if paths else None
 
 
-def message_reuse_stats(documents) -> dict:
-    """Measure exact normalized message reuse across retained path documents."""
-    occurrences = Counter()
-    for document in documents:
-        for message in document.split("\n\n"):
-            normalized = " ".join(message.split()).casefold()
-            if normalized:
-                occurrences[normalized] += 1
+def message_reuse_stats(paths) -> dict:
+    """Measure exact normalized source-message reuse across retained paths."""
+    occurrences = Counter(
+        signature for path in paths for signature in path
+        if isinstance(signature, str) and signature
+    )
     total = sum(occurrences.values())
     unique = len(occurrences)
     reused = total - unique
@@ -176,7 +175,6 @@ def message_reuse_stats(documents) -> dict:
         "max_occurrences_of_one_message": max(occurrences.values(), default=0),
         "reuse_ratio": (reused / total) if total else 0.0,
     }
-
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -231,9 +229,11 @@ def main(argv=None) -> int:
     selected_ids = [tid for tid in ranked_ids if tid in selected_ids]
     documents_path = output / "documents.jsonl"
     message_counts, tree_counts, retained_paths = Counter(), Counter(), 0
+    selected_message_signatures = [path[4] for tid in selected_ids for path in trees[tid]]
+    message_reuse = message_reuse_stats(selected_message_signatures)
     with documents_path.open("w", encoding="utf-8", newline="\n") as target:
         for tid in selected_ids:
-            for _tree, path_id, text, languages in trees[tid]:
+            for _tree, path_id, text, languages, _message_signatures in trees[tid]:
                 target.write(json.dumps({
                     "id": f"oasst1-path:{tid}:{path_id}",
                     "group_id": f"oasst1-tree:{tid}",
