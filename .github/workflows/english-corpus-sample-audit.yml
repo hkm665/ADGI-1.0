@@ -30,6 +30,7 @@ jobs:
             --revision main \
             --max-files 8 \
             --per-language 20 \
+            --per-collection 5 \
             --max-records 50000 \
             --languages en
       - name: Upload review-only sample and manifest
