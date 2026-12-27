@@ -38,6 +38,10 @@ Source: Common Corpus, ICLR 2026 technical report, Table 5 language distribution
 
 ## Bounded Common Corpus sample audit
 
+The first English-only cloud sample audit completed on 2026-12-27. Its findings and limitations are recorded in [ADGI_ENGLISH_CORPUS_SAMPLE_AUDIT_20261227.md](ADGI_ENGLISH_CORPUS_SAMPLE_AUDIT_20261227.md). The sampler now maps dataset display labels such as `English` to `en`; the sample is still review-only and not approved for training.
+
+
+
 The public Hugging Face dataset page currently reports approximately 4.49 TB and 69,907 dataset rows. These are hosting/viewer-level figures, not a verified count of Chinese or English source documents. The dataset card lists `zh` and `en` among its language metadata and describes the expanded third release, but the usable language distribution must be measured from a pinned snapshot.
 
 The repository now includes `scripts/audit_common_corpus_sample.py`. It:
