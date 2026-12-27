@@ -3,7 +3,7 @@ from scripts.audit_common_corpus_sample import collect_language_sample, select_p
 
 class CommonCorpusSampleAuditTests(unittest.TestCase):
     def test_file_selection_is_sorted_bounded_and_spread(self):
-        paths = ["b.parquet", "a.parquet", "folder/c.parquet", "README.md", "../bad.parquet"]
+        paths = ["b.parquet", "a.parquet", "folder/c.parquet", "z.parquet", "README.md", "../bad.parquet"]
         self.assertEqual(select_parquet_files(paths, max_files=2), ["a.parquet", "folder/c.parquet"])
     def test_file_selection_rejects_invalid_input(self):
         with self.assertRaisesRegex(ValueError, "positive"):
