@@ -45,6 +45,14 @@ def select_control_span(prefix, loop_span):
     return list(selected)
 
 
+def select_aligned_reference_segment(reference_tokens, loop_start, extra_tokens):
+    """Return the true reference continuation at the loop's aligned offset."""
+    if extra_tokens == 0:
+        return []
+    segment = reference_tokens[loop_start:loop_start + extra_tokens]
+    return list(segment) if len(segment) == extra_tokens else None
+
+
 def select_natural_donor_segment(donor_sequences, loop_span, extra_tokens):
     """Select a language-matched natural prompt segment without repeating it."""
     if extra_tokens == 0:
@@ -88,6 +96,9 @@ def run_probe(artifact_path, sample_indices):
         span = generated[start:start + period]
         prefix = tokenizer.encode(row["prompt"], add_bos=True, add_eos=False) + generated[:start]
         control_span = select_control_span(prefix, span)
+        reference_tokens = tokenizer.encode(
+            row.get("expected_continuation", ""), add_bos=False, add_eos=False
+        )
         donor_sequences = [
             tokenizer.encode(other["prompt"], add_bos=False, add_eos=False)
             for other_index, other in enumerate(records, start=1)
@@ -103,6 +114,18 @@ def run_probe(artifact_path, sample_indices):
                 condition["matched_control_context"] = control_metrics
                 condition["same_control_length"] = (
                     loop_metrics["context_tokens"] == control_metrics["context_tokens"]
+                )
+            reference_segment = select_aligned_reference_segment(
+                reference_tokens, start, (copies - 1) * period
+            )
+            if reference_segment is not None:
+                reference_metrics = score_context(
+                    model, prefix + reference_segment + span, span[0]
+                )
+                condition["reference_continuation_segment_token_ids"] = reference_segment
+                condition["reference_continuation_context"] = reference_metrics
+                condition["same_reference_length"] = (
+                    loop_metrics["context_tokens"] == reference_metrics["context_tokens"]
                 )
             donor_segment = select_natural_donor_segment(
                 donor_sequences, span, (copies - 1) * period
@@ -131,16 +154,19 @@ def run_probe(artifact_path, sample_indices):
             "all_control_lengths_match": all(
                 x.get("same_control_length", False) for x in conditions
             ) if control_span is not None else False,
+            "all_reference_lengths_match": all(
+                x.get("same_reference_length", False) for x in conditions
+            ) if all("reference_continuation_context" in x for x in conditions) else False,
             "all_natural_donor_lengths_match": all(
                 x.get("same_donor_length", False) for x in conditions
             ) if all("natural_donor_context" in x for x in conditions) else False,
         })
     return {
-        "schema": "adgi-repeated-context-probe-v2",
+        "schema": "adgi-repeated-context-probe-v3",
         "checkpoint": Path(report["best_checkpoint"]).name,
         "sample_indices_requested": sample_indices,
         "sample_count_with_detected_loops": len(results),
-        "interpretation_limit": "The repeated alternative phrase controls phrase identity under equal copy count. The natural donor condition inserts a single, non-repeated same-language segment from another held-out prompt before the same final loop span; all conditions are equal-length and end in the same loop span. Donor insertion is not a true continuation at that location, and loops remain failure-conditioned; neither comparison alone proves causality.",
+        "interpretation_limit": "The repeated alternative phrase controls phrase identity under equal copy count. The aligned reference condition inserts the actual held-out reference continuation tokens at the same token offset as the detected loop, then appends the same final loop span; this is a position-aligned natural continuation control with equal effective length. A separate donor condition uses another same-language prompt and is less semantically matched. Samples remain selected by observed loop failure; neither comparison alone proves population-level causality.",
         "samples": results,
     }
 
@@ -154,7 +180,7 @@ def main():
     if not indices: parser.error("samples must be non-empty")
     result = run_probe(args.artifact_zip, indices)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"output": str(args.output), "sample_count_with_detected_loops": result["sample_count_with_detected_loops"], "samples_with_equal_length_controls": sum(x["all_control_lengths_match"] for x in result["samples"]), "samples_with_equal_length_natural_donors": sum(x["all_natural_donor_lengths_match"] for x in result["samples"])}, indent=2))
+    print(json.dumps({"output": str(args.output), "sample_count_with_detected_loops": result["sample_count_with_detected_loops"], "samples_with_equal_length_controls": sum(x["all_control_lengths_match"] for x in result["samples"]), "samples_with_equal_length_reference_continuations": sum(x["all_reference_lengths_match"] for x in result["samples"]), "samples_with_equal_length_natural_donors": sum(x["all_natural_donor_lengths_match"] for x in result["samples"])}, indent=2))
 
 if __name__ == "__main__":
     main()
