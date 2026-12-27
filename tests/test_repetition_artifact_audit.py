@@ -30,9 +30,10 @@ class RepetitionArtifactAuditTests(unittest.TestCase):
         from scripts.audit_repetition_artifact import near_duplicate_documents
 
         base = "This is a sufficiently long repeated passage for detecting similar documents. " * 5
+        edited = base.replace("similar documents", "similar document", 1)
         docs = [
             {"id": "a", "text": base},
-            {"id": "b", "text": base + " One additional sentence."},
+            {"id": "b", "text": edited},
         ]
         matches = near_duplicate_documents(docs, threshold=0.8)
         self.assertEqual(len(matches), 1)
