@@ -714,6 +714,62 @@ class NativeTrainingTests(unittest.TestCase):
         for name, value in target.state_dict().items():
             self.assertTrue(torch.equal(value, before[name]))
 
+    def test_required_data_source_epoch_must_match_completed_training_epochs(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mismatched-progress.pt"
+            save_native_checkpoint(
+                path,
+                source,
+                training_state={"completed_epochs": 2},
+                data_source_state={
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": "dataset-sha256:progress",
+                    "sampler_fingerprint": "sampler-v1:progress",
+                    "epoch": 1,
+                    "cursor": 0,
+                    "progress_semantics": "completed-epochs-v1",
+                },
+            )
+            before = {
+                name: value.detach().clone()
+                for name, value in target.state_dict().items()
+            }
+            with self.assertRaisesRegex(
+                ValueError, "completed_epochs does not match data_source_state.epoch"
+            ):
+                load_native_checkpoint(
+                    path, target, require_data_source_state=True,
+                )
+            for name, value in target.state_dict().items():
+                self.assertTrue(torch.equal(value, before[name]))
+
+    def test_required_data_source_state_rejects_missing_completed_epoch_count(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-progress.pt"
+            save_native_checkpoint(
+                path,
+                source,
+                training_state={},
+                data_source_state={
+                    "schema": "adgi-data-source-state-v1",
+                    "source_fingerprint": "dataset-sha256:progress",
+                    "sampler_fingerprint": "sampler-v1:progress",
+                    "epoch": 0,
+                    "cursor": 0,
+                    "progress_semantics": "completed-epochs-v1",
+                },
+            )
+            with self.assertRaisesRegex(
+                ValueError, "completed_epochs must be a non-negative integer"
+            ):
+                load_native_checkpoint(
+                    path, target, require_data_source_state=True,
+                )
+
     def test_train_requires_stateful_data_source_before_resume(self):
         class StatefulSource:
             def __init__(self, source_fingerprint="dataset-sha256:train-fixture"):

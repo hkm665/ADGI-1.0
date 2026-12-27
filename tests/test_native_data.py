@@ -652,6 +652,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             saved = source.state_dict()
             self.assertEqual(saved["epoch"], 1)
             self.assertEqual(saved["cursor"], 0)
+            self.assertEqual(saved["progress_semantics"], "completed-epochs-v1")
 
             candidate = source.clone_for_restore()
             self.assertIsNot(candidate._loader, source._loader)

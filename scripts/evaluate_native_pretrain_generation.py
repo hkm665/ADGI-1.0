@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Mapping
 import math
 import random
 from pathlib import Path
@@ -81,6 +82,20 @@ def _heldout_generation_prefixes(
     if not tokenizer.decode(continuation, errors="strict").strip():
         return None
     return prompt, continuation
+
+def _reference_terminates_within_horizon(
+    document, tokenizer, *, prompt_tokens: int, max_new_tokens: int,
+) -> bool:
+    """Whether the reference document's EOS is inside the UTF-8-safe horizon."""
+    tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+    prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, prompt_tokens)
+    full_suffix = tokens[len(prompt):]
+    safe_suffix = _utf8_safe_token_prefix(tokenizer, full_suffix, max_new_tokens)
+    return bool(
+        safe_suffix
+        and len(safe_suffix) == len(full_suffix)
+        and safe_suffix[-1] == tokenizer.EOS
+    )
 
 
 
@@ -230,7 +245,7 @@ def _invalid_special_token_ids(tokenizer, token_ids):
 
 
 def _generation_output_gate_failures(summary):
-    """Return hard machine-validity failures without scoring language quality."""
+    """Return hard output-integrity failures and check EOS only on terminal references."""
     checks = (
         ("greedy_invalid_utf8_sample_count", "greedy outputs contain invalid UTF-8"),
         ("sampled_invalid_utf8_sample_count", "sampled outputs contain invalid UTF-8"),
@@ -246,6 +261,26 @@ def _generation_output_gate_failures(summary):
             raise ValueError(f"{key} must be a non-negative integer")
         if value:
             failures.append(f"{message} ({value} samples)")
+
+    terminal = summary.get("terminal_eos_evaluation")
+    if not isinstance(terminal, Mapping):
+        raise ValueError("terminal_eos_evaluation must be a mapping")
+    eligible = terminal.get("reference_terminal_sample_count")
+    greedy_eos = terminal.get("greedy_eos_termination_count")
+    sampled_eos = terminal.get("sampled_eos_termination_count")
+    for key, value in (
+        ("reference_terminal_sample_count", eligible),
+        ("greedy_eos_termination_count", greedy_eos),
+        ("sampled_eos_termination_count", sampled_eos),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"terminal_eos_evaluation.{key} must be a non-negative integer")
+    if greedy_eos > eligible or sampled_eos > eligible:
+        raise ValueError("terminal EOS counts cannot exceed terminal reference sample count")
+    if eligible > 0 and greedy_eos == 0:
+        failures.append(
+            f"greedy outputs emitted no EOS on {eligible} reference-terminal samples"
+        )
     return failures
 
 
@@ -566,6 +601,10 @@ def main(argv=None):
             "context_mode": context_mode,
             "context_token_count": context_length,
             "expected_token_count": len(expected),
+            "expected_terminates_within_horizon": _reference_terminates_within_horizon(
+                document, tokenizer, prompt_tokens=args.prompt_tokens,
+                max_new_tokens=args.max_new_tokens,
+            ),
             "greedy_token_count": len(greedy),
             "sampled_token_count": len(sampled),
             "greedy_raw_token_count": len(greedy_raw),
@@ -654,6 +693,21 @@ def main(argv=None):
         ) / len(rows),
         "greedy_termination": _termination_summary(rows, "greedy"),
         "sampled_termination": _termination_summary(rows, "sampled"),
+        "terminal_eos_evaluation": {
+            "reference_terminal_sample_count": sum(
+                1 for row in rows if row["expected_terminates_within_horizon"]
+            ),
+            "greedy_eos_termination_count": sum(
+                1 for row in rows
+                if row["expected_terminates_within_horizon"]
+                and row["greedy_termination"]["terminated_by_eos"]
+            ),
+            "sampled_eos_termination_count": sum(
+                1 for row in rows
+                if row["expected_terminates_within_horizon"]
+                and row["sampled_termination"]["terminated_by_eos"]
+            ),
+        },
         "human_readability_review": "REQUIRED_NOT_AUTOMATICALLY_PASSED",
     }
     output.write_text(
