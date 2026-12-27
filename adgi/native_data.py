@@ -809,6 +809,7 @@ if torch is not None:
                     "sampler_fingerprint": self.sampler_fingerprint,
                     "epoch": self.epoch,
                     "cursor": 0,
+                    "progress_semantics": "completed-epochs-v1",
                     "loader_generator_state": self._loader.generator.get_state().clone(),
                 }
 
@@ -821,6 +822,8 @@ if torch is not None:
                 raise ValueError("DataLoader source fingerprint mismatch")
             if state.get("sampler_fingerprint") != self.sampler_fingerprint:
                 raise ValueError("DataLoader sampler fingerprint mismatch")
+            if state.get("progress_semantics") not in (None, "completed-epochs-v1"):
+                raise ValueError("unsupported DataLoader progress semantics")
             for key in ("epoch", "cursor"):
                 value = state.get(key)
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:

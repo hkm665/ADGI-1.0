@@ -729,6 +729,7 @@ class NativeTrainingTests(unittest.TestCase):
                     "sampler_fingerprint": "sampler-v1:progress",
                     "epoch": 1,
                     "cursor": 0,
+                    "progress_semantics": "completed-epochs-v1",
                 },
             )
             before = {
@@ -759,6 +760,7 @@ class NativeTrainingTests(unittest.TestCase):
                     "sampler_fingerprint": "sampler-v1:progress",
                     "epoch": 0,
                     "cursor": 0,
+                    "progress_semantics": "completed-epochs-v1",
                 },
             )
             with self.assertRaisesRegex(
