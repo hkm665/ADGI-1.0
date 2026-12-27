@@ -223,6 +223,11 @@ def has_sft_targets(batch) -> bool:
     return count_sft_batch_tokens(batch)[1] > 0
 
 
+def grad_scaler_skipped_step(previous_scale: float, current_scale: float) -> bool:
+    """GradScaler lowers its scale when it skips an optimizer update for overflow."""
+    return current_scale < previous_scale
+
+
 def validate_training_dataset(dataset_length: int, supervised_target_tokens: int, *, token_budget: int, warmup_steps: int, batch_size: int) -> None:
     """Reject configurations that cannot make forward progress before training starts."""
     values = {
@@ -572,8 +577,28 @@ def main():
                     raise RuntimeError("too many consecutive non-finite batches; stopping without advancing target-token budget")
                 continue
 
+            scale_before_step = scaler.get_scale()
             scaler.step(opt)
             scaler.update()
+            scale_after_step = scaler.get_scale()
+            if grad_scaler_skipped_step(scale_before_step, scale_after_step):
+                # GradScaler can suppress optimizer.step() after detecting overflow.
+                # Such a batch must not advance the successful-step/token budget.
+                print(
+                    f"step={step} GradScaler skipped optimizer update "
+                    f"(scale {scale_before_step:g}->{scale_after_step:g}); skipping batch",
+                    flush=True,
+                )
+                opt.zero_grad(set_to_none=True)
+                skipped_input_tokens += batch_input_tokens
+                skipped_target_tokens += batch_target_tokens
+                skipped_batches += 1
+                consecutive_skips += 1
+                if consecutive_skips >= max(100, len(dl) * 2):
+                    raise RuntimeError(
+                        "too many GradScaler overflow skips; stopping without advancing target-token budget"
+                    )
+                continue
             step += 1
             tokens += batch_target_tokens
             input_tokens += batch_input_tokens
