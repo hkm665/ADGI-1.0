@@ -253,7 +253,8 @@ def main(argv=None) -> int:
         "selected_tree_ids_sha256": hashlib.sha256(
             "\n".join(sorted(selected_ids)).encode("utf-8")).hexdigest(),
         "documents_sha256": sha256_file(documents_path),
-        "selected_path_message_counts_by_language": dict(sorted(message_counts.items())),\n        "selected_path_message_reuse": message_reuse,
+        "selected_path_message_counts_by_language": dict(sorted(message_counts.items())),
+        "selected_path_message_reuse": message_reuse,
         "selected_tree_counts_by_language": dict(sorted(tree_counts.items())),
         "filters": {
             "exclude_deleted": True, "exclude_review_result_false": True,
