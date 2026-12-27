@@ -15,7 +15,7 @@ permissions:
 jobs:
   bounded-english-sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 25 # bounded audit only; never a training job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
