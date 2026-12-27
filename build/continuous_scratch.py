@@ -218,6 +218,17 @@ def count_sft_batch_tokens(batch):
     return input_tokens, target_tokens
 
 
+def cap_sft_batch_targets(batch, max_target_tokens: int) -> int:
+    """Mask excess scored labels so a final batch cannot overshoot the token budget."""
+    if isinstance(max_target_tokens, bool) or not isinstance(max_target_tokens, int) or max_target_tokens < 0:
+        raise ValueError("max_target_tokens must be a non-negative integer")
+    scored = batch["labels"][:, 1:].ne(-100).nonzero(as_tuple=False)
+    if scored.shape[0] > max_target_tokens:
+        excess = scored[max_target_tokens:]
+        batch["labels"][excess[:, 0], excess[:, 1] + 1] = -100
+    return count_sft_batch_tokens(batch)[1]
+
+
 def has_sft_targets(batch) -> bool:
     """Whether a batch contains at least one token actually scored by causal SFT loss."""
     return count_sft_batch_tokens(batch)[1] > 0
@@ -516,6 +527,9 @@ def main():
                 batch["labels"] = torch.nn.functional.pad(batch["labels"], (0, padn), value=-100)
                 batch["attention_mask"] = torch.nn.functional.pad(batch["attention_mask"], (0, padn), value=0)
             batch_input_tokens, batch_target_tokens = count_sft_batch_tokens(batch)
+            remaining_target_budget = a.token_budget - tokens
+            if batch_target_tokens > remaining_target_budget:
+                batch_target_tokens = cap_sft_batch_targets(batch, remaining_target_budget)
             if batch_target_tokens == 0:
                 # Do not run an optimizer step for an all-masked batch: it would
                 # advance the step counter without advancing the learning budget.
