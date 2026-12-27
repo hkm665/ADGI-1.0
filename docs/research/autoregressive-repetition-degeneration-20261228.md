@@ -312,3 +312,51 @@ The pinned baseline artifact was re-audited on the GitHub CPU runner. The audit 
 **Workflow status**
 - Artifact download, audit, per-token trace, report upload, and syntax compilation all succeeded.
 - The workflow then failed in the near-duplicate helper test: the fixture appended a whole sentence to a highly repetitive base, causing the set-based character-shingle Jaccard to fall below 0.80. This is a test-fixture/metric-contract mismatch, not a failure of the actual artifact run. The fixture is being corrected to introduce a genuinely small edit. Because the helper test failed, later test suites were skipped in this run; no claim is made that the full workflow passed.
+
+## 14. Loop-onset-aligned probability and repeated-passage inspection (2026-12-28)
+
+The latest successful cloud workflow is run **52141499360** (head commit `f5321f81ab6127dfebe8c88f89b2919435433308`). All workflow steps passed: artifact download, corpus audit, per-token probability trace, report upload, syntax compilation, both research helper test modules, and the native Transformer/generation regression suite.
+
+### Probability immediately before and after loop onset
+
+The loop onset and period were taken from the exact-token periodic-run detector. For each non-zero onset, compare the 10 generated tokens immediately before onset with the first 10 tokens from onset onward. For onset at token 0, there is no pre-loop window; the first 10 generated tokens are reported only as already-looping behavior.
+
+| Sample | Language | Loop onset | Period | Entropy pre → post (nats) | Top-1 probability pre → post | Top-1 margin pre → post |
+|---|---|---:|---:|---:|---:|---:|
+| 2 | Chinese | 0 | 5 | — → 3.837 | — → 0.214 | — → 0.114 |
+| 7 | Chinese | 32 | 3 | 3.820 → 3.657 | 0.204 → 0.194 | 0.122 → 0.112 |
+| 8 | English | 0 | 11 | — → 1.416 | — → 0.670 | — → 0.578 |
+| 9 | Chinese | 27 | 3 | 4.390 → 4.707 | 0.127 → 0.096 | 0.051 → 0.046 |
+| 11 | Chinese | 48 | 5 | 3.205 → 3.292 | 0.317 → 0.314 | 0.218 → 0.231 |
+| 12 | English | 18 | 1 | 1.186 → 2.571 | 0.753 → 0.427 | 0.694 → 0.296 |
+
+EOS probability in the same windows was low and did not rise at loop onset: sample 7 averaged 0.0001 → 0.0001; sample 9, 0.0021 → 0.0007; sample 11, 0.0203 → 0.0001; sample 12 was effectively zero in both windows. Samples 2 and 8 began in a loop, so no pre-onset comparison exists.
+
+**Interpretation:** there is no common probability-collapse signature at loop onset. Sample 8 begins with a sharp English distribution; sample 12 transitions from a sharp pre-loop distribution to a substantially higher-entropy repeated-token regime. The Chinese cases are comparatively high-entropy both before and after onset, and sample 9 becomes even more diffuse during its loop. Thus, "greedy loops because top-1 confidence rises" is not a sufficient general explanation. A plausible distinction is between (i) stable sharp attractors and (ii) low-confidence cyclic token patterns where argmax repeatedly selects one token from a diffuse distribution. This remains a hypothesis: six selected cases are too few for population claims, and loop onset is detected retrospectively on the same generated sequence.
+
+### What the repeated corpus paragraphs actually are
+
+The paragraph audit was rerun directly against all 3,000 source documents using the committed audit's exact normalization and paragraph-splitting rules:
+- 2 cross-document repeated paragraph groups, involving 4 documents in total.
+- 136 within-document extra occurrences across 121 repeated-paragraph groups.
+- The two cross-document groups are short assistant boilerplate: an English "you're welcome" response (80 normalized characters) and a Chinese list of generic assistant capabilities (186 characters). They are not evidence of large-scale duplicated training documents.
+- The within-document repeats include repeated song-chorus passages, repeated code fragments, and repeated explanatory/procedural prose. Some are structurally legitimate (e.g. a chorus repeated as part of a song); others may reflect source-answer duplication. They are mixed content, not one obvious repeated assistant template.
+- The largest within-document groups were not all independently causal evidence: repeated passages are counted only when separated by blank-line paragraph boundaries and at least 80 normalized characters. This does not measure repeated n-grams inside paragraphs or repeated passages shorter than 80 characters.
+
+The exact duplicated cross-document paragraphs are weak evidence for a corpus-wide cause of the six short token cycles. The 136 within-document extra occurrences warrant further source/target-level tracing, but no causal link to generated loops has been established. The approximate near-duplicate document search still returned zero candidates at Jaccard 0.80; because candidate generation is bounded/approximate, this is not a proof of absence.
+
+### Updated causal assessment
+
+1. A cache/full-forward numerical mismatch is not supported for the six reproduced traces (latest maximum absolute logit difference: 1.049041748046875e-05; zero argmax mismatches; 6/6 exact baseline token-sequence reproductions).
+2. Greedy decoding clearly amplifies periodic attractors on this checkpoint, but the probability dynamics differ across cases; no single entropy/top-1 signature explains them all.
+3. The two cross-document repeated paragraphs are generic boilerplate, and within-document repeats are heterogeneous. Corpus repetition remains a candidate, not a demonstrated root cause.
+4. EOS failure remains underpowered as a general claim. The six traces have low EOS probability, but only one original reference sample had a true EOS within the tested 80-token horizon.
+5. The confirmed sliding-window boundary stall remains a separate inference defect already fixed and regression-tested. It did not cause the original short baseline loops because those generations did not cross the 128-token context boundary.
+
+### Next controlled experiments
+
+- Expand loop-onset tracing to a larger, stratified held-out set (English and Chinese separately), rather than selecting only six known loop cases.
+- For each loop, compare logits after feeding one, two, and three copies of the same candidate repeated span, against matched non-repeated continuations. This tests self-reinforcement directly rather than inferring it from entropy.
+- Audit actual training target sequences for repeated token spans and trace the 136 within-document extra occurrences back to tokenized training blocks, recording exposure counts.
+- Build a sufficiently powered EOS evaluation set with explicit terminal/non-terminal references and known EOS-in-horizon status; inspect per-document EOS target retention and label shift before changing training.
+- Only then run matched-token controlled corpus ablations. Do not introduce repetition penalties or unlikelihood training into the baseline as a substitute for causal identification.
