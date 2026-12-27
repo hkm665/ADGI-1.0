@@ -56,39 +56,40 @@ def load_practice_episodes_jsonl(path: str | Path) -> list[PracticeEpisode]:
     if not source.is_file():
         raise ValueError(f"practice episode file does not exist: {source}")
     episodes = []
-    for line_no, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"{source}:{line_no}: invalid JSON") from exc
-        if not isinstance(row, Mapping):
-            raise ValueError(f"{source}:{line_no}: expected JSON object")
-        turns = row.get("prompt_turns")
-        if not isinstance(turns, list):
-            raise ValueError(f"{source}:{line_no}: prompt_turns must be a list")
-        normalized = []
-        for turn in turns:
-            if not isinstance(turn, Mapping):
-                raise ValueError(f"{source}:{line_no}: invalid prompt turn")
-            normalized.append((turn.get("role"), turn.get("content")))
-        try:
-            episode = PracticeEpisode(
-                episode_id=row.get("episode_id"),
-                scenario_id=row.get("scenario_id"),
-                language=row.get("language"),
-                prompt_turns=tuple(normalized),
-                initial_attempt=row.get("initial_attempt"),
-                feedback=row.get("feedback"),
-                corrected_answer=row.get("corrected_answer"),
-                feedback_source=row.get("feedback_source"),
-                feedback_version=row.get("feedback_version"),
-            )
-            episode.validate()
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"{source}:{line_no}: {exc}") from exc
-        episodes.append(episode)
+    with source.open("r", encoding="utf-8") as stream:
+        for line_no, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{source}:{line_no}: invalid JSON") from exc
+            if not isinstance(row, Mapping):
+                raise ValueError(f"{source}:{line_no}: expected JSON object")
+            turns = row.get("prompt_turns")
+            if not isinstance(turns, list):
+                raise ValueError(f"{source}:{line_no}: prompt_turns must be a list")
+            normalized = []
+            for turn in turns:
+                if not isinstance(turn, Mapping):
+                    raise ValueError(f"{source}:{line_no}: invalid prompt turn")
+                normalized.append((turn.get("role"), turn.get("content")))
+            try:
+                episode = PracticeEpisode(
+                    episode_id=row.get("episode_id"),
+                    scenario_id=row.get("scenario_id"),
+                    language=row.get("language"),
+                    prompt_turns=tuple(normalized),
+                    initial_attempt=row.get("initial_attempt"),
+                    feedback=row.get("feedback"),
+                    corrected_answer=row.get("corrected_answer"),
+                    feedback_source=row.get("feedback_source"),
+                    feedback_version=row.get("feedback_version"),
+                )
+                episode.validate()
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{source}:{line_no}: {exc}") from exc
+            episodes.append(episode)
     ids = [x.episode_id for x in episodes]
     if len(ids) != len(set(ids)):
         raise ValueError("practice episode IDs must be unique")
