@@ -31,6 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           files=(
+            README.md
             EN/metadata.csv
             EN/AMI/train.txt
             EN/AMI/test.txt
