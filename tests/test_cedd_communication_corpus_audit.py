@@ -48,7 +48,7 @@ class CEDDCommunicationAuditTests(unittest.TestCase):
         self.assertEqual(report["aggregate"]["turn_count"], 4)
         self.assertEqual(report["aggregate"]["whitespace_word_count"], 8)
         self.assertEqual(report["files"]["EN/AMI/train.txt"]["quality_and_privacy_pattern_counts"]["pii_email_pattern_matches"], 1)
-        self.assertTrue(report["all_file_counts_match_published_metadata"])
+        self.assertTrue(report["all_file_structure_counts_match_published_metadata"])
         self.assertEqual(report["files"]["EN/AMI/train.txt"]["speaker_label_count"], 2)
         self.assertEqual(report["files"]["EN/AMI/train.txt"]["anonymized_speaker_label_count"], 2)
         self.assertEqual(report["training_eligibility"], "NOT_APPROVED")
