@@ -14,9 +14,9 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         records = [
             {"language":"fr","text":"bonjour"},
             {"language":"zh-CN","text":"你好","identifier":"src1","license":"CC0","token_count":12},
-            {"language":"en","text":"hello","identifier":"src2","license":"MIT","token_count":8},
+            {"language":"English","text":"hello","identifier":"src2","license":"MIT","token_count":8},
             {"language":"zh","text":"世界","identifier":"src3","license":"CC-BY","token_count":6},
-            {"language":"en","text":"world","identifier":"src4","license":"CC0","token_count":10},
+            {"language":"English","text":"world","identifier":"src4","license":"CC0","token_count":10},
         ]
         rows, summary = collect_language_sample(records, per_language=2, max_records=10)
         self.assertEqual(summary["selected_per_language"], {"en":2,"zh":2})
@@ -26,7 +26,7 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(summary["selected_token_counts"]["zh"]["known_token_count_sum"], 18)
         self.assertEqual(summary["sampling_method"], "deterministic_reservoir")
     def test_english_only_sample_excludes_chinese(self):
-        records = [{"language":"zh","text":"中文"},{"language":"en","text":"English"}]
+        records = [{"language":"zh","text":"中文"},{"language":"English","text":"English"}]
         rows, summary = collect_language_sample(records, per_language=1, max_records=2, languages=("en",))
         self.assertEqual([row["language"] for row in rows], ["en"])
         self.assertEqual(summary["selected_per_language"], {"en":1})
