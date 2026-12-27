@@ -1,5 +1,5 @@
 import unittest
-from scripts.audit_common_corpus_sample import collect_language_sample, select_parquet_files
+from scripts.audit_common_corpus_sample import annotate_text_quality, collect_language_sample, select_parquet_files
 
 class CommonCorpusSampleAuditTests(unittest.TestCase):
     def test_file_selection_is_sorted_bounded_and_spread(self):
@@ -107,6 +107,21 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(source_stats["english"]["detected_english"], 1)
         self.assertEqual(source_stats["mixed"]["detected_non_english"], 1)
         self.assertEqual(source_stats["short"]["too_short"], 1)
+
+    def test_text_quality_signals_are_review_only_and_flag_obvious_corruption(self):
+        rows = [
+            {"text_preview": "Readable English prose. " * 8},
+            {"text_preview": "1234567890 " * 20},
+            {"text_preview": "Broken\\ufffdtext " * 10},
+            {"text_preview": "tiny"},
+        ]
+        summary = annotate_text_quality(rows)
+        self.assertTrue(all(row["text_quality"]["review_only"] for row in rows))
+        self.assertIn("high_numeric_density", rows[1]["text_quality"]["flags"])
+        self.assertIn("replacement_characters", rows[2]["text_quality"]["flags"])
+        self.assertIn("too_short", rows[3]["text_quality"]["flags"])
+        self.assertEqual(summary["flagged_row_counts"]["replacement_characters"], 1)
+        self.assertEqual(summary["flagged_row_counts"]["too_short"], 1)
 
 if __name__ == "__main__":
     unittest.main()
