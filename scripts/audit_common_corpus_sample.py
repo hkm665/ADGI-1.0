@@ -148,6 +148,31 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
             rows[lang] = list(by_hash.values())
     selected = [row for lang in sorted(rows) for row in rows[lang]]
     language_detection = annotate_sample_languages(selected, classifier=language_classifier)
+    collection_language_detection = {}
+    for lang in sorted(rows):
+        by_collection = {}
+        for row in rows[lang]:
+            collection_name = str(row.get("collection") or "MISSING")
+            detected = row.get("detected_language") or "not_available"
+            stats = by_collection.setdefault(collection_name, {
+                "selected_records": 0, "detected_english": 0,
+                "detected_non_english": 0, "too_short": 0,
+                "detected_language_counts": {},
+            })
+            stats["selected_records"] += 1
+            stats["detected_language_counts"][detected] = stats["detected_language_counts"].get(detected, 0) + 1
+            if detected == "en":
+                stats["detected_english"] += 1
+            elif detected == "too_short":
+                stats["too_short"] += 1
+            elif detected == "not_available":
+                pass
+            else:
+                stats["detected_non_english"] += 1
+        collection_language_detection[lang] = {
+            name: {**stats, "detected_language_counts": dict(sorted(stats["detected_language_counts"].items()))}
+            for name, stats in sorted(by_collection.items())
+        }
     selected_counts = {lang: len(rows[lang]) for lang in sorted(rows)}
     license_counts, collection_counts, token_counts = {}, {}, {}
     for lang in sorted(rows):
@@ -188,6 +213,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         "candidate_missing_identifier_count": sum(missing_identifier.values()),
         "quotas_met": all(selected_counts[k] >= per_language for k in selected_counts),
         "selected_language_detection": language_detection,
+        "selected_collection_language_detection": collection_language_detection,
         "selected_collection_sample_counts": {
             lang: dict(sorted({name: len(bucket) for name, bucket in collection_rows[lang].items()}.items()))
             for lang in sorted(collection_rows)
