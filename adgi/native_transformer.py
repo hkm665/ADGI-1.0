@@ -792,18 +792,45 @@ if torch is not None:
      else:
       cache_len=cache[0][0].shape[2]
       if cache_len>=self.config.max_seq_len:
+       # Rebuild the bounded sliding window in this iteration. Continuing
+       # here would repeatedly prefill a full window without ever sampling
+       # the next token, causing generation to stall forever at the boundary.
        cache=None
-       continue
-      new_token=result[:,-1:]
-      cache_mask=torch.cat((
-       cache_mask,torch.ones((input_ids.shape[0],1),device=input_ids.device,dtype=cache_mask.dtype)
-      ),dim=1)
-      output=self(
-       new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
-       cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
-       cognitive_state_mode=cognitive_state_mode,
-      )
-      cache=output["past_key_values"]
+       cache_mask=None
+      if cache is None:
+       text_window_ids=result[:,-text_window:]
+       output=self(
+        text_window_ids,context_input_ids=context_input_ids,
+        context_type_ids=context_type_ids,context_attention_mask=context_attention_mask,
+        cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
+        cognitive_state_mode=cognitive_state_mode,use_cache=True,
+       )
+       cache=output["past_key_values"]
+       if context_length:
+        context_mask=context_attention_mask
+        if context_mask is None:
+         context_mask=torch.ones(
+          (input_ids.shape[0],context_length),device=input_ids.device,dtype=torch.long
+         )
+        cache_mask=torch.cat((
+         context_mask.to(torch.long),
+         torch.ones(text_window_ids.shape,device=input_ids.device,dtype=torch.long),
+        ),dim=1)
+       else:
+        cache_mask=torch.ones(
+         (input_ids.shape[0],text_window_ids.shape[1]),device=input_ids.device,dtype=torch.long
+        )
+      else:
+       new_token=result[:,-1:]
+       cache_mask=torch.cat((
+        cache_mask,torch.ones((input_ids.shape[0],1),device=input_ids.device,dtype=cache_mask.dtype)
+       ),dim=1)
+       output=self(
+        new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
+        cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
+        cognitive_state_mode=cognitive_state_mode,
+       )
+       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
      if temperature == 0:
       nxt=torch.argmax(logits,dim=-1,keepdim=True)
