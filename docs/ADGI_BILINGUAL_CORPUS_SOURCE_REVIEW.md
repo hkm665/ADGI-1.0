@@ -58,7 +58,8 @@ python scripts/audit_common_corpus_sample.py \
   --revision main \
   --max-files 4 \
   --per-language 100 \
-  --max-records 20000 \\\n  --languages en
+  --max-records 20000 \\
+  --languages en
 ```
 
 This is a sample discovery tool, not a legal approval or representative census. Review the output's exact pinned revision and source records before deciding whether to acquire a larger frozen corpus. Never pass the sample JSONL directly to formal pretraining.
