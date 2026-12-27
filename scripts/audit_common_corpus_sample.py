@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Iterable
 
 DATASET_ID = "PleIAs/common_corpus"
-PREVIEW_CHARS = 1200
+PREVIEW_CHARS = 1200  # English-first bounded review; previews are never training inputs.
 
 def _language_code(value):
     if not isinstance(value, str) or not value.strip():
