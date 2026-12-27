@@ -437,4 +437,23 @@ The next cloud run must verify:
 - no loop-span token is appended after the reference segment;
 - missing/truncated reference segments are explicitly reported rather than silently treated as valid controls.
 
-Until the corrected artifact is inspected, no conclusions are drawn from v4.
+The corrected v4 cloud run **52183982326** completed successfully (head commit `6eff153d912ddef4e2977779a4a54fd249d811da`; artifact ID `18003974934`). The artifact reports schema `adgi-repeated-context-probe-v4`, six detected loop cases, and exact effective-context-length equality for all six samples across the repeated-alternative, aligned-reference, and donor conditions. The helper tests and native Transformer/generation regression tests all passed in the same workflow.
+
+The artifact was inspected directly. For every sample and copy count (1/2/3), the aligned reference segment contains exactly `copies × loop_period_tokens` tokens; its scored context length exactly equals the loop context length; and the reference context is built as `prefix + reference_segment` with no loop suffix appended. This confirms that the **v4 computation is correct**. However, the JSON artifact's human-readable `interpretation_limit` string was stale and incorrectly claimed that the loop span was appended. That metadata defect has now been corrected in the research branch (commit `0c6ff288862e93d1c68d8a2eddbe6b8fb84b5193`); a follow-up workflow will verify the corrected artifact metadata and tests.
+
+### Corrected v4 reference-context observations
+
+The table reports the probability assigned to the same expected loop-next token under the repeated-loop context and under the equal-length aligned reference-history substitution. These are **not** probabilities of the reference's own next token.
+
+| Sample | Loop copies 1 / 2 / 3 | Aligned reference-history copies 1 / 2 / 3 | Observation |
+|---|---|---|---|
+| 2 (ZH) | 0.375 / 0.390 / 0.378 | 0.000128 / 0.004553 / 0.002096 | Loop target strongly preferred under loop history. |
+| 7 (ZH) | 0.069 / 0.058 / 0.093 | 0.000001 / 0.005624 / 0.000001 | Loop target strongly preferred under loop history; reference condition varies. |
+| 8 (EN) | 0.134 / 0.154 / 0.190 | approximately 0 / 0.000001 / 0.001064 | Loop target strongly preferred under loop history. |
+| 9 (ZH) | 0.047 / 0.039 / 0.044 | 0.000001 / 0.004339 / 0.006165 | Loop target preferred; gap narrows at three copies. |
+| 11 (ZH) | 0.072 / 0.082 / 0.095 | 0.000597 / 0.002843 / 0.000075 | Loop target preferred under loop history. |
+| 12 (EN) | 0.970 / 0.175 / 0.209 | 0.000002 / 0.013425 / 0.000084 | Extreme one-copy preference collapses after additional loop copies, but remains above reference-history condition. |
+
+**Interpretation:** in these six already-selected failure cases, the same loop-next token receives substantially higher probability under the repeated-loop history than under the aligned held-out reference-history substitution at all tested copy counts. This is stronger evidence for a context-specific loop attractor than the earlier donor-only comparison. It still does **not** establish population-level causality: the six samples were selected after loops were observed, and the substitution changes the context content while keeping length, prefix, and target fixed. It also does not imply monotonic self-reinforcement: sample 12's probability falls from 0.970 after one copy to 0.175 after two copies.
+
+The next experiment must avoid selecting only known loops. Score a pre-registered, stratified held-out prompt set and include both loop and non-loop cases; for each case, compare naturally aligned reference history with generated history under the same prefix/target/length protocol. This will test whether the strong six-case separation generalizes. Do not alter the training objective or checkpoint based on this small selected sample.
