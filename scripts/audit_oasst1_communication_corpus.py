@@ -39,7 +39,12 @@ def _eligible_assistant_targets(tree: dict):
 
     def usable(node):
         labels = node.get("labels") or {}
-        pii_label = labels.get("pii", {}) if isinstance(labels, dict) else {}
+        if isinstance(labels, dict):
+            pii_label = labels.get("pii", {})
+        elif isinstance(labels, list):
+            pii_label = next((item for item in labels if isinstance(item, dict) and item.get("name") == "pii"), {})
+        else:
+            pii_label = {}
         pii_value = pii_label.get("value", 0) if isinstance(pii_label, dict) else 0
         return (
             node.get("deleted") is not True
@@ -90,6 +95,10 @@ def audit_archive(archive: Path) -> dict:
     invalid_trees = 0
     total_chars = 0
     total_word_tokens = 0
+    chars_by_language = Counter()
+    words_by_language = Counter()
+    assistant_target_chars = Counter()
+    assistant_target_words = Counter()
     tree_ids = set()
     eligible_tree_ids = defaultdict(set)
 
@@ -136,6 +145,8 @@ def audit_archive(archive: Path) -> dict:
                 if isinstance(body, str):
                     total_chars += len(body)
                     total_word_tokens += len(body.split())
+                    chars_by_language[lang] += len(body)
+                    words_by_language[lang] += len(body.split())
                     pii_counts = {
                         "email": len(EMAIL_RE.findall(body)),
                         "us_ssn_pattern": len(SSN_RE.findall(body)),
@@ -168,6 +179,47 @@ def audit_archive(archive: Path) -> dict:
                 eligible_targets[language] += count
                 if count:
                     eligible_tree_ids[language].update(trees_for_tree)
+            # Count target text separately from all messages so English dialogue
+            # training volume is not confused with the multilingual corpus total.
+            def count_targets(node, previous_role=None, language=None, ancestors=frozenset()):
+                if not isinstance(node, dict):
+                    return
+                labels = node.get("labels") or {}
+                if isinstance(labels, dict):
+                    pii_label = labels.get("pii", {})
+                elif isinstance(labels, list):
+                    pii_label = next((item for item in labels if isinstance(item, dict) and item.get("name") == "pii"), {})
+                else:
+                    pii_label = {}
+                pii_value = pii_label.get("value", 0) if isinstance(pii_label, dict) else 0
+                body = node.get("text")
+                message_id = node.get("message_id")
+                role = node.get("role")
+                lang = node.get("lang")
+                if (
+                    node.get("deleted") is True or node.get("review_result") is False
+                    or node.get("synthetic") is True
+                    or (isinstance(pii_value, (int, float)) and pii_value > 0)
+                    or not isinstance(body, str) or not body.strip()
+                    or not isinstance(message_id, str) or not message_id or message_id in ancestors
+                    or role not in ("prompter", "assistant")
+                    or not isinstance(lang, str) or not lang
+                    or (language is not None and language != lang)
+                ):
+                    return
+                mapped = "user" if role == "prompter" else "assistant"
+                if mapped == previous_role:
+                    return
+                if mapped == "assistant" and previous_role == "user":
+                    assistant_target_chars[lang] += len(body)
+                    assistant_target_words[lang] += len(body.split())
+                replies = node.get("replies") or []
+                if isinstance(replies, list):
+                    for child in replies:
+                        count_targets(child, mapped, lang, ancestors | {message_id})
+            root_node = tree.get("prompt")
+            if isinstance(root_node, dict):
+                count_targets(root_node)
 
     return {
         "schema": "adgi-oasst1-communication-audit-v1",
@@ -183,6 +235,10 @@ def audit_archive(archive: Path) -> dict:
         "eligible_tree_counts_by_language": {
             lang: len(ids) for lang, ids in sorted(eligible_tree_ids.items())
         },
+        "message_text_characters_by_language": dict(sorted(chars_by_language.items())),
+        "message_whitespace_word_count_by_language": dict(sorted(words_by_language.items())),
+        "eligible_assistant_target_characters_by_language": dict(sorted(assistant_target_chars.items())),
+        "eligible_assistant_target_whitespace_word_count_by_language": dict(sorted(assistant_target_words.items())),
         "pii_pattern_match_counts": dict(sorted(pii.items())),
         "pii_pattern_match_counts_by_language": {
             lang: dict(sorted(values.items())) for lang, values in sorted(pii_by_language.items())
