@@ -81,6 +81,23 @@ Common Corpus remains `NOT_APPROVED` and `NOT_TRAINED`. The next required audit 
 ## Implementation and test status
 
 The audit script now supports `--per-collection` deterministic reservoir quotas in addition to the global per-language sample. The workflow uses `--per-collection 5`. The stratified sampling workflow completed successfully. The follow-up regression test initially exposed an assertion that conflated the global sample with the additional per-collection quota; it was corrected, and the regression workflow passed. The language-ID implementation and workflow also completed successfully; the dialogue-metric regression workflow passed on the corresponding code revision.
+
+## Review-only text-quality triage
+
+The latest bounded audit artifact ([run 52094003879](https://github.com/hkm665/ADGI-1.0/actions/runs/52094003879)) includes conservative preview-level quality signals. In the 302 selected rows:
+
+| Signal | Rows flagged |
+|---|---:|
+| Replacement characters (`U+FFFD`) | 4 |
+| Too short (<80 characters) | 4 |
+| Low alphabetic density | 0 |
+| High numeric density | 0 |
+| Excess control characters | 0 |
+
+The four replacement-character flags appeared in French-Science-Pile (three rows) and German-Science-Pile (one row). The too-short rows included a short court disposition, an error-page fragment, a Hansard amendment fragment, and a short Korean-archive fragment.
+
+These are deliberately simple heuristics over the first 1,200 characters only. Zero flags for numeric density or alphabetic density do not mean the corpus has no tables, code, boilerplate, OCR problems, or low-value text. The flags are review aids only and do not automatically reject or approve documents. A source-level human quality rubric and broader duplicate/boilerplate/OCR checks remain necessary.
+
 ## Per-collection reporting follow-up
 
 The audit script has now been extended to report the detected-language breakdown separately for each collection, including selected row count, detected-English count, detected-non-English count, too-short count, and language labels. A regression test checks that these source-level counts agree with the row annotations. This avoids hiding source-specific failures behind the aggregate 278/302 figure.
