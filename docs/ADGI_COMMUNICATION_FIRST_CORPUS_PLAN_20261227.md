@@ -92,6 +92,18 @@ Run a **bounded OASST1 English conversation audit** in the Get Hope/GitHub workf
 
 This audit is for corpus suitability only. It must not launch pretraining or grant training eligibility.
 
+## Implementation status in Get Hope
+
+The communication-first strategy is recorded on branch `adgi/12-layer-attention-diagnostics-20261226`. The existing OASST1 preparation path was inspected before adding a separate audit, so the existing dialogue trainer was not duplicated or changed.
+
+- `scripts/audit_oasst1_communication_corpus.py` performs a metadata-only scan of the pinned ready-tree archive. It reports message roles/languages, eligible assistant targets by language, tree counts, quality-flag counts, approximate text volume, and email/US-SSN/US-phone pattern counts. It never writes conversation text or matched PII strings to the report.
+- `tests/test_oasst1_communication_corpus_audit.py` covers eligible-tree counting, PII count-only behavior, and exclusion of deleted responses.
+- `.github/workflows/oasst1-communication-corpus-audit.yml` downloads the pinned archive, verifies its recorded SHA-256, runs the tests, and uploads only the metadata report.
+
+Commits: plan `64c6a6820bbfbfc210e45a664ee7e2918cff1e22`; audit script `408247b6712be9915e4c61d3bc2ebe1e2d97d1b5`; tests `04d3bddd0f32d70053924e1d967d2a2efc2ab93b`; workflow `76e216852fcd64816f5d4b013c2a02031cad53fa`.
+
+**Execution status:** the workflow definition is committed, but no run result has yet been returned for its latest commit. Therefore no new OASST1 corpus counts, privacy conclusions, or training decision are claimed yet. The audit is not a full privacy clearance and does not authorize training.
+
 ## References
 
 - OpenAssistant OASST1 dataset card and files: https://huggingface.co/datasets/OpenAssistant/oasst1
