@@ -102,13 +102,13 @@ def annotate_text_quality(rows):
 def annotate_duplicate_and_pii(rows):
     """Review-only exact/near-duplicate and common-pattern PII triage; never emit matched text."""
     import re
-    email_re = re.compile(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b")
-    ssn_re = re.compile(r"(?<!\\d)\\d{3}-\\d{2}-\\d{4}(?!\\d)")
-    phone_re = re.compile(r"(?<!\\w)(?:\\+?1[ .-]?)?(?:\\(?\\d{3}\\)?[ .-]?)\\d{3}[ .-]\\d{4}(?!\\w)")
+    email_re = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+    ssn_re = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+    phone_re = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]\d{4}(?!\w)")
     def normalized(text):
         return " ".join(unicodedata.normalize("NFC", text).casefold().split())
     def shingles(text):
-        tokens = re.findall(r"\\w+", normalized(text), flags=re.UNICODE)
+        tokens = re.findall(r"\w+", normalized(text), flags=re.UNICODE)
         return {tuple(tokens[i:i+5]) for i in range(max(0, len(tokens)-4))}
     exact_groups = {}
     collection_pii = {}
