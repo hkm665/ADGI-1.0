@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-27
 **Dataset revision:** `41a168bb09f9f77ab1161c1ad2dd6c82b0172d0b`
-**Workflow run:** [52091381987](https://github.com/hkm665/ADGI-1.0/actions/runs/52091381987)
+**Stratified sampling run:** [52091381987](https://github.com/hkm665/ADGI-1.0/actions/runs/52091381987)  
+**Language-identification run:** [52091654018](https://github.com/hkm665/ADGI-1.0/actions/runs/52091654018)
 **Artifact:** `adgi-common-corpus-english-review-sample`
 
 ## Sampling design and result
@@ -12,7 +13,7 @@
 - Source labels observed among those candidates: 65.
 - Review selection: the existing global English reservoir target of 20, plus an additional reservoir quota of up to 5 records per collection.
 - Final sample: 302 unique text hashes across all 65 observed collection labels. Fourteen collections had fewer than 5 candidates in the bounded scan and therefore could not meet the per-collection target.
-- The sample is for manual review only; no sample text was used for training.
+- The sample is for manual review only; no sample text was used for training. The language detector inspected each selected row's first 1,200 characters (the review preview), not the complete document.
 
 ## What manual spot checks show
 
@@ -29,6 +30,25 @@ Spot checks across selected collections found that the metadata value `language=
 
 These are qualitative spot checks, not a measured language-identification error rate or a statistically representative quality estimate. The sample deliberately gives small collections a review floor, so it must not be used to infer corpus-wide source proportions.
 
+## Text-level language identification result
+
+The subsequent language-ID workflow completed successfully. Across the 302 selected rows:
+
+| Detector result | Rows | Share of all selected rows |
+|---|---:|---:|
+| Detected English (`en`) | 278 | 92.05% |
+| Detected non-English | 20 | 6.62% |
+| Too short to classify (<80 characters) | 4 | 1.32% |
+| **Total** | **302** | **100%** |
+
+Among the 298 rows for which the detector returned a language, 278 were labelled English and 20 were labelled otherwise (6.71%). Non-English detector labels were: German 6, French 5, Latin 2, and one each for Spanish, Portuguese, Italian, Greek, Swedish, Hebrew, and Welsh.
+
+Examples of clear metadata/body mismatches include Spanish text in a `dotgov` row, Portuguese in `Creative Commons Common Crawl`, French in `French-Science-Pile`, German in `Eurlex`, and Italian/Greek in `Eurlex`. Some other non-English predictions were on OCR-heavy or highly corrupted text (for example, UN document fragments and historical archive captures), where the detector may itself be wrong.
+
+**Interpretation limits:** 92.05% is not a measured corpus-wide English precision or accuracy. This is a deliberately source-stratified review sample, not a probability sample of all candidate tokens; the language-ID model is an automated heuristic; the first 1,200 characters may not represent mixed-language documents; and its raw score is not a calibrated probability. A detector mismatch is a review signal, not automatic proof that the entire document is non-English. Conversely, a detector result of English does not prove text quality, usefulness, rights clearance, or absence of mixed-language sections.
+
+The output manifest records `metadata_language_mismatch_count=20`, `too_short_count=4`, and explicitly marks detector scores as uncalibrated. The language-ID run and its uploaded artifact completed successfully.
+
 ## Consequences for ADGI corpus preparation
 
 1. Treat source `collection` and metadata `language` as separate dimensions. Do not assume collection name proves text language, or that `language=en` proves the body is English.
@@ -39,8 +59,8 @@ These are qualitative spot checks, not a measured language-identification error 
 
 ## Decision and next gate
 
-Common Corpus remains `NOT_APPROVED` and `NOT_TRAINED`. The next required audit should run a text-level language detector on a larger, source-stratified sample, report per-collection English precision and uncertainty, and manually review borderline cases. Only after that should source-family token budgets be proposed. No formal pretraining is authorized by this report.
+Common Corpus remains `NOT_APPROVED` and `NOT_TRAINED`. The next required audit is to validate language identification against a manually labelled set (including mixed-language and OCR cases), add per-collection language-ID summaries and uncertainty handling, then run text-quality and rights reviews. Only after these independent gates should source-family token budgets be proposed. No formal pretraining is authorized by this report.
 
 ## Implementation and test status
 
-The audit script now supports `--per-collection` deterministic reservoir quotas in addition to the global per-language sample. The workflow uses `--per-collection 5`. The stratified sampling workflow completed successfully; the follow-up regression test initially exposed an assertion that conflated the global sample with the additional per-collection quota. That assertion has been corrected in commit `d8fdf731808eb765289d53713b6348adca85c055`; its CI result is pending at the time this report was written.
+The audit script now supports `--per-collection` deterministic reservoir quotas in addition to the global per-language sample. The workflow uses `--per-collection 5`. The stratified sampling workflow completed successfully. The follow-up regression test initially exposed an assertion that conflated the global sample with the additional per-collection quota; it was corrected, and the regression workflow passed. The language-ID implementation and workflow also completed successfully; the dialogue-metric regression workflow passed on the corresponding code revision.
