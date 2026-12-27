@@ -16,7 +16,7 @@ The first milestone should be English-only, consistent with the current user-app
 
 | Priority | Corpus / source | Intended use | Current disposition | Reason / restrictions |
 |---|---|---|---|---|
-| P1 | OpenAssistant OASST1 | Primary dialogue-structure and response-behavior candidate; preserve message-tree relationships and select English branches | **Candidate for bounded audit, not approved** | Dataset card declares Apache-2.0 and reports 84.4K train rows; it is a message-tree dataset with language and role metadata. Verify exact pinned revision, upstream contributor/license scope, English-only usable rows, deleted/spam flags, tree integrity, and personal-data exposure before acquisition. |
+| P1 | OpenAssistant OASST1 | Primary dialogue-structure and response-behavior candidate; preserve message-tree relationships and select English branches | **Audited candidate; not approved** | Dataset card declares Apache-2.0 and reports 84.4K train rows; it is a message-tree dataset with language and role metadata. Verify exact pinned revision, upstream contributor/license scope, English-only usable rows, deleted/spam flags, tree integrity, and personal-data exposure before acquisition. |
 | P2 | Amazon Alexa Topical-Chat | Human-human open-domain, knowledge-grounded multi-turn conversation; useful for natural topic transitions and conversational turn-taking | **Candidate for bounded cloud audit; not approved** | 10,784 conversations and 235,281 utterances across train/validation/test. Conversation text is distinct from the accompanying reading sets; audit only `conversations/*.json`, not article/Wikipedia/Reddit reading-set material. Dataset uses CDLA Sharing 1.0; preserve provider attribution if republishing data/Enhanced Data. Training/weights interpretation requires legal review. |
 | P3 | Claire English Dialogue Dataset (CEDD), CC-BY-SA subset | Large conversational-text candidate for dialogue-oriented language-model pretraining and supplementary dialogue SFT | **Audited candidate; source-level blockers remain** | 466,391 conversations, 6,399,027 turns and about 111M whitespace words. Strongly weighted toward Europarl and AirDialogue; only ~2.32M words in its Chit-Chat subset. The Chit-Chat source table has unresolved count/column discrepancies versus pinned file and BYU upstream. Overall CC BY-SA 4.0; original source attribution/contact/license conditions remain applicable. |
 | P4 | Databricks Dolly 15k | Supplementary instruction-response behavior only | **Candidate for bounded audit, not approved** | About 15K human-authored instruction/response examples; CC BY-SA 3.0. Useful for task-following variety, but mostly single-turn and not a substitute for natural multi-turn dialogue. Review attribution and share-alike obligations and source categories. |
@@ -81,18 +81,13 @@ A dataset card's license badge is not itself legal approval. Until the above ste
 
 ## Immediate next action
 
-Run a **bounded OASST1 English conversation audit** in the Get Hope/GitHub workflow environment. The first successful audit exports metadata only (no conversation text or previews) and reports:
+Do not start formal pretraining yet. The next work is to reconcile rights, privacy and data-volume evidence across the three audited candidates, then compute exact ADGI tokenizer tokens and freeze train/validation/test splits. Current dialogue candidates provide useful behavior data, but their word counts are not evidence that a 12-layer model has enough from-scratch language-modeling data.
 
-- pinned dataset revision and source-file hashes;
-- English messages, complete trees, conversation count, and token totals;
-- turns-per-tree and user/assistant role balance;
-- deleted/spam/review-label counts;
-- missing-parent, orphan, and truncated-tree counts;
-- PII pattern counts (count-only; no redaction or residual-text claim);
-- duplicate and near-duplicate family counts;
-- per-split conversation-tree isolation.
-
-This audit is for corpus suitability only. It must not launch pretraining or grant training eligibility.
+1. Review the OASST1 111 email-shaped / 40 phone-shaped matches (English subset: 46 / 31) and the Topical-Chat single phone-shaped match; no raw strings are in reports.
+2. Complete source-level rights review for OASST1 Apache-2.0, Topical-Chat CDLA Sharing 1.0, and each CEDD sub-source plus aggregate CC BY-SA 4.0.
+3. Decide whether ADGI's intended distribution requires commercial-use-compatible data only; do not silently mix NC-restricted datasets.
+4. Measure exact ADGI tokenizer tokens on training-only material, keeping held-out validation/test out of tokenizer fitting.
+5. Establish a source-balanced training mix and conversation-level leakage checks, then obtain explicit corpus approval before any training.
 
 ## Implementation status in Get Hope
 
@@ -104,15 +99,23 @@ The communication-first strategy is recorded on branch `adgi/12-layer-attention-
 
 Commits: plan `64c6a6820bbfbfc210e45a664ee7e2918cff1e22`; audit script `408247b6712be9915e4c61d3bc2ebe1e2d97d1b5`; tests `04d3bddd0f32d70053924e1d967d2a2efc2ab93b`; workflow `76e216852fcd64816f5d4b013c2a02031cad53fa`.
 
-**Execution status:** the workflow definition is committed, but no run result has yet been returned for its latest commit. Therefore no new OASST1 corpus counts, privacy conclusions, or training decision are claimed yet. The audit is not a full privacy clearance and does not authorize training.
+**Execution status:** successful cloud audit run `52097427987`, artifact `17971157254`, on pinned revision `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`. The scan covered 88,838 messages in 10,364 trees. It found 41,305 English messages, 24,076 eligible English assistant targets across 3,660 trees, and 3,147,972 whitespace-separated English assistant-target words. Across all languages it counted 111 email-shaped and 40 US-phone-shaped matches; the English subset had 46 and 31 respectively. These are pattern counts, not confirmed personal data. No raw matched text was exported. `training_eligibility` remains `NOT_APPROVED`; this is not full privacy clearance.
 
-## Topical-Chat candidate review (2026-12-27)
+## Topical-Chat audit result (2026-12-27)
 
-Amazon Alexa Topical-Chat is a stronger fit for open-domain conversational behavior than the CEDD aggregate: it contains human-human conversations between paired crowd workers with no fixed conversational roles, and the publisher reports 10,784 conversations / 235,281 utterances (8,628 train conversations plus four validation/test groups). Conversations are knowledge-grounded, which can help topic transitions and context use, but this is not unconstrained everyday chat.
+Cloud workflow run `52098654821` succeeded on pinned upstream commit `7c939229cbcf6f55f6977b341a5a2f2fe982d53f`; artifact `17972355246`. It scanned only the five `conversations/*.json` files plus README and DATALICENSE, not reading sets.
 
-Pinned upstream repository commit: `7c939229cbcf6f55f6977b341a5a2f2fe982d53f`. The repository includes `DATALICENSE` (Community Data License Agreement — Sharing 1.0). That agreement grants computational use and publication rights subject to conditions; if data or Enhanced Data are republished, preserve provider attribution and publish under the unmodified agreement. It separately states that computational-use Results have no obligations under that agreement, but whether ADGI model weights fall within the defined Results and the implications for this project's distribution must be reviewed rather than assumed. The repository README describes the conversations as MTurk worker pairs and lists reading sets separately; the audit must include conversation messages only and exclude reading-set article/Wikipedia/Reddit material.
+- 10,784 conversations, 235,281 utterances, 4,607,800 whitespace-separated words.
+- All five split conversation/utterance counts match the README exactly.
+- Train: 8,628 conversations / 188,378 utterances / 3,687,360 words.
+- Validation: 1,078 conversations / 23,373 utterances / 460,726 words.
+- Test: 1,078 conversations / 23,530 utterances / 459,714 words.
+- Median 21 turns per conversation; p90 23.
+- 0 malformed conversations/turns, 0 cross-split conversation-ID overlap, 0 exact duplicate conversation-content hashes.
+- Privacy regex counts: 0 email, 0 US SSN, 1 US-phone-shaped match. This is not complete privacy clearance.
+- License file: CDLA Sharing 1.0; attribution and redistribution obligations and the legal treatment of trained model weights still require review.
 
-The candidate is not approved. The bounded audit will pin hashes, validate per-split conversation/utterance counts, check cross-split ID overlap, measure role/turn/length distributions, and report only aggregate email/phone/SSN-shaped match counts. It will not export conversation text, participant IDs, or matched strings. The absence of a root `Notice.md` at the pinned tree does not replace review of the full data license and upstream source terms.
+**Decision:** Topical-Chat is a strong candidate for communication-focused dialogue SFT and supplementary dialogue text. It is only 4.61M whitespace words and knowledge-grounded; it cannot be treated as sufficient from-scratch pretraining data. `training_eligibility` remains `NOT_APPROVED`. Full details: `docs/ADGI_TOPICAL_CHAT_COMMUNICATION_AUDIT_20261227.md`.
 
 ## CEDD candidate review (2026-12-27)
 
