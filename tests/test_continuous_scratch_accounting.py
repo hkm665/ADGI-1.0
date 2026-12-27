@@ -5,10 +5,15 @@ from pathlib import Path
 
 import torch
 
-from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, has_sft_targets, select_training_examples, validate_training_dataset)
+from build.continuous_scratch import (capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, grad_scaler_skipped_step, has_sft_targets, select_training_examples, validate_training_dataset)
 
 
 class SFTTokenAccountingTests(unittest.TestCase):
+    def test_grad_scaler_scale_drop_means_optimizer_step_was_skipped(self):
+        self.assertTrue(grad_scaler_skipped_step(65536.0, 32768.0))
+        self.assertFalse(grad_scaler_skipped_step(32768.0, 32768.0))
+        self.assertFalse(grad_scaler_skipped_step(32768.0, 65536.0))
+
     def test_training_dataset_preflight_accepts_valid_configuration(self):
         self.assertIsNone(validate_training_dataset(
             100, 12000, token_budget=500000, warmup_steps=200, batch_size=8
