@@ -56,7 +56,7 @@ The repository now includes `scripts/audit_common_corpus_sample.py`. It:
 Run in the Get Hope environment after installing the optional audit dependencies:
 
 ```bash
-python -m pip install 'datasets>=3.0' 'huggingface_hub>=0.25'
+python -m pip install 'datasets>=3.0' 'huggingface_hub>=0.25' 'langid>=1.1.6,<2'
 python scripts/audit_common_corpus_sample.py \
   --output-dir artifacts/corpus_review/common_corpus \
   --revision main \
