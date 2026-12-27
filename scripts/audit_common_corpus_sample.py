@@ -71,8 +71,8 @@ def annotate_text_quality(rows):
         denominator = max(1, sum(not char.isspace() for char in body))
         alpha = sum(char.isalpha() for char in body)
         digits = sum(char.isdigit() for char in body)
-        replacements = body.count("\\ufffd")
-        controls = sum(unicodedata.category(char) == "Cc" and char not in "\\n\\r\\t" for char in body)
+        replacements = body.count("\ufffd")
+        controls = sum(unicodedata.category(char) == "Cc" and char not in "\n\r\t" for char in body)
         flags = []
         if length < 80:
             flags.append("too_short")
