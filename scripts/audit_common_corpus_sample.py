@@ -39,11 +39,22 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
     missing_license = {code: 0 for code in sorted(targets)}
     missing_identifier = {code: 0 for code in sorted(targets)}
     scanned = 0
+    first_record_fields = None
+    observed_language_values = {}
+    missing_language_field_count = 0
     for record in records:
         if scanned >= max_records:
             break
         scanned += 1
-        lang = _language_code(record.get("language"))
+        if first_record_fields is None:
+            first_record_fields = sorted(str(key) for key in record.keys())
+        raw_language = record.get("language")
+        if raw_language is None:
+            missing_language_field_count += 1
+        else:
+            label = str(raw_language)[:80]
+            observed_language_values[label] = observed_language_values.get(label, 0) + 1
+        lang = _language_code(raw_language)
         if lang not in rows:
             continue
         body = record.get("text")
@@ -90,6 +101,9 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         }
     summary = {
         "records_scanned": scanned,
+        "first_record_fields": first_record_fields or [],
+        "missing_language_field_count": missing_language_field_count,
+        "observed_language_values": dict(sorted(observed_language_values.items(), key=lambda item: (-item[1], item[0]))[:30]),
         "candidate_records_per_language": seen,
         "selected_per_language": selected_counts,
         "selected_license_counts": license_counts,
