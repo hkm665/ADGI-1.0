@@ -100,7 +100,7 @@ def audit_cedd(root: Path) -> dict:
         current_chars = 0
 
         def finish_conversation():
-            nonlocal current_turns, current_words, current_chars
+            nonlocal current_turns, current_chars
             if current_turns:
                 stats["conversations"] += 1
                 stats["conversation_characters"] += current_chars
