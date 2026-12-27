@@ -19,9 +19,9 @@ EXPECTED_SPLITS = {
     "test_rare": (539, 11770),
 }
 EXPECTED_FILES = tuple(f"conversations/{split}.json" for split in EXPECTED_SPLITS)
-EMAIL_RE = re.compile(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b")
-SSN_RE = re.compile(r"(?<!\\d)\\d{3}-\\d{2}-\\d{4}(?!\\d)")
-PHONE_RE = re.compile(r"(?<!\\w)(?:\\+?1[ .-]?)?(?:\\(?\\d{3}\\)?[ .-]?)\\d{3}[ .-]\\d{4}(?!\\w)")
+EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+SSN_RE = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+PHONE_RE = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]\d{4}(?!\w)")
 
 
 def sha256(path: Path) -> str:
@@ -220,7 +220,7 @@ def main():
     report = audit_topical_chat(Path(args.data_dir))
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
