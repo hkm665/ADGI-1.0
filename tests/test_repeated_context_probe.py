@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 import torch
-from scripts.probe_repeated_context import score_context, select_control_span
+from scripts.probe_repeated_context import score_context, select_control_span, select_natural_donor_segment
 
 class RepeatedContextProbeTests(unittest.TestCase):
     def test_score_reports_probability_of_expected_cycle_token(self):
@@ -24,6 +24,17 @@ class RepeatedContextProbeTests(unittest.TestCase):
 
     def test_control_span_returns_none_when_no_distinct_candidate(self):
         self.assertIsNone(select_control_span([7, 7, 7], [7]))
+
+    def test_natural_donor_segment_is_exact_width_and_not_loop_repetition(self):
+        selected = select_natural_donor_segment([[1, 2, 3, 4, 5]], [9, 8], 3)
+        self.assertEqual(len(selected), 3)
+        self.assertNotEqual(selected, [9, 8, 9])
+
+    def test_zero_length_natural_donor_is_empty(self):
+        self.assertEqual(select_natural_donor_segment([[1, 2]], [1], 0), [])
+
+    def test_missing_natural_donor_returns_none(self):
+        self.assertIsNone(select_natural_donor_segment([[1]], [2, 3], 2))
 
     def test_context_is_bounded_to_model_window(self):
         class FakeModel:
