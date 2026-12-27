@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Prepare a tree-isolated OASST1 text corpus for a causal-LM research pilot.
 
-This deliberately emits one document per conversation tree so the downstream
-document-level splitter cannot place sibling messages from one tree on both
-sides of the train/validation boundary.
+This emits bounded, separate root-to-leaf path documents. The downstream
+group-aware splitter keeps sibling paths from one tree on the same split side.
 """
 from __future__ import annotations
 
@@ -85,102 +84,115 @@ def usable(node: dict) -> bool:
     )
 
 
-def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
+def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, str, Counter, tuple[str, ...]]]:
+    """Return bounded, deterministic, contiguous root-to-leaf paths."""
+    if isinstance(max_paths, bool) or not isinstance(max_paths, int) or max_paths < 1:
+        raise ValueError("max_paths must be a positive integer")
     if not isinstance(tree, dict):
         raise ValueError("OASST1 tree record must be an object")
-    tree_id = tree.get("message_tree_id")
-    root = tree.get("prompt")
+    tree_id, root = tree.get("message_tree_id"), tree.get("prompt")
     if not isinstance(tree_id, str) or not tree_id or not isinstance(root, dict):
-        return None
-
-    def longest_valid_path(node, ancestors):
-        # A retained path must be a contiguous dialogue, not merely a path
-        # whose eligible messages remain after filtering. Prune the complete
-        # descendant branch at the first unsupported role/language so later
-        # messages cannot be relabelled as direct replies to earlier ones.
-        if (
-            not usable(node)
-            or node.get("role") not in ("prompter", "assistant")
-            or node.get("lang") not in ("en", "zh")
-        ):
-            return []
+        return []
+    paths = []
+    def walk(node, ancestors, prefix):
+        if len(paths) >= max_paths:
+            return
+        if (not usable(node) or node.get("role") not in ("prompter", "assistant")
+                or node.get("lang") not in ("en", "zh")):
+            return
         message_id = node.get("message_id")
         if isinstance(message_id, str) and message_id:
             if message_id in ancestors:
                 raise ValueError(f"cycle detected in tree {tree_id}")
-            next_ancestors = ancestors | {message_id}
-        else:
-            next_ancestors = ancestors
+            ancestors = ancestors | {message_id}
         replies = node.get("replies", [])
         if replies is None:
             replies = []
         if not isinstance(replies, list):
             raise ValueError(f"tree {tree_id} has a non-list replies field")
-        child_paths = []
-        for child_index, child in enumerate(replies):
+        children = []
+        for index, child in enumerate(replies):
             if not isinstance(child, dict):
-                raise ValueError(
-                    f"tree {tree_id} has a non-object reply at index {child_index}"
+                raise ValueError(f"tree {tree_id} has a non-object reply at index {index}")
+            if (usable(child) and child.get("role") in ("prompter", "assistant")
+                    and child.get("lang") in ("en", "zh")):
+                key = str(child.get("message_id", index))
+                rank = hashlib.sha256(f"{tree_id}\0{key}".encode("utf-8")).hexdigest()
+                children.append((rank, child))
+        if not children:
+            paths.append(prefix + [node])
+            return
+        before = len(paths)
+        for _rank, child in sorted(children, key=lambda item: item[0]):
+            if len(paths) >= max_paths:
+                break
+            walk(child, ancestors, prefix + [node])
+        if len(paths) == before:
+            paths.append(prefix + [node])
+    walk(root, set(), [])
+    result = []
+    for path in paths:
+        messages, languages, ids, signatures = [], Counter(), [], []
+        for position, item in enumerate(path):
+            message_id = item.get("message_id")
+            if not isinstance(message_id, str) or not message_id:
+                fallback = json.dumps(
+                    {"position": position, "role": item["role"], "lang": item["lang"],
+                     "text": item["text"].strip()},
+                    ensure_ascii=False, sort_keys=True, separators=(",", ":"),
                 )
-            path = longest_valid_path(child, next_ancestors)
-            if path:
-                child_paths.append(path)
-        if not child_paths:
-            return [node]
-        # Pick one real root-to-leaf dialogue path rather than concatenating
-        # mutually exclusive sibling replies into a false continuous document.
-        def tie_break(path):
-            ids = "\0".join(
-                str(item.get("message_id", "")) for item in path
-            )
-            return hashlib.sha256(ids.encode("utf-8")).hexdigest()
-        def path_quality(path):
-            supported = sum(
-                1 for item in path
-                if item.get("role") in ("prompter", "assistant")
-                and item.get("lang") in ("en", "zh")
-            )
-            return (supported, len(path), tie_break(path))
-        best_child = max(child_paths, key=path_quality)
-        return [node] + best_child
+                message_id = "missing:" + hashlib.sha256(fallback.encode("utf-8")).hexdigest()
+            ids.append(message_id)
+            lang = item["lang"]
+            role = "User" if item["role"] == "prompter" else "Assistant"
+            messages.append(f"{role}:\n{item['text'].strip()}")
+            signatures.append(role + ": " + " ".join(item["text"].split()).casefold())
+            languages[lang] += 1
+        path_id = hashlib.sha256("\0".join(ids).encode("utf-8")).hexdigest()[:16]
+        result.append((tree_id, path_id, "\n\n".join(messages), languages, tuple(signatures)))
+    return result
 
-    path = longest_valid_path(root, set())
-    if not path:
-        return None
-    messages = []
-    languages = Counter()
-    for node in path:
-        role = node.get("role")
-        language = node.get("lang")
-        if role not in ("prompter", "assistant") or language not in ("en", "zh"):
-            continue
-        text = node["text"].strip()
-        label = "User" if role == "prompter" else "Assistant"
-        messages.append(f"{label}:\n{text}")
-        languages[language] += 1
-    if not messages:
-        return None
-    return tree_id, "\n\n".join(messages), languages
+
+def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
+    """Backward-compatible first-path view."""
+    paths = tree_documents(tree, max_paths=1)
+    return (paths[0][0], paths[0][2], paths[0][3]) if paths else None
+
+
+def message_reuse_stats(paths) -> dict:
+    """Measure exact normalized source-message reuse across retained paths."""
+    occurrences = Counter(
+        signature for path in paths for signature in path
+        if isinstance(signature, str) and signature
+    )
+    total = sum(occurrences.values())
+    unique = len(occurrences)
+    reused = total - unique
+    return {
+        "message_occurrences": total,
+        "unique_normalized_messages": unique,
+        "reused_message_occurrences": reused,
+        "max_occurrences_of_one_message": max(occurrences.values(), default=0),
+        "reuse_ratio": (reused / total) if total else 0.0,
+    }
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--max-trees", type=int, default=3000)
+    parser.add_argument("--max-paths-per-tree", type=int, default=4)
     parser.add_argument("--seed", type=int, default=17)
     args = parser.parse_args(argv)
     if args.max_trees < 2:
         parser.error("--max-trees must be at least two")
-    archive = Path(args.archive)
-    output = Path(args.output_dir)
+    if args.max_paths_per_tree < 1:
+        parser.error("--max-paths-per-tree must be at least one")
+    archive, output = Path(args.archive), Path(args.output_dir)
     output.mkdir(parents=True, exist_ok=True)
-
-    ranked = []
-    source_tree_count = 0
-    message_counts = Counter()
-    seen_tree_ids = set()
+    trees, source_tree_count, seen_tree_ids = {}, 0, set()
     with gzip.open(archive, "rt", encoding="utf-8") as stream:
-        for line_number, line in enumerate(stream, 1):
+        for line in stream:
             if not line.strip():
                 continue
             tree = json.loads(line)
@@ -190,90 +202,78 @@ def main(argv=None) -> int:
                 if tree_id in seen_tree_ids:
                     raise ValueError(f"duplicate OASST1 message_tree_id: {tree_id}")
                 seen_tree_ids.add(tree_id)
-            parsed = tree_document(tree)
-            if parsed is None:
-                continue
-            tree_id, text, languages = parsed
-            message_counts.update(languages)
-            rank = hashlib.sha256(f"{args.seed}\0{tree_id}".encode("utf-8")).hexdigest()
-            ranked.append((rank, tree_id, text, dict(languages)))
-
-    if len(ranked) < 2:
-        raise SystemExit("fewer than two usable bilingual OASST1 trees")
-    ranked.sort(key=lambda row: (row[0], row[1]))
-    # Stratify by language at the conversation-tree level. A tree containing
-    # both languages is counted in both strata but is emitted only once.
-    per_language_quota = {
-        "zh": args.max_trees // 2,
-        "en": args.max_trees - args.max_trees // 2,
-    }
-    selected_by_id = {}
-    for language in ("zh", "en"):
-        candidates = [row for row in ranked if row[3].get(language, 0) > 0]
+                paths = tree_documents(tree, max_paths=args.max_paths_per_tree)
+                if paths:
+                    trees[tree_id] = paths
+    if len(trees) < 2:
+        raise SystemExit("fewer than two usable OASST1 conversation trees")
+    tree_languages = {tid: Counter({lang: sum(p[3].get(lang, 0) for p in paths)
+                                    for lang in ("en", "zh")})
+                      for tid, paths in trees.items()}
+    ranked_ids = sorted(trees, key=lambda tid: (
+        hashlib.sha256(f"{args.seed}\0{tid}".encode("utf-8")).hexdigest(), tid))
+    quotas = {"zh": args.max_trees // 2, "en": args.max_trees - args.max_trees // 2}
+    selected_ids = set()
+    for lang in ("zh", "en"):
         added = 0
-        for row in candidates:
-            if added >= per_language_quota[language]:
+        for tid in ranked_ids:
+            if added >= quotas[lang]:
                 break
-            if row[1] not in selected_by_id:
-                selected_by_id[row[1]] = row
-            added += 1
-    # Use any remaining capacity for other eligible trees, preserving the
-    # deterministic hash order. The manifest records the realized language mix.
-    for row in ranked:
-        if len(selected_by_id) >= args.max_trees:
+            if tree_languages[tid][lang] > 0:
+                selected_ids.add(tid)
+                added += 1
+    for tid in ranked_ids:
+        if len(selected_ids) >= args.max_trees:
             break
-        selected_by_id.setdefault(row[1], row)
-    selected = sorted(selected_by_id.values(), key=lambda row: (row[0], row[1]))
+        selected_ids.add(tid)
+    selected_ids = [tid for tid in ranked_ids if tid in selected_ids]
     documents_path = output / "documents.jsonl"
+    message_counts, tree_counts, retained_paths = Counter(), Counter(), 0
+    selected_message_signatures = [path[4] for tid in selected_ids for path in trees[tid]]
+    message_reuse = message_reuse_stats(selected_message_signatures)
     with documents_path.open("w", encoding="utf-8", newline="\n") as target:
-        for _rank, tree_id, text, _languages in selected:
-            row = {"id": f"oasst1-tree:{tree_id}", "text": text}
-            target.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
-
-    selected_language_counts = Counter()
-    selected_tree_counts_by_language = Counter()
-    for _rank, _tree_id, _text, languages in selected:
-        selected_language_counts.update(languages)
-        for language in ("zh", "en"):
-            if languages.get(language, 0) > 0:
-                selected_tree_counts_by_language[language] += 1
+        for tid in selected_ids:
+            for _tree, path_id, text, languages, _message_signatures in trees[tid]:
+                target.write(json.dumps({
+                    "id": f"oasst1-path:{tid}:{path_id}",
+                    "group_id": f"oasst1-tree:{tid}",
+                    "tree_id": tid, "path_id": path_id, "text": text,
+                }, ensure_ascii=False, separators=(",", ":")) + "\n")
+                message_counts.update(languages)
+                retained_paths += 1
+            for lang in ("en", "zh"):
+                if tree_languages[tid][lang] > 0:
+                    tree_counts[lang] += 1
     manifest = {
-        "schema": "adgi-oasst1-causal-pretraining-corpus-v1",
-        "source": "OpenAssistant/oasst1",
-        "source_revision": SOURCE_REVISION,
+        "schema": "adgi-oasst1-causal-pretraining-corpus-v2",
+        "source": "OpenAssistant/oasst1", "source_revision": SOURCE_REVISION,
         "source_archive_sha256": sha256_file(archive),
-        "source_tree_count": source_tree_count,
-        "usable_tree_count": len(ranked),
-        "selected_tree_count": len(selected),
+        "source_tree_count": source_tree_count, "usable_tree_count": len(trees),
+        "selected_tree_count": len(selected_ids), "selected_path_count": retained_paths,
         "selected_tree_ids_sha256": hashlib.sha256(
-            "\n".join(sorted(row[1] for row in selected)).encode("utf-8")
-        ).hexdigest(),
+            "\n".join(sorted(selected_ids)).encode("utf-8")).hexdigest(),
         "documents_sha256": sha256_file(documents_path),
-        "selected_message_counts_by_language": dict(sorted(selected_language_counts.items())),
-        "selected_tree_counts_by_language": dict(sorted(selected_tree_counts_by_language.items())),
+        "selected_path_message_counts_by_language": dict(sorted(message_counts.items())),
+        "selected_path_message_reuse": message_reuse,
+        "selected_tree_counts_by_language": dict(sorted(tree_counts.items())),
         "filters": {
-            "exclude_deleted": True,
-            "exclude_review_result_false": True,
-            "exclude_synthetic": True,
-            "exclude_positive_pii": True,
-            "languages": ["en", "zh"],
-            "split_unit": "whole_conversation_tree",
-            "one_document_per_tree": True,
-            "branch_policy": "longest_valid_root_to_leaf_path; sha256_tie_break",
+            "exclude_deleted": True, "exclude_review_result_false": True,
+            "exclude_synthetic": True, "exclude_positive_pii": True,
+            "languages": ["en", "zh"], "split_unit": "whole_conversation_tree",
+            "sample_unit": "contiguous_root_to_leaf_path",
+            "max_paths_per_tree": args.max_paths_per_tree,
+            "branch_selection": "deterministic_sha256_child_order",
         },
         "license_declared": "Apache-2.0",
         "training_eligibility": "INTERNAL_RESEARCH_PILOT_ONLY",
         "production_training_eligibility": "NOT_APPROVED",
         "pretraining_objective": "causal_next_token_prediction_over_all_retained_message_text",
-        "seed": args.seed,
-        "max_trees": args.max_trees,
+        "seed": args.seed, "max_trees": args.max_trees,
     }
     (output / "source-manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

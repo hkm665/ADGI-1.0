@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.prepare_oasst1_causal_corpus import main, tree_document, usable
+from scripts.prepare_oasst1_causal_corpus import main, message_reuse_stats, tree_document, tree_documents, usable
+from adgi.native_data import TextDocument, split_text_documents
 
 
 def node(mid, role, text, *, lang="en", replies=None, **extra):
@@ -202,6 +203,52 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         self.assertNotIn("orphan A", document)
         self.assertNotIn("orphan B", document)
 
+
+    def test_multiple_valid_branches_are_separate_and_bounded_paths(self):
+        tree = {"message_tree_id": "branch-tree",
+                "prompt": node("root", "prompter", "Question", replies=[
+                    node("answer-a", "assistant", "Answer A"),
+                    node("answer-b", "assistant", "Answer B"),
+                    node("answer-c", "assistant", "Answer C"),
+                ])}
+        paths = tree_documents(tree, max_paths=2)
+        self.assertEqual(len(paths), 2)
+        self.assertIn("User:\n", paths[0][2])
+        self.assertIn("\n\nAssistant:", paths[0][2])
+        self.assertNotIn(chr(92) + "n", paths[0][2])
+        self.assertEqual(len({item[1] for item in paths}), 2)
+        self.assertTrue(all("Question" in item[2] for item in paths))
+        self.assertFalse(any("Answer A" in item[2] and "Answer B" in item[2] for item in paths))
+        self.assertEqual(paths, tree_documents(tree, max_paths=2))
+
+
+    def test_message_reuse_audit_counts_shared_prefixes(self):
+        stats = message_reuse_stats([
+            ("user: shared question", "assistant: answer a"),
+            ("user: shared question", "assistant: answer b"),
+        ])
+        self.assertEqual(stats["message_occurrences"], 4)
+        self.assertEqual(stats["unique_normalized_messages"], 3)
+        self.assertEqual(stats["reused_message_occurrences"], 1)
+        self.assertEqual(stats["max_occurrences_of_one_message"], 2)
+        self.assertAlmostEqual(stats["reuse_ratio"], 0.25)
+
+    def test_tree_group_id_keeps_sibling_paths_on_same_split_side(self):
+        documents = [
+            TextDocument("a-1", "Question A Answer one", "fixture", (), "tree-a"),
+            TextDocument("a-2", "Question A Answer two", "fixture", (), "tree-a"),
+            TextDocument("b-1", "Question B Answer one", "fixture", (), "tree-b"),
+            TextDocument("c-1", "Question C Answer one", "fixture", (), "tree-c"),
+            TextDocument("d-1", "Question D Answer one", "fixture", (), "tree-d"),
+        ]
+        train, validation = split_text_documents(documents, validation_fraction=0.5, seed=19)
+        train_groups = {item.group_id for item in train}
+        validation_groups = {item.group_id for item in validation}
+        self.assertFalse(train_groups & validation_groups)
+        self.assertIn("tree-a", train_groups | validation_groups)
+        self.assertIn(sum(item.group_id == "tree-a" for item in train), (0, 2))
+        self.assertIn(sum(item.group_id == "tree-a" for item in validation), (0, 2))
+
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -261,6 +308,11 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["production_training_eligibility"], "NOT_APPROVED")
             self.assertEqual(manifest["filters"]["split_unit"], "whole_conversation_tree")
             self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
+            self.assertEqual(manifest["selected_path_message_counts_by_language"], {"en": 3, "zh": 2})
+            self.assertEqual(manifest["selected_path_message_reuse"]["message_occurrences"], 5)
+            self.assertEqual(manifest["selected_path_message_reuse"]["unique_normalized_messages"], 5)
+            self.assertEqual(manifest["selected_path_message_reuse"]["reuse_ratio"], 0.0)
+            self.assertNotIn("selected_message_counts_by_language", manifest)
 
 
 if __name__ == "__main__":

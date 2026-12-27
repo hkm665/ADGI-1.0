@@ -90,6 +90,7 @@ class TextDocument:
     text: str
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
+    group_id: str | None = None
 
 
 def _require_torch() -> None:
@@ -131,6 +132,9 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
         if not isinstance(document_id, str) or not document_id.strip():
             raise ValueError(f"invalid document id at {relative}:{line_number}")
         raw_context = record.get("context", [])
+        group_id = record.get("group_id")
+        if group_id is not None and (not isinstance(group_id, str) or not group_id.strip()):
+            raise ValueError(f"invalid group_id at {relative}:{line_number}")
         if not isinstance(raw_context, list):
             raise ValueError(f"context at {relative}:{line_number} must be a list")
         context_items = []
@@ -148,7 +152,7 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
             context_items.append(context_item)
-        documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
+        documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items), group_id))
 
     for path in files:
         relative = str(path.relative_to(root)) if root.is_dir() else path.name
@@ -346,6 +350,8 @@ def split_text_documents(
     for index, document in enumerate(documents):
         normalized_text = " ".join(document.text.split()).casefold()
         keys = [("text", normalized_text)]
+        if document.group_id is not None:
+            keys.append(("source_group", document.group_id))
         if document.context:
             normalized_context = json.dumps(
                 [
@@ -424,6 +430,7 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
             {
                 "document_id": document.document_id,
                 "source": document.source,
+                "group_id": document.group_id,
                 "text": document.text,
                 "context": [
                     {
