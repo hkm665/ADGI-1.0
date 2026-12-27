@@ -71,7 +71,7 @@ class ContinuousScratchEndToEndSmokeTests(unittest.TestCase):
             state = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
             self.assertEqual(state["token_accounting_version"], 2)
             self.assertGreaterEqual(state["step"], 1)
-            self.assertGreaterEqual(state["tokens"], 1)
+            self.assertEqual(state["tokens"], 1)
             self.assertGreater(state["input_tokens"], 0)
             self.assertIn("sampler", state)
             self.assertIn("rng_state", state)
