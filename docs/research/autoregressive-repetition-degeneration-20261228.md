@@ -188,3 +188,48 @@ Not yet completed:
 - Run controlled training ablations or objective interventions.
 
 No code repair, retraining, merge, release, or deployment is claimed by this research protocol. Keep the research branch isolated from the active PR/long-running training branch until the experiment plan and resource impact are reviewed.
+
+
+## 10. Artifact forensic review (2026-12-28)
+
+The baseline workflow artifact was downloaded and its archive contents inspected. Artifact identity was verified against the PR metadata:
+- Artifact ID: 17985001010
+- SHA-256: d7eeed577bafedc05ad5bdb7724be1f041847994fd509e93ddc0df9ee8ed7890
+- Contents: source-manifest.json, training-report.json, documents.jsonl, native-12l-causal.pt, native-12l-causal.pt.best, heldout-generations.jsonl.
+- The training report confirms 21,888 optimizer steps, 9 completed epochs, best validation epoch 8, and no stale-checkpoint warning. The artifact contains both the final and selected-best checkpoint; future reproduction must explicitly use the best checkpoint recorded by the evaluation workflow, not assume the final checkpoint is equivalent.
+
+### Direct observations from per-sample token traces
+
+- The raw generation records preserve token IDs and decoded text, allowing loop analysis at token level.
+- Several greedy outputs contain exact short token-cycle repetition, not merely repeated semantic wording. One Chinese sample repeatedly emits the same five-token cycle; an English sample repeatedly emits the token sequence decoded as "Programming Language"; another sample repeats a colon token for most of the remaining generation window.
+- Other outputs show phrase-level or template-level recurrence (for example repeated "you can help..." structures) and malformed cross-domain/code contamination.
+- Sampling breaks many exact greedy cycles, but its outputs remain incoherent and can contain unrelated fragments. This confirms that lower repeated-3-gram ratio is not equivalent to improved dialogue ability.
+- The stored artifact has no per-step logits, entropy, top-1 margin, or EOS probability traces. Those quantities cannot be reconstructed from generated token IDs alone.
+
+### Source-level implementation audit (static inspection only)
+
+Files inspected at the baseline PR head:
+- adgi/native_transformer.py
+- adgi/native_data.py
+- scripts/evaluate_native_pretrain_generation.py
+- tests/test_native_transformer.py
+
+Findings:
+1. The generation loop applies temperature, top-k and top-p filtering, but does not explicitly mask PAD/BOS/UNK logits before selection. The evaluator separately detects these forbidden IDs, and this baseline's 12 outputs happened not to contain them. This is a real defensive-generation gap to test and close; it is not yet shown to be the cause of the observed repetition.
+2. The evaluator's machine hard-failure helper checks invalid UTF-8, forbidden special tokens and empty output. Repetition and EOS statistics are computed and reported, but are not part of that helper's hard-failure list. Therefore a successful process exit means machine-valid output, not acceptable language generation. PR #349 correctly labels capability NOT PASSED; preserve this distinction and add a separate capability gate rather than overloading syntax/validity checks.
+3. TokenBlockDataset encodes each document with BOS and EOS and uses a one-token overlap between blocks. This construction appears to preserve next-token targets across block boundaries and retain the final EOS target. Static inspection does not establish a data-boundary defect; the EOS audit must still verify actual labels and truncation.
+4. Existing tests cover short cached-vs-full forward parity, context-prefix cache parity, and per-row EOS stopping. The inspected test names do not establish an end-to-end generation equivalence test across repeated cache rollover at the active-window boundary. Add that exact regression test before attributing loops to or ruling out cache/position handling.
+5. The generation implementation resets and prefills from the latest active text window when the KV cache reaches max_seq_len. This appears intentional sliding-window behavior. It must be compared numerically against a reference uncached implementation at every step, especially at the rollover boundary; static reading alone cannot certify it.
+6. Finished rows are forced to emit EOS while other batch rows continue. This produces repeated EOS IDs in the returned raw batch tensor after a row has finished; the evaluator strips after the first EOS. That behavior is covered by a test and is not itself evidence of a user-visible repeated-text loop, but downstream consumers must stop at the first EOS.
+
+### Revised evidence-based priorities
+
+Priority 1 — Add probability instrumentation and deterministic reproduction from the best checkpoint. Re-run each exact baseline prompt with greedy and fixed-seed sampling, saving logits-derived EOS probability, entropy, top-1 margin, top-k candidates and per-step token IDs. Also test manually repeated candidate spans to measure whether their continuation probability rises with each repetition (the self-reinforcement hypothesis).
+
+Priority 2 — Add generation-path correctness tests: forbidden special-token masking; full-forward versus cached per-step logits; cached versus uncached generation; and exact active-window rollover. Do not change weights or retrain for these tests.
+
+Priority 3 — Add a distinct capability evaluation result. Keep machine validity, EOS correctness, repetition degeneration, and human language quality as separate statuses. A green syntax/UTF-8 process status must never be presented as a green generation-capability result.
+
+Priority 4 — Audit actual corpus target labels and EOS exposure, including per-document EOS presence, EOS target count/frequency, final-block retention, and target alignment. The existing block overlap is not by itself evidence of a bug.
+
+Current conclusion remains provisional: the artifact strongly supports decoder-amplified repetitive attractors on greedy decoding, but the model-distribution mechanism, cache correctness at rollover, and EOS learning failure are not yet causally isolated. No production source code was changed and no retraining was run during this review.
