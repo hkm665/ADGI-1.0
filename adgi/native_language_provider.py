@@ -97,12 +97,12 @@ class NativeTransformerLanguageProvider:
             model = build_model(config)
             metadata = load_native_checkpoint(checkpoint, model, map_location=device)
             tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
-            prompt_contract_version = tokenizer_metadata.get(
-                "prompt_contract_version", SEMANTIC_FRAME_PROMPT_V1
-            )
+            prompt_contract_version = tokenizer_metadata.get("prompt_contract_version")
             if prompt_contract_version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
                 raise NativeLanguageProviderError(
-                    f"checkpoint prompt contract is incompatible: {prompt_contract_version}"
+                    "checkpoint lacks a supported semantic SFT prompt contract; "
+                    "a generic next-token pretraining checkpoint cannot be loaded "
+                    "as a structured semantic provider"
                 )
             tokenizer_name = tokenizer_metadata.get("tokenizer")
             if tokenizer_name in (None, "utf8-byte-v1"):
@@ -117,6 +117,8 @@ class NativeTransformerLanguageProvider:
                 raise NativeLanguageProviderError(
                     "checkpoint model vocabulary does not match tokenizer metadata"
                 )
+        except NativeLanguageProviderError:
+            raise
         except Exception as exc:
             raise NativeLanguageProviderError(
                 f"native checkpoint could not be loaded: {type(exc).__name__}"
@@ -385,6 +387,35 @@ class NativeTransformerLanguageProvider:
             "omitted_token_count": omitted_token_count,
         }
 
+    def _decode_generated_tokens(self, token_ids: list[int]) -> str:
+        """Validate the generated token stream before strict UTF-8 decoding.
+
+        EOS terminates the candidate; any tokens after its first occurrence are
+        batch padding and are intentionally excluded from validation and text.
+        Other reserved tokens are never silently discarded by the tokenizer.
+        """
+        tokens = list(token_ids)
+        try:
+            eos_position = tokens.index(ByteTokenizer.EOS)
+        except ValueError:
+            eos_position = len(tokens)
+        body_tokens = tokens[:eos_position]
+        forbidden = {
+            ByteTokenizer.PAD, ByteTokenizer.BOS, ByteTokenizer.UNK,
+        }
+        invalid_specials = [token for token in body_tokens if token in forbidden]
+        if invalid_specials:
+            raise NativeLanguageProviderError(
+                "native model emitted forbidden special tokens before EOS: "
+                + ", ".join(str(token) for token in invalid_specials[:8])
+            )
+        try:
+            return self.tokenizer.decode(body_tokens, errors="strict")
+        except (UnicodeDecodeError, ValueError, TypeError) as exc:
+            raise NativeLanguageProviderError(
+                "native model emitted invalid token data or malformed UTF-8"
+            ) from exc
+
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
         if not isinstance(request, LanguageRequest):
             raise TypeError("request must be LanguageRequest")
@@ -411,7 +442,7 @@ class NativeTransformerLanguageProvider:
                 })
             generated = self.model.generate(input_ids, **generation_kwargs)
         new_tokens = generated[0, input_ids.shape[1]:].detach().cpu().tolist()
-        generated_text = self.tokenizer.decode(new_tokens).strip()
+        generated_text = self._decode_generated_tokens(new_tokens).strip()
         if generated_text.startswith("```"):
             generated_text = generated_text.removeprefix("```json").removeprefix("```").strip()
             if generated_text.endswith("```"):
