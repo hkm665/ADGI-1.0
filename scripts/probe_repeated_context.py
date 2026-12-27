@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Measure next-token logits after one, two, or three copies of observed loop spans.
-
-Diagnostic only: copy count changes context length and selected loops are failure-conditioned.
-"""
+"""Compare repeated loop spans with equal-length repeated non-loop control spans."""
 from __future__ import annotations
 import argparse, io, json, sys, zipfile
 from pathlib import Path
@@ -32,6 +29,22 @@ def score_context(model, token_ids, target_token):
         "top1_top2_margin": float((top.values[0] - top.values[1]).item()),
     }
 
+def select_control_span(prefix, loop_span):
+    """Choose a same-length prefix span that differs maximally from the loop span."""
+    width = len(loop_span)
+    candidates = [
+        (sum(a != b for a, b in zip(prefix[start:start + width], loop_span)), start,
+         prefix[start:start + width])
+        for start in range(max(0, len(prefix) - width + 1))
+    ]
+    if not candidates:
+        return None
+    mismatch_count, _, selected = max(candidates, key=lambda item: (item[0], item[1]))
+    if mismatch_count == 0:
+        return None
+    return list(selected)
+
+
 def run_probe(artifact_path, sample_indices):
     with zipfile.ZipFile(artifact_path) as archive:
         report = json.loads(archive.read("training-report.json"))
@@ -53,27 +66,41 @@ def run_probe(artifact_path, sample_indices):
         start, period = loop["start_token"], loop["period_tokens"]
         span = generated[start:start + period]
         prefix = tokenizer.encode(row["prompt"], add_bos=True, add_eos=False) + generated[:start]
+        control_span = select_control_span(prefix, span)
         conditions = []
         for copies in (1, 2, 3):
-            metrics = score_context(model, prefix + span * copies, span[0])
-            conditions.append({"loop_copies": copies, **metrics})
+            loop_metrics = score_context(model, prefix + span * copies, span[0])
+            condition = {"loop_copies": copies, "loop_context": loop_metrics}
+            if control_span is not None:
+                control_metrics = score_context(model, prefix + control_span * copies, span[0])
+                condition["matched_control_context"] = control_metrics
+                condition["same_context_length"] = (
+                    loop_metrics["context_tokens"] == control_metrics["context_tokens"]
+                )
+            conditions.append(condition)
         results.append({
             "sample_index": sample_index, "language": row.get("language_bucket"),
             "loop_start_token": start, "loop_period_tokens": period,
-            "loop_span_token_ids": span, "expected_next_cycle_token_id": span[0],
+            "loop_span_token_ids": span, "control_span_token_ids": control_span,
+            "expected_next_cycle_token_id": span[0],
             "conditions": conditions,
-            "target_probability_trend": [x["target_probability"] for x in conditions],
-            "strictly_increasing_target_probability": all(
-                conditions[i]["target_probability"] < conditions[i+1]["target_probability"]
-                for i in range(2)
-            ),
+            "loop_target_probability_trend": [
+                x["loop_context"]["target_probability"] for x in conditions
+            ],
+            "control_target_probability_trend": [
+                x["matched_control_context"]["target_probability"]
+                if "matched_control_context" in x else None for x in conditions
+            ],
+            "all_control_lengths_match": all(
+                x.get("same_context_length", False) for x in conditions
+            ) if control_span is not None else False,
         })
     return {
-        "schema": "adgi-repeated-context-probe-v1",
+        "schema": "adgi-repeated-context-probe-v2",
         "checkpoint": Path(report["best_checkpoint"]).name,
         "sample_indices_requested": sample_indices,
         "sample_count_with_detected_loops": len(results),
-        "interpretation_limit": "Diagnostic only: context length changes with copy count; loops were selected from failures; no matched non-repeating control is included.",
+        "interpretation_limit": "Loop and control contexts have equal token lengths per copy count. Control spans are selected from the pre-loop prefix to differ maximally from the loop span, then repeated equally. This is a matched-length content control, not a natural continuation or causal proof; loops remain failure-conditioned.",
         "samples": results,
     }
 
@@ -87,7 +114,7 @@ def main():
     if not indices: parser.error("samples must be non-empty")
     result = run_probe(args.artifact_zip, indices)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"output": str(args.output), "sample_count_with_detected_loops": result["sample_count_with_detected_loops"], "strictly_increasing_cases": sum(x["strictly_increasing_target_probability"] for x in result["samples"])}, indent=2))
+    print(json.dumps({"output": str(args.output), "sample_count_with_detected_loops": result["sample_count_with_detected_loops"], "samples_with_equal_length_controls": sum(x["all_control_lengths_match"] for x in result["samples"])}, indent=2))
 
 if __name__ == "__main__":
     main()
