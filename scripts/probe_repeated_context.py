@@ -86,12 +86,16 @@ def select_natural_donor_segment(donor_sequences, loop_span, extra_tokens):
     return list(max(candidates, key=lambda item: item[:3])[3])
 
 
-def run_probe(artifact_path, sample_indices):
+def run_probe(artifact_path, sample_indices, generations_path=None):
     with zipfile.ZipFile(artifact_path) as archive:
         report = json.loads(archive.read("training-report.json"))
         payload = torch.load(io.BytesIO(archive.read(Path(report["best_checkpoint"]).name)), map_location="cpu", weights_only=True)
-        records = [json.loads(line) for line in archive.read("heldout-generations.jsonl").decode("utf-8").splitlines() if line.strip()]
-    records = [row for row in records if row.get("record_type") != "evaluation_summary"]
+        baseline_records = [json.loads(line) for line in archive.read("heldout-generations.jsonl").decode("utf-8").splitlines() if line.strip()]
+    source_records = (
+        [json.loads(line) for line in Path(generations_path).read_text(encoding="utf-8").splitlines() if line.strip()]
+        if generations_path is not None else baseline_records
+    )
+    records = [row for row in source_records if row.get("record_type") != "evaluation_summary"]
     config = NativeTransformerConfig(**payload["model_config"])
     tokenizer = ByteBPETokenizer.from_metadata(payload["tokenizer_metadata"])
     model = build_model(config)
@@ -187,10 +191,11 @@ def main():
     parser.add_argument("artifact_zip", type=Path)
     parser.add_argument("--samples", default="2,7,8,9,11,12")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--generations", type=Path)
     args = parser.parse_args()
     indices = [int(x) for x in args.samples.split(",") if x.strip()]
     if not indices: parser.error("samples must be non-empty")
-    result = run_probe(args.artifact_zip, indices)
+    result = run_probe(args.artifact_zip, indices, generations_path=args.generations)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"output": str(args.output), "sample_count_with_detected_loops": result["sample_count_with_detected_loops"], "samples_with_equal_length_controls": sum(x["all_control_lengths_match"] for x in result["samples"]), "samples_with_equal_length_reference_continuations": sum(x["all_reference_lengths_match"] for x in result["samples"]), "samples_with_equal_length_natural_donors": sum(x["all_natural_donor_lengths_match"] for x in result["samples"])}, indent=2))
 
