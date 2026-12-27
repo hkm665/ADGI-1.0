@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.prepare_oasst1_causal_corpus import main, tree_document, usable
+from scripts.prepare_oasst1_causal_corpus import main, tree_document, tree_documents, usable
+from adgi.native_data import TextDocument, split_text_documents
 
 
 def node(mid, role, text, *, lang="en", replies=None, **extra):
@@ -201,6 +202,37 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         self.assertNotIn("français", document)
         self.assertNotIn("orphan A", document)
         self.assertNotIn("orphan B", document)
+
+
+    def test_multiple_valid_branches_are_separate_and_bounded_paths(self):
+        tree = {"message_tree_id": "branch-tree",
+                "prompt": node("root", "prompter", "Question", replies=[
+                    node("answer-a", "assistant", "Answer A"),
+                    node("answer-b", "assistant", "Answer B"),
+                    node("answer-c", "assistant", "Answer C"),
+                ])}
+        paths = tree_documents(tree, max_paths=2)
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(len({item[1] for item in paths}), 2)
+        self.assertTrue(all("Question" in item[2] for item in paths))
+        self.assertFalse(any("Answer A" in item[2] and "Answer B" in item[2] for item in paths))
+        self.assertEqual(paths, tree_documents(tree, max_paths=2))
+
+    def test_tree_group_id_keeps_sibling_paths_on_same_split_side(self):
+        documents = [
+            TextDocument("a-1", "Question A Answer one", "fixture", (), "tree-a"),
+            TextDocument("a-2", "Question A Answer two", "fixture", (), "tree-a"),
+            TextDocument("b-1", "Question B Answer one", "fixture", (), "tree-b"),
+            TextDocument("c-1", "Question C Answer one", "fixture", (), "tree-c"),
+            TextDocument("d-1", "Question D Answer one", "fixture", (), "tree-d"),
+        ]
+        train, validation = split_text_documents(documents, validation_fraction=0.5, seed=19)
+        train_groups = {item.group_id for item in train}
+        validation_groups = {item.group_id for item in validation}
+        self.assertFalse(train_groups & validation_groups)
+        self.assertIn("tree-a", train_groups | validation_groups)
+        self.assertIn(sum(item.group_id == "tree-a" for item in train), (0, 2))
+        self.assertIn(sum(item.group_id == "tree-a" for item in validation), (0, 2))
 
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
