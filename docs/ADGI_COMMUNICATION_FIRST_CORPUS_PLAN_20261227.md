@@ -111,6 +111,18 @@ The pinned candidate is `OpenLLM-France/Claire-Dialogue-English-CC-BY-SA`, revis
 
 The subset is declared CC BY-SA 4.0 and removes sources with NC restrictions, but the card explicitly preserves source-level attribution and other conditions. The source README must be pinned and hashed along with every text file. This does not constitute legal approval. See the dataset card and source breakdown at https://huggingface.co/datasets/OpenLLM-France/Claire-Dialogue-English-CC-BY-SA and its metadata at https://huggingface.co/datasets/OpenLLM-France/Claire-Dialogue-English-CC-BY-SA/blob/main/EN/metadata.csv.
 
+## CEDD audit result (2026-12-27)
+
+The pinned CEDD source files completed a cloud audit on run `52097851041` (artifact `17971108427`). The audit covered all 12 text files at revision `3704bf27bb314a8f89f3c476246f0bc8a0e79922` and hashed the source README and metadata file.
+
+- 466,391 conversations and 6,399,027 turns; every file's conversation and turn counts match the published metadata exactly.
+- Independent whitespace recount: 110,983,279 words; dataset metadata reports 111,471,508. The 488,229-word difference (~0.44%) is treated as a word-count methodology difference, not a record-count mismatch.
+- Source distribution is highly skewed: Europarl about 55.5M words; AirDialogue about 36.9M; MulDoGO about 9.87M. Those three account for about 92.1% of the corpus. Open-domain Chit-Chat contributes about 2.32M words (~2.1%).
+- Count-only privacy scan found 10,555 email-shaped, 3,365 US-phone-shaped and 93 US-SSN-shaped matches. Most are concentrated in ABCD and MulDoGO. No raw matched strings or speaker names were exported.
+- No malformed turn lines, replacement characters or disallowed control characters were observed. The corpus contains about 86K special speech annotations.
+
+**Decision:** CEDD is a strong large-scale dialogue-text candidate, but the aggregate must not be treated as a uniform open-domain chat corpus. Use source-family stratification and weighting; review ABCD/MulDoGO privacy flags; preserve original source license conditions and CC BY-SA obligations. OASST1 remains the primary assistant-response SFT candidate. Both remain `NOT_APPROVED` for training pending rights, privacy, split and tokenizer-token audits. See `docs/ADGI_CEDD_COMMUNICATION_AUDIT_20261227.md` for detailed findings.
+
 ## OASST1 audit result (2026-12-27)
 
 The cloud audit completed successfully on run `52097427987` (artifact `17971157254`), using pinned revision `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb` and source archive SHA-256 `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`.
