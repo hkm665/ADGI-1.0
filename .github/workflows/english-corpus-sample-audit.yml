@@ -7,6 +7,7 @@ on:
       - adgi/12-layer-attention-diagnostics-20261226
     paths:
       - scripts/audit_common_corpus_sample.py
+      - tests/test_common_corpus_sample_audit.py
       - .github/workflows/english-corpus-sample-audit.yml
 
 permissions:
@@ -23,6 +24,8 @@ jobs:
           python-version: "3.11"
       - name: Install bounded audit dependencies
         run: python -m pip install 'datasets>=3.0,<4' 'huggingface_hub>=0.25,<2' 'langid>=1.1.6,<2'
+      - name: Run bounded corpus audit unit tests
+        run: python -m unittest tests.test_common_corpus_sample_audit -v
       - name: Stream bounded English-only sample
         run: |
           python scripts/audit_common_corpus_sample.py \
