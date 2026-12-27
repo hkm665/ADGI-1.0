@@ -1,7 +1,7 @@
-# ADGI bilingual pretraining corpus source review
+# ADGI English-first pretraining corpus source review
 
 **Review date:** 2026-12-26  
-**Purpose:** identify candidate source families for a from-scratch Chinese/English general-language baseline.  
+**Purpose:** identify candidate source families for a from-scratch English general-language baseline.  
 **Decision status:** research shortlist only. No source in this document is approved for model training. Approval must be recorded against the exact acquired corpus fingerprint using the repository's `adgi-corpus-rights-approval-v1` manifest.
 
 ## Current engineering gate
@@ -17,13 +17,13 @@ The training loader's corpus fingerprint must equal the fingerprint checked duri
 
 | Source family | Language fit | Published licensing / terms evidence | Current decision |
 |---|---|---|---|
-| FineWeb2 | Multilingual; dataset card describes 1,000+ languages and identifies Chinese among its evaluation languages. English is directed to the original FineWeb dataset. | FineWeb2 card states ODC-By 1.0 and separately notes CommonCrawl Terms of Use. | **First candidate for Chinese discovery/sample audit.** Need inspect exact Chinese subset/version, source-level metadata, opt-outs/PII handling, CommonCrawl terms, attribution obligations, and the actual acquired records before approval. |
-| Original FineWeb / FineWeb-Edu | English. FineWeb2's card directs English users to original FineWeb. | FineWeb2 card describes the original FineWeb relationship; exact source-card terms and per-record provenance must be checked at acquisition. | **First candidate for English discovery/sample audit.** Do not assume FineWeb2's stated license automatically governs every separate dataset variant. |
-| Chinese and English Wikipedia dumps | Strong encyclopedic/reference coverage, not sufficient as the sole general-language corpus. | Wikimedia states most text is CC BY-SA, with some GFDL material; Creative Commons documents the move to CC BY-SA 4.0 for new edits while older edits remain under BY-SA 3.0. | **Supplementary candidate only.** Need version-aware license tracking, attribution/share-alike review, and treatment of GFDL/other exceptions. |
-| Common Corpus (PleIAs) | The current Hugging Face dataset metadata lists both `zh` and `en`; the card also describes a third expanded release with Chinese and other Asian-language collections. Exact Chinese volume in the selected snapshot still needs measurement. | The upstream card describes the contents as uncopyrighted or freely licensed and exposes a per-document `license` field plus source identifiers/URLs for most records. Do not treat a hosting-repository/package license badge as a blanket license for every underlying text. | **Highest-priority candidate for a Chinese+English rights-aware sample audit.** Pin the exact dataset revision/config, measure actual `zh`/`en` rows, inspect per-record license values and original sources, and verify the technical report before approval. The public repository is multi-terabyte, so stream/filter a small sample rather than downloading it wholesale. |
+| FineWeb2 | Multilingual; dataset card describes 1,000+ languages and identifies Chinese among its evaluation languages. English is directed to the original FineWeb dataset. | FineWeb2 card states ODC-By 1.0 and separately notes CommonCrawl Terms of Use. | Deferred for a later Chinese expansion; not part of the first baseline. Need inspect exact Chinese subset/version, source-level metadata, opt-outs/PII handling, CommonCrawl terms, attribution obligations, and the actual acquired records before approval. |
+| Original FineWeb / FineWeb-Edu | English. FineWeb2's card directs English users to original FineWeb. | FineWeb2 card describes the original FineWeb relationship; exact source-card terms and per-record provenance must be checked at acquisition. | **First candidate for the English-only first baseline.** Do not assume FineWeb2's stated license automatically governs every separate dataset variant. |
+| Chinese and English Wikipedia dumps (not selected for first baseline) | Strong encyclopedic/reference coverage, not sufficient as the sole general-language corpus. | Wikimedia states most text is CC BY-SA, with some GFDL material; Creative Commons documents the move to CC BY-SA 4.0 for new edits while older edits remain under BY-SA 3.0. | **Supplementary candidate only.** Need version-aware license tracking, attribution/share-alike review, and treatment of GFDL/other exceptions. |
+| Common Corpus (PleIAs) | The current Hugging Face dataset metadata lists both `zh` and `en`; the card also describes a third expanded release with Chinese and other Asian-language collections. Exact Chinese volume in the selected snapshot still needs measurement. | The upstream card describes the contents as uncopyrighted or freely licensed and exposes a per-document `license` field plus source identifiers/URLs for most records. Do not treat a hosting-repository/package license badge as a blanket license for every underlying text. | **Candidate for a later multilingual expansion; excluded from the first English-only baseline.** Pin the exact dataset revision/config, measure English records for the first baseline, inspect per-record license values and original sources, and verify the technical report before approval. The public repository is multi-terabyte, so stream/filter a small sample rather than downloading it wholesale. |
 | Oasis-Corpus | Dataset card reports large Chinese and English CommonCrawl-derived text collections. | The inspected card did not establish sufficiently clear per-record training-rights evidence for this review. | **Hold.** Do not ingest until exact source, license, opt-out, and training-use evidence can be verified. |
 
-## Published language-distribution reference (not a current-snapshot measurement)
+## Published language-distribution reference (background only; not used for first-run sampling)
 
 The Common Corpus ICLR 2026 technical report publishes the following language counts for the report's evaluated corpus snapshot:
 
@@ -32,7 +32,7 @@ The Common Corpus ICLR 2026 technical report publishes the following language co
 | English | 154,175,907 | 634,794,970,595 | 968,757,721,747 |
 | Chinese | 1,426,017 | 329,649,628 | 2,238,230,225 |
 
-This is an approximately 433:1 English-to-Chinese token ratio. It is a warning against naive proportional bilingual mixing: a raw-proportion training stream would overwhelmingly favor English. It does **not** establish the distribution of the current Hugging Face `main` revision, and it does not establish that all Chinese records are conversational or suitable for a general-language model. The pinned-snapshot sample audit must independently report Chinese/English record counts, available per-record token counts, collection mix, and license mix before we choose any balancing strategy.
+The ratio is background information only. The first ADGI baseline will sample and evaluate English only; no Chinese balancing decision is needed for this experiment. The table is from the report snapshot and does **not** establish the distribution of the current Hugging Face `main` revision.
 
 Source: Common Corpus, ICLR 2026 technical report, Table 5 language distribution.
 
@@ -45,7 +45,7 @@ The repository now includes `scripts/audit_common_corpus_sample.py`. It:
 - resolves the requested dataset revision to a full immutable commit SHA;
 - enumerates parquet files and selects a deterministic bounded spread across the file list;
 - streams records without requesting a full local dataset download;
-- collects a deterministic reservoir sample of Chinese/English records with per-record license, identifier, collection, creator, date, token count, content hash, and short text preview;
+- collects a deterministic reservoir sample of English records by default (other languages require an explicit CLI override) with per-record license, identifier, collection, creator, date, token count, content hash, and short text preview;
 - writes a sample JSONL and a manifest recording the pinned revision, selected files, scan cap, language counts, and missing license/source metadata;
 - marks the result `NOT_APPROVED` and `NOT_TRAINED` unconditionally.
 
@@ -58,7 +58,7 @@ python scripts/audit_common_corpus_sample.py \
   --revision main \
   --max-files 4 \
   --per-language 100 \
-  --max-records 20000
+  --max-records 20000 \\\n  --languages en
 ```
 
 This is a sample discovery tool, not a legal approval or representative census. Review the output's exact pinned revision and source records before deciding whether to acquire a larger frozen corpus. Never pass the sample JSONL directly to formal pretraining.
@@ -79,9 +79,9 @@ Do not normalize away the original source identity. Any filtering, deduplication
 
 ## Minimum acceptance sequence
 
-1. Acquire a small, legally reviewed sample from each candidate; do not download or train on a large corpus before the source review.
-2. Inspect representative Chinese and English documents manually for encoding, boilerplate, spam, duplication, unsafe personal data, and language-label errors.
-3. Quantify document counts, bytes/tokens, language balance, domains, document lengths, duplicates, and quality exclusions.
+1. Acquire a small, legally reviewed English sample from the selected candidate; do not download or train on a large corpus before the source review.
+2. Inspect representative English documents manually for encoding, boilerplate, spam, duplication, unsafe personal data, and language-label errors.
+3. Quantify document counts, bytes/tokens, English language validity, domains, document lengths, duplicates, and quality exclusions.
 4. Ensure split-family and near-duplicate groups cannot cross train/validation/test.
 5. Produce a frozen corpus snapshot and manifest; compute the exact corpus fingerprint.
 6. Obtain explicit human approval for model training, including jurisdiction, permitted use, reviewer, evidence references, and per-document approvals.
