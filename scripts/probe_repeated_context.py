@@ -45,6 +45,27 @@ def select_control_span(prefix, loop_span):
     return list(selected)
 
 
+def select_natural_donor_segment(donor_sequences, loop_span, extra_tokens):
+    """Select a language-matched natural prompt segment without repeating it."""
+    if extra_tokens == 0:
+        return []
+    width = len(loop_span)
+    candidates = []
+    for donor_index, sequence in enumerate(donor_sequences):
+        for start in range(max(0, len(sequence) - extra_tokens + 1)):
+            segment = sequence[start:start + extra_tokens]
+            if len(segment) != extra_tokens:
+                continue
+            mismatch = sum(
+                token != loop_span[offset % width]
+                for offset, token in enumerate(segment)
+            )
+            candidates.append((mismatch, -donor_index, -start, segment))
+    if not candidates:
+        return None
+    return list(max(candidates, key=lambda item: item[:3])[3])
+
+
 def run_probe(artifact_path, sample_indices):
     with zipfile.ZipFile(artifact_path) as archive:
         report = json.loads(archive.read("training-report.json"))
@@ -67,6 +88,12 @@ def run_probe(artifact_path, sample_indices):
         span = generated[start:start + period]
         prefix = tokenizer.encode(row["prompt"], add_bos=True, add_eos=False) + generated[:start]
         control_span = select_control_span(prefix, span)
+        donor_sequences = [
+            tokenizer.encode(other["prompt"], add_bos=False, add_eos=False)
+            for other_index, other in enumerate(records, start=1)
+            if other_index != sample_index
+            and other.get("language_bucket") == row.get("language_bucket")
+        ]
         conditions = []
         for copies in (1, 2, 3):
             loop_metrics = score_context(model, prefix + span * copies, span[0])
@@ -74,8 +101,18 @@ def run_probe(artifact_path, sample_indices):
             if control_span is not None:
                 control_metrics = score_context(model, prefix + control_span * copies, span[0])
                 condition["matched_control_context"] = control_metrics
-                condition["same_context_length"] = (
+                condition["same_control_length"] = (
                     loop_metrics["context_tokens"] == control_metrics["context_tokens"]
+                )
+            donor_segment = select_natural_donor_segment(
+                donor_sequences, span, (copies - 1) * period
+            )
+            if donor_segment is not None:
+                donor_metrics = score_context(model, prefix + donor_segment + span, span[0])
+                condition["natural_donor_segment_token_ids"] = donor_segment
+                condition["natural_donor_context"] = donor_metrics
+                condition["same_donor_length"] = (
+                    loop_metrics["context_tokens"] == donor_metrics["context_tokens"]
                 )
             conditions.append(condition)
         results.append({
@@ -92,15 +129,18 @@ def run_probe(artifact_path, sample_indices):
                 if "matched_control_context" in x else None for x in conditions
             ],
             "all_control_lengths_match": all(
-                x.get("same_context_length", False) for x in conditions
+                x.get("same_control_length", False) for x in conditions
             ) if control_span is not None else False,
+            "all_natural_donor_lengths_match": all(
+                x.get("same_donor_length", False) for x in conditions
+            ) if all("natural_donor_context" in x for x in conditions) else False,
         })
     return {
         "schema": "adgi-repeated-context-probe-v2",
         "checkpoint": Path(report["best_checkpoint"]).name,
         "sample_indices_requested": sample_indices,
         "sample_count_with_detected_loops": len(results),
-        "interpretation_limit": "Loop and control contexts have equal token lengths per copy count. The control span is a different phrase selected from the pre-loop prefix, then repeated equally. This tests whether the model's response is specific to the observed loop phrase rather than repetition alone; it is not a non-repetition control or causal proof, and loops remain failure-conditioned.",
+        "interpretation_limit": "The repeated alternative phrase controls phrase identity under equal copy count. The natural donor condition inserts a single, non-repeated same-language segment from another held-out prompt before the same final loop span; all conditions are equal-length and end in the same loop span. Donor insertion is not a true continuation at that location, and loops remain failure-conditioned; neither comparison alone proves causality.",
         "samples": results,
     }
 
@@ -114,7 +154,7 @@ def main():
     if not indices: parser.error("samples must be non-empty")
     result = run_probe(args.artifact_zip, indices)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"output": str(args.output), "sample_count_with_detected_loops": result["sample_count_with_detected_loops"], "samples_with_equal_length_controls": sum(x["all_control_lengths_match"] for x in result["samples"])}, indent=2))
+    print(json.dumps({"output": str(args.output), "sample_count_with_detected_loops": result["sample_count_with_detected_loops"], "samples_with_equal_length_controls": sum(x["all_control_lengths_match"] for x in result["samples"]), "samples_with_equal_length_natural_donors": sum(x["all_natural_donor_lengths_match"] for x in result["samples"])}, indent=2))
 
 if __name__ == "__main__":
     main()
