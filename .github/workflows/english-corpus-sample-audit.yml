@@ -1,0 +1,41 @@
+name: ADGI English corpus sample audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - scripts/audit_common_corpus_sample.py
+      - .github/workflows/english-corpus-sample-audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  bounded-english-sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install bounded audit dependencies
+        run: python -m pip install 'datasets>=3.0,<4' 'huggingface_hub>=0.25,<2'
+      - name: Stream bounded English-only sample
+        run: |
+          python scripts/audit_common_corpus_sample.py \
+            --output-dir artifacts/corpus_review/common_corpus_english \
+            --revision main \
+            --max-files 2 \
+            --per-language 10 \
+            --max-records 2000 \
+            --languages en
+      - name: Upload review-only sample and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-common-corpus-english-review-sample
+          path: artifacts/corpus_review/common_corpus_english/
+          if-no-files-found: error
+          retention-days: 7
