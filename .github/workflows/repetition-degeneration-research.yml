@@ -53,6 +53,7 @@ jobs:
           sample_indices=$(seq -s, 1 100)
           python scripts/probe_repeated_context.py baseline-artifact.zip \
             --samples "$sample_indices" \
+            --generations expanded-heldout-generations.jsonl \
             --output expanded-repeated-context-probe.json
       - name: Audit saved baseline generations and language exposure
         run: python scripts/audit_repetition_artifact.py baseline-artifact.zip --output repetition-baseline-audit.json
