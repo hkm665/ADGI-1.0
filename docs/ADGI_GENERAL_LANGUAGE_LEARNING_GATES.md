@@ -15,7 +15,8 @@ Passing (1) or (2) does not establish (3). Canary PPL near 1 on a tiny memory ta
 ### Scratch trainer accounting and end-to-end smoke status (2026-12-27)
 
 - `scratch-token-accounting.yml` passed on commit `5fc35975b9efa1c57eba268ab51206dacf27c33e`: 16 focused accounting/checkpoint tests passed, including zero-target batches and GradScaler scale-drop accounting.
-- The same workflow passed on commit `945f59959f7ff892f6137253c18f5948e315d137`: the 16 accounting tests plus a CPU end-to-end one-step scratch-trainer smoke passed. The smoke generated a tiny temporary English fixture, trained a tiny model from random initialization, and verified an accounting-v2 checkpoint with optimizer, sampler, scaler, and RNG state. This validates basic execution/checkpoint plumbing only; it is not a language-quality experiment, GPU/FP16 overflow test, corpus approval, or full training regression.
+- The workflow passed on commit `945f59959f7ff892f6137253c18f5948e315d137`: 17 accounting/checkpoint tests (including sampler cursor and next-epoch restoration) plus a CPU end-to-end one-step scratch-trainer smoke passed.
+- The latest workflow passed on commit `9ef1fbcb1e5dec556a6d46ff84e94c06607e949c`: 19 accounting tests plus the end-to-end CPU smoke. The smoke trained a tiny model from random initialization on a temporary synthetic English fixture, reached the exact one-target-token budget, and verified an accounting-v2 checkpoint with optimizer, sampler, scaler, and RNG state. This validates execution, exact budget capping, and checkpoint plumbing only; it is not a language-quality experiment, GPU/FP16 overflow test, corpus approval, or full training regression.
 - An initial smoke attempt used an undersized context window and failed at dataset preflight; the fixture was corrected to a 64-token context and the rerun passed. No production training data or model weights were used.
 
 ## Gate 1 — Freeze an evaluation contract before further model changes
