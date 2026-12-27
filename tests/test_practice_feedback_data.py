@@ -61,7 +61,7 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
         item = episode()
         row = PracticeFeedbackDataset([item], tokenizer=tokenizer, max_seq_len=256)[0]
         ids = row["input_ids"].tolist()
-        expected_prefix = tokenizer.encode("\nuser: What is 2+2?")
+        expected_prefix = tokenizer.encode("\nuser: What is 2+2?", add_bos=False)
         self.assertEqual(ids[1:1 + len(expected_prefix)], expected_prefix)
 
     def test_context_truncation_preserves_full_corrected_target(self):
