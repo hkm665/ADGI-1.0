@@ -18,6 +18,7 @@ from scripts.evaluate_native_pretrain_generation import (
     _generation_context_kwargs,
     _context_contains_expected_continuation,
     _heldout_generation_prefixes,
+    _reference_terminates_within_horizon,
     _invalid_special_token_ids,
     _select_stratified_documents,
     _tokenizer_from_metadata,
@@ -423,6 +424,17 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(tokenizer.decode(truncated, errors="strict"), "a")
         self.assertEqual(len(truncated), 1)
 
+    def test_reference_eos_is_only_expected_when_document_ends_inside_horizon(self):
+        tokenizer = ByteBPETokenizer()
+        short_document = TextDocument("short-terminal", "A short held-out answer.", "test")
+        long_document = TextDocument("long-nonterminal", "A long answer. " * 100, "test")
+        self.assertTrue(_reference_terminates_within_horizon(
+            short_document, tokenizer, prompt_tokens=2, max_new_tokens=64,
+        ))
+        self.assertFalse(_reference_terminates_within_horizon(
+            long_document, tokenizer, prompt_tokens=2, max_new_tokens=64,
+        ))
+
     def test_heldout_sample_is_rejected_when_utf8_safe_reference_is_too_short(self):
         tokenizer = ByteBPETokenizer()
         document = TextDocument("short-safe-target", "a中", "test")
@@ -527,21 +539,34 @@ class NativePretrainingQualityTests(unittest.TestCase):
             "sampled_invalid_special_token_sample_count": 0,
             "greedy_empty_output_sample_count": 0,
             "sampled_empty_output_sample_count": 0,
-            "greedy_termination": {
-                "termination_reason_counts": {"eos": 1, "max_new_tokens": 2, "other": 0},
+            "terminal_eos_evaluation": {
+                "reference_terminal_sample_count": 2,
+                "greedy_eos_termination_count": 1,
+                "sampled_eos_termination_count": 1,
             },
         }
         self.assertEqual(_generation_output_gate_failures(valid), [])
         no_eos = {
             **valid,
-            "greedy_termination": {
-                "termination_reason_counts": {"eos": 0, "max_new_tokens": 3, "other": 0},
+            "terminal_eos_evaluation": {
+                "reference_terminal_sample_count": 2,
+                "greedy_eos_termination_count": 0,
+                "sampled_eos_termination_count": 1,
             },
         }
-        self.assertTrue(any("never demonstrated EOS" in item
+        self.assertTrue(any("no EOS on 2 reference-terminal" in item
                             for item in _generation_output_gate_failures(no_eos)))
-        with self.assertRaisesRegex(ValueError, "greedy_termination"):
-            _generation_output_gate_failures({**valid, "greedy_termination": None})
+        no_terminal_reference = {
+            **valid,
+            "terminal_eos_evaluation": {
+                "reference_terminal_sample_count": 0,
+                "greedy_eos_termination_count": 0,
+                "sampled_eos_termination_count": 0,
+            },
+        }
+        self.assertEqual(_generation_output_gate_failures(no_terminal_reference), [])
+        with self.assertRaisesRegex(ValueError, "terminal_eos_evaluation"):
+            _generation_output_gate_failures({**valid, "terminal_eos_evaluation": None})
         invalid = {
             **valid,
             "greedy_invalid_utf8_sample_count": 1,
