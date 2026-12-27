@@ -224,8 +224,8 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
 
     def test_message_reuse_audit_counts_shared_prefixes(self):
         stats = message_reuse_stats([
-            "User:\\nShared question\\n\\nAssistant:\\nAnswer A",
-            "User:\\nShared question\\n\\nAssistant:\\nAnswer B",
+            ("user: shared question", "assistant: answer a"),
+            ("user: shared question", "assistant: answer b"),
         ])
         self.assertEqual(stats["message_occurrences"], 4)
         self.assertEqual(stats["unique_normalized_messages"], 3)
