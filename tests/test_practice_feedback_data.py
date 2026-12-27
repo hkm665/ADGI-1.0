@@ -177,6 +177,13 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unique"):
                 load_practice_episodes_jsonl(path)
 
+    def test_jsonl_loader_reports_physical_line_for_invalid_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "episodes.jsonl"
+            path.write_text("\n{invalid json}\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r":2: invalid JSON"):
+                load_practice_episodes_jsonl(path)
+
     def test_jsonl_loader_reads_valid_episode(self):
         row = {
             "episode_id": "ep-1", "scenario_id": "scenario-1", "language": "en",
