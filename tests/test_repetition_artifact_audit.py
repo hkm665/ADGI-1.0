@@ -43,7 +43,7 @@ class RepetitionArtifactAuditTests(unittest.TestCase):
 
         paragraph = "A repeated paragraph long enough to be included in this audit. " * 3
         result = repeated_paragraph_summary([
-            {"id": "a", "text": paragraph + "\\n\\n" + paragraph},
+            {"id": "a", "text": paragraph + "\n\n" + paragraph},
             {"id": "b", "text": paragraph},
         ])
         self.assertEqual(result["cross_document_repeated_paragraph_groups"], 1)
