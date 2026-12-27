@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Prepare a tree-isolated OASST1 text corpus for a causal-LM research pilot.
 
-This deliberately emits one document per conversation tree so the downstream
-document-level splitter cannot place sibling messages from one tree on both
-sides of the train/validation boundary.
+This emits bounded, separate root-to-leaf path documents. The downstream
+group-aware splitter keeps sibling paths from one tree on the same split side.
 """
 from __future__ import annotations
 
@@ -118,7 +117,7 @@ def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, st
             if (usable(child) and child.get("role") in ("prompter", "assistant")
                     and child.get("lang") in ("en", "zh")):
                 key = str(child.get("message_id", index))
-                rank = hashlib.sha256(f"{tree_id}\\0{key}".encode("utf-8")).hexdigest()
+                rank = hashlib.sha256(f"{tree_id}\0{key}".encode("utf-8")).hexdigest()
                 children.append((rank, child))
         if not children:
             paths.append(prefix + [node])
@@ -146,10 +145,10 @@ def tree_documents(tree: dict, *, max_paths: int = 4) -> list[tuple[str, str, st
             ids.append(message_id)
             lang = item["lang"]
             role = "User" if item["role"] == "prompter" else "Assistant"
-            messages.append(f"{role}:\\n{item['text'].strip()}")
+            messages.append(f"{role}:\n{item['text'].strip()}")
             languages[lang] += 1
-        path_id = hashlib.sha256("\\0".join(ids).encode("utf-8")).hexdigest()[:16]
-        result.append((tree_id, path_id, "\\n\\n".join(messages), languages))
+        path_id = hashlib.sha256("\0".join(ids).encode("utf-8")).hexdigest()[:16]
+        result.append((tree_id, path_id, "\n\n".join(messages), languages))
     return result
 
 
@@ -193,7 +192,7 @@ def main(argv=None) -> int:
                                     for lang in ("en", "zh")})
                       for tid, paths in trees.items()}
     ranked_ids = sorted(trees, key=lambda tid: (
-        hashlib.sha256(f"{args.seed}\\0{tid}".encode("utf-8")).hexdigest(), tid))
+        hashlib.sha256(f"{args.seed}\0{tid}".encode("utf-8")).hexdigest(), tid))
     quotas = {"zh": args.max_trees // 2, "en": args.max_trees - args.max_trees // 2}
     selected_ids = set()
     for lang in ("zh", "en"):
