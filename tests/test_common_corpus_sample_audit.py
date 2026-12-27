@@ -112,7 +112,7 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         rows = [
             {"text_preview": "Readable English prose. " * 8},
             {"text_preview": "1234567890 " * 20},
-            {"text_preview": "Broken\\ufffdtext " * 10},
+            {"text_preview": "Broken\ufffdtext " * 10},
             {"text_preview": "tiny"},
         ]
         summary = annotate_text_quality(rows)
