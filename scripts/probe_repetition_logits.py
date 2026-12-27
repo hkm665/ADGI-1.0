@@ -189,5 +189,13 @@ def main():
     }, ensure_ascii=False, indent=2))
 
 
+    if result["overall_max_cache_full_logit_diff"] > 1e-4:
+        raise SystemExit("cached/full logits diverged beyond 1e-4; inspect the saved report")
+    if result["overall_cache_full_argmax_mismatch_count"]:
+        raise SystemExit("cached/full argmax mismatch; inspect the saved report")
+    if any(not row["baseline_generation_comparison"]["exact_match"] for row in result["samples"]):
+        raise SystemExit("reproduced greedy tokens differ from saved baseline; inspect the saved report")
+
+
 if __name__ == "__main__":
     main()
