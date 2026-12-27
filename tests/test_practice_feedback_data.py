@@ -5,6 +5,7 @@ from pathlib import Path
 
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_training import _count_valid_next_token_targets, _prepare_batch
+from adgi.native_training import NativeTrainingConfig, train_native_transformer
 from adgi.practice_feedback_data import (
     PracticeEpisode, PracticeFeedbackDataset, collate_practice_feedback, load_practice_episodes_jsonl,
 )
@@ -138,6 +139,17 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
         grads = [p.grad for p in model.parameters() if p.grad is not None]
         self.assertTrue(grads)
         self.assertTrue(all(torch.isfinite(grad).all().item() for grad in grads))
+
+        train_model = build_model(config)
+        train_result = train_native_transformer(
+            train_model,
+            [batch],
+            config=NativeTrainingConfig(epochs=1),
+            device=torch.device("cpu"),
+        )
+        self.assertEqual(train_result["global_step"], 1)
+        self.assertEqual(train_result["completed_epochs"], 1)
+        self.assertEqual(train_result["history"][0]["target_tokens"], expected_targets)
 
     def test_collator_rejects_empty_batch(self):
         with self.assertRaisesRegex(ValueError, "empty"):
