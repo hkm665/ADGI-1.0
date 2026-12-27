@@ -28,9 +28,41 @@ def select_parquet_files(paths: Iterable[str], *, max_files: int) -> list[str]:
     indexes = sorted({math.floor(i * len(candidates) / max_files) for i in range(max_files)})
     return [candidates[i] for i in indexes]
 
+def annotate_sample_languages(rows, classifier=None):
+    """Annotate selected review rows with an independent text-level language guess."""
+    if classifier is None:
+        try:
+            import langid
+            classifier = langid.classify
+        except ImportError:
+            return {"status": "NOT_AVAILABLE", "detected_language_counts": {},
+                    "metadata_language_mismatch_count": 0, "too_short_count": 0}
+    counts = {}
+    mismatch_count = too_short_count = 0
+    for row in rows:
+        sample_text = (row.get("text_preview") or "").strip()
+        if len(sample_text) < 80:
+            row["detected_language"] = "too_short"
+            row["language_detection_score"] = None
+            too_short_count += 1
+            continue
+        detected, score = classifier(sample_text)
+        detected = _language_code(detected) or "unknown"
+        row["detected_language"] = detected
+        row["language_detection_score"] = float(score)
+        counts[detected] = counts.get(detected, 0) + 1
+        mismatch_count += int(detected != row.get("language"))
+    return {
+        "status": "COMPLETED",
+        "detected_language_counts": dict(sorted(counts.items())),
+        "metadata_language_mismatch_count": mismatch_count,
+        "too_short_count": too_short_count,
+        "score_semantics": "raw langid score; not a calibrated probability",
+    }
+
 def collect_language_sample(records: Iterable[dict], *, per_language: int,
                             max_records: int, languages=("zh", "en"), seed: int = 1729,
-                            per_collection: int = 0):
+                            per_collection: int = 0, language_classifier=None):
     if per_language <= 0 or max_records <= 0 or per_collection < 0:
         raise ValueError("per_language and max_records must be positive; per_collection cannot be negative")
     targets = {_language_code(code) for code in languages}
@@ -115,6 +147,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
                     by_hash[row["text_sha256"]] = row
             rows[lang] = list(by_hash.values())
     selected = [row for lang in sorted(rows) for row in rows[lang]]
+    language_detection = annotate_sample_languages(selected, classifier=language_classifier)
     selected_counts = {lang: len(rows[lang]) for lang in sorted(rows)}
     license_counts, collection_counts, token_counts = {}, {}, {}
     for lang in sorted(rows):
@@ -154,6 +187,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         "candidate_missing_license_count": sum(missing_license.values()),
         "candidate_missing_identifier_count": sum(missing_identifier.values()),
         "quotas_met": all(selected_counts[k] >= per_language for k in selected_counts),
+        "selected_language_detection": language_detection,
         "selected_collection_sample_counts": {
             lang: dict(sorted({name: len(bucket) for name, bucket in collection_rows[lang].items()}.items()))
             for lang in sorted(collection_rows)
