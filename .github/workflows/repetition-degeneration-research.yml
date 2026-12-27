@@ -37,14 +37,21 @@ jobs:
             --output baseline-artifact.zip
       - name: Audit saved baseline generations and language exposure
         run: python scripts/audit_repetition_artifact.py baseline-artifact.zip --output repetition-baseline-audit.json
+      - name: Trace baseline per-token probabilities and cache equivalence
+        run: python scripts/probe_repetition_logits.py baseline-artifact.zip --samples 2,7,8,9,11,12 --max-new-tokens 80 --output repetition-logit-probe.json
       - name: Preserve forensic report as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: repetition-baseline-forensics
-          path: repetition-baseline-audit.json
+          path: |
+            repetition-baseline-audit.json
+            repetition-logit-probe.json
+          if-no-files-found: warn
       - name: Compile native model and tests
-        run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py scripts/audit_repetition_artifact.py tests/test_repetition_artifact_audit.py
+        run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py scripts/audit_repetition_artifact.py tests/test_repetition_artifact_audit.py scripts/probe_repetition_logits.py tests/test_repetition_logit_probe.py
       - name: Run repetition artifact audit helper tests
         run: python -m unittest tests.test_repetition_artifact_audit -v
+      - name: Run repetition logit probe helper tests
+        run: python -m unittest tests.test_repetition_logit_probe -v
       - name: Run native Transformer and generation regression tests
         run: python -m unittest tests.test_native_transformer -v
