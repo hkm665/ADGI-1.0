@@ -372,9 +372,25 @@ A second version now adds a **matched-content control**: for each loop period, c
 
 Important limitation: this is not a non-repetition control—the control phrase is also repeated. It isolates phrase identity under matched length, not repetition versus no repetition. The six cases are still selected because they already looped, so the experiment cannot estimate population prevalence or establish general causality. A later control must use a genuinely non-repeated natural continuation or matched context substitution, with token length, final position, and language held constant.
 
-Cloud validation:
-- Run 52182127080 confirmed the corrected workflow actually executed the probe and uploaded its JSON artifact, but failed because the test imported `SimpleNamespace` from `unittest.mock`; this was a test-only import defect.
-- Run 52182712906 passed the corrected helper test and the native Transformer/generation regression suite.
-- The matched-content control implementation and tests are committed on this research branch; cloud validation is in progress. Do not treat the matched-control result as passed until the run artifact confirms all six controls have equal effective context lengths and the workflow completes successfully.
+### Matched-content control results
+
+Cloud run **52182834334** completed successfully. The probe artifact contains all six selected loop cases, and all six have exact equality of effective context token counts between loop and control conditions at each copy count. Compile, artifact-audit tests, logit-probe tests, matched-control tests, and native Transformer/generation regressions all passed.
+
+The table gives the probability of the *same expected loop-next token* after the loop phrase versus after a different same-width phrase selected from the pre-loop prefix and repeated the same number of times. Values are rounded.
+
+| Sample | Loop phrase copies 1 / 2 / 3 | Matched control copies 1 / 2 / 3 | Interpretation |
+|---|---|---|---|
+| 2 (ZH) | 0.375 / 0.390 / 0.378 | 0.159 / 0.182 / 0.187 | Loop phrase consistently favors its next token over this control. |
+| 7 (ZH) | 0.069 / 0.058 / 0.093 | 0.000002 / 0.000002 / 0.000002 | Strong phrase-specific difference; control shares one token with loop span. |
+| 8 (EN) | 0.134 / 0.154 / 0.190 | 0.252 / 0.224 / 0.201 | Control initially favors the target more; the gap narrows with copies. |
+| 9 (ZH) | 0.047 / 0.039 / 0.044 | 0.035 / 0.037 / 0.045 | Very small difference; control slightly exceeds loop at three copies. |
+| 11 (ZH) | 0.072 / 0.082 / 0.095 | 0.139 / 0.125 / 0.126 | Control favors the target at all three copy counts. |
+| 12 (EN) | 0.970 / 0.175 / 0.209 | 0.579 / 0.220 / 0.150 | Extreme one-copy preference collapses after adding copies; loop/control ordering changes. |
+
+**Interpretation:** the target-token response is content- and sample-dependent. Samples 2 and 7 show strong phrase-specific preference; sample 11 favors the matched control; sample 9 is nearly tied; samples 8 and 12 change their relative ordering as copy count changes. This rejects a single universal rule that repeated loop context monotonically reinforces the next loop token. It is consistent with several different local dynamics, but six failure-selected samples do not establish prevalence or causality.
+
+The control is deliberately a *repeated alternative phrase*, not a non-repetition condition. It controls token count and repetition count while changing phrase identity. The selected phrase is drawn from the pre-loop prefix and chosen to differ maximally token-by-token from the loop span; it may still share some tokens (as in samples 7 and 9), and it is not a natural continuation at that location. Thus it is a matched-content diagnostic, not a perfect counterfactual. A stronger follow-up should include a genuinely non-repeated natural continuation and/or controlled context substitution, matched for token length, final position, language, and target token.
+
+Run **52182127080** initially exposed a test-only import defect (`SimpleNamespace` was imported from the wrong module); this was corrected. Run **52182712906** then passed the corrected helper test and native generation regression. The final matched-control run **52182834334** passed every step and its artifact was inspected to verify all six equal-length controls.
 
 No training objective, checkpoint, or baseline PR #349 was changed by this diagnostic work.
