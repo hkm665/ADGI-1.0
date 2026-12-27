@@ -131,10 +131,16 @@ def annotate_duplicate_and_pii(rows):
         for kind, count in matches.items():
             pii_totals[kind] += count
             source["pattern_match_counts"][kind] += count
+        # Redact detected patterns from the persisted preview; counts remain source-auditable.
+        redacted = email_re.sub("[REDACTED_EMAIL]", body)
+        redacted = ssn_re.sub("[REDACTED_US_SSN]", redacted)
+        redacted = phone_re.sub("[REDACTED_US_PHONE]", redacted)
+        row["text_preview"] = redacted
         row["privacy_triage"] = {
             "review_only": True,
             "pattern_match_counts": matches,
             "requires_manual_review": has_match,
+            "preview_redacted": True,
         }
     duplicate_groups = [indices for indices in exact_groups.values() if len(indices) > 1]
     duplicate_member_count = sum(len(group) for group in duplicate_groups)
