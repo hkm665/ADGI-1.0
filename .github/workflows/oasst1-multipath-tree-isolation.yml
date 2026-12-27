@@ -1,0 +1,32 @@
+name: OASST1 multipath corpus isolation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/prepare_oasst1_causal_corpus.py"
+      - "adgi/native_data.py"
+      - "tests/test_oasst1_causal_corpus.py"
+      - ".github/workflows/oasst1-multipath-tree-isolation.yml"
+
+jobs:
+  oasst1-multipath-contract:
+    if: github.event.pull_request.head.ref == 'chatgpt/oasst1-multipath-tree-isolation-20261228'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile changed corpus and data modules
+        run: python -m compileall -q adgi scripts tests
+      - name: OASST1 filtering and multipath regression tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_oasst1_causal_corpus.py' -v
+      - name: Native data ingestion and leakage-safe split regression tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_native_data.py' -v
