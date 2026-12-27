@@ -443,6 +443,28 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"outside the model vocabulary"):
    m.generate(torch.tensor([[1,self.config().vocab_size]]),max_new_tokens=1)
 
+ def test_generate_crosses_sliding_window_without_stalling(self):
+  torch.manual_seed(239)
+  m=build_model(self.config(max_seq_len=8)).eval()
+  prompt=torch.tensor([[1,5,6,7]])
+  result=m.generate(prompt,max_new_tokens=8)
+  self.assertEqual(tuple(result.shape),(1,12))
+  self.assertTrue(torch.equal(result[:,:4],prompt))
+
+ def test_generate_crosses_sliding_window_with_cognitive_context(self):
+  torch.manual_seed(241)
+  m=build_model(self.config(max_seq_len=8)).eval()
+  prompt=torch.tensor([[1,5,6,7]])
+  context=torch.tensor([[20,21]])
+  types=torch.tensor([[0,3]])
+  mask=torch.ones_like(context)
+  result=m.generate(
+   prompt,max_new_tokens=8,context_input_ids=context,
+   context_type_ids=types,context_attention_mask=mask,
+  )
+  self.assertEqual(tuple(result.shape),(1,12))
+  self.assertTrue(torch.equal(result[:,:4],prompt))
+
  def test_generate_accepts_cognitive_context_and_respects_combined_window(self):
   m=build_model(self.config(max_seq_len=8)).eval()
   # Context consumes three positions, leaving five text positions in the
