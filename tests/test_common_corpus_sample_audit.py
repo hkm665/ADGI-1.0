@@ -154,5 +154,6 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(result["exact_duplicate_cluster_count"], 0)
         self.assertEqual(result["near_duplicate_pair_count"], 0)
         self.assertEqual(result["pii_pattern_match_counts"]["email"], 0)
-\nif __name__ == "__main__":
+
+if __name__ == "__main__":
     unittest.main()
