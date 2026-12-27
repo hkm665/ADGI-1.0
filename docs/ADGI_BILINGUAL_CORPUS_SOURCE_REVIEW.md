@@ -104,3 +104,13 @@ Do not normalize away the original source identity. Any filtering, deduplication
 - Common Corpus source discussion documenting the language metadata field: https://huggingface.co/datasets/PleIAs/common_corpus/discussions/2
 
 **Important:** this is a source shortlist, not legal advice and not a training authorization. No model training should start from these names alone.
+
+## Second bounded English scan: source/token concentration (2026-12-27)
+
+The follow-up scan completed successfully in [GitHub Actions run 52089782820](https://github.com/hkm665/ADGI-1.0/actions/runs/52089782820). It scanned at most 50,000 records across 8 deterministically selected Parquet files at pinned revision `41a168bb09f9f77ab1161c1ad2dd6c82b0172d0b`.
+
+Within this bounded scan, 13,217 non-empty records were labelled English, spanning 65 collection labels, with 68,484,632 known tokens. The five largest collections account for 74.37% of these tokens; the top three account for 55.85%. This confirms that document-count weighting is unsuitable as the sole mixture control. Full source/token figures and limitations are in [ADGI_COMMON_CORPUS_ENGLISH_SCAN_DISTRIBUTION_20261227.md](ADGI_COMMON_CORPUS_ENGLISH_SCAN_DISTRIBUTION_20261227.md).
+
+This remains a selected-file scan window, not a representative full-corpus census. English metadata labels are not proof of monolingual text. The results support source-stratified auditing and token budgeting only; they do not approve any collection, settle license questions, or authorize training.
+
+CI for the updated audit script and tests passed on commit `d9929ce7a1b3e116673d4cd25d8b3ed463b4ff9e` (runs `52089782820` and `52089782821` respectively).
