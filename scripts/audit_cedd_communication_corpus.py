@@ -40,9 +40,17 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _metadata_key(relative_path: str) -> str:
+def _metadata_key(relative_path: str, available_keys) -> str:
     parts = relative_path.split("/")
-    return "/".join(parts[:-1] + [parts[-1][:-4].upper()])
+    split_key = "/".join(parts[:-1] + [parts[-1][:-4].upper()])
+    source_key = "/".join(parts[:-1])
+    # The metadata file has split-specific rows only for AMI, ICSI and AirDialogue;
+    # other source families publish one aggregate row for their train.txt file.
+    if split_key in available_keys:
+        return split_key
+    if source_key in available_keys:
+        return source_key
+    return split_key
 
 
 def _quantile(sorted_values, fraction):
@@ -73,7 +81,7 @@ def audit_cedd(root: Path) -> dict:
 
     for relative in EXPECTED_FILES:
         path = root / relative
-        key = _metadata_key(relative)
+        key = _metadata_key(relative, metadata_by_dataset)
         meta = metadata_by_dataset.get(key)
         if meta is None:
             raise ValueError(f"metadata.csv has no row for {key}")
