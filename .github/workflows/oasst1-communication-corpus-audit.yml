@@ -1,0 +1,49 @@
+name: ADGI OASST1 communication corpus audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - scripts/audit_oasst1_communication_corpus.py
+      - tests/test_oasst1_communication_corpus_audit.py
+      - .github/workflows/oasst1-communication-corpus-audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  bounded-oasst1-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install audit runtime
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run OASST1 audit unit tests
+        run: python -m unittest tests.test_oasst1_communication_corpus_audit -v
+      - name: Download pinned OASST1 ready-tree archive
+        run: |
+          mkdir -p artifacts/corpus_review/oasst1
+          curl --fail --location --retry 3 \
+            "https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz?download=true" \
+            --output /tmp/2023-04-12_oasst_ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/2023-04-12_oasst_ready.trees.jsonl.gz" | sha256sum --check -
+      - name: Audit conversation structure and privacy patterns
+        run: |
+          python scripts/audit_oasst1_communication_corpus.py \
+            --archive /tmp/2023-04-12_oasst_ready.trees.jsonl.gz \
+            --output artifacts/corpus_review/oasst1/communication-audit.json
+      - name: Upload metadata-only audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-communication-audit
+          path: artifacts/corpus_review/oasst1/communication-audit.json
+          if-no-files-found: error
+          retention-days: 14
