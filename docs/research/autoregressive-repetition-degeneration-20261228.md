@@ -424,3 +424,17 @@ Each entry is the probability assigned to the same expected next-loop token. The
 The donor segment is language-matched and non-repeated within the constructed context, but it is borrowed from a different held-out prompt. It is not a semantically or syntactically valid continuation of the target prefix. The experiment also conditions on six outputs already known to contain greedy loops. Therefore it isolates some token-length and final-suffix effects but does not prove that repetition causes loops in ordinary generation.
 
 Next, construct matched counterfactual contexts from naturally occurring continuation spans with controls for language, prompt length, loop-period width, final suffix, and target token. Expand to a larger held-out set selected before inspecting whether a loop occurs. Keep the checkpoint fixed. Do not change training or decoding policy based on this six-case probe.
+
+## 17. Correction to the reference-context control protocol
+
+A post-run code review found that the v3 reference condition inserted a reference segment and then appended the loop span. Although its total context length matched, it retained the loop suffix and therefore was not a clean replacement of loop history by natural reference history. The v3 reference-probability values in Section 16 are **superseded and must not be interpreted as the corrected control**.
+
+The v4 probe now constructs the reference condition as `prefix + reference_tokens[start:start + copies * period]`, with no loop tokens appended. It scores the same expected loop-next token as the loop condition. Thus the two contexts share the exact generated prefix, have equal effective token counts, and differ in the history segment being tested. This is a controlled context substitution, not a claim that the loop token is the correct continuation after the reference segment. The probe remains selected on six known loop failures and is exploratory.
+
+The next cloud run must verify:
+- every reference segment is exactly `copies * period` tokens;
+- reference and loop contexts have identical effective lengths;
+- no loop-span token is appended after the reference segment;
+- missing/truncated reference segments are explicitly reported rather than silently treated as valid controls.
+
+Until the corrected artifact is inspected, no conclusions are drawn from v4.
