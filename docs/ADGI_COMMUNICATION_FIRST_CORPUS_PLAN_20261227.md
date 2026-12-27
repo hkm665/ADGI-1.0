@@ -1,0 +1,103 @@
+# ADGI communication-first corpus plan — 2026-12-27
+
+## Decision and scope
+
+The first model milestone is **usable natural-language communication**, not broad encyclopedic coverage or specialist knowledge. The corpus plan therefore prioritizes dialogue behavior and conversational continuity. It does not require a large general-knowledge collection as a first-stage objective.
+
+This is a change in corpus priority, not permission to ignore language foundations, privacy, provenance, or rights. A small dialogue-only dataset is not automatically sufficient to pretrain a 12-layer model from scratch. The acquisition and evaluation plan must distinguish:
+
+1. **Language foundation**: enough clean, continuous English text for the model to learn ordinary vocabulary, syntax, and coherent text generation.
+2. **Communication behavior**: human-authored dialogue teaching question understanding, relevant answers, multi-turn context, clarification, follow-up, explanation, refusal, and conversational turn-taking.
+3. **Evaluation**: held-out conversations and independently authored prompts, never mixed into training.
+
+The first milestone should be English-only, consistent with the current user-approved evaluation scope. Chinese and multilingual expansion are deferred.
+
+## Corpus priorities
+
+| Priority | Corpus / source | Intended use | Current disposition | Reason / restrictions |
+|---|---|---|---|---|
+| P1 | OpenAssistant OASST1 | Primary dialogue-structure and response-behavior candidate; preserve message-tree relationships and select English branches | **Candidate for bounded audit, not approved** | Dataset card declares Apache-2.0 and reports 84.4K train rows; it is a message-tree dataset with language and role metadata. Verify exact pinned revision, upstream contributor/license scope, English-only usable rows, deleted/spam flags, tree integrity, and personal-data exposure before acquisition. |
+| P2 | Databricks Dolly 15k | Supplementary instruction-response behavior only | **Candidate for bounded audit, not approved** | About 15K human-authored instruction/response examples; CC BY-SA 3.0. Useful for task-following variety, but mostly single-turn and not a substitute for natural multi-turn dialogue. Review attribution and share-alike obligations and source categories. |
+| P3 | Existing ADGI/OASST pilot material | Pipeline and behavior smoke tests only | **Development-only** | Do not treat prior pilot rows as a production training corpus without renewed provenance, privacy, split, and quality review. |
+| Hold | LMSYS Chatbot Arena Conversations (33K) | Possible evaluation/research reference; not default training source | **Hold from training** | User prompts are stated as CC-BY-4.0 but model outputs as CC-BY-NC-4.0. Contains model-generated responses, unsafe examples retained, and user-conversation data. Do not combine prompt/output records under one blanket license. |
+| Hold | LMSYS-Chat-1M | Possible distribution research only | **Hold from training** | Real-world conversations collected from 210K unique IP addresses; require careful review of dataset license agreement, collection consent/terms, privacy and model-output rights. No assumption of training permission. |
+| Deprioritized | PleIAs Common Corpus broad source mixture | Not a first-line communication dataset | **Do not expand this audit for the first milestone** | Its mixed source families (patents, legal, academic, news, books, web, etc.) create substantial source-rights, privacy and quality review burden, while not directly optimizing conversational behavior. Keep existing audit as a bounded reference; do not start training from it. |
+
+## What “communication ability” means for ADGI
+
+The first communication acceptance suite should measure observable behavior, not style imitation alone:
+
+- Understand the user's actual question and answer the requested point.
+- Stay on topic; avoid irrelevant digressions and fabricated details.
+- Maintain entity, task, and constraint consistency across multiple turns.
+- Correctly use prior turns instead of asking users to repeat known information.
+- Ask a concise clarification when a necessary detail is missing.
+- Produce complete, grammatical, readable English responses.
+- Handle “I don't know” and uncertainty without inventing facts.
+- Follow simple multi-step instructions and preserve requested output formats.
+- Avoid repetitive loops, premature termination, and malformed turn endings.
+
+A conversational tone is desirable, but tone scoring must not replace semantic relevance, factuality, context retention, or turn completion.
+
+## Data preparation and split rules
+
+For OASST1, preserve the original message IDs, parent IDs, message-tree IDs, role, language, review labels, deletion/spam indicators, and source revision. Reconstruct conversations by tree relationships rather than concatenating rows in dataset order.
+
+For all candidate sources:
+
+- Pin an immutable upstream revision and record the exact file hashes.
+- Filter English by both metadata and text-level language checks; quarantine uncertain/mixed-language samples.
+- Preserve complete conversational branches; do not create examples with missing user prompts or orphan assistant continuations.
+- Remove or quarantine deleted, spam, malformed, and policy-inappropriate records according to documented rules.
+- Run bounded PII detection and manual review. Preview redaction is not full-document clearance.
+- Group by conversation/tree/source lineage before train/validation/test splitting. No branch, parent/child message, exact duplicate, or near-duplicate family may cross splits.
+- Keep validation/test prompts and responses out of tokenizer fitting and training.
+- Record all transformations and compute a frozen corpus fingerprint before any formal run.
+
+## Training-stage separation
+
+Do not conflate the two learning objectives:
+
+- **From-scratch language-model pretraining** learns general English continuation from continuous text. Dialogue messages can contribute, but an 84K-row dialogue dataset alone is not evidence of adequate token volume or coverage for stable language modeling.
+- **Dialogue supervised fine-tuning** teaches the model how to respond in conversation. It should use correctly reconstructed multi-turn examples and a separate held-out dialogue evaluation set.
+
+The current 12-layer, 512-dimensional baseline remains the target architecture. No third-party pretrained weights are to be used. First establish the corpus token volume and quality, then determine whether the available from-scratch training budget is sufficient; do not hide a data shortfall by shrinking the model to the engineering smoke profile.
+
+## Gate before any formal training
+
+A candidate is eligible for the next acquisition/audit step only after:
+
+1. Exact revision and license files are pinned and archived.
+2. The upstream license scope and contributor/data-source terms are reviewed.
+3. English row/message counts, conversation-tree counts, token counts, and length distributions are measured.
+4. Deleted/spam/quality filtering is quantified.
+5. PII and manual-review findings are documented.
+6. Train/validation/test grouping and leakage checks pass.
+7. A human reviewer explicitly approves model-training use for the exact frozen corpus fingerprint.
+
+A dataset card's license badge is not itself legal approval. Until the above steps are complete, manifests must remain `training_eligibility: NOT_APPROVED` and `training_status: NOT_TRAINED`.
+
+## Immediate next action
+
+Run a **bounded OASST1 English conversation audit** in the Get Hope/GitHub workflow environment. The audit should export only metadata and short redacted previews, and report:
+
+- pinned dataset revision and source-file hashes;
+- English messages, complete trees, conversation count, and token totals;
+- turns-per-tree and user/assistant role balance;
+- deleted/spam/review-label counts;
+- missing-parent, orphan, and truncated-tree counts;
+- PII pattern counts before redaction and residual counts after redaction;
+- duplicate and near-duplicate family counts;
+- per-split conversation-tree isolation.
+
+This audit is for corpus suitability only. It must not launch pretraining or grant training eligibility.
+
+## References
+
+- OpenAssistant OASST1 dataset card and files: https://huggingface.co/datasets/OpenAssistant/oasst1
+- OASST1 train split viewer (84.4K rows and message-tree fields): https://huggingface.co/datasets/OpenAssistant/oasst1
+- OASST1 paper: https://arxiv.org/abs/2304.07327
+- Databricks Dolly 15k dataset card and CC BY-SA 3.0 terms: https://huggingface.co/datasets/databricks/databricks-dolly-15k
+- Databricks description of Dolly's 15K human-generated instruction/response examples: https://www.databricks.com/blog/2023/04/12/dolly-first-open-commercially-viable-instruction-tuned-llm
+- Chatbot Arena Conversations license distinction and collection notes: https://huggingface.co/datasets/lmsys/chatbot_arena_conversations
+- LMSYS-Chat-1M dataset card and collection description: https://huggingface.co/datasets/lmsys/lmsys-chat-1m
