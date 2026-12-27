@@ -75,6 +75,24 @@ Most direct-identifier pattern matches are concentrated in two sources:
 
 These are regex counts, not confirmed personal information; false positives are possible. Nevertheless, the concentration is strong enough to require source-specific review and filtering. No raw matched text or named speaker labels were included in the report. Names, addresses, contextual identifiers and speaker identity disclosures are not comprehensively detected. The absence of `[PII]` tags is not evidence that records are free of personal information.
 
+## Source-level license declarations (dataset-card inventory)
+
+The pinned CEDD dataset card lists the following source-level declarations and conditions. This is an inventory of what the CEDD publisher reports, not independent verification of each upstream license file.
+
+| Source family | License / condition reported by CEDD | ADGI review status |
+|---|---|---|
+| Europarl | No copyright restrictions stated; contact `phi@jhu.edu` if using in research | Contact condition must be checked and recorded |
+| AMI | CC BY 4.0 | Verify upstream attribution requirements and source version |
+| ICSI | CC BY 4.0 | Verify upstream attribution requirements and source version |
+| ReDial | CC BY 4.0 | Verify upstream attribution requirements and source version |
+| ABCD | MIT | Verify upstream license file and privacy flags before inclusion |
+| AirDialogue | Apache License 2.0 | Verify upstream license and notices |
+| MultiWOZ 2.2 | Apache License 2.0 | Verify exact upstream release and notices |
+| MulDoGO2 | CDLA Permissive License | Verify exact CDLA text, source release and privacy flags |
+| Chit-Chat | MIT | Verify upstream license and resolve the source-count discrepancy above |
+
+The aggregate CEDD subset is published as CC BY-SA 4.0, and its card says original source conditions (including citations and contact-before-use conditions) remain applicable. Do not assume that the aggregate badge erases those source-level obligations or that all licenses are automatically compatible for ADGI's intended use. Record the exact upstream license texts, attribution notices, source revisions and any required contact/permission evidence before a source is approved.
+
 ## Suitability decision
 
 **CEDD is a high-value dialogue-text candidate, but the complete aggregate should not be used as one unweighted training pool.**
