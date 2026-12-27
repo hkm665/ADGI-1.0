@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.prepare_oasst1_causal_corpus import main, tree_document, tree_documents, usable
+from scripts.prepare_oasst1_causal_corpus import main, message_reuse_stats, tree_document, tree_documents, usable
 from adgi.native_data import TextDocument, split_text_documents
 
 
@@ -221,6 +221,18 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         self.assertFalse(any("Answer A" in item[2] and "Answer B" in item[2] for item in paths))
         self.assertEqual(paths, tree_documents(tree, max_paths=2))
 
+
+    def test_message_reuse_audit_counts_shared_prefixes(self):
+        stats = message_reuse_stats([
+            "User:\\nShared question\\n\\nAssistant:\\nAnswer A",
+            "User:\\nShared question\\n\\nAssistant:\\nAnswer B",
+        ])
+        self.assertEqual(stats["message_occurrences"], 4)
+        self.assertEqual(stats["unique_normalized_messages"], 3)
+        self.assertEqual(stats["reused_message_occurrences"], 1)
+        self.assertEqual(stats["max_occurrences_of_one_message"], 2)
+        self.assertAlmostEqual(stats["reuse_ratio"], 0.25)
+
     def test_tree_group_id_keeps_sibling_paths_on_same_split_side(self):
         documents = [
             TextDocument("a-1", "Question A Answer one", "fixture", (), "tree-a"),
@@ -296,7 +308,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["production_training_eligibility"], "NOT_APPROVED")
             self.assertEqual(manifest["filters"]["split_unit"], "whole_conversation_tree")
             self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
-            self.assertEqual(manifest["selected_path_message_counts_by_language"], {"en": 3, "zh": 2})
+            self.assertEqual(manifest["selected_path_message_counts_by_language"], {"en": 3, "zh": 2})\n            self.assertEqual(manifest["selected_path_message_reuse"]["message_occurrences"], 5)\n            self.assertEqual(manifest["selected_path_message_reuse"]["unique_normalized_messages"], 5)\n            self.assertEqual(manifest["selected_path_message_reuse"]["reuse_ratio"], 0.0)
             self.assertNotIn("selected_message_counts_by_language", manifest)
 
 
