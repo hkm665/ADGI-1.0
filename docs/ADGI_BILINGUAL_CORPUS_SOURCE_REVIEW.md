@@ -95,6 +95,7 @@ Do not normalize away the original source identity. Any filtering, deduplication
 - Creative Commons announcement on Wikipedia's CC 4.0 transition: https://creativecommons.org/2023/06/29/wikipedia-moves-to-cc-4-0-licenses/
 - Oasis-Corpus dataset card (held pending clearer rights evidence): https://huggingface.co/datasets/Oasis-Team/Oasis-Corpus
 - Common Corpus upstream dataset card and language/license metadata: https://huggingface.co/datasets/PleIAs/common_corpus
+- Common Corpus ICLR 2026 technical report (Table 5 language distribution and source provenance): https://openreview.net/attachment?id=0wSlFpMsGb&name=pdf
 - Common Corpus source discussion documenting the language metadata field: https://huggingface.co/datasets/PleIAs/common_corpus/discussions/2
 
 **Important:** this is a source shortlist, not legal advice and not a training authorization. No model training should start from these names alone.
