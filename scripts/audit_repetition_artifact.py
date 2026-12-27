@@ -46,6 +46,75 @@ def longest_periodic_run(token_ids, *, max_period: int = 20, min_cycles: int = 3
     return best
 
 
+
+def character_shingles(text: str, size: int = 5) -> set[str]:
+    normalized = normalize_document(text)
+    if len(normalized) < size:
+        return {normalized} if normalized else set()
+    return {normalized[index:index + size] for index in range(len(normalized) - size + 1)}
+
+
+def near_duplicate_documents(documents, *, threshold: float = 0.80, max_df_fraction: float = 0.05):
+    """Find high-Jaccard near-duplicate docs using rare character shingles as candidates."""
+    shingle_sets = [character_shingles(row["text"]) for row in documents]
+    postings = {}
+    max_document_frequency = max(40, int(len(documents) * max_df_fraction))
+    for index, shingles in enumerate(shingle_sets):
+        for shingle in shingles:
+            postings.setdefault(shingle, []).append(index)
+    shared_counts = Counter()
+    for indices in postings.values():
+        if len(indices) > max_document_frequency:
+            continue
+        for offset, left in enumerate(indices):
+            for right in indices[offset + 1:]:
+                shared_counts[(left, right)] += 1
+    matches = []
+    for (left, right), shared in shared_counts.items():
+        if shared < 3:
+            continue
+        union = len(shingle_sets[left]) + len(shingle_sets[right]) - shared
+        similarity = shared / union if union else 1.0
+        if similarity >= threshold:
+            matches.append({
+                "left_document_id": documents[left].get("id", str(left)),
+                "right_document_id": documents[right].get("id", str(right)),
+                "character_shingle_jaccard": round(similarity, 6),
+            })
+    return sorted(matches, key=lambda row: (-row["character_shingle_jaccard"], row["left_document_id"], row["right_document_id"]))
+
+
+def repeated_paragraph_summary(documents, *, min_chars: int = 80):
+    paragraph_documents = {}
+    within_document_repeats = 0
+    for row in documents:
+        doc_id = row.get("id", "unknown")
+        paragraphs = [
+            " ".join(unicodedata.normalize("NFKC", part).casefold().split())
+            for part in re.split(r"\\n\\s*\\n", row["text"])
+        ]
+        paragraphs = [part for part in paragraphs if len(part) >= min_chars]
+        counts = Counter(paragraphs)
+        within_document_repeats += sum(count - 1 for count in counts.values() if count > 1)
+        for paragraph in counts:
+            paragraph_documents.setdefault(paragraph, set()).add(doc_id)
+    repeated = [
+        {"document_count": len(doc_ids), "character_count": len(paragraph)}
+        for paragraph, doc_ids in paragraph_documents.items()
+        if len(doc_ids) > 1
+    ]
+    return {
+        "cross_document_repeated_paragraph_groups": len(repeated),
+        "documents_in_cross_document_repeated_paragraphs": len({
+            doc_id for paragraph, ids in paragraph_documents.items()
+            if len(ids) > 1 for doc_id in ids
+        }),
+        "within_document_repeated_paragraph_extra_occurrences": within_document_repeats,
+        "largest_repeated_paragraph_character_count": max(
+            (row["character_count"] for row in repeated), default=0
+        ),
+    }
+
 def _read_jsonl(data: bytes):
     return [json.loads(line) for line in data.decode("utf-8").splitlines() if line.strip()]
 
@@ -77,6 +146,10 @@ def audit_artifact(path: str | Path):
     normalized = Counter(normalize_document(row["text"]) for row in documents)
     result["exact_duplicate_document_count"] = sum(count for count in normalized.values() if count > 1)
     result["exact_duplicate_groups"] = sum(1 for count in normalized.values() if count > 1)
+    near_duplicates = near_duplicate_documents(documents)
+    result["near_duplicate_document_pair_count_at_0_80_jaccard"] = len(near_duplicates)
+    result["near_duplicate_document_pairs"] = near_duplicates[:100]
+    result["repeated_paragraphs"] = repeated_paragraph_summary(documents)
     corpus_meta = checkpoint["tokenizer_metadata"].get("corpus", {})
     by_language = corpus_meta.get("train_target_tokens_by_language", {})
     result["train_target_tokens_by_language"] = by_language
