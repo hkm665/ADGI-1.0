@@ -23,6 +23,19 @@ The training loader's corpus fingerprint must equal the fingerprint checked duri
 | Common Corpus (PleIAs) | The current Hugging Face dataset metadata lists both `zh` and `en`; the card also describes a third expanded release with Chinese and other Asian-language collections. Exact Chinese volume in the selected snapshot still needs measurement. | The upstream card describes the contents as uncopyrighted or freely licensed and exposes a per-document `license` field plus source identifiers/URLs for most records. Do not treat a hosting-repository/package license badge as a blanket license for every underlying text. | **Highest-priority candidate for a Chinese+English rights-aware sample audit.** Pin the exact dataset revision/config, measure actual `zh`/`en` rows, inspect per-record license values and original sources, and verify the technical report before approval. The public repository is multi-terabyte, so stream/filter a small sample rather than downloading it wholesale. |
 | Oasis-Corpus | Dataset card reports large Chinese and English CommonCrawl-derived text collections. | The inspected card did not establish sufficiently clear per-record training-rights evidence for this review. | **Hold.** Do not ingest until exact source, license, opt-out, and training-use evidence can be verified. |
 
+## Published language-distribution reference (not a current-snapshot measurement)
+
+The Common Corpus ICLR 2026 technical report publishes the following language counts for the report's evaluated corpus snapshot:
+
+| Language | Documents | Words | Tokens |
+|---|---:|---:|---:|
+| English | 154,175,907 | 634,794,970,595 | 968,757,721,747 |
+| Chinese | 1,426,017 | 329,649,628 | 2,238,230,225 |
+
+This is an approximately 433:1 English-to-Chinese token ratio. It is a warning against naive proportional bilingual mixing: a raw-proportion training stream would overwhelmingly favor English. It does **not** establish the distribution of the current Hugging Face `main` revision, and it does not establish that all Chinese records are conversational or suitable for a general-language model. The pinned-snapshot sample audit must independently report Chinese/English record counts, available per-record token counts, collection mix, and license mix before we choose any balancing strategy.
+
+Source: Common Corpus, ICLR 2026 technical report, Table 5 language distribution.
+
 ## Bounded Common Corpus sample audit
 
 The public Hugging Face dataset page currently reports approximately 4.49 TB and 69,907 dataset rows. These are hosting/viewer-level figures, not a verified count of Chinese or English source documents. The dataset card lists `zh` and `en` among its language metadata and describes the expanded third release, but the usable language distribution must be measured from a pinned snapshot.
@@ -32,7 +45,7 @@ The repository now includes `scripts/audit_common_corpus_sample.py`. It:
 - resolves the requested dataset revision to a full immutable commit SHA;
 - enumerates parquet files and selects a deterministic bounded spread across the file list;
 - streams records without requesting a full local dataset download;
-- collects a bounded Chinese/English sample with per-record license, identifier, collection, creator, date, content hash, and short text preview;
+- collects a deterministic reservoir sample of Chinese/English records with per-record license, identifier, collection, creator, date, token count, content hash, and short text preview;
 - writes a sample JSONL and a manifest recording the pinned revision, selected files, scan cap, language counts, and missing license/source metadata;
 - marks the result `NOT_APPROVED` and `NOT_TRAINED` unconditionally.
 
