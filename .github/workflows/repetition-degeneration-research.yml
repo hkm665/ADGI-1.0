@@ -1,0 +1,30 @@
+name: ADGI repetition degeneration regression
+
+on:
+  push:
+    branches:
+      - research/repetition-degeneration-20261228
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-repetition-degeneration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-generation-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile native model and tests
+        run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py
+      - name: Run native Transformer and generation regression tests
+        run: python -m unittest tests.test_native_transformer -v
