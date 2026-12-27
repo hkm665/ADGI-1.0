@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from adgi.practice_feedback_data import (
-    PracticeEpisode, PracticeFeedbackDataset, load_practice_episodes_jsonl,
+    PracticeEpisode, PracticeFeedbackDataset, collate_practice_feedback, load_practice_episodes_jsonl,
 )
 
 
@@ -86,11 +86,32 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
             sum(x == -100 for x in labels) - 1,
         )
 
+    def test_collator_pads_rows_and_masks_padding_labels(self):
+        dataset = PracticeFeedbackDataset(
+            [episode(), episode(episode_id="ep-2", corrected_answer="longer answer")],
+            tokenizer=TinyTokenizer(),
+            max_seq_len=256,
+        )
+        batch = collate_practice_feedback([dataset[0], dataset[1]], pad_token_id=TinyTokenizer.PAD)
+        self.assertEqual(batch["input_ids"].shape, batch["labels"].shape)
+        self.assertEqual(batch["input_ids"].shape, batch["attention_mask"].shape)
+        for index, row in enumerate(dataset.rows):
+            length = row["input_ids"].numel()
+            self.assertTrue((batch["labels"][index, length:] == -100).all())
+            self.assertTrue((batch["attention_mask"][index, length:] == 0).all())
+            self.assertTrue((batch["input_ids"][index, length:] == TinyTokenizer.PAD).all())
+
+    def test_collator_rejects_empty_batch(self):
+        with self.assertRaisesRegex(ValueError, "empty"):
+            collate_practice_feedback([])
+
     def test_rejects_empty_feedback_and_non_user_final_prompt(self):
         with self.assertRaisesRegex(ValueError, "feedback"):
             episode(feedback="").validate()
         with self.assertRaisesRegex(ValueError, "end with a user"):
             episode(prompt_turns=(("assistant", "prior"),)).validate()
+        with self.assertRaisesRegex(ValueError, "alternate"):
+            episode(prompt_turns=(("user", "first"), ("user", "second"))).validate()
 
     def test_jsonl_loader_validates_and_rejects_duplicate_ids(self):
         row = {
