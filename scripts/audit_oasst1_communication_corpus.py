@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Audit a pinned OASST1 tree archive without exporting conversation text."""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from adgi.native_dialogue_sft_data import iter_assistant_examples
+
+EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+SSN_RE = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+PHONE_RE = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]\d{4}(?!\w)")
+SOURCE_REVISION = "a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb"
+SOURCE_FILE = "2023-04-12_oasst_ready.trees.jsonl.gz"
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def audit_archive(archive: Path) -> dict:
+    totals = Counter()
+    roles = Counter()
+    languages = Counter()
+    eligible_targets = Counter()
+    pii = Counter()
+    pii_by_language = defaultdict(Counter)
+    depth_histogram = Counter()
+    duplicate_message_ids = 0
+    missing_message_ids = 0
+    invalid_trees = 0
+    total_chars = 0
+    total_word_tokens = 0
+    tree_ids = set()
+    eligible_tree_ids = defaultdict(set)
+
+    with gzip.open(archive, "rt", encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                tree = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON on source line {line_number}") from exc
+            if not isinstance(tree, dict):
+                invalid_trees += 1
+                continue
+            totals["trees"] += 1
+            tree_id = tree.get("message_tree_id")
+            if isinstance(tree_id, str) and tree_id:
+                tree_ids.add(tree_id)
+            seen_ids = set()
+            root = tree.get("prompt")
+            if not isinstance(root, dict):
+                invalid_trees += 1
+                continue
+
+            def walk(node, depth):
+                nonlocal total_chars, total_word_tokens, duplicate_message_ids, missing_message_ids
+                if not isinstance(node, dict):
+                    totals["non_object_nodes"] += 1
+                    return
+                totals["messages"] += 1
+                depth_histogram[str(depth)] += 1
+                message_id = node.get("message_id")
+                if not isinstance(message_id, str) or not message_id:
+                    missing_message_ids += 1
+                elif message_id in seen_ids:
+                    duplicate_message_ids += 1
+                else:
+                    seen_ids.add(message_id)
+                role = str(node.get("role") or "MISSING")
+                lang = str(node.get("lang") or "MISSING")
+                roles[role] += 1
+                languages[lang] += 1
+                body = node.get("text")
+                if isinstance(body, str):
+                    total_chars += len(body)
+                    total_word_tokens += len(body.split())
+                    pii_counts = {
+                        "email": len(EMAIL_RE.findall(body)),
+                        "us_ssn_pattern": len(SSN_RE.findall(body)),
+                        "us_phone_pattern": len(PHONE_RE.findall(body)),
+                    }
+                    for kind, count in pii_counts.items():
+                        pii[kind] += count
+                        pii_by_language[lang][kind] += count
+                if node.get("deleted") is True:
+                    totals["deleted_messages"] += 1
+                if node.get("review_result") is False:
+                    totals["rejected_review_messages"] += 1
+                if node.get("synthetic") is True:
+                    totals["synthetic_messages"] += 1
+                labels = node.get("labels") or {}
+                pii_label = labels.get("pii", {}) if isinstance(labels, dict) else {}
+                pii_value = pii_label.get("value", 0) if isinstance(pii_label, dict) else 0
+                if isinstance(pii_value, (int, float)) and pii_value > 0:
+                    totals["positive_pii_label_messages"] += 1
+                replies = node.get("replies") or []
+                if isinstance(replies, list):
+                    for child in replies:
+                        walk(child, depth + 1)
+                else:
+                    totals["malformed_replies_fields"] += 1
+
+            walk(root, 1)
+            try:
+                examples = list(iter_assistant_examples(tree))
+            except (TypeError, ValueError):
+                totals["parser_rejected_trees"] += 1
+                continue
+            for example in examples:
+                eligible_targets[example.language] += 1
+                eligible_tree_ids[example.language].add(example.tree_id)
+
+    return {
+        "schema": "adgi-oasst1-communication-audit-v1",
+        "source": "OpenAssistant/oasst1",
+        "source_revision": SOURCE_REVISION,
+        "source_file": archive.name,
+        "source_file_sha256": sha256(archive),
+        "dataset_card_license_declaration": "Apache-2.0",
+        "counts": dict(sorted(totals.items())),
+        "role_counts": dict(sorted(roles.items())),
+        "message_language_counts": dict(sorted(languages.items())),
+        "eligible_assistant_targets_by_language": dict(sorted(eligible_targets.items())),
+        "eligible_tree_counts_by_language": {
+            lang: len(ids) for lang, ids in sorted(eligible_tree_ids.items())
+        },
+        "pii_pattern_match_counts": dict(sorted(pii.items())),
+        "pii_pattern_match_counts_by_language": {
+            lang: dict(sorted(values.items())) for lang, values in sorted(pii_by_language.items())
+        },
+        "tree_depth_message_histogram": dict(sorted(depth_histogram.items(), key=lambda item: int(item[0]))),
+        "tree_id_count": len(tree_ids),
+        "duplicate_message_ids_within_tree": duplicate_message_ids,
+        "missing_message_ids": missing_message_ids,
+        "invalid_tree_records": invalid_trees,
+        "total_text_characters": total_chars,
+        "whitespace_word_count_estimate": total_word_tokens,
+        "limitations": [
+            "This is a structural and pattern-based audit, not legal approval or complete privacy clearance.",
+            "Email, US SSN-shaped, and US phone-shaped patterns are counted only; names, addresses, contextual and indirect identifiers are not covered.",
+            "PII regex matches may be false positives; no matched text is exported.",
+            "Whitespace word count is a rough statistic, not the ADGI tokenizer token count.",
+            "Dataset-card Apache-2.0 metadata is not a substitute for review of upstream contributor terms and intended-use obligations.",
+        ],
+        "training_eligibility": "NOT_APPROVED",
+        "training_status": "NOT_TRAINED",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    archive = Path(args.archive)
+    if not archive.is_file():
+        raise SystemExit(f"archive not found: {archive}")
+    report = audit_archive(archive)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "tree_id_count": report["tree_id_count"],
+        "counts": report["counts"],
+        "eligible_assistant_targets_by_language": report["eligible_assistant_targets_by_language"],
+        "pii_pattern_match_counts": report["pii_pattern_match_counts"],
+        "source_file_sha256": report["source_file_sha256"],
+        "training_eligibility": report["training_eligibility"],
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
