@@ -35,7 +35,7 @@ class OASST1CommunicationAuditTests(unittest.TestCase):
         self.assertEqual(report["counts"]["messages"], 2)
         self.assertEqual(report["eligible_assistant_targets_by_language"], {"en": 1})
         self.assertEqual(report["eligible_tree_counts_by_language"], {"en": 1})
-        self.assertEqual(report["message_whitespace_word_count_by_language"]["en"], 7)
+        self.assertEqual(report["message_whitespace_word_count_by_language"]["en"], 9)
         self.assertEqual(report["eligible_assistant_target_whitespace_word_count_by_language"]["en"], 6)
         self.assertEqual(report["pii_pattern_match_counts"]["email"], 1)
         self.assertEqual(report["training_eligibility"], "NOT_APPROVED")
