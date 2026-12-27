@@ -10,6 +10,10 @@ on:
       - tests/test_cedd_communication_corpus_audit.py
       - .github/workflows/cedd-communication-corpus-audit.yml
 
+concurrency:
+  group: adgi-cedd-audit-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
