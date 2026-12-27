@@ -98,6 +98,80 @@ def annotate_text_quality(rows):
     return {"status": "COMPLETED", "review_only": True, "flagged_row_counts": dict(sorted(totals.items()))}
 
 
+
+def annotate_duplicate_and_pii(rows):
+    """Review-only exact/near-duplicate and common-pattern PII triage; never emit matched text."""
+    import re
+    email_re = re.compile(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b")
+    ssn_re = re.compile(r"(?<!\\d)\\d{3}-\\d{2}-\\d{4}(?!\\d)")
+    phone_re = re.compile(r"(?<!\\w)(?:\\+?1[ .-]?)?(?:\\(?\\d{3}\\)?[ .-]?)\\d{3}[ .-]\\d{4}(?!\\w)")
+    def normalized(text):
+        return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+    def shingles(text):
+        tokens = re.findall(r"\\w+", normalized(text), flags=re.UNICODE)
+        return {tuple(tokens[i:i+5]) for i in range(max(0, len(tokens)-4))}
+    exact_groups = {}
+    collection_pii = {}
+    pii_totals = {"email": 0, "us_ssn_pattern": 0, "us_phone_pattern": 0}
+    for index, row in enumerate(rows):
+        body = row.get("text_preview") or ""
+        digest = hashlib.sha256(normalized(body).encode("utf-8")).hexdigest()
+        exact_groups.setdefault(digest, []).append(index)
+        matches = {
+            "email": len(email_re.findall(body)),
+            "us_ssn_pattern": len(ssn_re.findall(body)),
+            "us_phone_pattern": len(phone_re.findall(body)),
+        }
+        collection = str(row.get("collection") or "MISSING")
+        source = collection_pii.setdefault(collection, {
+            "rows_with_any_pattern": 0, "pattern_match_counts": dict.fromkeys(pii_totals, 0)
+        })
+        has_match = any(matches.values())
+        source["rows_with_any_pattern"] += int(has_match)
+        for kind, count in matches.items():
+            pii_totals[kind] += count
+            source["pattern_match_counts"][kind] += count
+        row["privacy_triage"] = {
+            "review_only": True,
+            "pattern_match_counts": matches,
+            "requires_manual_review": has_match,
+        }
+    duplicate_groups = [indices for indices in exact_groups.values() if len(indices) > 1]
+    duplicate_member_count = sum(len(group) for group in duplicate_groups)
+    near_pairs = []
+    shingle_sets = []
+    for row in rows:
+        body = row.get("text_preview") or ""
+        shingle_sets.append(shingles(body) if len(body) >= 100 else set())
+    for i in range(len(rows)):
+        if not shingle_sets[i]:
+            continue
+        for j in range(i+1, len(rows)):
+            if not shingle_sets[j]:
+                continue
+            union = shingle_sets[i] | shingle_sets[j]
+            similarity = len(shingle_sets[i] & shingle_sets[j]) / len(union) if union else 0.0
+            if similarity >= 0.85 and normalized(rows[i].get("text_preview") or "") != normalized(rows[j].get("text_preview") or ""):
+                near_pairs.append({"left_index": i, "right_index": j, "jaccard_5gram": round(similarity, 4)})
+    return {
+        "status": "COMPLETED", "review_only": True,
+        "normalization": "Unicode NFC, casefold, collapse whitespace",
+        "exact_duplicate_cluster_count": len(duplicate_groups),
+        "exact_duplicate_row_count": duplicate_member_count,
+        "exact_duplicate_excess_row_count": sum(len(group)-1 for group in duplicate_groups),
+        "near_duplicate_pair_count": len(near_pairs),
+        "near_duplicate_pairs": near_pairs,
+        "near_duplicate_method": "5-word shingle Jaccard >= 0.85; preview text only",
+        "pii_pattern_match_counts": pii_totals,
+        "pii_rows_by_collection": dict(sorted(collection_pii.items())),
+        "pii_scope_limitations": [
+            "Pattern matching only; names, postal addresses, contextual identifiers, and indirect identifiers are not covered.",
+            "Phone patterns can produce false positives; all matches require manual review.",
+            "Only the first 1200 characters are inspected; no full-document PII clearance is implied.",
+            "Matched strings are never included in the report.",
+        ],
+    }
+
 def collect_language_sample(records: Iterable[dict], *, per_language: int,
                             max_records: int, languages=("zh", "en"), seed: int = 1729,
                             per_collection: int = 0, language_classifier=None):
