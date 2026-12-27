@@ -21,8 +21,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile changed training and evaluation modules
-        run: python -m compileall -q adgi/native_training.py scripts/evaluate_native_pretrain_generation.py tests/test_native_training.py tests/test_native_pretraining_quality.py
+        run: python -m compileall -q adgi/native_training.py adgi/native_data.py scripts/evaluate_native_pretrain_generation.py tests/test_native_training.py tests/test_native_data.py tests/test_native_pretraining_quality.py
       - name: Native checkpoint integrity regression tests
         run: python -m unittest tests.test_native_training -v
+      - name: Stateful DataLoader epoch-progress contract tests
+        run: python -m unittest tests.test_native_data -v
       - name: Native generation quality and EOS gate regression tests
         run: python -m unittest tests.test_native_pretraining_quality -v
