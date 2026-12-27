@@ -126,7 +126,7 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
 
     def test_duplicate_and_pii_triage_is_review_only_and_never_emits_matches(self):
         from scripts.audit_common_corpus_sample import annotate_duplicate_and_pii
-        repeated = "This is a sufficiently long shared paragraph about public policy, research, and ordinary written language. " * 3
+        repeated = "This is a sufficiently long shared paragraph about public policy, research, and ordinary written language. " * 20
         rows = [
             {"collection": "dockets", "text_preview": repeated + " Contact person@example.org or 212-555-0198. SSN 123-45-6789."},
             {"collection": "books", "text_preview": "  " + repeated.lower().replace("  ", " ") + " "},
