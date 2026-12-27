@@ -1,0 +1,64 @@
+name: ADGI Topical-Chat communication corpus audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - scripts/audit_topical_chat_communication_corpus.py
+      - tests/test_topical_chat_communication_corpus_audit.py
+      - .github/workflows/topical-chat-communication-corpus-audit.yml
+
+concurrency:
+  group: adgi-topical-chat-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bounded-topical-chat-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Topical-Chat audit unit tests
+        run: python -m unittest tests.test_topical_chat_communication_corpus_audit -v
+      - name: Download pinned Topical-Chat conversation files and license
+        env:
+          REVISION: 7c939229cbcf6f55f6977b341a5a2f2fe982d53f
+          DATA_DIR: artifacts/corpus_review/topical_chat_source
+        run: |
+          set -euo pipefail
+          files=(
+            README.md
+            DATALICENSE
+            conversations/train.json
+            conversations/valid_freq.json
+            conversations/valid_rare.json
+            conversations/test_freq.json
+            conversations/test_rare.json
+          )
+          for relative in "${files[@]}"; do
+            mkdir -p "$DATA_DIR/$(dirname "$relative")"
+            curl --fail --location --retry 3 --silent --show-error \
+              "https://raw.githubusercontent.com/alexa/Topical-Chat/$REVISION/$relative" \
+              --output "$DATA_DIR/$relative"
+          done
+          du -sh "$DATA_DIR"
+      - name: Audit conversation structure, split isolation and privacy patterns
+        run: |
+          python scripts/audit_topical_chat_communication_corpus.py \
+            --data-dir artifacts/corpus_review/topical_chat_source \
+            --output artifacts/corpus_review/topical-chat-audit.json
+      - name: Upload metadata-only audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-topical-chat-communication-audit
+          path: artifacts/corpus_review/topical-chat-audit.json
+          if-no-files-found: error
+          retention-days: 14
