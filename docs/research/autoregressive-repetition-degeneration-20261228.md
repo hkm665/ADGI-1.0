@@ -281,3 +281,34 @@ The research branch now changes the boundary handling to rebuild the sliding win
 
 These changes are isolated from PR #349. GitHub Actions run 52140013472 completed successfully on commit 858c44b1f36d3cfc9a4d4f7678d465e7d797bbb7: syntax compilation, artifact-audit helper tests, and the full `tests.test_native_transformer` suite all passed, including both sliding-window boundary regressions and the no-autograd generation test. This validates the code contracts on the cloud CPU runner; it does not establish that the model's repetition mechanism is solved. No retraining, merge, release, or deployment has been started.
 
+
+
+## 13. Per-token probability and corpus repetition audit (cloud run 52141169227)
+
+The pinned baseline artifact was re-audited on the GitHub CPU runner. The audit completed and uploaded both JSON reports before a helper-test failure stopped the remaining regression steps.
+
+**Cache/full-forward equivalence and deterministic reproduction**
+- Six selected greedy loop samples (2, 7, 8, 9, 11, 12) reproduced the saved token sequences exactly: 6/6.
+- Across all traced positions, the maximum absolute logit difference between cached incremental inference and a fresh full-window forward pass was 1.1920928955078125e-05, below the 1e-4 acceptance tolerance.
+- No argmax differences occurred across the trace.
+- This rules out a cache/full-forward mismatch as the explanation for these six saved greedy sequences under the tested path. It does not replace dedicated position/window rollover tests over all boundaries and context modes.
+
+**Probability distribution is not uniform across loop cases**
+- Mean entropy / mean top-1 probability by selected sample:
+  - sample 2 (ZH): 3.901 nats / 0.216
+  - sample 7 (ZH): 3.717 / 0.196
+  - sample 8 (EN): 1.069 / 0.738
+  - sample 9 (ZH): 4.442 / 0.141
+  - sample 11 (ZH): 3.382 / 0.297
+  - sample 12 (EN): 1.975 / 0.558
+- The six loop outputs do not share one simple high-confidence collapse signature. Two English cases show sharper distributions on average; several Chinese loop cases have comparatively high entropy and low top-1 probability. The mechanism may differ by sample, language, prompt, and loop period. Averages over 80 steps also conceal loop-onset dynamics, so the next experiment must align entropy, margin, selected-token probability, and EOS probability to the exact first loop position.
+- EOS probability remained low on average in these six traces. This is descriptive evidence for these prompts only, not a general EOS-supervision conclusion.
+
+**Corpus repetition**
+- No near-duplicate document pair was returned at the current character-shingle Jaccard threshold of 0.80. Candidate generation is approximate, so this is not proof that no near duplicates exist.
+- The paragraph-level audit found 2 repeated paragraph groups across 4 documents, plus 136 extra occurrences of repeated paragraphs within documents. This is concrete evidence of repeated passages despite zero fully duplicated documents.
+- Do not infer that these passages caused the generated loops without a controlled corpus ablation.
+
+**Workflow status**
+- Artifact download, audit, per-token trace, report upload, and syntax compilation all succeeded.
+- The workflow then failed in the near-duplicate helper test: the fixture appended a whole sentence to a highly repetitive base, causing the set-based character-shingle Jaccard to fall below 0.80. This is a test-fixture/metric-contract mismatch, not a failure of the actual artifact run. The fixture is being corrected to introduce a genuinely small edit. Because the helper test failed, later test suites were skipped in this run; no claim is made that the full workflow passed.
