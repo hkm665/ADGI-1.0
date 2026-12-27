@@ -79,14 +79,14 @@ A dataset card's license badge is not itself legal approval. Until the above ste
 
 ## Immediate next action
 
-Run a **bounded OASST1 English conversation audit** in the Get Hope/GitHub workflow environment. The audit should export only metadata and short redacted previews, and report:
+Run a **bounded OASST1 English conversation audit** in the Get Hope/GitHub workflow environment. The first successful audit exports metadata only (no conversation text or previews) and reports:
 
 - pinned dataset revision and source-file hashes;
 - English messages, complete trees, conversation count, and token totals;
 - turns-per-tree and user/assistant role balance;
 - deleted/spam/review-label counts;
 - missing-parent, orphan, and truncated-tree counts;
-- PII pattern counts before redaction and residual counts after redaction;
+- PII pattern counts (count-only; no redaction or residual-text claim);
 - duplicate and near-duplicate family counts;
 - per-split conversation-tree isolation.
 
@@ -103,6 +103,21 @@ The communication-first strategy is recorded on branch `adgi/12-layer-attention-
 Commits: plan `64c6a6820bbfbfc210e45a664ee7e2918cff1e22`; audit script `408247b6712be9915e4c61d3bc2ebe1e2d97d1b5`; tests `04d3bddd0f32d70053924e1d967d2a2efc2ab93b`; workflow `76e216852fcd64816f5d4b013c2a02031cad53fa`.
 
 **Execution status:** the workflow definition is committed, but no run result has yet been returned for its latest commit. Therefore no new OASST1 corpus counts, privacy conclusions, or training decision are claimed yet. The audit is not a full privacy clearance and does not authorize training.
+
+## OASST1 audit result (2026-12-27)
+
+The cloud audit completed successfully on run `52097427987` (artifact `17971157254`), using pinned revision `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb` and source archive SHA-256 `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`.
+
+- 10,364 trees; 88,838 messages total.
+- 41,305 English messages across 3,660 trees containing at least one eligible English assistant target.
+- 24,076 eligible English assistant targets; 19,450,355 target characters and approximately 3,147,972 whitespace-separated words.
+- 1,553 deleted messages, 1,334 rejected-review messages, and 263 messages with positive PII labels (categories may overlap).
+- English message text contains 46 email-shaped and 31 US-phone-shaped matches; these are pattern counts, not confirmed personal data.
+- The source is multilingual; the first ADGI milestone remains English-only.
+
+**Decision:** OASST1 is suitable as a leading dialogue-SFT candidate, subject to rights/privacy review and tree-isolated splits. Its roughly 3.15 million English assistant-target whitespace words are not sufficient as the sole from-scratch language-pretraining corpus for the 12-layer baseline. A larger continuous English corpus must be audited separately. Exact ADGI token counts are still pending. See `docs/ADGI_OASST1_COMMUNICATION_AUDIT_20261227.md` for full evidence and limitations.
+
+The audit reports metadata only; it did not redact source records, inspect all PII, or approve training. `training_eligibility` remains `NOT_APPROVED` and `training_status` remains `NOT_TRAINED`.
 
 ## References
 
