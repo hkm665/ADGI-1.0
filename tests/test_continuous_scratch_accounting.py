@@ -5,7 +5,7 @@ from pathlib import Path
 
 import torch
 
-from build.continuous_scratch import (StatefulRandomSampler, capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, grad_scaler_skipped_step, has_sft_targets, select_training_examples, validate_training_dataset)
+from build.continuous_scratch import (StatefulRandomSampler, cap_sft_batch_targets, capture_rng_state, restore_rng_state, save_checkpoint_atomic, count_sft_batch_tokens, grad_scaler_skipped_step, has_sft_targets, select_training_examples, validate_training_dataset)
 
 
 class SFTTokenAccountingTests(unittest.TestCase):
@@ -85,6 +85,22 @@ class SFTTokenAccountingTests(unittest.TestCase):
             "labels": torch.tensor([[-100, -100, 3, 4, -100], [-100, 2, 3, -100, -100]]),
         }
         self.assertEqual(count_sft_batch_tokens(batch), (7, 4))
+
+    def test_final_batch_is_capped_to_remaining_target_budget(self):
+        batch = {
+            "attention_mask": torch.tensor([[1, 1, 1, 1, 1]]),
+            "labels": torch.tensor([[-100, 10, 11, 12, 13]]),
+        }
+        self.assertEqual(cap_sft_batch_targets(batch, 2), 2)
+        self.assertEqual(count_sft_batch_tokens(batch), (5, 2))
+        self.assertEqual(batch["labels"].tolist(), [[-100, 10, 11, -100, -100]])
+
+    def test_target_budget_cap_rejects_invalid_limits(self):
+        batch = {"labels": torch.tensor([[-100, 1]]), "attention_mask": torch.tensor([[1, 1]])}
+        for invalid in (-1, True, 1.5):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ValueError, "non-negative integer"):
+                    cap_sft_batch_targets(batch, invalid)
 
     def test_target_counter_excludes_unscored_position_zero(self):
         batch = {
