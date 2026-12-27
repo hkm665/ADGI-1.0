@@ -47,6 +47,8 @@ class PracticeEpisode:
                 raise ValueError("prompt turn role must be user or assistant")
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("prompt turn content must be non-empty text")
+        if any(left[0] == right[0] for left, right in zip(self.prompt_turns, self.prompt_turns[1:])):
+            raise ValueError("prompt turn roles must alternate")
 
 
 def load_practice_episodes_jsonl(path: str | Path) -> list[PracticeEpisode]:
@@ -178,7 +180,30 @@ if torch is not None:
 
         def __getitem__(self, index):
             return self.rows[index]
+
+
+    def collate_practice_feedback(samples, *, pad_token_id=0):
+        """Right-pad variable-length episode rows; padded labels never contribute to loss."""
+        if not samples:
+            raise ValueError("cannot collate empty practice-feedback batch")
+        width = max(int(row["input_ids"].numel()) for row in samples)
+        ids = torch.full((len(samples), width), pad_token_id, dtype=torch.long)
+        labels = torch.full((len(samples), width), -100, dtype=torch.long)
+        mask = torch.zeros((len(samples), width), dtype=torch.long)
+        for index, row in enumerate(samples):
+            length = int(row["input_ids"].numel())
+            if row["labels"].numel() != length:
+                raise ValueError("practice-feedback input_ids and labels must have equal lengths")
+            if row.get("attention_mask") is not None and row["attention_mask"].numel() != length:
+                raise ValueError("practice-feedback attention_mask must match input_ids")
+            ids[index, :length] = row["input_ids"]
+            labels[index, :length] = row["labels"]
+            mask[index, :length] = row.get("attention_mask", torch.ones(length, dtype=torch.long))
+        return {"input_ids": ids, "labels": labels, "attention_mask": mask}
 else:
     class PracticeFeedbackDataset:
         def __init__(self, *args, **kwargs):
             raise RuntimeError("PyTorch is required for practice-feedback data") from _TORCH_IMPORT_ERROR
+
+    def collate_practice_feedback(*args, **kwargs):
+        raise RuntimeError("PyTorch is required for practice-feedback data")
