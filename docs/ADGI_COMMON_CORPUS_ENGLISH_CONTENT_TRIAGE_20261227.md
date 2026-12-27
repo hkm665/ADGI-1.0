@@ -31,6 +31,28 @@ This triage inspected the 20 English text previews and their metadata from the b
 
 The sample contains very different text genres: patent claims and abstracts, parliamentary questions, encyclopedic text, academic writing, books, newspaper OCR, a technical Q&A, fiction, and legal docket/case material. Sampled record lengths range from 30 to 12,089 published tokens. The token-count sum is 100,345 across the 20 selected records.
 
+
+
+## Token-weighted view of the 20 selected records
+
+| Collection | Sample tokens | Share of sampled tokens |
+|---|---:|---:|
+| USPTO | 29,458 | 29.4% |
+| English-PD | 21,275 | 21.2% |
+| OpenAlex | 11,778 | 11.7% |
+| French-Science-Pile | 10,892 | 10.9% |
+| LoC-PD-Books | 10,235 | 10.2% |
+| US-PD-Newspapers | 9,426 | 9.4% |
+| Creative Commons Common Crawl | 5,390 | 5.4% |
+| Dockets | 1,094 | 1.1% |
+| StackExchange | 310 | 0.3% |
+| Wikipedia | 200 | 0.2% |
+| UK Hansard — Written Answers | 154 | 0.2% |
+| LibriLight | 88 | 0.1% |
+| Caselaw Access Project | 45 | less than 0.1% |
+
+This makes the key issue concrete: three parliamentary-answer records contribute only 154 tokens, while four patent records contribute 29,458 tokens. Training mixtures must therefore be measured and controlled by tokens as well as document counts. These percentages describe only the 20 selected records and must not be interpreted as the dataset's true collection distribution.
+
 ## Suitability assessment
 
 1. **General-language pretraining:** potentially useful only after source-family filtering and weighting. The observed mixture is broad but highly heterogeneous; patent/legal records and historical OCR can dominate token volume despite low document counts. A document-count-balanced sample is not a token-balanced corpus.
