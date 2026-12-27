@@ -1,4 +1,5 @@
 name: ADGI repetition degeneration regression
+# Branch-isolated CPU regression checks for the repetition research track.
 
 on:
   push:
