@@ -106,7 +106,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
     return selected, summary
 
 def audit_common_corpus(output_dir: Path, *, revision="main", max_files=4,
-                        per_language=100, max_records=20000, seed=1729):
+                        per_language=100, max_records=20000, seed=1729, languages=("en",)):
     try:
         from datasets import load_dataset
         from huggingface_hub import HfApi, hf_hub_url
@@ -121,7 +121,7 @@ def audit_common_corpus(output_dir: Path, *, revision="main", max_files=4,
     selected = select_parquet_files(paths, max_files=max_files)
     urls = [hf_hub_url(DATASET_ID, filename=p, repo_type="dataset", revision=pinned) for p in selected]
     stream = load_dataset("parquet", data_files={"train": urls}, split="train", streaming=True)
-    rows, summary = collect_language_sample(stream, per_language=per_language, max_records=max_records, seed=seed)
+    rows, summary = collect_language_sample(stream, per_language=per_language, max_records=max_records, seed=seed, languages=languages)
     output_dir.mkdir(parents=True, exist_ok=True)
     sample_path = output_dir / "common-corpus-review-sample.jsonl"
     with sample_path.open("w", encoding="utf-8") as out:
@@ -133,7 +133,7 @@ def audit_common_corpus(output_dir: Path, *, revision="main", max_files=4,
         "dataset_id": DATASET_ID, "requested_revision": revision,
         "pinned_revision": pinned, "selected_parquet_files": selected,
         "max_files": max_files, "per_language_target": per_language,
-        "max_records_scanned": max_records, "sampling_seed": seed, "sample_summary": summary,
+        "max_records_scanned": max_records, "sampling_seed": seed, "languages": list(languages), "sample_summary": summary,
         "sample_file": sample_path.name,
         "sample_file_sha256": hashlib.sha256(sample_path.read_bytes()).hexdigest(),
         "training_eligibility": "NOT_APPROVED", "training_status": "NOT_TRAINED",
@@ -157,9 +157,10 @@ def main():
     parser.add_argument("--per-language", type=int, default=100)
     parser.add_argument("--max-records", type=int, default=20000)
     parser.add_argument("--seed", type=int, default=1729)
+    parser.add_argument("--languages", nargs="+", default=["en"], help="language codes to sample; defaults to English only")
     args = parser.parse_args()
     result = audit_common_corpus(args.output_dir, revision=args.revision,
-        max_files=args.max_files, per_language=args.per_language, max_records=args.max_records, seed=args.seed)
+        max_files=args.max_files, per_language=args.per_language, max_records=args.max_records, seed=args.seed, languages=tuple(args.languages))
     print(json.dumps({k: result[k] for k in ("dataset_id","pinned_revision","sample_summary","training_eligibility","manifest_path","sample_path")}, ensure_ascii=False, indent=2))
     return 0
 
