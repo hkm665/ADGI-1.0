@@ -170,11 +170,11 @@ def audit_cedd(root: Path) -> dict:
             "speaker_label_count": len(speaker_counts),
             "anonymized_speaker_label_count": sum(
                 1 for label in speaker_counts
-                if re.match(r"(?i)^(?:speaker|spk|participant|person|agent)\\s*\\d+$", label)
+                if re.match(r"(?i)^(?:speaker|spk|participant|person|agent)\s*\\d+$", label)
             ),
             "named_or_other_speaker_label_count": sum(
                 1 for label in speaker_counts
-                if not re.match(r"(?i)^(?:speaker|spk|participant|person|agent)\\s*\\d+$", label)
+                if not re.match(r"(?i)^(?:speaker|spk|participant|person|agent)\s*\\d+$", label)
             ),
             "quality_and_privacy_pattern_counts": {
                 name: stats[name] for name in (
