@@ -28,9 +28,9 @@ jobs:
           python scripts/audit_common_corpus_sample.py \
             --output-dir artifacts/corpus_review/common_corpus_english \
             --revision main \
-            --max-files 2 \
-            --per-language 10 \
-            --max-records 2000 \
+            --max-files 8 \
+            --per-language 20 \
+            --max-records 50000 \
             --languages en
       - name: Upload review-only sample and manifest
         uses: actions/upload-artifact@v4
