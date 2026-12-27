@@ -25,6 +25,12 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(len(rows[0]["text_sha256"]), 64)
         self.assertEqual(summary["selected_token_counts"]["zh"]["known_token_count_sum"], 18)
         self.assertEqual(summary["sampling_method"], "deterministic_reservoir")
+    def test_english_only_sample_excludes_chinese(self):
+        records = [{"language":"zh","text":"中文"},{"language":"en","text":"English"}]
+        rows, summary = collect_language_sample(records, per_language=1, max_records=2, languages=("en",))
+        self.assertEqual([row["language"] for row in rows], ["en"])
+        self.assertEqual(summary["selected_per_language"], {"en":1})
+
     def test_scan_cap_and_missing_provenance_are_counted(self):
         records = [{"language":"zh","text":"中文"},{"language":"en","text":"English"},{"language":"zh","text":"later"}]
         rows, summary = collect_language_sample(records, per_language=5, max_records=2)
