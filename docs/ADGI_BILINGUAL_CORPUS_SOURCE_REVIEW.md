@@ -114,3 +114,9 @@ Within this bounded scan, 13,217 non-empty records were labelled English, spanni
 This remains a selected-file scan window, not a representative full-corpus census. English metadata labels are not proof of monolingual text. The results support source-stratified auditing and token budgeting only; they do not approve any collection, settle license questions, or authorize training.
 
 CI for the updated audit script and tests passed on commit `d9929ce7a1b3e116673d4cd25d8b3ed463b4ff9e` (runs `52089782820` and `52089782821` respectively).
+
+## Source-stratified English-label review (2026-12-27)
+
+The audit workflow now takes an additional reservoir quota of up to 5 records per collection, alongside the global per-language sample. The resulting review contained 302 unique text hashes across 65 collection labels. Manual spot checks found that `language=en` is not a sufficient text-level language gate: some inspected records were mixed-language, non-English fragments, OCR/table text, legal boilerplate, or patent claims. Details and examples are documented in [ADGI_COMMON_CORPUS_ENGLISH_STRATIFIED_REVIEW_20261227.md](ADGI_COMMON_CORPUS_ENGLISH_STRATIFIED_REVIEW_20261227.md).
+
+Decision: require independent text-level language identification, confidence handling, and source-specific quality classification before proposing token budgets. This is qualitative spot checking only; it does not establish a corpus-wide error rate or training eligibility. Common Corpus remains NOT_APPROVED and NOT_TRAINED.
