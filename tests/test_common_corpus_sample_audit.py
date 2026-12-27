@@ -24,6 +24,8 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertIn("你好", [row["text_preview"] for row in rows])
         self.assertEqual(len(rows[0]["text_sha256"]), 64)
         self.assertEqual(summary["selected_token_counts"]["zh"]["known_token_count_sum"], 18)
+        self.assertEqual(summary["candidate_collection_counts"]["zh"]["MISSING"], 2)
+        self.assertEqual(summary["candidate_token_counts"]["zh"]["known_token_count_sum"], 18)
         self.assertEqual(summary["sampling_method"], "deterministic_reservoir")
     def test_english_only_sample_excludes_chinese(self):
         records = [{"language":"zh","text":"中文"},{"language":"English","text":"English"}]
@@ -46,6 +48,8 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(summary["records_scanned"], 20)
         self.assertEqual(summary["candidate_records_per_language"]["zh"], 20)
+        self.assertEqual(summary["candidate_collection_counts"]["zh"]["MISSING"], 20)
+        self.assertEqual(summary["candidate_token_counts"]["zh"]["records_with_token_count"], 0)
 
     def test_invalid_languages_and_limits_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "positive"):
