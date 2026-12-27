@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import SimpleNamespace
+from types import SimpleNamespace
 import torch
 from scripts.probe_repeated_context import score_context
 
