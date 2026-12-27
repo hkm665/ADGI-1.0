@@ -9,6 +9,18 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.audit_repetition_artifact import longest_periodic_run
 
+REFERENCE_CONTEXT_INTERPRETATION = (
+    "The repeated alternative phrase controls phrase identity under equal copy count. "
+    "The aligned reference condition replaces the repeated loop-history segment with "
+    "the actual held-out reference continuation tokens at the same token offset and "
+    "exact token width; it does not append any loop-span tokens after the reference "
+    "segment. It scores the same loop-next target under a matched-length context "
+    "substitution, not the reference continuation's own next-token target. "
+    "A separate donor condition uses another same-language prompt and is less "
+    "semantically matched. Samples remain selected by observed loop failure; "
+    "neither comparison alone proves population-level causality."
+)
+
 @torch.inference_mode()
 def score_context(model, token_ids, target_token):
     window = token_ids[-model.config.max_seq_len:]
@@ -166,7 +178,7 @@ def run_probe(artifact_path, sample_indices):
         "checkpoint": Path(report["best_checkpoint"]).name,
         "sample_indices_requested": sample_indices,
         "sample_count_with_detected_loops": len(results),
-        "interpretation_limit": "The repeated alternative phrase controls phrase identity under equal copy count. The aligned reference condition replaces the repeated loop-history segment with the actual held-out reference continuation tokens at the same token offset and exact token width; it does not append any loop-span tokens after the reference segment. It scores the same loop-next target under a matched-length context substitution, not the reference continuation’s own next-token target. A separate donor condition uses another same-language prompt and is less semantically matched. Samples remain selected by observed loop failure; neither comparison alone proves population-level causality.",
+        "interpretation_limit": REFERENCE_CONTEXT_INTERPRETATION,
         "samples": results,
     }
 
