@@ -279,5 +279,5 @@ The research branch now changes the boundary handling to rebuild the sliding win
 - Added `scripts/audit_repetition_artifact.py` and helper tests to make the artifact-level loop/language audit reproducible.
 - Added a dedicated GitHub Actions workflow for this research branch.
 
-These changes are isolated from PR #349. The workflow has been queued; until its completed result is read, the fixes and tests must be described as committed but not yet cloud-validated. No retraining, merge, release, or deployment has been started.
+These changes are isolated from PR #349. GitHub Actions run 52140013472 completed successfully on commit 858c44b1f36d3cfc9a4d4f7678d465e7d797bbb7: syntax compilation, artifact-audit helper tests, and the full `tests.test_native_transformer` suite all passed, including both sliding-window boundary regressions and the no-autograd generation test. This validates the code contracts on the cloud CPU runner; it does not establish that the model's repetition mechanism is solved. No retraining, merge, release, or deployment has been started.
 
