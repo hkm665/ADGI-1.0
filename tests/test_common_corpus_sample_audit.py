@@ -147,5 +147,12 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertNotIn("123-45-6789", serialized)
         self.assertNotIn("212-555-0198", serialized)
 
-if __name__ == "__main__":
+
+    def test_duplicate_and_pii_triage_handles_empty_sample(self):
+        from scripts.audit_common_corpus_sample import annotate_duplicate_and_pii
+        result = annotate_duplicate_and_pii([])
+        self.assertEqual(result["exact_duplicate_cluster_count"], 0)
+        self.assertEqual(result["near_duplicate_pair_count"], 0)
+        self.assertEqual(result["pii_pattern_match_counts"]["email"], 0)
+\nif __name__ == "__main__":
     unittest.main()
