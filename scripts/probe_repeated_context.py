@@ -116,11 +116,11 @@ def run_probe(artifact_path, sample_indices):
                     loop_metrics["context_tokens"] == control_metrics["context_tokens"]
                 )
             reference_segment = select_aligned_reference_segment(
-                reference_tokens, start, (copies - 1) * period
+                reference_tokens, start, copies * period
             )
             if reference_segment is not None:
                 reference_metrics = score_context(
-                    model, prefix + reference_segment + span, span[0]
+                    model, prefix + reference_segment, span[0]
                 )
                 condition["reference_continuation_segment_token_ids"] = reference_segment
                 condition["reference_continuation_context"] = reference_metrics
@@ -162,7 +162,7 @@ def run_probe(artifact_path, sample_indices):
             ) if all("natural_donor_context" in x for x in conditions) else False,
         })
     return {
-        "schema": "adgi-repeated-context-probe-v3",
+        "schema": "adgi-repeated-context-probe-v4",
         "checkpoint": Path(report["best_checkpoint"]).name,
         "sample_indices_requested": sample_indices,
         "sample_count_with_detected_loops": len(results),
