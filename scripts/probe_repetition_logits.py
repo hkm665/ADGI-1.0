@@ -6,8 +6,12 @@ import argparse
 import io
 import json
 import math
+import sys
 import zipfile
 from pathlib import Path
+
+# Direct script execution sets sys.path[0] to scripts/, not the repository root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import torch
 
