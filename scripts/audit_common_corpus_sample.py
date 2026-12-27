@@ -267,6 +267,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
     selected = [row for lang in sorted(rows) for row in rows[lang]]
     language_detection = annotate_sample_languages(selected, classifier=language_classifier)
     text_quality = annotate_text_quality(selected)
+    duplicate_privacy_triage = annotate_duplicate_and_pii(selected)
     collection_language_detection = {}
     for lang in sorted(rows):
         by_collection = {}
@@ -333,6 +334,7 @@ def collect_language_sample(records: Iterable[dict], *, per_language: int,
         "quotas_met": all(selected_counts[k] >= per_language for k in selected_counts),
         "selected_language_detection": language_detection,
         "selected_text_quality": text_quality,
+        "selected_duplicate_privacy_triage": duplicate_privacy_triage,
         "selected_collection_language_detection": collection_language_detection,
         "selected_collection_sample_counts": {
             lang: dict(sorted({name: len(bucket) for name, bucket in collection_rows[lang].items()}.items()))
@@ -383,7 +385,9 @@ def audit_common_corpus(output_dir: Path, *, revision="main", max_files=4,
             "Language counts cover only scanned records in selected parquet files.",
             "Per-record license metadata must be checked against original source terms.",
             "Text previews and hashes are for review; this is not a training corpus.",
-            "No legal approval, PII review, deduplication, or dataset split is implied.",
+            "PII pattern triage and preview redaction are bounded review signals only; no full PII clearance is implied.",
+            "Duplicate detection uses sampled previews only; no corpus-wide deduplication is implied.",
+            "No legal approval or dataset split is implied.",
         ],
     }
     manifest_path = output_dir / "common-corpus-review-manifest.json"
