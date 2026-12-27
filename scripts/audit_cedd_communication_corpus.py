@@ -168,7 +168,14 @@ def audit_cedd(root: Path) -> dict:
             },
             "turn_count_histogram": dict(sorted(turn_hist.items(), key=lambda item: int(item[0]))),
             "speaker_label_count": len(speaker_counts),
-            "top_speaker_labels": speaker_counts.most_common(10),
+            "anonymized_speaker_label_count": sum(
+                1 for label in speaker_counts
+                if re.match(r"(?i)^(?:speaker|spk|participant|person|agent)\\s*\\d+$", label)
+            ),
+            "named_or_other_speaker_label_count": sum(
+                1 for label in speaker_counts
+                if not re.match(r"(?i)^(?:speaker|spk|participant|person|agent)\\s*\\d+$", label)
+            ),
             "quality_and_privacy_pattern_counts": {
                 name: stats[name] for name in (
                     "malformed_turn_lines", "replacement_characters", "control_characters",
