@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare repeated loop spans with equal-length repeated non-loop control spans."""
+"""Compare repeated loop spans with equal-length matched-content control spans."""
 from __future__ import annotations
 import argparse, io, json, sys, zipfile
 from pathlib import Path
@@ -100,7 +100,7 @@ def run_probe(artifact_path, sample_indices):
         "checkpoint": Path(report["best_checkpoint"]).name,
         "sample_indices_requested": sample_indices,
         "sample_count_with_detected_loops": len(results),
-        "interpretation_limit": "Loop and control contexts have equal token lengths per copy count. Control spans are selected from the pre-loop prefix to differ maximally from the loop span, then repeated equally. This is a matched-length content control, not a natural continuation or causal proof; loops remain failure-conditioned.",
+        "interpretation_limit": "Loop and control contexts have equal token lengths per copy count. The control span is a different phrase selected from the pre-loop prefix, then repeated equally. This tests whether the model's response is specific to the observed loop phrase rather than repetition alone; it is not a non-repetition control or causal proof, and loops remain failure-conditioned.",
         "samples": results,
     }
 
