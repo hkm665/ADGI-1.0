@@ -73,8 +73,6 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(summary["selected_collection_sample_counts"]["en"],
                          {"books":3, "patents":3, "qa":3})
-        self.assertEqual(summary["selected_collection_sample_counts"]["en"],
-                         {"books":3, "patents":3, "qa":3})
         self.assertTrue(all(summary["selected_collection_counts"]["en"][name] >= 3
                             for name in ("books", "patents", "qa")))
         self.assertEqual(summary["per_collection_target"], 3)
@@ -105,6 +103,10 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(by_collection["mixed"]["detected_language"], "de")
         self.assertEqual(by_collection["short"]["detected_language"], "too_short")
         self.assertIsNone(by_collection["short"]["language_detection_score"])
+        source_stats = summary["selected_collection_language_detection"]["en"]
+        self.assertEqual(source_stats["english"]["detected_english"], 1)
+        self.assertEqual(source_stats["mixed"]["detected_non_english"], 1)
+        self.assertEqual(source_stats["short"]["too_short"], 1)
 
 if __name__ == "__main__":
     unittest.main()
