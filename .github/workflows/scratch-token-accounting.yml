@@ -7,6 +7,7 @@ on:
     paths:
       - "build/continuous_scratch.py"
       - "tests/test_continuous_scratch_accounting.py"
+      - "tests/test_continuous_scratch_smoke.py"
       - ".github/workflows/scratch-token-accounting.yml"
   workflow_dispatch:
 
@@ -25,6 +26,8 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile changed trainer and tests
-        run: python -m compileall -q build/continuous_scratch.py tests/test_continuous_scratch_accounting.py
+        run: python -m compileall -q build/continuous_scratch.py tests/test_continuous_scratch_accounting.py tests/test_continuous_scratch_smoke.py
       - name: Verify SFT token accounting
         run: python -m unittest tests.test_continuous_scratch_accounting -v
+      - name: Run CPU end-to-end scratch trainer smoke
+        run: python -m unittest tests.test_continuous_scratch_smoke -v
