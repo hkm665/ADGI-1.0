@@ -360,3 +360,21 @@ The exact duplicated cross-document paragraphs are weak evidence for a corpus-wi
 - Audit actual training target sequences for repeated token spans and trace the 136 within-document extra occurrences back to tokenized training blocks, recording exposure counts.
 - Build a sufficiently powered EOS evaluation set with explicit terminal/non-terminal references and known EOS-in-horizon status; inspect per-document EOS target retention and label shift before changing training.
 - Only then run matched-token controlled corpus ablations. Do not introduce repetition penalties or unlikelihood training into the baseline as a substitute for causal identification.
+
+
+## 15. Repeated-context probe and matched-content control (2026-12-28)
+
+The repeated-context probe was wired into the cloud workflow and executed on the pinned epoch-8 baseline checkpoint. The first execution produced a valid diagnostic artifact for all six selected greedy-loop samples (2, 7, 8, 9, 11, 12). It reported monotonic increases in the expected next-cycle token probability in only 2/6 samples. The other four did not show a monotonic increase. In sample 12, the expected one-token loop continuation probability was about 0.970 after one copy, then fell to about 0.175 and 0.209 after two and three copies. This directly contradicts a universal "more repeated context always increases confidence in the loop token" explanation.
+
+The first version changed context length together with copy count, so its probability differences were confounded. It is diagnostic only and cannot identify a causal repetition effect.
+
+A second version now adds a **matched-content control**: for each loop period, choose a same-width token span from the pre-loop prefix that differs maximally from the observed loop span, then repeat that control span the same number of times. The loop and control conditions therefore have equal token counts for each copy count and score the same expected loop token. This asks whether the response is specific to the observed loop phrase rather than to any repeated phrase of the same width.
+
+Important limitation: this is not a non-repetition control—the control phrase is also repeated. It isolates phrase identity under matched length, not repetition versus no repetition. The six cases are still selected because they already looped, so the experiment cannot estimate population prevalence or establish general causality. A later control must use a genuinely non-repeated natural continuation or matched context substitution, with token length, final position, and language held constant.
+
+Cloud validation:
+- Run 52182127080 confirmed the corrected workflow actually executed the probe and uploaded its JSON artifact, but failed because the test imported `SimpleNamespace` from `unittest.mock`; this was a test-only import defect.
+- Run 52182712906 passed the corrected helper test and the native Transformer/generation regression suite.
+- The matched-content control implementation and tests are committed on this research branch; cloud validation is in progress. Do not treat the matched-control result as passed until the run artifact confirms all six controls have equal effective context lengths and the workflow completes successfully.
+
+No training objective, checkpoint, or baseline PR #349 was changed by this diagnostic work.
