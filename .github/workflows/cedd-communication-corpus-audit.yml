@@ -1,0 +1,66 @@
+name: ADGI CEDD communication corpus audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - adgi/12-layer-attention-diagnostics-20261226
+    paths:
+      - scripts/audit_cedd_communication_corpus.py
+      - tests/test_cedd_communication_corpus_audit.py
+      - .github/workflows/cedd-communication-corpus-audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  bounded-cedd-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run CEDD audit unit tests
+        run: python -m unittest tests.test_cedd_communication_corpus_audit -v
+      - name: Download pinned CEDD source files
+        env:
+          REVISION: 3704bf27bb314a8f89f3c476246f0bc8a0e79922
+          DATA_DIR: artifacts/corpus_review/cedd_source
+        run: |
+          set -euo pipefail
+          files=(
+            EN/metadata.csv
+            EN/AMI/train.txt
+            EN/AMI/test.txt
+            EN/ICSI/train.txt
+            EN/ICSI/test.txt
+            EN/DialogStudio_CR_Redial/train.txt
+            EN/DialogStudio_ODD_chitchat-dataset/train.txt
+            EN/DialogStudio_TOD_ABCD/train.txt
+            EN/DialogStudio_TOD_AirDialogue/train.txt
+            EN/DialogStudio_TOD_AirDialogue/test.txt
+            EN/DialogStudio_TOD_MULTIWOZ2_2/train.txt
+            EN/DialogStudio_TOD_MulDoGO/train.txt
+            EN/Europarl/train.txt
+          )
+          for relative in "${files[@]}"; do
+            mkdir -p "$DATA_DIR/$(dirname "$relative")"
+            curl --fail --location --retry 3 --silent --show-error \
+              "https://huggingface.co/datasets/OpenLLM-France/Claire-Dialogue-English-CC-BY-SA/resolve/$REVISION/$relative?download=true" \
+              --output "$DATA_DIR/$relative"
+          done
+          du -sh "$DATA_DIR"
+      - name: Audit source composition, conversation structure and privacy patterns
+        run: |
+          python scripts/audit_cedd_communication_corpus.py \
+            --data-dir artifacts/corpus_review/cedd_source \
+            --output artifacts/corpus_review/cedd-audit.json
+      - name: Upload metadata-only audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-cedd-communication-audit
+          path: artifacts/corpus_review/cedd-audit.json
+          if-no-files-found: error
+          retention-days: 14
