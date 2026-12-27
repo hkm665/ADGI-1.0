@@ -41,7 +41,7 @@ All 12 source files' conversation counts and turn counts match the published met
 | ABCD | 10,042 | 137,713 | 1,499,597 | 2,798 / 198 / 0 |
 | AMI + ICSI meetings | 214 | 133,461 | 1,546,998 | 0 / 0 / 0 |
 
-Europarl and AirDialogue alone account for about 83.7% of the corpus's whitespace-word volume. MulDoGO adds another 8.9%. The open-domain Chit-Chat source contributes only about 2.1% of the words. Therefore, the headline 111M words must not be described as 111M words of everyday open-domain conversation.
+Europarl and AirDialogue alone account for about 83.25% of the corpus's whitespace-word volume. MulDoGO adds another 8.9%. The open-domain Chit-Chat source contributes only about 2.1% of the words. Therefore, the headline 111M words must not be described as 111M words of everyday open-domain conversation.
 
 Conversation lengths differ substantially by source:
 - Chit-Chat: median 16 turns, 90th percentile 78 turns.
