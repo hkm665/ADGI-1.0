@@ -15,6 +15,17 @@
 
 The workflow downloaded the pinned source files and completed a metadata-only audit. No conversation text or speaker names were exported.
 
+## Corrected cloud rerun (2026-12-27)
+
+- Corrected workflow run: `52098365677` — completed successfully.
+- Audited commit: `2ff2c36ea9dc188b91da183c81f5f04cc22ca234`.
+- Artifact: `17972076647` (`adgi-cedd-communication-audit`).
+- Unit tests passed before downloading/scanning the pinned files.
+- `all_file_structure_counts_match_published_metadata: true`: all 12 files' conversation and turn counts match `EN/metadata.csv`.
+- Aggregate totals remain 466,391 conversations, 6,399,027 turns and 110,983,279 whitespace-separated words. Metadata declares 111,471,508 words; delta is -488,229.
+- The report now distinguishes structural agreement from the word-count methodology delta. Speaker labels are summarized only as counts; the audit exports no raw speaker labels or conversation text.
+- For the Chit-Chat subset, pinned file and metadata both report 4,018 conversations and 133,688 turns; the unresolved difference is against the upstream BYU original and CEDD source-table documentation, not between the pinned file and its metadata.
+
 ## Corpus structure
 
 | Metric | Observed |
