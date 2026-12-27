@@ -157,6 +157,27 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
     paths = tree_documents(tree, max_paths=1)
     return (paths[0][0], paths[0][2], paths[0][3]) if paths else None
 
+
+def message_reuse_stats(documents) -> dict:
+    """Measure exact normalized message reuse across retained path documents."""
+    occurrences = Counter()
+    for document in documents:
+        for message in document.split("\n\n"):
+            normalized = " ".join(message.split()).casefold()
+            if normalized:
+                occurrences[normalized] += 1
+    total = sum(occurrences.values())
+    unique = len(occurrences)
+    reused = total - unique
+    return {
+        "message_occurrences": total,
+        "unique_normalized_messages": unique,
+        "reused_message_occurrences": reused,
+        "max_occurrences_of_one_message": max(occurrences.values(), default=0),
+        "reuse_ratio": (reused / total) if total else 0.0,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True)
@@ -232,7 +253,7 @@ def main(argv=None) -> int:
         "selected_tree_ids_sha256": hashlib.sha256(
             "\n".join(sorted(selected_ids)).encode("utf-8")).hexdigest(),
         "documents_sha256": sha256_file(documents_path),
-        "selected_path_message_counts_by_language": dict(sorted(message_counts.items())),
+        "selected_path_message_counts_by_language": dict(sorted(message_counts.items())),\n        "selected_path_message_reuse": message_reuse,
         "selected_tree_counts_by_language": dict(sorted(tree_counts.items())),
         "filters": {
             "exclude_deleted": True, "exclude_review_result_false": True,
