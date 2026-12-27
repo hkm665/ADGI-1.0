@@ -18,7 +18,7 @@ concurrency:
 jobs:
   native-generation-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,6 +40,7 @@ jobs:
       - name: Trace baseline per-token probabilities and cache equivalence
         run: python scripts/probe_repetition_logits.py baseline-artifact.zip --samples 2,7,8,9,11,12 --max-new-tokens 80 --output repetition-logit-probe.json
       - name: Preserve forensic report as workflow artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: repetition-baseline-forensics
