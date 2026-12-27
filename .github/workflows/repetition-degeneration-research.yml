@@ -12,7 +12,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: adgi-repetition-degeneration-${{ github.ref }}
+  group: adgi-repetition-degeneration-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
