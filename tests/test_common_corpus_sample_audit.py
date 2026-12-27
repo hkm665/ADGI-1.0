@@ -123,5 +123,28 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(summary["flagged_row_counts"]["replacement_characters"], 1)
         self.assertEqual(summary["flagged_row_counts"]["too_short"], 1)
 
+
+    def test_duplicate_and_pii_triage_is_review_only_and_never_emits_matches(self):
+        from scripts.audit_common_corpus_sample import annotate_duplicate_and_pii
+        repeated = "This is a sufficiently long shared paragraph about public policy, research, and ordinary written language. " * 3
+        rows = [
+            {"collection": "dockets", "text_preview": repeated + " Contact person@example.org or 212-555-0198. SSN 123-45-6789."},
+            {"collection": "books", "text_preview": "  " + repeated.lower().replace("  ", " ") + " "},
+            {"collection": "books", "text_preview": repeated + " A distinct final sentence."},
+        ]
+        result = annotate_duplicate_and_pii(rows)
+        self.assertTrue(result["review_only"])
+        self.assertEqual(result["exact_duplicate_cluster_count"], 1)
+        self.assertEqual(result["exact_duplicate_excess_row_count"], 1)
+        self.assertGreaterEqual(result["near_duplicate_pair_count"], 1)
+        self.assertEqual(result["pii_pattern_match_counts"]["email"], 1)
+        self.assertEqual(result["pii_pattern_match_counts"]["us_ssn_pattern"], 1)
+        self.assertEqual(result["pii_pattern_match_counts"]["us_phone_pattern"], 1)
+        self.assertTrue(rows[0]["privacy_triage"]["requires_manual_review"])
+        serialized = str(result) + str(rows)
+        self.assertNotIn("person@example.org", serialized)
+        self.assertNotIn("123-45-6789", serialized)
+        self.assertNotIn("212-555-0198", serialized)
+
 if __name__ == "__main__":
     unittest.main()
