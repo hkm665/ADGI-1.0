@@ -224,7 +224,10 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
                 training_state={
                     "training_config": {"cognitive_state_mode": "cross_attention"},
                 },
-                tokenizer_metadata={"tokenizer": "utf8-byte-v1"},
+                tokenizer_metadata={
+                    "tokenizer": "utf8-byte-v1",
+                    "prompt_contract_version": "adgi-semantic-frame-prompt-v2",
+                },
             )
             provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
         self.assertEqual(provider.cognitive_state_mode, "cross_attention")
@@ -244,10 +247,71 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
                 training_state={
                     "training_config": {"cognitive_state_mode": "cross_attention"},
                 },
-                tokenizer_metadata={"tokenizer": "utf8-byte-v1"},
+                tokenizer_metadata={
+                    "tokenizer": "utf8-byte-v1",
+                    "prompt_contract_version": "adgi-semantic-frame-prompt-v2",
+                },
             )
             with self.assertRaisesRegex(NativeLanguageProviderError, "requires an LCSI-enabled"):
                 NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
+
+    def test_from_checkpoint_rejects_missing_semantic_sft_contract(self):
+        config = NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=128,
+        )
+        model = build_model(config)
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "generic-pretrain.pt"
+            save_native_checkpoint(
+                checkpoint,
+                model,
+                training_state={"training_config": {}},
+                tokenizer_metadata={"tokenizer": "utf8-byte-v1"},
+            )
+            with self.assertRaisesRegex(
+                NativeLanguageProviderError, "lacks a supported semantic SFT prompt contract"
+            ):
+                NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
+
+    def test_generated_invalid_utf8_fails_closed(self):
+        class InvalidUtf8Model(FakeNativeModel):
+            def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+                suffix = torch.tensor([[259, ByteTokenizer.EOS]], dtype=torch.long,
+                                      device=input_ids.device)
+                return torch.cat((input_ids, suffix), dim=1)
+
+        provider = NativeTransformerLanguageProvider(InvalidUtf8Model(valid_frame()))
+        with self.assertRaisesRegex(NativeLanguageProviderError, "malformed UTF-8"):
+            provider.generate_intent_draft(LanguageRequest(
+                request_id="native-invalid-utf8", text="查询员工"))
+
+    def test_generated_forbidden_special_tokens_fail_closed(self):
+        class ForbiddenSpecialModel(FakeNativeModel):
+            def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+                suffix = torch.tensor([[ByteTokenizer.PAD, ByteTokenizer.EOS]],
+                                      dtype=torch.long, device=input_ids.device)
+                return torch.cat((input_ids, suffix), dim=1)
+
+        provider = NativeTransformerLanguageProvider(ForbiddenSpecialModel(valid_frame()))
+        with self.assertRaisesRegex(NativeLanguageProviderError, "forbidden special tokens"):
+            provider.generate_intent_draft(LanguageRequest(
+                request_id="native-forbidden-token", text="查询员工"))
+
+    def test_tokens_after_first_eos_are_ignored_as_batch_padding(self):
+        class PaddedAfterEosModel(FakeNativeModel):
+            def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+                output = self.tokenizer.encode(
+                    json.dumps(self.response, ensure_ascii=False, separators=(",", ":")),
+                    add_bos=False, add_eos=True,
+                ) + [ByteTokenizer.PAD, ByteTokenizer.BOS]
+                suffix = torch.tensor([output], dtype=torch.long, device=input_ids.device)
+                return torch.cat((input_ids, suffix), dim=1)
+
+        provider = NativeTransformerLanguageProvider(PaddedAfterEosModel(valid_frame()))
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-eos-padding", text="查询员工"))
+        self.assertEqual(result.intent_draft["operation_hint"], "查询")
 
     def test_native_model_emits_validated_semantic_candidate(self):
         provider = self.make_provider()
