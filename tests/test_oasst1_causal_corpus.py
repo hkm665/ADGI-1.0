@@ -213,9 +213,9 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                 ])}
         paths = tree_documents(tree, max_paths=2)
         self.assertEqual(len(paths), 2)
-        self.assertIn("User:\\n", paths[0][2])
-        self.assertIn("\\n\\nAssistant:", paths[0][2])
-        self.assertNotIn("\\\\n", paths[0][2])
+        self.assertIn("User:\n", paths[0][2])
+        self.assertIn("\n\nAssistant:", paths[0][2])
+        self.assertNotIn("\\\n", paths[0][2])
         self.assertEqual(len({item[1] for item in paths}), 2)
         self.assertTrue(all("Question" in item[2] for item in paths))
         self.assertFalse(any("Answer A" in item[2] and "Answer B" in item[2] for item in paths))
