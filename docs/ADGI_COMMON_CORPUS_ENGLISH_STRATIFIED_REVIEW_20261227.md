@@ -64,3 +64,8 @@ Common Corpus remains `NOT_APPROVED` and `NOT_TRAINED`. The next required audit 
 ## Implementation and test status
 
 The audit script now supports `--per-collection` deterministic reservoir quotas in addition to the global per-language sample. The workflow uses `--per-collection 5`. The stratified sampling workflow completed successfully. The follow-up regression test initially exposed an assertion that conflated the global sample with the additional per-collection quota; it was corrected, and the regression workflow passed. The language-ID implementation and workflow also completed successfully; the dialogue-metric regression workflow passed on the corresponding code revision.
+## Per-collection reporting follow-up
+
+The audit script has now been extended to report the detected-language breakdown separately for each collection, including selected row count, detected-English count, detected-non-English count, too-short count, and language labels. A regression test checks that these source-level counts agree with the row annotations. This avoids hiding source-specific failures behind the aggregate 278/302 figure.
+
+Implementation commits: `b36b73bc4e5d5bfd76417b2530a12cd8fd45bcfa` (source-level summary) and `4d6f36143ad79457af2c42a17a0512c1406c17e7` (regression test). Cloud validation runs: [52093795726](https://github.com/hkm665/ADGI-1.0/actions/runs/52093795726) and [52093795724](https://github.com/hkm665/ADGI-1.0/actions/runs/52093795724); both were still running when this note was added.
