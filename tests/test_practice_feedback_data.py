@@ -55,6 +55,14 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
         self.assertGreater(dataset.stats["masked_attempt_tokens"], 0)
         self.assertGreater(dataset.stats["masked_feedback_tokens"], 0)
 
+    def test_prompt_and_practice_segments_use_real_newlines(self):
+        tokenizer = TinyTokenizer()
+        item = episode()
+        row = PracticeFeedbackDataset([item], tokenizer=tokenizer, max_seq_len=256)[0]
+        ids = row["input_ids"].tolist()
+        expected_prefix = tokenizer.encode("\nuser: What is 2+2?")
+        self.assertEqual(ids[1:1 + len(expected_prefix)], expected_prefix)
+
     def test_context_truncation_preserves_full_corrected_target(self):
         item = episode(prompt_turns=(("user", "x" * 100),))
         tokenizer = TinyTokenizer()
@@ -82,7 +90,7 @@ class PracticeFeedbackDatasetTests(unittest.TestCase):
         self.assertLessEqual(row["input_ids"].numel(), 64)
         self.assertEqual(
             dataset.stats["masked_attempt_tokens"] + dataset.stats["masked_feedback_tokens"]
-            + len(TinyTokenizer().encode("\\nassistant: ")),
+            + len(TinyTokenizer().encode("\nassistant: ")),
             sum(x == -100 for x in labels) - 1,
         )
 
