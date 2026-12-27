@@ -115,10 +115,10 @@ if torch is not None:
             }
             for episode in episodes:
                 episode.validate()
-                prompt_text = "".join(f"\\n{role}: {content}" for role, content in episode.prompt_turns)
-                attempt_text = f"\\nassistant: {episode.initial_attempt}"
-                feedback_text = f"\\nfeedback: {episode.feedback}"
-                correction_prefix = "\\nassistant: "
+                prompt_text = "".join(f"\n{role}: {content}" for role, content in episode.prompt_turns)
+                attempt_text = f"\nassistant: {episode.initial_attempt}"
+                feedback_text = f"\nfeedback: {episode.feedback}"
+                correction_prefix = "\nassistant: "
                 prompt_ids = tokenizer.encode(prompt_text, add_bos=False)
                 attempt_ids = tokenizer.encode(attempt_text, add_bos=False)
                 feedback_ids = tokenizer.encode(feedback_text, add_bos=False)
