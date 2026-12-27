@@ -84,5 +84,27 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
             collect_language_sample([], per_language=1, max_records=1,
                                     languages=("en",), per_collection=-1)
 
+
+    def test_text_level_language_detection_flags_metadata_mismatch(self):
+        records = [
+            {"language":"en","text":"This is a sufficiently long English paragraph about ordinary language. " * 4,
+             "collection":"english"},
+            {"language":"en","text":"Dies ist ein ausreichend langer deutscher Beispielsatz. " * 5,
+             "collection":"mixed"},
+            {"language":"en","text":"short","collection":"short"},
+        ]
+        def fake_classifier(text):
+            return ("de", -10.0) if text.startswith("Dies") else ("en", -5.0)
+        rows, summary = collect_language_sample(
+            records, per_language=5, max_records=10, languages=("en",),
+            language_classifier=fake_classifier)
+        self.assertEqual(summary["selected_language_detection"]["status"], "COMPLETED")
+        self.assertEqual(summary["selected_language_detection"]["metadata_language_mismatch_count"], 1)
+        self.assertEqual(summary["selected_language_detection"]["too_short_count"], 1)
+        by_collection = {row["collection"]: row for row in rows}
+        self.assertEqual(by_collection["mixed"]["detected_language"], "de")
+        self.assertEqual(by_collection["short"]["detected_language"], "too_short")
+        self.assertIsNone(by_collection["short"]["language_detection_score"])
+
 if __name__ == "__main__":
     unittest.main()
