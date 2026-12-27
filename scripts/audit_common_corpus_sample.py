@@ -12,7 +12,9 @@ PREVIEW_CHARS = 1200  # English-first bounded review; previews are never trainin
 def _language_code(value):
     if not isinstance(value, str) or not value.strip():
         return None
-    return value.strip().replace("_", "-").split("-", 1)[0].lower()
+    normalized = value.strip().replace("_", "-").split("-", 1)[0].lower()
+    aliases = {"english": "en", "chinese": "zh"}
+    return aliases.get(normalized, normalized)
 
 def select_parquet_files(paths: Iterable[str], *, max_files: int) -> list[str]:
     if max_files <= 0:
