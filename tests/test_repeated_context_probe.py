@@ -1,9 +1,14 @@
 import unittest
 from types import SimpleNamespace
 import torch
-from scripts.probe_repeated_context import score_context, select_control_span, select_natural_donor_segment, select_aligned_reference_segment
+from scripts.probe_repeated_context import score_context, select_control_span, select_natural_donor_segment, select_aligned_reference_segment, REFERENCE_CONTEXT_INTERPRETATION
 
 class RepeatedContextProbeTests(unittest.TestCase):
+    def test_reference_interpretation_describes_replacement_without_loop_suffix(self):
+        self.assertIn("replaces the repeated loop-history segment", REFERENCE_CONTEXT_INTERPRETATION)
+        self.assertIn("does not append any loop-span tokens", REFERENCE_CONTEXT_INTERPRETATION)
+        self.assertIn("same loop-next target", REFERENCE_CONTEXT_INTERPRETATION)
+
     def test_score_reports_probability_of_expected_cycle_token(self):
         class FakeModel:
             config = SimpleNamespace(max_seq_len=8)
