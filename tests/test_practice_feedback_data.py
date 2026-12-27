@@ -1,0 +1,106 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.practice_feedback_data import (
+    PracticeEpisode, PracticeFeedbackDataset, load_practice_episodes_jsonl,
+)
+
+
+class TinyTokenizer:
+    BOS = 1
+    EOS = 2
+    PAD = 0
+
+    def encode(self, text, add_bos=False, add_eos=False):
+        ids = [3 + (ord(c) % 200) for c in text]
+        if add_bos:
+            ids.insert(0, self.BOS)
+        if add_eos:
+            ids.append(self.EOS)
+        return ids
+
+
+def episode(**overrides):
+    values = dict(
+        episode_id="ep-1",
+        scenario_id="scenario-1",
+        language="en",
+        prompt_turns=(("user", "What is 2+2?"),),
+        initial_attempt="5",
+        feedback="Check the addition carefully.",
+        corrected_answer="4",
+        feedback_source="deterministic-arithmetic-validator",
+        feedback_version="v1",
+    )
+    values.update(overrides)
+    return PracticeEpisode(**values)
+
+
+class PracticeFeedbackDatasetTests(unittest.TestCase):
+    def test_only_corrected_answer_and_eos_are_supervised(self):
+        item = episode()
+        tokenizer = TinyTokenizer()
+        dataset = PracticeFeedbackDataset([item], tokenizer=tokenizer, max_seq_len=256)
+        row = dataset[0]
+        ids = row["input_ids"].tolist()
+        labels = row["labels"].tolist()
+        expected = tokenizer.encode(item.corrected_answer) + [tokenizer.EOS]
+        self.assertEqual([x for x in labels if x != -100], expected)
+        self.assertEqual(labels[-len(expected):], expected)
+        self.assertTrue(all(x == -100 for x in labels[:-len(expected)]))
+        self.assertNotEqual(ids, labels)
+        self.assertEqual(dataset.stats["supervised_corrected_tokens"], len(expected))
+        self.assertGreater(dataset.stats["masked_attempt_tokens"], 0)
+        self.assertGreater(dataset.stats["masked_feedback_tokens"], 0)
+
+    def test_context_truncation_preserves_full_corrected_target(self):
+        item = episode(prompt_turns=(("user", "x" * 100),))
+        tokenizer = TinyTokenizer()
+        dataset = PracticeFeedbackDataset([item], tokenizer=tokenizer, max_seq_len=80)
+        row = dataset[0]
+        expected = tokenizer.encode(item.corrected_answer) + [tokenizer.EOS]
+        self.assertEqual(row["labels"].tolist()[-len(expected):], expected)
+        self.assertEqual(int((row["labels"] != -100).sum()), len(expected))
+        self.assertLessEqual(row["input_ids"].numel(), 80)
+        self.assertEqual(dataset.stats["truncated_episodes"], 1)
+
+    def test_rejects_empty_feedback_and_non_user_final_prompt(self):
+        with self.assertRaisesRegex(ValueError, "feedback"):
+            episode(feedback="").validate()
+        with self.assertRaisesRegex(ValueError, "end with a user"):
+            episode(prompt_turns=(("assistant", "prior"),)).validate()
+
+    def test_jsonl_loader_validates_and_rejects_duplicate_ids(self):
+        row = {
+            "episode_id": "ep-1", "scenario_id": "scenario-1", "language": "en",
+            "prompt_turns": [{"role": "user", "content": "Question?"}],
+            "initial_attempt": "wrong", "feedback": "Try again",
+            "corrected_answer": "right", "feedback_source": "human-review",
+            "feedback_version": "rubric-v1",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "episodes.jsonl"
+            path.write_text(json.dumps(row) + "\n" + json.dumps(row) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unique"):
+                load_practice_episodes_jsonl(path)
+
+    def test_jsonl_loader_reads_valid_episode(self):
+        row = {
+            "episode_id": "ep-1", "scenario_id": "scenario-1", "language": "en",
+            "prompt_turns": [{"role": "user", "content": "Question?"}],
+            "initial_attempt": "wrong", "feedback": "Try again",
+            "corrected_answer": "right", "feedback_source": "human-review",
+            "feedback_version": "rubric-v1",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "episodes.jsonl"
+            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            loaded = load_practice_episodes_jsonl(path)
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0].corrected_answer, "right")
+
+
+if __name__ == "__main__":
+    unittest.main()
