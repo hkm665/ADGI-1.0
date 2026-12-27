@@ -54,13 +54,23 @@ def character_shingles(text: str, size: int = 5) -> set[str]:
     return {normalized[index:index + size] for index in range(len(normalized) - size + 1)}
 
 
-def near_duplicate_documents(documents, *, threshold: float = 0.80, max_df_fraction: float = 0.05):
-    """Find high-Jaccard near-duplicate docs using rare character shingles as candidates."""
+def near_duplicate_documents(documents, *, threshold: float = 0.80, max_df_fraction: float = 0.005):
+    """Find high-Jaccard near-duplicate docs with bounded deterministic LSH candidates.
+
+    Candidate generation uses at most 128 hash-selected character shingles per
+    document and ignores shingles present in too many documents. Exact Jaccard
+    is then computed on the full shingle sets for every candidate pair.
+    """
     shingle_sets = [character_shingles(row["text"]) for row in documents]
     postings = {}
-    max_document_frequency = max(40, int(len(documents) * max_df_fraction))
+    max_document_frequency = max(8, int(len(documents) * max_df_fraction))
+    sample_limit = 128
     for index, shingles in enumerate(shingle_sets):
-        for shingle in shingles:
+        sample = sorted(
+            shingles,
+            key=lambda value: hashlib.blake2b(value.encode("utf-8"), digest_size=8).digest(),
+        )[:sample_limit]
+        for shingle in sample:
             postings.setdefault(shingle, []).append(index)
     shared_counts = Counter()
     for indices in postings.values():
@@ -70,8 +80,8 @@ def near_duplicate_documents(documents, *, threshold: float = 0.80, max_df_fract
             for right in indices[offset + 1:]:
                 shared_counts[(left, right)] += 1
     matches = []
-    for (left, right), shared in shared_counts.items():
-        if shared < 3:
+    for (left, right), shared_sample in shared_counts.items():
+        if shared_sample < 3:
             continue
         intersection = len(shingle_sets[left] & shingle_sets[right])
         union = len(shingle_sets[left]) + len(shingle_sets[right]) - intersection
