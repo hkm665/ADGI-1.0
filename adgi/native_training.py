@@ -803,6 +803,21 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    if require_data_source_state and data_source_state is not None:
+        completed_epochs = training_metadata.get("completed_epochs")
+        if (
+            isinstance(completed_epochs, bool)
+            or not isinstance(completed_epochs, int)
+            or completed_epochs < 0
+        ):
+            raise ValueError(
+                "checkpoint training_state.completed_epochs must be a non-negative integer "
+                "when restoring stateful data"
+            )
+        if completed_epochs != data_source_state["epoch"]:
+            raise ValueError(
+                "checkpoint completed_epochs does not match data_source_state.epoch"
+            )
     if expected_training_config is not None:
         if not isinstance(expected_training_config, Mapping):
             raise TypeError("expected_training_config must be a mapping")

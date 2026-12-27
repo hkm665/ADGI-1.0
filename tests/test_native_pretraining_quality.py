@@ -527,8 +527,21 @@ class NativePretrainingQualityTests(unittest.TestCase):
             "sampled_invalid_special_token_sample_count": 0,
             "greedy_empty_output_sample_count": 0,
             "sampled_empty_output_sample_count": 0,
+            "greedy_termination": {
+                "termination_reason_counts": {"eos": 1, "max_new_tokens": 2, "other": 0},
+            },
         }
         self.assertEqual(_generation_output_gate_failures(valid), [])
+        no_eos = {
+            **valid,
+            "greedy_termination": {
+                "termination_reason_counts": {"eos": 0, "max_new_tokens": 3, "other": 0},
+            },
+        }
+        self.assertTrue(any("never demonstrated EOS" in item
+                            for item in _generation_output_gate_failures(no_eos)))
+        with self.assertRaisesRegex(ValueError, "greedy_termination"):
+            _generation_output_gate_failures({**valid, "greedy_termination": None})
         invalid = {
             **valid,
             "greedy_invalid_utf8_sample_count": 1,

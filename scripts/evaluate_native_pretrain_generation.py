@@ -230,7 +230,13 @@ def _invalid_special_token_ids(tokenizer, token_ids):
 
 
 def _generation_output_gate_failures(summary):
-    """Return hard machine-validity failures without scoring language quality."""
+    """Return hard output-integrity failures, including a minimal EOS proof.
+
+    A length cap can legitimately truncate an individual continuation, so this
+    gate does not impose a rate threshold. It does require at least one greedy
+    candidate in the evaluation batch to demonstrate that the model can emit
+    EOS at all. Language quality remains a separate human-reviewed criterion.
+    """
     checks = (
         ("greedy_invalid_utf8_sample_count", "greedy outputs contain invalid UTF-8"),
         ("sampled_invalid_utf8_sample_count", "sampled outputs contain invalid UTF-8"),
@@ -246,6 +252,18 @@ def _generation_output_gate_failures(summary):
             raise ValueError(f"{key} must be a non-negative integer")
         if value:
             failures.append(f"{message} ({value} samples)")
+
+    termination = summary.get("greedy_termination")
+    if not isinstance(termination, Mapping):
+        raise ValueError("greedy_termination must be a mapping")
+    reason_counts = termination.get("termination_reason_counts")
+    if not isinstance(reason_counts, Mapping):
+        raise ValueError("greedy_termination.termination_reason_counts must be a mapping")
+    eos_count = reason_counts.get("eos")
+    if isinstance(eos_count, bool) or not isinstance(eos_count, int) or eos_count < 0:
+        raise ValueError("greedy EOS termination count must be a non-negative integer")
+    if eos_count == 0:
+        failures.append("greedy outputs never demonstrated EOS termination (0 samples)")
     return failures
 
 
