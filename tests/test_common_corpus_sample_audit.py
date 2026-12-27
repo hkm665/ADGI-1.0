@@ -13,16 +13,18 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
     def test_collects_chinese_and_english_with_license_metadata(self):
         records = [
             {"language":"fr","text":"bonjour"},
-            {"language":"zh-CN","text":"你好","identifier":"src1","license":"CC0"},
-            {"language":"en","text":"hello","identifier":"src2","license":"MIT"},
-            {"language":"zh","text":"世界","identifier":"src3","license":"CC-BY"},
-            {"language":"en","text":"world","identifier":"src4","license":"CC0"},
+            {"language":"zh-CN","text":"你好","identifier":"src1","license":"CC0","token_count":12},
+            {"language":"en","text":"hello","identifier":"src2","license":"MIT","token_count":8},
+            {"language":"zh","text":"世界","identifier":"src3","license":"CC-BY","token_count":6},
+            {"language":"en","text":"world","identifier":"src4","license":"CC0","token_count":10},
         ]
         rows, summary = collect_language_sample(records, per_language=2, max_records=10)
         self.assertEqual(summary["selected_per_language"], {"en":2,"zh":2})
         self.assertTrue(summary["quotas_met"])
         self.assertEqual(rows[0]["text_preview"], "你好")
         self.assertEqual(len(rows[0]["text_sha256"]), 64)
+        self.assertEqual(summary["selected_token_counts"]["zh"]["known_token_count_sum"], 18)
+        self.assertEqual(summary["sampling_method"], "deterministic_reservoir")
     def test_scan_cap_and_missing_provenance_are_counted(self):
         records = [{"language":"zh","text":"中文"},{"language":"en","text":"English"},{"language":"zh","text":"later"}]
         rows, summary = collect_language_sample(records, per_language=5, max_records=2)
@@ -31,6 +33,14 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(summary["selected_missing_license_count"], 2)
         self.assertEqual(summary["selected_missing_identifier_count"], 2)
         self.assertFalse(summary["quotas_met"])
+    def test_reservoir_sample_is_deterministic_and_scans_full_cap(self):
+        records = [{"language":"zh","text":str(i),"identifier":str(i)} for i in range(20)]
+        first, summary = collect_language_sample(records, per_language=3, max_records=20, seed=9)
+        second, _ = collect_language_sample(records, per_language=3, max_records=20, seed=9)
+        self.assertEqual(first, second)
+        self.assertEqual(summary["records_scanned"], 20)
+        self.assertEqual(summary["candidate_records_per_language"]["zh"], 20)
+
     def test_invalid_languages_and_limits_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "positive"):
             collect_language_sample([], per_language=0, max_records=2)
