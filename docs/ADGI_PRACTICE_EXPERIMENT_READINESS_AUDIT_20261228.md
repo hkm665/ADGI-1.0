@@ -85,3 +85,10 @@ The initial readiness audit above is a point-in-time snapshot. The engineering g
 | Five-seed confirmatory experiment | Prerequisites incomplete; no formal run | Not started |
 
 **Updated decision:** The practice-feedback data and minimal training-step engineering path now pass synthetic cloud smoke tests. This does not change the formal decision: do not start practice-feedback training or generate formal episodes from unapproved sources. Next gates remain exact-source rights/privacy approval, an independently adjudicated sealed English dialogue benchmark, frozen evaluator and reproducible baseline, then explicit authorization for paired five-seed experiments.
+
+### Additional data-ingestion hardening (2026-12-28)
+
+- JSONL parsing now reads one physical line at a time instead of loading the entire raw file into memory before parsing. Parsed `PracticeEpisode` objects are still collected into a list, so this reduces duplicate raw-text memory, not total dataset memory.
+- Direct `PracticeEpisode` validation now checks each prompt-turn structure before indexing/unpacking it, returning a controlled validation error for malformed turn tuples rather than leaking an `IndexError`.
+- Cloud run `52137893065` passed on commit `5863a76375dac76616768f713133ba96718fdc06`: 11 tests passed, including physical-line error reporting for invalid JSONL.
+- The stricter malformed-turn regression is included in the newer commit `1813f6312c82769048d234a56cb57a555ab15e38`; its cloud run `52137952594` is pending at the time of this update.
