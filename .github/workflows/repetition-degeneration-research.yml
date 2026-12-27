@@ -18,6 +18,8 @@ concurrency:
 jobs:
   native-generation-regression:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
