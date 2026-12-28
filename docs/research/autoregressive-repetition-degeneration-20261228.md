@@ -487,3 +487,12 @@ One additional sampled output contains an invalid continuation byte inside the g
 ### Next required experiment
 
 Add a byte-level UTF-8 diagnostic to generation evaluation that records, for each output, strict decode status, error category and byte offset, whether the error is a terminal incomplete codepoint, and whether EOS or max-token termination occurred. Add tests for valid UTF-8, terminal incomplete 2/3/4-byte sequences, and interior invalid continuation bytes. Keep the raw token IDs and bytes auditable. Re-run the same pinned checkpoint and 100 prompts, then separately assess whether a UTF-8-safe presentation boundary can be applied without altering the underlying generated token sequence. The model's actual byte sequence must remain available for research; presentation cleanup must not conceal model errors.
+
+
+### Expanded v4 context-probe aggregate
+
+The 100-prompt artifact contains 33 detected loop cases. All 33 have valid equal-length matched-control and donor conditions. The aligned-reference condition is complete for 32/33 loop cases; one sample (index 55) lacks one reference condition because the held-out continuation does not provide the required token span. That missing condition is explicitly absent rather than treated as a valid control.
+
+Across the 98 available loop-versus-aligned-reference condition pairs (copy counts 1/2/3 where available), the expected loop-next token has higher probability under loop history in 96/98 comparisons. Mean probability is 0.251 under loop history versus 0.0153 under aligned reference history; median per-condition probability difference is 0.131. At the per-sample level, all three available copy-count comparisons favor loop history in 30/33 cases, and at least one comparison favors loop history in all 33 cases.
+
+This substantially expands the earlier six-case observation, but the probe still conditions on the 33 outputs where a loop was detected. It is therefore evidence that loop-history context strongly predicts the repeated next token among observed loop failures, not an unbiased causal estimate of how often repetition causes generation failure. The single incomplete reference condition must remain excluded from paired aggregates.
