@@ -503,3 +503,50 @@ This substantially expands the earlier six-case observation, but the probe still
 The byte-level diagnostic implementation and regression suite completed successfully in cloud workflow run `52193973823` (commit `bd48f16e7be1a056f86e3a05d3975b33f433c686`). All 17 workflow steps passed, including compilation, artifact-audit tests, logit-probe tests, repeated-context tests, the new UTF-8 diagnostics tests, and native Transformer/generation regression tests. Artifact `18008324751` contains the refreshed 100-prompt generation JSONL and all forensic outputs.
 
 The generated JSONL's summary counters agree with the per-sample records: greedy 5 terminal-incomplete / 0 interior-malformed; sampling 5 terminal-incomplete / 1 interior-malformed. Thus the 11 invalid outputs are fully classified, and no invalid reserved special-token IDs were found. This is a diagnostic result, not yet a generation-quality fix.
+
+
+## 19. Exact baseline training-entry audit (2026-12-28)
+
+The baseline Actions job logs for run `52123905021` were inspected directly. This resolves the ambiguity between class defaults and the actual run: the executed command was:
+
+```bash
+python -m adgi.native_pretrain \
+  --data build/oasst1-causal \
+  --output build/oasst1-causal/native-12l-causal.pt \
+  --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
+  --max-seq-len 128 --batch-size 8 --epochs 9 \
+  --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
+  --validation-fraction 0.1 --language-sampling none \
+  --seed 17 --learning-rate 3e-4 --device cpu
+```
+
+The checkpoint's own training report independently records the same model configuration and 2,346,880 parameters. Thus the run did not use the CLI defaults for vocabulary size (default 512) or sequence length (default 768); it explicitly overrode them to 1,024 and 128.
+
+### Data exposure confirmed by the run report
+
+- 3,000 conversation-tree documents; 2,700 train and 300 validation.
+- 4,852,317 UTF-8 bytes in training text and 530,340 in validation text.
+- Training source-text byte counts: Chinese 389,385; English 3,400,635; other 1,062,297.
+- Actual training target tokens: English 2,090,010 and Chinese 208,421 (about 10.03:1); language sampling was explicitly `none`.
+- 19,453 training blocks and 2,122 validation blocks at sequence length 128.
+- The BPE tokenizer sample was 200,000 bytes and deliberately stratified to 99,999 Chinese bytes and 100,001 English bytes. This means the tokenizer-training sample was nearly balanced, while the model's actual target-token exposure remained highly English-skewed. Tokenizer sample balance must not be confused with model training balance.
+- Training completed 9 epochs and 21,888 optimizer steps; best validation loss 2.7473 at epoch 8. The pilot took approximately 62 minutes on the CPU GitHub runner, so materially increasing model size, sequence length, corpus size, or epochs has a direct compute cost.
+
+### Findings and decisions
+
+1. The earlier concern about a 2-layer model does not apply to this baseline: it was 12 layers. The demonstrated capacity limitation is instead the very narrow 128-dimensional, 2.35M-parameter configuration, combined with a 128-token context and small corpus.
+2. The data is not simply “English vs Chinese”. The manifest places about 1.06 MB in an `other` bucket (punctuation, whitespace, symbols, digits, and non-ASCII/non-CJK characters under the current character classifier). A future corpus audit must inspect this bucket rather than treating it as noise or silently assigning it to English.
+3. No language balancing was applied during model training. The tokenizer sample's balanced quotas did not correct the 10:1 target-token exposure. If bilingual ability is an explicit acceptance goal, the next experiment must compare corpus-native exposure with a clearly defined balanced exposure, while recording unique-block replay and per-language validation metrics. Do not silently oversample and then claim the result represents the source distribution.
+4. A 1,024 vocabulary trained on 200 KB is not proven to be the optimal size. Increasing it to 4,096 or 8,192 without a tokenization-efficiency and held-out-loss comparison would be guesswork. The next audit should measure bytes-per-token and sequence-length distributions at several candidate vocabularies using the same train-only corpus and fixed tokenizer sample protocol.
+5. The current text dataset encodes each document as BOS + document text + EOS, then makes overlapping token blocks with a one-token overlap. This preserves document-level causal next-token supervision in the inspected implementation, but it does not add an explicit role-aware dialogue objective. The actual OASST1 preparation selects a longest valid root-to-leaf path per tree and concatenates retained message text into one document. A separate audit is still required to verify role/turn boundaries and whether the model can infer user-to-assistant turn transitions from the serialized text; do not assume the user question is always retained in every 128-token training window.
+6. The run report records one EOS per encoded document by construction, but it does not yet expose EOS target counts by position, proportion of blocks containing EOS, or role-conditioned end-of-turn statistics. Those statistics are required before changing EOS training.
+7. The 300-tree pilot corpus preparation test shown in the same job is a contract fixture (`max_trees=3`), not the actual 3,000-tree training selection. Do not mix fixture manifest counts with the full pilot run manifest.
+
+### Next controlled work
+
+Before starting a new full training run:
+- Add an audit-only report over the exact 3,000-tree prepared documents: role-marker retention, user/assistant turn adjacency, message and tree lengths, windows with/without a user turn, EOS target count/position, and blocks that end at a truncation boundary.
+- Measure tokenizer efficiency for candidate vocabularies on the same train-only data, reporting train and validation bytes/token, token counts, merge-frequency tail, and resulting block counts. Do not use validation text to train merges.
+- Expand the corpus before increasing model capacity where feasible; retain the 12-layer baseline family and use a modest, measured width increase as a separate capacity experiment. Do not jump straight to 48 layers.
+- Run one-factor-at-a-time comparisons for language exposure and tokenizer vocabulary, with checkpoint hashes, data fingerprints, and generation evaluation held fixed.
+- Keep the current baseline checkpoint immutable. No retraining, configuration patch, or capability pass is claimed by this audit.
