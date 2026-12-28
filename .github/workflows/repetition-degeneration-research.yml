@@ -77,12 +77,14 @@ jobs:
             expanded-repeated-context-probe.json
           if-no-files-found: warn
       - name: Compile native model and tests
-        run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py scripts/audit_repetition_artifact.py tests/test_repetition_artifact_audit.py scripts/probe_repetition_logits.py tests/test_repetition_logit_probe.py scripts/probe_repeated_context.py tests/test_repeated_context_probe.py
+        run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py scripts/audit_repetition_artifact.py tests/test_repetition_artifact_audit.py scripts/probe_repetition_logits.py tests/test_repetition_logit_probe.py scripts/probe_repeated_context.py tests/test_repeated_context_probe.py tests/test_generation_utf8_diagnostics.py
       - name: Run repetition artifact audit helper tests
         run: python -m unittest tests.test_repetition_artifact_audit -v
       - name: Run repetition logit probe helper tests
         run: python -m unittest tests.test_repetition_logit_probe -v
       - name: Run repeated-context probe helper tests
         run: python -m unittest tests.test_repeated_context_probe -v
+      - name: Run byte-level UTF-8 generation diagnostic tests
+        run: python -m unittest tests.test_generation_utf8_diagnostics -v
       - name: Run native Transformer and generation regression tests
         run: python -m unittest tests.test_native_transformer -v
