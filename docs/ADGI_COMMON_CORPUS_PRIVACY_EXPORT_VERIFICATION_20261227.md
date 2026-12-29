@@ -23,7 +23,7 @@
 - All 302 rows report `preview_redacted=true`.
 - The manifest contains `sample_summary.selected_duplicate_privacy_triage`.
 - Pre-redaction pattern counts in the selected previews: 18 email matches, 0 US SSN-pattern matches, and 3 US phone-pattern matches.
-- An independent post-export scan of all 302 `text_preview` fields found 0 residual matches for the same email, US SSN, and US phone regex families.
+- An independent post-export scan of all 302 `text_preview` fields using the exact email, US SSN, and US phone regexes from the exporter found 0 residual matches. A deliberately broader exploratory phone-number regex did match three unredacted 10-digit strings, but inspection showed these were a DOI suffix and docket/reference identifiers, not phone-formatted values; they are documented as false positives, not redaction failures. A regression test now verifies that a formatted phone number is redacted while these numeric identifiers remain unchanged.
 - The workflow's bounded audit unit tests, sample streaming, and artifact upload steps all completed successfully.
 - The regression workflow for the same commit also completed successfully.
 
