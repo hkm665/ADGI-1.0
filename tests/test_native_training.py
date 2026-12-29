@@ -1454,6 +1454,19 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(item["learning_rates"], [1e-3])
             self.assertEqual(item["epoch"], 1)
 
+    def test_final_epoch_update_is_recorded_and_diagnostic_history_is_bounded(self):
+        model = build_model(self.config())
+        result = train_native_transformer(
+            model, self.batches(),
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=1e-3, seed=20261230,
+                diagnostic_interval_steps=10, max_diagnostic_records=1,
+            ),
+        )
+        self.assertEqual(len(result["diagnostic_history"]), 1)
+        self.assertEqual(result["diagnostic_history"][0]["global_step"], 2)
+        self.assertEqual(result["diagnostic_history"][0]["target_tokens"], 4)
+
     def test_partial_max_steps_returns_diagnostics_without_claiming_epoch_completion(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
