@@ -1435,5 +1435,87 @@ class NativeTrainingTests(unittest.TestCase):
                 name,
             )
 
+    def test_per_update_diagnostics_capture_weighted_loss_grad_norm_and_lr(self):
+        model = build_model(self.config())
+        result = train_native_transformer(
+            model, self.batches(),
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=1e-3, seed=20261229,
+                diagnostic_interval_steps=1, max_diagnostic_records=2,
+            ),
+        )
+        records = result["diagnostic_history"]
+        self.assertEqual(len(records), 2)
+        self.assertEqual([item["global_step"] for item in records], [1, 2])
+        for item in records:
+            self.assertEqual(item["target_tokens"], 4)
+            self.assertGreater(item["language_model_loss"], 0.0)
+            self.assertGreater(item["pre_clip_grad_norm"], 0.0)
+            self.assertEqual(item["learning_rates"], [1e-3])
+            self.assertEqual(item["epoch"], 1)
+
+    def test_partial_max_steps_returns_diagnostics_without_claiming_epoch_completion(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "partial.pt"
+            result = train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=3, learning_rate=1e-3, max_steps=1,
+                    diagnostic_interval_steps=10,
+                ),
+                checkpoint_path=checkpoint,
+            )
+            self.assertTrue(result["stopped_at_max_steps"])
+            self.assertEqual(result["global_step"], 1)
+            self.assertEqual(result["completed_epochs"], 0)
+            self.assertEqual(result["history"], [])
+            self.assertEqual(len(result["diagnostic_history"]), 1)
+            self.assertEqual(result["diagnostic_history"][0]["global_step"], 1)
+            self.assertTrue(result["checkpoint_may_be_stale"])
+            self.assertFalse(checkpoint.exists())
+
+    def test_diagnostic_history_is_checkpointed_and_continues_on_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "diagnostics-resume.pt"
+            first_model = build_model(self.config())
+            first = train_native_transformer(
+                first_model, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=20261229,
+                    diagnostic_interval_steps=1, max_diagnostic_records=10,
+                ),
+                checkpoint_path=checkpoint,
+            )
+            self.assertEqual([item["global_step"] for item in first["diagnostic_history"]], [1, 2])
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(len(payload["training_state"]["diagnostic_history"]), 2)
+
+            resumed_model = build_model(self.config())
+            optimizer = torch.optim.AdamW(resumed_model.parameters(), lr=1e-3)
+            second = train_native_transformer(
+                resumed_model, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=20261229,
+                    diagnostic_interval_steps=1, max_diagnostic_records=10,
+                ),
+                resume_from=checkpoint, checkpoint_path=checkpoint,
+                optimizer=optimizer,
+            )
+            self.assertEqual([item["global_step"] for item in second["diagnostic_history"]], [1, 2, 3, 4])
+            self.assertEqual(second["completed_epochs"], 2)
+
+    def test_diagnostic_config_rejects_non_positive_or_boolean_limits(self):
+        for field, value in (
+            ("diagnostic_interval_steps", 0),
+            ("diagnostic_interval_steps", True),
+            ("max_diagnostic_records", 0),
+            ("max_diagnostic_records", False),
+        ):
+            with self.subTest(field=field, value=value):
+                with self.assertRaisesRegex(ValueError, "diagnostic"):
+                    NativeTrainingConfig(**{field: value}).validate()
+
+
 if __name__ == "__main__":
     unittest.main()
