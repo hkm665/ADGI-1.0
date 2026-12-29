@@ -13,7 +13,7 @@ import torch
 
 from adgi.native_tokenizer import ByteBPETokenizer
 
-ROLE_RE = re.compile(r"(?m)^(User|Assistant):\\s*$")
+ROLE_RE = re.compile(r"(?m)^(User|Assistant):\s*$")
 
 
 def _encode_fast(tokenizer: ByteBPETokenizer, text: str, *, add_bos: bool = True, add_eos: bool = True) -> list[int]:
@@ -157,7 +157,7 @@ def main(argv=None) -> int:
         parser.error("--max-seq-len must be at least 2")
     report = audit(args.documents, args.checkpoint, args.max_seq_len)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 

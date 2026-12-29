@@ -13,12 +13,12 @@ from scripts.audit_oasst1_training_windows import _encode_fast, audit
 class OASST1WindowAuditTests(unittest.TestCase):
     def test_fast_encoder_matches_reference_encoder_for_random_and_boundary_text(self):
         training = [
-            "User:\\nquestion\\n\\nAssistant:\\nanswer " * 12,
-            "中文自然语言对话与 English mixed text. 😀\\n",
-            "abababababababab\\x00\\t\\r\\n",
+            "User:\nquestion\n\nAssistant:\nanswer " * 12,
+            "中文自然语言对话与 English mixed text. 😀\n",
+            "abababababababab\x00\t\r\n",
         ]
         tokenizer = ByteBPETokenizer.train(training, vocab_size=320)
-        samples = training + ["", "a", "aaaaaa", "User:\\nAssistant:\\n"] 
+        samples = training + ["", "a", "aaaaaa", "User:\nAssistant:\n"] 
         rng = random.Random(2718)
         alphabet = "abcabc中文🙂 \n:!?012"
         samples.extend("".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 180))) for _ in range(100))
@@ -31,14 +31,14 @@ class OASST1WindowAuditTests(unittest.TestCase):
 
     def test_counts_role_markers_and_document_eos_in_exact_overlapping_windows(self):
         tokenizer = ByteBPETokenizer.train(
-            ["User:\\nquestion\\n\\nAssistant:\\nanswer " * 8], vocab_size=280
+            ["User:\nquestion\n\nAssistant:\nanswer " * 8], vocab_size=280
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             documents = root / "documents.jsonl"
             checkpoint = root / "checkpoint.pt"
             documents.write_text(
-                json.dumps({"id": "tree-1", "text": "User:\\nquestion\\n\\nAssistant:\\nanswer " * 8}) + "\\n",
+                json.dumps({"id": "tree-1", "text": "User:\nquestion\n\nAssistant:\nanswer " * 8}) + "\n",
                 encoding="utf-8",
             )
             torch.save({"tokenizer_metadata": tokenizer.to_metadata()}, checkpoint)
@@ -56,3 +56,4 @@ class OASST1WindowAuditTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
