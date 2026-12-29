@@ -77,6 +77,7 @@ jobs:
             repeated-context-probe.json
             expanded-heldout-generations.jsonl
             expanded-repeated-context-probe.json
+            oasst1-window-role-eos-audit.json
           if-no-files-found: warn
       - name: Compile native model and tests
         run: python -m compileall -q adgi/native_transformer.py tests/test_native_transformer.py scripts/audit_repetition_artifact.py tests/test_repetition_artifact_audit.py scripts/probe_repetition_logits.py tests/test_repetition_logit_probe.py scripts/probe_repeated_context.py tests/test_repeated_context_probe.py tests/test_generation_utf8_diagnostics.py scripts/audit_oasst1_training_windows.py tests/test_oasst1_training_window_audit.py
