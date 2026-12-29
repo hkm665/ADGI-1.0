@@ -229,6 +229,7 @@ def _build_tokenizer_corpus(
     remaining = max_bytes
     samples = []
     while remaining > 0 and active:
+        round_start_remaining = remaining
         quota = max(1, (remaining + len(active) - 1) // len(active))
         next_active = []
         for segments in active:
@@ -279,6 +280,9 @@ def _build_tokenizer_corpus(
             if updated:
                 next_active.append(updated)
         active = next_active
+        if remaining == round_start_remaining:
+            # No complete UTF-8 code point fits the remaining budget.
+            break
     if not samples:
         raise ValueError("training partition contains no tokenizer training text")
     return samples
