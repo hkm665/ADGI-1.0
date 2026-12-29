@@ -45,6 +45,21 @@ class TokenizerCorpusSamplingTests(unittest.TestCase):
         self.assertLessEqual(sum(len(item.encode("utf-8")) for item in samples), 100)
         self.assertTrue(any("短文" in item for item in samples))
 
+    def test_multibyte_sampling_preserves_utf8_codepoints_within_budget(self):
+        docs = [
+            SimpleNamespace(text="汉字🙂语言模型" * 100, context=()),
+            SimpleNamespace(text="自然语言对话训练" * 100, context=()),
+        ]
+        samples = _build_tokenizer_corpus(
+            docs, include_context=False, max_bytes=137, seed=31,
+        )
+        combined = "".join(samples)
+        self.assertGreater(len(combined), 0)
+        self.assertLessEqual(len(combined.encode("utf-8")), 137)
+        self.assertNotIn("\ufffd", combined)
+        for sample in samples:
+            self.assertEqual(sample.encode("utf-8").decode("utf-8"), sample)
+
     def test_context_is_included_only_when_requested(self):
         docs = [
             SimpleNamespace(
