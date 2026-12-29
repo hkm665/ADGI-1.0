@@ -161,6 +161,21 @@ class CommonCorpusSampleAuditTests(unittest.TestCase):
         self.assertEqual(
             summary["selected_duplicate_privacy_triage"]["pii_pattern_match_counts"]["email"], 1)
 
+    def test_export_redacts_phone_patterns_without_redacting_numeric_identifiers(self):
+        body = ("This is a sufficiently long English paragraph for a bounded corpus review. " * 5
+                + " Call +1 (415) 555-0136. DOI 10.1681/ASN.2004080689; docket 4689015297.")
+        rows, summary = collect_language_sample(
+            [{"language": "en", "text": body, "collection": "test"}],
+            per_language=1, max_records=2, languages=("en",),
+            language_classifier=lambda text: ("en", -1.0))
+        preview = rows[0]["text_preview"]
+        self.assertNotIn("+1 (415) 555-0136", preview)
+        self.assertIn("[REDACTED_US_PHONE]", preview)
+        self.assertIn("10.1681/ASN.2004080689", preview)
+        self.assertIn("4689015297", preview)
+        self.assertEqual(
+            summary["selected_duplicate_privacy_triage"]["pii_pattern_match_counts"]["us_phone_pattern"], 1)
+
     def test_duplicate_and_pii_triage_handles_empty_sample(self):
         from scripts.audit_common_corpus_sample import annotate_duplicate_and_pii
         result = annotate_duplicate_and_pii([])
