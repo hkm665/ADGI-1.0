@@ -12,14 +12,14 @@ from scripts.audit_oasst1_training_windows import audit
 class OASST1WindowAuditTests(unittest.TestCase):
     def test_counts_role_markers_and_document_eos_in_exact_overlapping_windows(self):
         tokenizer = ByteBPETokenizer.train(
-            ["User:\\nquestion\\n\\nAssistant:\\nanswer " * 8], vocab_size=280
+            ["User:\nquestion\n\nAssistant:\nanswer " * 8], vocab_size=280
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             documents = root / "documents.jsonl"
             checkpoint = root / "checkpoint.pt"
             documents.write_text(
-                json.dumps({"id": "tree-1", "text": "User:\\nquestion\\n\\nAssistant:\\nanswer " * 8}) + "\\n",
+                json.dumps({"id": "tree-1", "text": "User:\nquestion\n\nAssistant:\nanswer " * 8}) + "\n",
                 encoding="utf-8",
             )
             torch.save({"tokenizer_metadata": tokenizer.to_metadata()}, checkpoint)
