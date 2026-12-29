@@ -14,6 +14,7 @@ on:
       - "adgi/native_pretrain.py"
       - "tests/test_native_pretrain_tokenizer_sampling.py"
       - "tests/test_native_pretrain_cli.py"
+      - "tests/test_native_training.py"
       - ".github/workflows/12-layer-attention-diagnostics.yml"
   workflow_dispatch:
 permissions:
@@ -36,6 +37,8 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Run tokenizer sampling and CLI regression tests
         run: python -m unittest tests.test_native_pretrain_tokenizer_sampling tests.test_native_pretrain_cli -v
+      - name: Run native training regression tests
+        run: python -m unittest tests.test_native_training -v
       - name: Run attention diagnostic tests
         run: python -m unittest discover -s tests -p 'test_layer_attention_diagnostics.py' -v
       - name: Compile diagnostic script
