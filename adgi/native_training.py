@@ -1427,6 +1427,27 @@ def train_native_transformer(
             if hit_max_steps:
                 stop = True
                 break
+        if optimizer_update_count and (
+            not diagnostic_history or diagnostic_history[-1].get("global_step") != global_step
+        ):
+            # Always retain the final update of a completed/partial epoch, even
+            # when the configured sampling interval has not been reached.
+            final_diagnostic = {
+                "epoch": epoch_index + 1,
+                "global_step": global_step,
+                "language_model_loss": update_lm_loss_numerator / group_target_tokens,
+                "pre_clip_grad_norm": float(pre_clip_grad_norm.detach().item()),
+                "learning_rates": [float(group["lr"]) for group in optimizer.param_groups],
+                "target_tokens": group_target_tokens,
+            }
+            if not all(math.isfinite(value) for value in (
+                final_diagnostic["language_model_loss"],
+                final_diagnostic["pre_clip_grad_norm"],
+                *final_diagnostic["learning_rates"],
+            )):
+                raise FloatingPointError("training produced non-finite final step diagnostics")
+            diagnostic_history.append(final_diagnostic)
+            diagnostic_history = diagnostic_history[-config.max_diagnostic_records:]
         if batch_count == 0:
             raise ValueError("training batches must not be empty")
         # A max_steps stop can interrupt the epoch and replay stream. Do not
