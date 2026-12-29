@@ -241,12 +241,30 @@ def _build_tokenizer_corpus(
             take = min(quota, len(encoded), remaining)
             if take <= 0:
                 continue
-            start = rng.randrange(len(encoded) - take + 1)
-            sample = encoded[start:start + take].decode("utf-8", errors="ignore")
-            if sample:
-                samples.append(sample)
-            remaining -= take
-            if len(encoded) > take:
+            # Select a byte-budgeted window whose endpoints are UTF-8
+            # character boundaries. Never silently discard partial code points.
+            boundaries = [0]
+            boundaries.extend(
+                index for index in range(1, len(encoded))
+                if encoded[index] & 0xC0 != 0x80
+            )
+            boundaries.append(len(encoded))
+            starts = [
+                start for start in boundaries[:-1]
+                if any(end <= start + take for end in boundaries if end > start)
+            ]
+            if not starts:
+                # The remaining per-document quota is smaller than every
+                # available code point; leave those bytes for another round.
+                continue
+            start = rng.choice(starts)
+            ends = [end for end in boundaries if start < end <= start + take]
+            end = max(ends)
+            sample = encoded[start:end].decode("utf-8")
+            samples.append(sample)
+            consumed = end - start
+            remaining -= consumed
+            if len(encoded) > consumed:
                 next_active.append(encoded)
         active = next_active
     if not samples:
