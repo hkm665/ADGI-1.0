@@ -86,6 +86,18 @@ class NativePretrainCliTests(unittest.TestCase):
             _args("adgi_48l", activation_checkpointing=True), vocab_size=512
         ).activation_checkpointing)
 
+    def test_native_pretrain_cli_exposes_bounded_step_diagnostics(self):
+        default = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
+        configured = build_parser().parse_args([
+            "--data", "corpus.jsonl", "--output", "model.pt",
+            "--diagnostic-interval-steps", "25",
+            "--max-diagnostic-records", "400",
+        ])
+        self.assertEqual(default.diagnostic_interval_steps, 100)
+        self.assertEqual(default.max_diagnostic_records, 1000)
+        self.assertEqual(configured.diagnostic_interval_steps, 25)
+        self.assertEqual(configured.max_diagnostic_records, 400)
+
     def test_native_pretrain_defaults_to_32k_tokenizer_target(self):
         args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
         self.assertEqual(args.tokenizer_vocab_size, 32768)
