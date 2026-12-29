@@ -52,6 +52,23 @@ The model's top predicted token alone accounts for about 57.8% of all teacher-fo
 
 Examples from the saved greedy outputs include a Chinese response consisting of repeated `的` and multiple empty responses. Seeded sampling avoids the detector's long-repeat rule but produces fragments such as mixed punctuation/letters, very short phrases, or a single quote. Therefore, changing decoding parameters cannot repair the underlying model state.
 
+
+## 12-layer attention ablation result (completed 2026-12-29)
+
+The actual checkpoint was successfully downloaded and evaluated by workflow run `52417006272` (commit `52c71d3261978ec90182d12b2ef186476f938226`). The workflow completed successfully and uploaded artifact `18099224648`. Both reports confirm the checkpoint has 12 layers.
+
+The expanded bilingual development set contains 48 curated contrast cases (24 zh, 24 en; four cases per relation family):
+- Baseline positive-preference rate: **47.92%** overall (58.33% zh; 37.50% en).
+- Baseline mean preference margin: **0.0233**, effectively near zero for this small set.
+- Zeroing layer 1 attention changed mean margin by +0.0558; its matched random-direction control changed it by +0.0712.
+- Zeroing layer 2 changed mean margin by -0.0098; the remaining layer changes were close to zero.
+- The matched random-direction controls show comparable effects, so the observed layer-1 sensitivity is not evidence of a learned, layer-specific semantic function.
+
+The smoke set (24 cases) showed a 70.83% baseline preference rate, but the expanded set fell to 47.92%; this illustrates why the smoke set cannot be used as a competence claim.
+
+**Interpretation:** these results do not establish that the 12-layer attention stack is broken. The checkpoint already fails basic generation and next-token diagnostics, and its contrast preference is near chance on the expanded set. Attention ablation on an unqualified model cannot reliably identify learned layer roles. Do not add architectural complexity or make layer-specific causal claims from this run.
+
+
 ## Root-cause ranking
 
 ### Confirmed primary cause: dialogue SFT was used as the only learning stage
