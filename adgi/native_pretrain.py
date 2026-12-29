@@ -251,17 +251,21 @@ def _build_tokenizer_corpus(
                 if encoded[index] & 0xC0 != 0x80
             )
             boundaries.append(right)
-            starts = [
-                value for value in boundaries[:-1]
-                if bisect_right(boundaries, value + take) > 0
-                and boundaries[bisect_right(boundaries, value + take) - 1] > value
-            ]
-            if not starts:
-                next_active.append(segments)
-                continue
-            start = rng.choice(starts)
-            end_index = bisect_right(boundaries, start + take) - 1
-            stop = boundaries[end_index]
+            if take >= right - left:
+                # Preserve a complete short document/segment whenever it fits.
+                start, stop = left, right
+            else:
+                starts = [
+                    value for value in boundaries[:-1]
+                    if bisect_right(boundaries, value + take) > 0
+                    and boundaries[bisect_right(boundaries, value + take) - 1] > value
+                ]
+                if not starts:
+                    next_active.append(segments)
+                    continue
+                start = rng.choice(starts)
+                end_index = bisect_right(boundaries, start + take) - 1
+                stop = boundaries[end_index]
             if stop <= start:
                 next_active.append(segments)
                 continue
