@@ -18,9 +18,9 @@ Train/validation separation is performed by complete `message_tree_id`, before s
 Context tokens are masked from loss; only assistant response tokens are supervised after an explicit assistant-response marker. Old context turns are removed from the left to fit the active window. Overlong targets are excluded and counted rather than silently truncated.
 
 ## Pilot scope
-The GitHub Actions run uses a 2-layer, 128-dimensional model on a deterministic bilingual subset of real OASST1. It starts from random initialization because the previously reported alpha.89 weight file is not currently available in the repository or current CI artifacts.
+The GitHub Actions run uses a 12-layer, 512-dimensional model (39,599,616 parameters) on a deterministic bilingual subset of real OASST1. It starts from random initialization because the previously reported alpha.89 weight file is not currently available in the repository or current CI artifacts. The run is a limited SFT-only engineering pilot, not the planned base-language pretraining stage.
 
-The workflow checks held-out loss, saves the checkpoint and optimizer, restores both in a fresh process, and generates held-out responses for human review. The generated outputs are not automatically quality-scored.
+The workflow checks held-out loss, saves the checkpoint and optimizer, restores both in a fresh process, and generates held-out responses for human review. The actual generation gate was NOT_PASSED: held-out Top-1 accuracy was 1.0321%, token perplexity was 2,074.95, first-response-token accuracy was 0%, and all 12 greedy samples were mechanically flagged. Seeded sampling avoided simple repetition flags but still produced incoherent or truncated outputs. See docs/ADGI_REPETITIVE_GENERATION_ROOT_CAUSE_20261229.md for the checkpoint-level investigation.
 
 This is an engineering and learning-signal pilot, not proof that the small model can conduct normal conversations and not qualification of the canonical 48-layer model. Full 48-layer training requires recovery of the prior checkpoint or an explicitly approved base-pretraining stage, plus persistent cloud compute and checkpoint storage.
 
