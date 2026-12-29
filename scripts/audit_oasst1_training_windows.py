@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 import re
 from collections import Counter
@@ -12,7 +13,66 @@ import torch
 
 from adgi.native_tokenizer import ByteBPETokenizer
 
-ROLE_RE = re.compile(r"(?m)^(User|Assistant):\s*$")
+ROLE_RE = re.compile(r"(?m)^(User|Assistant):\\s*$")
+
+
+def _encode_fast(tokenizer: ByteBPETokenizer, text: str, *, add_bos: bool = True, add_eos: bool = True) -> list[int]:
+    """Encode with a rank/position heap, preserving the reference encoder's merge order.
+
+    The reference encoder scans the entire sequence once per merge rank. This
+    implementation schedules only adjacent pairs that exist in the merge table.
+    Heap ordering by (rank, original_position) preserves rank priority and the
+    reference encoder's left-to-right handling of overlapping occurrences.
+    """
+    if not isinstance(text, str):
+        raise TypeError("text must be str")
+    tokens = [byte + 4 for byte in text.encode("utf-8")]
+    size = len(tokens)
+    if size:
+        previous = [index - 1 for index in range(size)]
+        following = [index + 1 for index in range(size)]
+        following[-1] = -1
+        alive = [True] * size
+        heap = []
+        ranks = tokenizer._merge_rank
+        for index in range(size - 1):
+            rank = ranks.get((tokens[index], tokens[index + 1]))
+            if rank is not None:
+                heapq.heappush(heap, (rank, index, tokens[index], tokens[index + 1]))
+        while heap:
+            rank, left, expected_left, expected_right = heapq.heappop(heap)
+            right = following[left]
+            if (not alive[left] or right < 0 or not alive[right]
+                    or tokens[left] != expected_left or tokens[right] != expected_right
+                    or ranks.get((tokens[left], tokens[right])) != rank):
+                continue
+            tokens[left] = tokenizer.BASE_VOCAB_SIZE + rank
+            alive[right] = False
+            after = following[right]
+            following[left] = after
+            if after >= 0:
+                previous[after] = left
+            before = previous[left]
+            if before >= 0:
+                pair_rank = ranks.get((tokens[before], tokens[left]))
+                if pair_rank is not None:
+                    heapq.heappush(heap, (pair_rank, before, tokens[before], tokens[left]))
+            if after >= 0:
+                pair_rank = ranks.get((tokens[left], tokens[after]))
+                if pair_rank is not None:
+                    heapq.heappush(heap, (pair_rank, left, tokens[left], tokens[after]))
+        encoded = []
+        index = 0
+        while index >= 0:
+            encoded.append(tokens[index])
+            index = following[index]
+    else:
+        encoded = []
+    if add_bos:
+        encoded.insert(0, tokenizer.BOS)
+    if add_eos:
+        encoded.append(tokenizer.EOS)
+    return encoded
 
 
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict:
@@ -35,8 +95,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
     by_role = Counter()
     window_examples = []
     for doc_id, text in documents:
-        ids = tokenizer.encode(text, add_bos=True, add_eos=True)
-        starts = list(range(0, max(0, len(ids) - 1), max_seq_len - 1))
+        ids = _encode_fast(tokenizer, text, add_bos=True, add_eos=True)
+        starts = range(0, max(0, len(ids) - 1), max_seq_len - 1)
         for start in starts:
             block = ids[start:start + max_seq_len]
             if len(block) < 2:
@@ -97,7 +157,7 @@ def main(argv=None) -> int:
         parser.error("--max-seq-len must be at least 2")
     report = audit(args.documents, args.checkpoint, args.max_seq_len)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
