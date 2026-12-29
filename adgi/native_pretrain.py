@@ -58,6 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--max-steps", type=int)
+    parser.add_argument("--diagnostic-interval-steps", type=int, default=100)
+    parser.add_argument("--max-diagnostic-records", type=int, default=1000)
     parser.add_argument("--d-model", type=int)
     parser.add_argument("--layers", type=int)
     parser.add_argument("--heads", type=int)
@@ -624,6 +626,8 @@ def main(argv=None) -> int:
         max_steps=args.max_steps,
         seed=args.seed,
         activation_checkpointing=args.activation_checkpointing,
+        diagnostic_interval_steps=args.diagnostic_interval_steps,
+        max_diagnostic_records=args.max_diagnostic_records,
     )
     batch_factory = lambda provider: provider.iter_batches()
 
@@ -703,6 +707,7 @@ def main(argv=None) -> int:
         "stopped_at_max_steps": result["stopped_at_max_steps"],
         "checkpoint_may_be_stale": result["checkpoint_may_be_stale"],
         "history": result["history"],
+        "step_diagnostics": result.get("diagnostic_history", []),
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
         "model_config": model_config.to_dict(),
