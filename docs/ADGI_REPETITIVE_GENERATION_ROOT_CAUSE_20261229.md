@@ -1,0 +1,103 @@
+# ADGI repetitive-generation root-cause investigation — 2026-12-29
+
+## Executive finding
+
+The current repetitive/degenerate generation is primarily a **training-signal and training-stage failure**, not evidence that decoding temperature alone is wrong.
+
+The inspected OASST1 pilot checkpoint was initialized randomly and trained directly with dialogue SFT on a small selected subset. It was not initialized from a language-pretrained ADGI base checkpoint. The run used 2,048 selected original bilingual dialogue examples (1,024 zh and 1,024 en), which expanded to 3,133 target windows, and trained for only one epoch / 1,567 optimizer updates. It supervised 413,307 assistant target tokens.
+
+That is not a valid substitute for the planned from-scratch language pretraining stage. A 39,599,616-parameter model cannot be expected to acquire robust general language modeling and dialogue behavior from this small SFT-only pilot. The run is useful as an end-to-end engineering diagnostic, but not as evidence that the 12-layer architecture itself cannot learn.
+
+## Exact checkpoint evidence
+
+Source workflow:
+- Run: `51895018992`
+- Commit: `58b8d1845772b43ecd2c969ed3ceab21da90d0ac`
+- Artifact: `17892575500`
+- Checkpoint SHA-256: `dd628abd8e859bf661b3a50ed53f7035c3c9aff59234feb0771539b57b14bcaf`
+- Training report SHA-256: `e2ae1e903414d8cba8f9caeb9c83870447b91d5af4de790bded23f1f7cc0eb7f`
+
+Model:
+- 12 layers, d_model 512, 8 attention heads, 4 KV heads
+- 8,192-token byte-BPE vocabulary
+- 39,599,616 parameters
+- Random initialization; no base pretraining checkpoint was supplied
+- One epoch, 1,567 optimizer updates
+- 3,133 expanded train windows from 2,048 selected original examples
+- 696 expanded validation windows from 464 selected original examples
+- 413,307 supervised train target tokens; 89,566 validation target tokens
+- Train LM loss 7.8802; validation LM loss 7.5765
+
+The run's provisional generation gate is **NOT_PASSED**:
+- Held-out next-token Top-1 accuracy: 1.0321%
+- Held-out token perplexity: 2,074.95
+- First response token accuracy: 0%
+- Greedy generation: 12/12 samples mechanically flagged
+- Sampling generation: 0/12 mechanically flagged, but manual inspection of the saved examples shows malformed, incoherent or extremely short outputs. Passing a simple repetition detector is not a quality pass.
+
+## Direct evidence of output-distribution collapse
+
+The teacher-forced token diagnostic contains 23,351 target positions. The most common model predictions were:
+
+| Token ID | Decoded piece | Prediction count | Share |
+|---:|---|---:|---:|
+| 286 | `, ` | 13,488 | 57.76% |
+| 282 | ` the ` | 3,450 | 14.77% |
+| 36 | space | 2,910 | 12.46% |
+| 274 | `的` | 1,812 | 7.76% |
+| 2 | EOS | 886 | 3.79% |
+| 271 | `，` | 750 | 3.21% |
+
+The model's top predicted token alone accounts for about 57.8% of all teacher-forced positions, while that token appears only 102 times among the most common target-token counts in the same diagnostic. This is strong evidence that the output distribution has collapsed toward a few high-prior tokens rather than tracking the conditional target distribution.
+
+Examples from the saved greedy outputs include a Chinese response consisting of repeated `的` and multiple empty responses. Seeded sampling avoids the detector's long-repeat rule but produces fragments such as mixed punctuation/letters, very short phrases, or a single quote. Therefore, changing decoding parameters cannot repair the underlying model state.
+
+## Root-cause ranking
+
+### Confirmed primary cause: dialogue SFT was used as the only learning stage
+
+The run explicitly records `initialization=random_from_scratch`. The SFT task masks context and supervises assistant-response tokens only. There is no preceding broad next-token pretraining stage. The selected 413k supervised tokens are far too small to establish general language competence for this randomly initialized 39.6M-parameter model.
+
+The existing SFT script already supports `--base-checkpoint` and exact tokenizer restoration. The pilot workflow did not use that path. Future dialogue SFT must consume a separately trained, validated ADGI base checkpoint.
+
+### Confirmed contributing limitation: extremely narrow pilot sample and one epoch
+
+The bilingual pilot selects only 1,024 original examples per language and trains one epoch. It is a smoke/engineering pilot, not a sufficient dialogue-learning curriculum. It cannot establish generalization or stable token prediction.
+
+### Observed symptom: highly concentrated token predictions
+
+The model assigns most teacher-forced predictions to a handful of punctuation, whitespace and common-word tokens. This directly explains the repeated-character / repeated-token generation mode.
+
+### Not established as primary causes
+
+The available evidence does not yet prove that:
+- the Transformer attention implementation is defective;
+- FP32 precision caused the collapse;
+- the 8,192 BPE vocabulary itself is the root cause;
+- EOS handling or temperature/top-k/top-p is the primary cause.
+
+These require isolated controlled tests. Do not change multiple factors together or attribute causality from correlation.
+
+## Important measurement gaps to close
+
+1. Preserve per-step or per-fixed-token-interval training loss, validation loss, gradient norm, learning rate and update count. The current report has only one epoch aggregate, so it cannot show when collapse begins or whether the objective plateaus.
+2. Add validation diagnostics by language and target position: first response token, early/middle/late target tokens, token NLL, Top-1/Top-5, entropy, and predicted-token concentration.
+3. Record target-token frequency and tokenization statistics for the exact selected train/validation subsets, not just corpus-level counts.
+4. Verify every training batch has nonzero assistant-only shifted targets and that EOS supervision is present at intended response boundaries.
+5. Inspect generated samples with both deterministic decoding and fixed-seed sampling; never treat a mechanical repetition detector as semantic acceptance.
+6. Run a tiny controlled overfit test on a handful of examples. The model should memorize these examples and reproduce them under teacher-forced and free-generation checks. Failure would point toward objective, masking, shift, tokenizer, or generation-path defects rather than corpus scale alone.
+
+## Correct next experiment sequence
+
+1. **Do not continue treating this SFT-only checkpoint as a candidate conversational model.** Retain it as a diagnostic baseline.
+2. Complete the separate tokenizer study on an approved, frozen corpus. Do not pick 8K/32K or sample budget by intuition.
+3. After source/license/privacy approval, run real from-scratch next-token pretraining on a sufficiently large communication-oriented natural-language corpus. Use the 12-layer baseline and record the full learning curve. No third-party pretrained weights.
+4. Validate the base model on held-out natural-language text and free generation before SFT. Require non-collapsed predictions, stable EOS behavior, and intelligible outputs.
+5. Fine-tune the validated base checkpoint using the existing `--base-checkpoint` path and a larger, properly stratified multi-turn dialogue set.
+6. Re-run the same frozen dialogue evaluation and compare against this checkpoint. Change one major factor at a time.
+
+## Decision
+
+The current checkpoint **fails conversational generation acceptance**. It does not falsify the 12-layer architecture. The next priority is to build and validate the missing from-scratch base-pretraining stage, not to tune sampling settings or expand attention ablations as though the model were already language-competent.
+
+Corpus legal/rights approval remains a separate gate. The pilot's internal-research status is not production training authorization.
