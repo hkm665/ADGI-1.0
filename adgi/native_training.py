@@ -92,6 +92,8 @@ class NativeTrainingConfig:
     seed: int = 17
     cognitive_state_mode: str = "pooled"
     activation_checkpointing: bool = False
+    diagnostic_interval_steps: int = 100
+    max_diagnostic_records: int = 1000
 
     def validate(self) -> None:
         if self.epochs <= 0:
@@ -110,6 +112,14 @@ class NativeTrainingConfig:
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
         if not isinstance(self.activation_checkpointing, bool):
             raise ValueError("activation_checkpointing must be a boolean")
+        if (isinstance(self.diagnostic_interval_steps, bool)
+                or not isinstance(self.diagnostic_interval_steps, int)
+                or self.diagnostic_interval_steps <= 0):
+            raise ValueError("diagnostic_interval_steps must be a positive integer")
+        if (isinstance(self.max_diagnostic_records, bool)
+                or not isinstance(self.max_diagnostic_records, int)
+                or self.max_diagnostic_records <= 0):
+            raise ValueError("max_diagnostic_records must be a positive integer")
 
 
 def _require_torch() -> None:
@@ -1272,6 +1282,7 @@ def train_native_transformer(
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
+        diagnostic_history = list(prior_state.get("diagnostic_history", []))
     else:
         torch.manual_seed(config.seed)
         data_source_state_restored = False
@@ -1279,6 +1290,9 @@ def train_native_transformer(
         start_epoch = 0
         global_step = 0
         history = []
+        diagnostic_history = []
+    if len(diagnostic_history) > config.max_diagnostic_records:
+        diagnostic_history = diagnostic_history[-config.max_diagnostic_records:]
     if config.epochs + start_epoch <= start_epoch:
         raise ValueError("no training epochs requested")
     if train_batch_factory is None and config.epochs > 1 and iter(train_batches) is train_batches:
@@ -1346,6 +1360,7 @@ def train_native_transformer(
             if group_target_tokens <= 0:
                 raise RuntimeError("gradient accumulation group has no valid next-token targets")
 
+            update_lm_loss_numerator = 0.0
             for (is_replay_batch, prepared), target_count in zip(prepared_group, target_counts):
                 output = model(**prepared)
                 language_model_loss = output.get("language_model_loss")
@@ -1368,9 +1383,9 @@ def train_native_transformer(
                     replay_batch_count += 1
                 else:
                     current_batch_count += 1
-                epoch_language_model_loss_numerator += (
-                    float(language_model_loss.detach().item()) * target_count
-                )
+                weighted_lm_loss = float(language_model_loss.detach().item()) * target_count
+                epoch_language_model_loss_numerator += weighted_lm_loss
+                update_lm_loss_numerator += weighted_lm_loss
                 epoch_target_tokens += target_count
 
             penalty = torch.zeros((), device=device, dtype=torch.float32)
@@ -1382,12 +1397,34 @@ def train_native_transformer(
                 # EWC is defined once per optimizer update, not once per microbatch.
                 penalty.backward()
             epoch_ewc_penalty_sum += float(penalty.detach().item())
-            torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+            pre_clip_grad_norm = torch.nn.utils.clip_grad_norm_(
+                model.parameters(), config.grad_clip_norm
+            )
+            if not torch.isfinite(pre_clip_grad_norm).item():
+                raise FloatingPointError("training produced a non-finite pre-clipping gradient norm")
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
             optimizer_update_count += 1
-            if config.max_steps is not None and global_step >= config.max_steps:
+            hit_max_steps = config.max_steps is not None and global_step >= config.max_steps
+            if (global_step % config.diagnostic_interval_steps == 0) or hit_max_steps:
+                diagnostic_record = {
+                    "epoch": epoch_index + 1,
+                    "global_step": global_step,
+                    "language_model_loss": update_lm_loss_numerator / group_target_tokens,
+                    "pre_clip_grad_norm": float(pre_clip_grad_norm.detach().item()),
+                    "learning_rates": [float(group["lr"]) for group in optimizer.param_groups],
+                    "target_tokens": group_target_tokens,
+                }
+                if not all(math.isfinite(value) for value in (
+                    diagnostic_record["language_model_loss"],
+                    diagnostic_record["pre_clip_grad_norm"],
+                    *diagnostic_record["learning_rates"],
+                )):
+                    raise FloatingPointError("training produced non-finite step diagnostics")
+                diagnostic_history.append(diagnostic_record)
+                diagnostic_history = diagnostic_history[-config.max_diagnostic_records:]
+            if hit_max_steps:
                 stop = True
                 break
         if batch_count == 0:
@@ -1425,6 +1462,7 @@ def train_native_transformer(
             "multi_round": validated_multi_round,
             "global_step": global_step,
             "history": history,
+            "diagnostic_history": diagnostic_history,
             "training_config": asdict(config),
             "continual_learning": {
                 "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
@@ -1473,6 +1511,7 @@ def train_native_transformer(
         "completed_epochs": len(history),
         "multi_round": validated_multi_round,
         "history": history,
+        "diagnostic_history": diagnostic_history,
         "model": model,
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
