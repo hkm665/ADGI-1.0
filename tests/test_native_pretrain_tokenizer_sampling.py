@@ -60,6 +60,19 @@ class TokenizerCorpusSamplingTests(unittest.TestCase):
         for sample in samples:
             self.assertEqual(sample.encode("utf-8").decode("utf-8"), sample)
 
+    def test_sampling_never_reuses_character_spans_from_a_long_document(self):
+        text = "".join(chr(0x400 + index) for index in range(256))
+        docs = [SimpleNamespace(text=text, context=())]
+        samples = _build_tokenizer_corpus(
+            docs, include_context=False, max_bytes=160, seed=37,
+        )
+        observed = "".join(samples)
+        self.assertEqual(len(observed), len(set(observed)))
+        self.assertEqual(
+            sum(len(item.encode("utf-8")) for item in samples),
+            len(observed.encode("utf-8")),
+        )
+
     def test_context_is_included_only_when_requested(self):
         docs = [
             SimpleNamespace(
