@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import hashlib
 import json
 import os
@@ -250,16 +251,16 @@ def _build_tokenizer_corpus(
             )
             boundaries.append(len(encoded))
             starts = [
-                start for start in boundaries[:-1]
-                if any(end <= start + take for end in boundaries if end > start)
+                boundaries[index]
+                for index in range(len(boundaries) - 1)
+                if boundaries[index + 1] - boundaries[index] <= take
             ]
             if not starts:
                 # The remaining per-document quota is smaller than every
                 # available code point; leave those bytes for another round.
                 continue
             start = rng.choice(starts)
-            ends = [end for end in boundaries if start < end <= start + take]
-            end = max(ends)
+            end = boundaries[bisect_right(boundaries, start + take) - 1]
             sample = encoded[start:end].decode("utf-8")
             samples.append(sample)
             consumed = end - start
