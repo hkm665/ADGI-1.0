@@ -170,7 +170,7 @@ def evaluate(tokenizer: ByteBPETokenizer, rows: list[dict[str, Any]]) -> dict[st
                 bucket["utf8_bytes"] += byte_count
                 bucket["tokens"] += len(ids)
                 bucket["roundtrip_failures"] += int(decoded != text)
-                bucket["replacement_characters"] += decoded.count("\\ufffd")
+                bucket["replacement_characters"] += decoded.count(chr(0xFFFD))
 
     lang = _summarize_totals(language_totals)
     strata = _summarize_totals(strata_totals)
