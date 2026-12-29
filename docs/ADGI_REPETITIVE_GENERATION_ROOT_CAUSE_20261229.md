@@ -118,3 +118,41 @@ These require isolated controlled tests. Do not change multiple factors together
 The current checkpoint **fails conversational generation acceptance**. It does not falsify the 12-layer architecture. The next priority is to build and validate the missing from-scratch base-pretraining stage, not to tune sampling settings or expand attention ablations as though the model were already language-competent.
 
 Corpus legal/rights approval remains a separate gate. The pilot's internal-research status is not production training authorization.
+
+
+## Training-objective and gradient-path source audit
+
+A source-level audit of `adgi/native_dialogue_sft_data.py`, `adgi/native_transformer.py`, and `adgi/native_training.py` was completed after the checkpoint investigation.
+
+### Checks that currently appear correct
+
+- Dialogue SFT labels mask the prompt/context with `-100`; only assistant response tokens are supervised.
+- Long assistant responses are split into windows while retaining the user context and prior assistant-response suffix as history.
+- The SFT dataset asserts that every supervised window has user context and that the supervised target-token count equals the intended target-token count exactly once.
+- The Transformer loss uses the standard causal next-token alignment: `logits[:, :-1]` are compared against `labels[:, 1:]`, with `-100` ignored.
+- Training target-count accounting also counts `labels[:, 1:]`, so gradient-accumulation weighting is aligned with the actual shifted objective.
+- Gradient accumulation weights each microbatch loss by its valid next-token target count; this avoids giving short and long microbatches equal weight when their target-token counts differ.
+- Gradient clipping is applied before each AdamW update.
+
+No confirmed off-by-one, prompt-loss leakage, or target-count weighting defect was found in these inspected paths. This is a code inspection finding, not proof that every possible batch shape or data path is correct.
+
+### Confirmed observability gap
+
+The training loop records an epoch-level aggregate loss and validation result, but does not preserve per-update loss, pre-clipping gradient norm, learning rate, or prediction-distribution diagnostics. If training is interrupted by `max_steps` before the epoch completes, the loop exits before appending the epoch record/checkpoint. This makes it difficult to determine whether the model's output collapse was present from initialization, emerged during optimization, or followed an unstable interval.
+
+### Next engineering action
+
+Add bounded, opt-in per-update diagnostics to the native training loop:
+- global step and epoch;
+- target-token-weighted LM loss for the optimizer update;
+- pre-clipping gradient norm;
+- learning rate;
+- valid supervised target-token count;
+- finite-value checks;
+- periodic/final diagnostic records that survive an intentional max-step stop without falsely marking the epoch complete.
+
+Keep these records bounded (configurable interval and capped history) and checkpoint-compatible. Add deterministic unit tests for metric weighting, clipping-norm capture, max-step partial-run reporting, and resume continuity before using the diagnostics in a new training run.
+
+### Interpretation
+
+The source audit did not uncover a demonstrated causal bug in label shifting or gradient accumulation. The confirmed failure remains that a randomly initialized model was trained only on a very small dialogue-SFT subset, with no preceding base-language pretraining. The missing per-update observability is an additional engineering defect because it prevents a trustworthy diagnosis of the learning trajectory.
