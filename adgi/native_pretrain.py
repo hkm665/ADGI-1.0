@@ -201,14 +201,7 @@ def _load_approved_corpus_manifest(path, documents):
 def _build_tokenizer_corpus(
     documents, *, include_context: bool, max_bytes: int, seed: int = 17,
 ):
-    """Select a deterministic, document-balanced sample across the full train split.
-
-    The previous implementation consumed the byte budget from the first files,
-    making tokenizer vocabulary quality depend on corpus file ordering. This
-    sampler shuffles document candidates with a private RNG and allocates the
-    byte budget in fair rounds. Short documents do not waste their allocation;
-    remaining bytes are redistributed to longer documents.
-    """
+    """Build a deterministic, document-balanced sample without reusing byte spans."""
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be a positive integer")
     if isinstance(seed, bool) or not isinstance(seed, int):
@@ -230,48 +223,65 @@ def _build_tokenizer_corpus(
 
     rng = random.Random(seed)
     rng.shuffle(candidates)
+    # Each candidate is a list of still-unseen byte intervals. Removing every
+    # selected interval prevents later redistribution rounds from sampling it again.
+    active = [[(encoded, 0, len(encoded))] for encoded in candidates]
     remaining = max_bytes
-    active = list(candidates)
     samples = []
     while remaining > 0 and active:
         quota = max(1, (remaining + len(active) - 1) // len(active))
         next_active = []
-        for encoded in active:
+        for segments in active:
             if remaining <= 0:
                 break
-            take = min(quota, len(encoded), remaining)
-            if take <= 0:
+            eligible = [
+                (encoded, left, right)
+                for encoded, left, right in segments
+                if right > left
+            ]
+            if not eligible:
                 continue
-            # Select a byte-budgeted window whose endpoints are UTF-8
-            # character boundaries. Never silently discard partial code points.
-            boundaries = [0]
+            # Prefer the largest remaining interval; ties are deterministic.
+            encoded, left, right = max(eligible, key=lambda item: item[2] - item[1])
+            take = min(quota, right - left, remaining)
+            boundaries = [left]
             boundaries.extend(
-                index for index in range(1, len(encoded))
+                index for index in range(left + 1, right)
                 if encoded[index] & 0xC0 != 0x80
             )
-            boundaries.append(len(encoded))
+            boundaries.append(right)
             starts = [
-                boundaries[index]
-                for index in range(len(boundaries) - 1)
-                if boundaries[index + 1] - boundaries[index] <= take
+                value for value in boundaries[:-1]
+                if bisect_right(boundaries, value + take) > 0
+                and boundaries[bisect_right(boundaries, value + take) - 1] > value
             ]
             if not starts:
-                # The remaining per-document quota is smaller than every
-                # available code point; leave those bytes for another round.
+                next_active.append(segments)
                 continue
             start = rng.choice(starts)
-            end = boundaries[bisect_right(boundaries, start + take) - 1]
-            sample = encoded[start:end].decode("utf-8")
-            samples.append(sample)
-            consumed = end - start
+            end_index = bisect_right(boundaries, start + take) - 1
+            stop = boundaries[end_index]
+            if stop <= start:
+                next_active.append(segments)
+                continue
+            samples.append(encoded[start:stop].decode("utf-8"))
+            consumed = stop - start
             remaining -= consumed
-            if len(encoded) > consumed:
-                next_active.append(encoded)
+            updated = []
+            for segment, seg_left, seg_right in segments:
+                if segment is not encoded or seg_right <= start or seg_left >= stop:
+                    updated.append((segment, seg_left, seg_right))
+                    continue
+                if seg_left < start:
+                    updated.append((segment, seg_left, start))
+                if stop < seg_right:
+                    updated.append((segment, stop, seg_right))
+            if updated:
+                next_active.append(updated)
         active = next_active
     if not samples:
         raise ValueError("training partition contains no tokenizer training text")
     return samples
-
 
 
 def _canonical_json_sha256(value) -> str:
