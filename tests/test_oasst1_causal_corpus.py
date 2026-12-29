@@ -117,7 +117,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             "message_tree_id": "null-replies",
             "prompt": {"message_id": "root", "role": "prompter", "text": "valid", "lang": "en", "replies": None},
         }
-        self.assertIsNotNone(tree_document(accepted_none))
+        self.assertIsNone(tree_document(accepted_none))
 
     def test_cycles_are_rejected_and_unusable_parent_prunes_descendants(self):
         cyclic = node("cycle", "prompter", "root")
@@ -134,7 +134,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                 node("valid-leaf", "assistant", "valid"),
             ]),
         }
-        _tree_id, text, _languages = tree_document(tree)
+        _tree_id, text, _languages, _offsets = tree_document(tree)
         self.assertIn("valid", text)
         self.assertNotIn("must not leak", text)
 
@@ -147,7 +147,6 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                         node("tail-en", "assistant", "orphaned English continuation", lang="en"),
                     ]),
                 ]),
-                ("你好", "orphaned English continuation"),
             ),
             (
                 "unsupported-role-middle",
@@ -156,16 +155,12 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                         node("tail-assistant", "assistant", "orphaned answer"),
                     ]),
                 ]),
-                ("Hello", "orphaned answer"),
             ),
         ]
-        for tree_id, root, expected_fragments in cases:
+        for tree_id, root in cases:
             with self.subTest(tree_id=tree_id):
-                result = tree_document({"message_tree_id": tree_id, "prompt": root})
-                self.assertIsNotNone(result)
-                _id, document, _languages = result
-                self.assertIn(expected_fragments[0], document)
-                self.assertNotIn(expected_fragments[1], document)
+                # No valid assistant response remains after pruning the unsupported branch.
+                self.assertIsNone(tree_document({"message_tree_id": tree_id, "prompt": root}))
 
     def test_ineligible_root_prevents_orphaned_descendant_document(self):
         for root in (
@@ -195,12 +190,35 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         }
         result = tree_document(tree)
         self.assertIsNotNone(result)
-        _tree_id, document, _languages = result
+        _tree_id, document, _languages, _offsets = result
         self.assertIn("valid question", document)
         self.assertIn("valid answer", document)
         self.assertNotIn("français", document)
         self.assertNotIn("orphan A", document)
         self.assertNotIn("orphan B", document)
+
+
+    def test_assistant_turn_offsets_end_each_answer_and_drop_unanswered_tail(self):
+        tree = {
+            "message_tree_id": "turn-offsets",
+            "prompt": node("u1", "prompter", "First question", replies=[
+                node("a1", "assistant", "First answer", replies=[
+                    node("u2", "prompter", "Follow-up question", replies=[
+                        node("a2", "assistant", "Second answer", replies=[
+                            node("u3", "prompter", "Unanswered trailing prompt"),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        }
+        result = tree_document(tree)
+        self.assertIsNotNone(result)
+        _tree_id, document, _languages, offsets = result
+        self.assertEqual(len(offsets), 2)
+        self.assertEqual(offsets[-1], len(document))
+        self.assertTrue(document[:offsets[0]].endswith("First answer"))
+        self.assertTrue(document[:offsets[1]].endswith("Second answer"))
+        self.assertNotIn("Unanswered trailing prompt", document)
 
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -231,7 +249,9 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                 },
                 {
                     "message_tree_id": "tree-c",
-                    "prompt": node("c1", "prompter", "Good morning"),
+                    "prompt": node("c1", "prompter", "Good morning", replies=[
+                        node("c2", "assistant", "Good morning to you"),
+                    ]),
                 },
             ]
             with gzip.open(archive, "wt", encoding="utf-8") as stream:
@@ -261,6 +281,8 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["production_training_eligibility"], "NOT_APPROVED")
             self.assertEqual(manifest["filters"]["split_unit"], "whole_conversation_tree")
             self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
+            self.assertEqual(manifest["selected_assistant_turn_count"], 3)
+            self.assertTrue(all(row["assistant_turn_end_offsets"][-1] == len(row["text"]) for row in rows))
 
 
 if __name__ == "__main__":

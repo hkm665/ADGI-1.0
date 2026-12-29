@@ -90,6 +90,32 @@ class TextDocument:
     text: str
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
+    assistant_turn_end_offsets: tuple[int, ...] = ()
+
+
+def encode_text_document(document: TextDocument, tokenizer) -> list[int]:
+    """Encode with an EOS target after every declared assistant response."""
+    offsets = document.assistant_turn_end_offsets
+    if not offsets:
+        return tokenizer.encode(document.text, add_bos=True, add_eos=True)
+    previous = 0
+    for offset in offsets:
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            raise ValueError("assistant turn offsets must be integers")
+        if offset <= previous or offset > len(document.text):
+            raise ValueError("assistant turn offsets must be strictly increasing and within text")
+        previous = offset
+    if offsets[-1] != len(document.text):
+        raise ValueError("last assistant turn offset must end the document")
+    token_ids = [tokenizer.BOS]
+    cursor = 0
+    for offset in offsets:
+        segment = document.text[cursor:offset]
+        if segment:
+            token_ids.extend(tokenizer.encode(segment, add_bos=False, add_eos=False))
+        token_ids.append(tokenizer.EOS)
+        cursor = offset
+    return token_ids
 
 
 def _require_torch() -> None:
@@ -133,6 +159,20 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
         raw_context = record.get("context", [])
         if not isinstance(raw_context, list):
             raise ValueError(f"context at {relative}:{line_number} must be a list")
+        raw_turn_offsets = record.get("assistant_turn_end_offsets", [])
+        if not isinstance(raw_turn_offsets, list):
+            raise ValueError(f"assistant_turn_end_offsets at {relative}:{line_number} must be a list")
+        turn_offsets = []
+        previous_offset = 0
+        for offset in raw_turn_offsets:
+            if isinstance(offset, bool) or not isinstance(offset, int):
+                raise ValueError(f"assistant turn offsets at {relative}:{line_number} must be integers")
+            if offset <= previous_offset or offset > len(text_value):
+                raise ValueError(f"assistant turn offsets at {relative}:{line_number} must be strictly increasing and within text")
+            turn_offsets.append(offset)
+            previous_offset = offset
+        if turn_offsets and turn_offsets[-1] != len(text_value):
+            raise ValueError(f"last assistant turn offset at {relative}:{line_number} must end the document")
         context_items = []
         for item_index, item in enumerate(raw_context):
             if not isinstance(item, dict):
@@ -148,7 +188,10 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
             context_items.append(context_item)
-        documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
+        documents.append(TextDocument(
+            document_id.strip(), text_value, relative, tuple(context_items),
+            tuple(turn_offsets),
+        ))
 
     for path in files:
         relative = str(path.relative_to(root)) if root.is_dir() else path.name
@@ -420,24 +463,25 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
     ordered = sorted(documents, key=lambda item: item.document_id)
     digest.update(len(ordered).to_bytes(8, "big"))
     for document in ordered:
+        record = {
+            "document_id": document.document_id,
+            "source": document.source,
+            "text": document.text,
+            "context": [
+                {
+                    "channel": item.channel,
+                    "text": item.text,
+                    "source_ref": item.source_ref,
+                    "trust": item.trust,
+                }
+                for item in document.context
+            ],
+        }
+        # Preserve legacy fingerprints for documents without turn metadata.
+        if document.assistant_turn_end_offsets:
+            record["assistant_turn_end_offsets"] = list(document.assistant_turn_end_offsets)
         canonical = json.dumps(
-            {
-                "document_id": document.document_id,
-                "source": document.source,
-                "text": document.text,
-                "context": [
-                    {
-                        "channel": item.channel,
-                        "text": item.text,
-                        "source_ref": item.source_ref,
-                        "trust": item.trust,
-                    }
-                    for item in document.context
-                ],
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
+            record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
         digest.update(len(canonical).to_bytes(8, "big"))
         digest.update(canonical)
@@ -466,7 +510,7 @@ if torch is not None:
                 # _target_block_language preserves intact CJK/Latin evidence and
                 # falls back to the document language only when evidence is absent.
                 document_language = _language_bucket(document.text)
-                token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                token_ids = encode_text_document(document, tokenizer)
                 start = 0
                 while start < len(token_ids) - 1:
                     block = token_ids[start : start + max_seq_len]
@@ -663,7 +707,7 @@ if torch is not None:
                         continue
                     context_ids.extend(encoded_context["input_ids"][start:end])
                     context_types.extend(encoded_context["type_ids"][start:end])
-                token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                token_ids = encode_text_document(document, tokenizer)
                 start = 0
                 while start < len(token_ids) - 1:
                     block = token_ids[start:start + max_seq_len]

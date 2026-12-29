@@ -75,6 +75,28 @@ def _encode_fast(tokenizer: ByteBPETokenizer, text: str, *, add_bos: bool = True
     return encoded
 
 
+def _encode_document_fast(tokenizer: ByteBPETokenizer, text: str, offsets: list[int]) -> list[int]:
+    """Mirror native_data.encode_text_document, including per-turn EOS targets."""
+    if not offsets:
+        return _encode_fast(tokenizer, text, add_bos=True, add_eos=True)
+    previous = 0
+    for offset in offsets:
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            raise ValueError("assistant turn offsets must be integers")
+        if offset <= previous or offset > len(text):
+            raise ValueError("assistant turn offsets must be strictly increasing and within text")
+        previous = offset
+    if offsets[-1] != len(text):
+        raise ValueError("last assistant turn offset must end the document")
+    ids = [tokenizer.BOS]
+    cursor = 0
+    for offset in offsets:
+        ids.extend(_encode_fast(tokenizer, text[cursor:offset], add_bos=False, add_eos=False))
+        ids.append(tokenizer.EOS)
+        cursor = offset
+    return ids
+
+
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict:
     payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     metadata = payload.get("tokenizer_metadata")
@@ -89,13 +111,22 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
             row = json.loads(line)
             if not isinstance(row, dict) or not isinstance(row.get("text"), str):
                 raise ValueError(f"invalid document row at line {line_no}")
-            documents.append((str(row.get("id", line_no)), row["text"]))
+            offsets = row.get("assistant_turn_end_offsets", [])
+            if not isinstance(offsets, list):
+                raise ValueError(f"assistant_turn_end_offsets must be a list at line {line_no}")
+            documents.append((str(row.get("id", line_no)), row["text"], offsets))
 
     totals = Counter()
     by_role = Counter()
     window_examples = []
-    for doc_id, text in documents:
-        ids = _encode_fast(tokenizer, text, add_bos=True, add_eos=True)
+    for doc_id, text, offsets in documents:
+        ids = _encode_document_fast(tokenizer, text, offsets)
+        totals["assistant_turn_count"] += len(offsets)
+        if offsets:
+            totals["assistant_turn_eos_targets"] += sum(
+                token == tokenizer.EOS for token in ids
+            )
+            totals["documents_with_turn_eos_metadata"] += 1
         starts = range(0, max(0, len(ids) - 1), max_seq_len - 1)
         for start in starts:
             block = ids[start:start + max_seq_len]
@@ -141,7 +172,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
         "interpretation_limit": (
             "Marker presence is a window-level diagnostic, not proof that a user marker "
             "is the semantically corresponding question for every assistant target. "
-            "EOS counts are document EOS targets, not assistant-turn EOS targets."
+            "Documents with assistant_turn_end_offsets receive one EOS per assistant turn; legacy documents receive one document-end EOS."
         ),
     }
 

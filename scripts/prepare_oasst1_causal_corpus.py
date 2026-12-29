@@ -85,7 +85,7 @@ def usable(node: dict) -> bool:
     )
 
 
-def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
+def tree_document(tree: dict) -> tuple[str, str, Counter, list[int]] | None:
     if not isinstance(tree, dict):
         raise ValueError("OASST1 tree record must be an object")
     tree_id = tree.get("message_tree_id")
@@ -147,8 +147,19 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
     path = longest_valid_path(root, set())
     if not path:
         return None
+    assistant_positions = [
+        index for index, item in enumerate(path)
+        if item.get("role") == "assistant"
+    ]
+    if not assistant_positions:
+        return None
+    # Do not train the model to terminate immediately after an unanswered prompt.
+    path = path[:assistant_positions[-1] + 1]
+
     messages = []
     languages = Counter()
+    assistant_turn_end_offsets = []
+    document_length = 0
     for node in path:
         role = node.get("role")
         language = node.get("lang")
@@ -156,11 +167,20 @@ def tree_document(tree: dict) -> tuple[str, str, Counter] | None:
             continue
         text = node["text"].strip()
         label = "User" if role == "prompter" else "Assistant"
-        messages.append(f"{label}:\n{text}")
+        message = f"{label}:\n{text}"
+        if messages:
+            document_length += 2
+        messages.append(message)
+        document_length += len(message)
+        if role == "assistant":
+            assistant_turn_end_offsets.append(document_length)
         languages[language] += 1
-    if not messages:
+    if not messages or not assistant_turn_end_offsets:
         return None
-    return tree_id, "\n\n".join(messages), languages
+    document_text = "\n\n".join(messages)
+    if assistant_turn_end_offsets[-1] != len(document_text):
+        raise AssertionError("final assistant turn offset must end the serialized document")
+    return tree_id, document_text, languages, assistant_turn_end_offsets
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -193,10 +213,11 @@ def main(argv=None) -> int:
             parsed = tree_document(tree)
             if parsed is None:
                 continue
-            tree_id, text, languages = parsed
+            tree_id, text, languages, assistant_turn_end_offsets = parsed
             message_counts.update(languages)
             rank = hashlib.sha256(f"{args.seed}\0{tree_id}".encode("utf-8")).hexdigest()
-            ranked.append((rank, tree_id, text, dict(languages)))
+            ranked.append((rank, tree_id, text, dict(languages), assistant_turn_end_offsets))
+
 
     if len(ranked) < 2:
         raise SystemExit("fewer than two usable bilingual OASST1 trees")
@@ -226,13 +247,18 @@ def main(argv=None) -> int:
     selected = sorted(selected_by_id.values(), key=lambda row: (row[0], row[1]))
     documents_path = output / "documents.jsonl"
     with documents_path.open("w", encoding="utf-8", newline="\n") as target:
-        for _rank, tree_id, text, _languages in selected:
-            row = {"id": f"oasst1-tree:{tree_id}", "text": text}
+        for _rank, tree_id, text, _languages, assistant_turn_end_offsets in selected:
+            row = {
+                "id": f"oasst1-tree:{tree_id}",
+                "text": text,
+                "assistant_turn_end_offsets": assistant_turn_end_offsets,
+            }
             target.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+
 
     selected_language_counts = Counter()
     selected_tree_counts_by_language = Counter()
-    for _rank, _tree_id, _text, languages in selected:
+    for _rank, _tree_id, _text, languages, _assistant_turn_end_offsets in selected:
         selected_language_counts.update(languages)
         for language in ("zh", "en"):
             if languages.get(language, 0) > 0:
@@ -245,6 +271,7 @@ def main(argv=None) -> int:
         "source_tree_count": source_tree_count,
         "usable_tree_count": len(ranked),
         "selected_tree_count": len(selected),
+        "selected_assistant_turn_count": sum(len(row[4]) for row in selected),
         "selected_tree_ids_sha256": hashlib.sha256(
             "\n".join(sorted(row[1] for row in selected)).encode("utf-8")
         ).hexdigest(),
@@ -259,12 +286,14 @@ def main(argv=None) -> int:
             "languages": ["en", "zh"],
             "split_unit": "whole_conversation_tree",
             "one_document_per_tree": True,
+            "drop_trailing_unanswered_user_turn": True,
+            "assistant_turn_eos_boundaries": True,
             "branch_policy": "longest_valid_root_to_leaf_path; sha256_tie_break",
         },
         "license_declared": "Apache-2.0",
         "training_eligibility": "INTERNAL_RESEARCH_PILOT_ONLY",
         "production_training_eligibility": "NOT_APPROVED",
-        "pretraining_objective": "causal_next_token_prediction_over_all_retained_message_text",
+        "pretraining_objective": "causal_next_token_prediction_over_retained_dialogue_with_eos_after_each_assistant_turn",
         "seed": args.seed,
         "max_trees": args.max_trees,
     }

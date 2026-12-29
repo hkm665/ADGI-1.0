@@ -27,6 +27,7 @@ from adgi.native_data import (
     diagnose_near_duplicate_documents,
     split_text_documents,
     _target_block_language,
+    encode_text_document,
 )
 from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -37,6 +38,56 @@ from adgi.native_training import NativeTrainingConfig, train_native_transformer
 class NativeTextCorpusTests(unittest.TestCase):
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+
+
+    def test_assistant_turn_offsets_are_loaded_validated_and_fingerprinted(self):
+        text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
+        offsets = [
+            len("User:\nq1\n\nAssistant:\na1"),
+            len(text_value),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "turns.jsonl"
+            self.write_jsonl(path, [{
+                "id": "turns", "text": text_value,
+                "assistant_turn_end_offsets": offsets,
+            }])
+            document = load_text_documents(path)[0]
+        self.assertEqual(document.assistant_turn_end_offsets, tuple(offsets))
+        without_offsets = TextDocument("turns", text_value, "fixture")
+        self.assertNotEqual(corpus_fingerprint([document]), corpus_fingerprint([without_offsets]))
+
+        for bad_offsets in ([True], [0], [len(text_value) + 1], [offsets[1], offsets[0]], [offsets[0]]):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "bad-turns.jsonl"
+                self.write_jsonl(path, [{
+                    "id": "bad", "text": text_value,
+                    "assistant_turn_end_offsets": bad_offsets,
+                }])
+                with self.subTest(offsets=bad_offsets):
+                    with self.assertRaisesRegex(ValueError, "assistant turn"):
+                        load_text_documents(path)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_token_blocks_supervise_eos_at_each_assistant_turn_end(self):
+        text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
+        offsets = (
+            len("User:\nq1\n\nAssistant:\na1"),
+            len(text_value),
+        )
+        document = TextDocument("turns", text_value, "fixture", (), offsets)
+        tokenizer = ByteBPETokenizer.train([text_value], vocab_size=300)
+        encoded = encode_text_document(document, tokenizer)
+        self.assertEqual(encoded[0], tokenizer.BOS)
+        self.assertEqual(encoded.count(tokenizer.EOS), 2)
+        self.assertEqual(encoded[-1], tokenizer.EOS)
+
+        dataset = TokenBlockDataset([document], tokenizer=tokenizer, max_seq_len=32)
+        reconstructed = dataset.blocks[0] + [
+            token for block in dataset.blocks[1:] for token in block[1:]
+        ]
+        self.assertEqual(reconstructed, encoded)
+        self.assertEqual(reconstructed.count(tokenizer.EOS), 2)
 
     def test_split_group_ids_use_unambiguous_document_id_framing(self):
         docs = [

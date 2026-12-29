@@ -29,6 +29,34 @@ class OASST1WindowAuditTests(unittest.TestCase):
                     tokenizer.encode(sample, add_bos=True, add_eos=True),
                 )
 
+
+    def test_counts_eos_for_each_declared_assistant_turn(self):
+        text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
+        offsets = [
+            len("User:\nq1\n\nAssistant:\na1"),
+            len(text_value),
+        ]
+        tokenizer = ByteBPETokenizer.train([text_value], vocab_size=300)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            documents = root / "documents.jsonl"
+            checkpoint = root / "checkpoint.pt"
+            documents.write_text(
+                json.dumps({
+                    "id": "tree-turns", "text": text_value,
+                    "assistant_turn_end_offsets": offsets,
+                }) + "\n",
+                encoding="utf-8",
+            )
+            torch.save({"tokenizer_metadata": tokenizer.to_metadata()}, checkpoint)
+            report = audit(documents, checkpoint, max_seq_len=32)
+
+        counts = report["counts"]
+        self.assertEqual(counts["assistant_turn_count"], 2)
+        self.assertEqual(counts["assistant_turn_eos_targets"], 2)
+        self.assertEqual(counts["eos_targets"], 2)
+        self.assertGreater(counts["windows_with_eos_target"], 0)
+
     def test_counts_role_markers_and_document_eos_in_exact_overlapping_windows(self):
         tokenizer = ByteBPETokenizer.train(
             ["User:\nquestion\n\nAssistant:\nanswer " * 8], vocab_size=280
