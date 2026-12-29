@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import random
+import re
 from pathlib import Path
 
 import torch
@@ -23,6 +24,8 @@ from adgi.native_data import (
 from adgi.native_training import load_native_checkpoint
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
+
+ROLE_MARKER_RE = re.compile(r"(?m)^(User|Assistant):\n")
 
 
 def _tokenizer_from_metadata(metadata):
@@ -67,7 +70,36 @@ def _heldout_generation_prefixes(
     document, tokenizer, *, prompt_tokens: int, max_new_tokens: int,
     min_expected_continuation_tokens: int,
 ):
-    """Return UTF-8-safe prompt/reference prefixes only when the target is usable."""
+    """Build a user-to-assistant test when explicit assistant-turn boundaries exist."""
+    if document.assistant_turn_end_offsets:
+        matches = list(ROLE_MARKER_RE.finditer(document.text))
+        if (
+            len(matches) < 2
+            or matches[0].group(1) != "User"
+            or matches[1].group(1) != "Assistant"
+        ):
+            return None
+        answer_end = document.assistant_turn_end_offsets[0]
+        assistant_marker_end = matches[1].end()
+        if answer_end <= assistant_marker_end:
+            return None
+        prompt_text = document.text[:assistant_marker_end]
+        answer_text = document.text[assistant_marker_end:answer_end]
+        if not answer_text.strip():
+            return None
+        prompt = tokenizer.encode(prompt_text, add_bos=True, add_eos=False)
+        if len(prompt) > prompt_tokens:
+            return None
+        continuation = tokenizer.encode(answer_text, add_bos=False, add_eos=False)
+        if len(continuation) < min_expected_continuation_tokens:
+            return None
+        if len(continuation) < max_new_tokens:
+            continuation.append(tokenizer.EOS)
+        else:
+            continuation = continuation[:max_new_tokens]
+        return prompt, continuation
+
+    # Legacy documents have no turn metadata; preserve their original prefix protocol.
     tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
     prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, prompt_tokens)
     continuation = _utf8_safe_token_prefix(
@@ -155,15 +187,14 @@ def _context_contains_expected_continuation(
 
 
 def _generation_language_bucket(document, tokenizer, *, prompt_tokens: int, max_new_tokens: int) -> str:
-    tokens = tokenizer.encode(document.text, add_bos=True, add_eos=True)
-    prompt = _utf8_safe_prompt_prefix(tokenizer, tokens, prompt_tokens)
-    continuation = _utf8_safe_token_prefix(
-        tokenizer, tokens[len(prompt):], max_new_tokens
+    prefixes = _heldout_generation_prefixes(
+        document, tokenizer, prompt_tokens=prompt_tokens,
+        max_new_tokens=max_new_tokens, min_expected_continuation_tokens=1,
     )
-    continuation = _normalize_generated_tokens(
-        continuation, eos_token_id=tokenizer.EOS, max_new_tokens=max_new_tokens,
-    )["token_ids"]
-    text = tokenizer.decode(continuation, errors="strict")
+    if prefixes is None:
+        return "other"
+    _prompt, continuation = prefixes
+    text = tokenizer.decode(continuation, errors="replace")
     # OASST-style role markers are metadata, not evidence of the response language.
     text = text.replace("User:", " ").replace("Assistant:", " ")
     return _language_bucket(text)

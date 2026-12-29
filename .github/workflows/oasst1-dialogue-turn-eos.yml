@@ -1,0 +1,174 @@
+name: ADGI OASST1 dialogue-turn EOS pretraining
+
+on:
+  push:
+    branches:
+      - research/dialogue-turn-eos-20261229
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: adgi-oasst1-turn-eos-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile native pretraining and evaluation code
+        run: python -m compileall -q adgi scripts tests
+      - name: OASST1 conversation-tree corpus contracts
+        run: python -m unittest tests.test_oasst1_causal_corpus -v
+      - name: Native text data and turn-EOS contracts
+        run: python -m unittest tests.test_native_data -v
+      - name: Exact training-window and EOS audit contracts
+        run: python -m unittest tests.test_oasst1_training_window_audit -v
+      - name: Turn-aware dialogue evaluation contracts
+        run: python -m unittest tests.test_oasst1_dialogue_evaluation -v
+      - name: Native Transformer and generation regression
+        run: python -m unittest tests.test_native_transformer -v
+      - name: Native training and checkpoint regression
+        run: python -m unittest tests.test_native_training -v
+      - name: Native pretraining CLI integration
+        run: python -m unittest tests.test_native_pretrain_cli -v
+      - name: Verify training CLI
+        run: python -m adgi.native_pretrain --help
+
+  pretrain:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OASST1_ARCHIVE: /tmp/oasst1-ready.trees.jsonl.gz
+      DATA_DIR: build/oasst1-turn-eos
+      CHECKPOINT: build/oasst1-turn-eos/native-12l-dialogue.pt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Download pinned OASST1 archive and verify source digest
+        run: |
+          curl --fail --location --retry 3 \
+            https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz \
+            --output "${OASST1_ARCHIVE}"
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  ${OASST1_ARCHIVE}" | sha256sum --check
+      - name: Prepare tree-isolated dialogue corpus with assistant-turn EOS boundaries
+        run: |
+          python scripts/prepare_oasst1_causal_corpus.py \
+            --archive "${OASST1_ARCHIVE}" --output-dir "${DATA_DIR}" \
+            --max-trees 3000 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/oasst1-turn-eos")
+          manifest = json.loads((root / "source-manifest.json").read_text())
+          rows = [json.loads(line) for line in (root / "documents.jsonl").read_text().splitlines() if line]
+          turns = sum(len(row["assistant_turn_end_offsets"]) for row in rows)
+          assert len(rows) == manifest["selected_tree_count"]
+          assert turns == manifest["selected_assistant_turn_count"] > 0
+          assert all(row["assistant_turn_end_offsets"][-1] == len(row["text"]) for row in rows)
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          print(json.dumps({
+              "trees": len(rows), "assistant_turns": turns,
+              "message_counts": manifest["selected_message_counts_by_language"],
+              "documents_sha256": manifest["documents_sha256"],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Train native 12-layer model from random initialization
+        run: |
+          set -euo pipefail
+          mkdir -p "${DATA_DIR}"
+          python -m adgi.native_pretrain \
+            --data "${DATA_DIR}" \
+            --output "${CHECKPOINT}" \
+            --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
+            --max-seq-len 128 --batch-size 8 --epochs 9 \
+            --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
+            --validation-fraction 0.1 --language-sampling none \
+            --seed 17 --learning-rate 3e-4 --device cpu \
+            | tee "${DATA_DIR}/training-report.json"
+      - name: Verify training report and best checkpoint
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/oasst1-turn-eos/training-report.json").read_text())
+          assert report["global_step"] > 0
+          assert report["completed_epochs"] == 9
+          assert report["stopped_at_max_steps"] is False
+          assert report["parameter_count"] == 2346880
+          assert report["best_validation_epoch"] is not None
+          assert report["best_validation_loss"] is not None
+          assert Path("build/oasst1-turn-eos/native-12l-dialogue.pt.best").is_file()
+          print(json.dumps({
+              "global_step": report["global_step"],
+              "completed_epochs": report["completed_epochs"],
+              "parameter_count": report["parameter_count"],
+              "best_validation_epoch": report["best_validation_epoch"],
+              "best_validation_loss": report["best_validation_loss"],
+              "corpus": report["corpus"],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Audit exact turn-level EOS supervision in training windows
+        run: |
+          python scripts/audit_oasst1_training_windows.py \
+            --documents "${DATA_DIR}/documents.jsonl" \
+            --checkpoint "${CHECKPOINT}.best" \
+            --max-seq-len 128 \
+            --output "${DATA_DIR}/training-window-eos-audit.json"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/oasst1-turn-eos/training-window-eos-audit.json").read_text())
+          counts = report["counts"]
+          assert counts["assistant_turn_count"] == counts["assistant_turn_eos_targets"]
+          assert counts["assistant_turn_count"] == counts["eos_targets"]
+          assert counts["documents_with_turn_eos_metadata"] == report["documents"]
+          print(json.dumps(counts, indent=2))
+          PY
+      - name: Generate held-out user-to-assistant dialogue responses
+        run: |
+          python scripts/evaluate_native_pretrain_generation.py \
+            --checkpoint "${CHECKPOINT}.best" \
+            --data "${DATA_DIR}" \
+            --output "${DATA_DIR}/heldout-dialogue-turns.jsonl" \
+            --samples 100 --min-samples-per-language 10 \
+            --prompt-tokens 64 --max-new-tokens 64 \
+            --min-expected-continuation-tokens 8 \
+            --validation-fraction 0.1 --seed 17
+      - name: Upload turn-EOS training and dialogue evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-turn-eos-pretraining-${{ github.sha }}
+          path: |
+            build/oasst1-turn-eos/source-manifest.json
+            build/oasst1-turn-eos/documents.jsonl
+            build/oasst1-turn-eos/training-report.json
+            build/oasst1-turn-eos/native-12l-dialogue.pt
+            build/oasst1-turn-eos/native-12l-dialogue.pt.best
+            build/oasst1-turn-eos/training-window-eos-audit.json
+            build/oasst1-turn-eos/heldout-dialogue-turns.jsonl
+          if-no-files-found: error
+          retention-days: 30
