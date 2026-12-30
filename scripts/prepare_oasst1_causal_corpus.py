@@ -85,7 +85,7 @@ def usable(node: dict) -> bool:
     )
 
 
-def tree_document(tree: dict) -> tuple[str, str, Counter, list[int]] | None:
+def tree_document(tree: dict) -> tuple[str, str, Counter, list[int], list[int]] | None:
     if not isinstance(tree, dict):
         raise ValueError("OASST1 tree record must be an object")
     tree_id = tree.get("message_tree_id")
@@ -156,31 +156,44 @@ def tree_document(tree: dict) -> tuple[str, str, Counter, list[int]] | None:
     # Do not train the model to terminate immediately after an unanswered prompt.
     path = path[:assistant_positions[-1] + 1]
 
+    if len(path) % 2 != 0 or any(
+        item.get("role") != ("prompter" if index % 2 == 0 else "assistant")
+        for index, item in enumerate(path)
+    ):
+        return None
+
     messages = []
     languages = Counter()
+    assistant_turn_start_offsets = []
     assistant_turn_end_offsets = []
     document_length = 0
-    for node in path:
-        role = node.get("role")
-        language = node.get("lang")
-        if role not in ("prompter", "assistant") or language not in ("en", "zh"):
-            continue
-        text = node["text"].strip()
-        label = "User" if role == "prompter" else "Assistant"
-        message = f"{label}:\n{text}"
+    for index in range(0, len(path), 2):
+        user_node, assistant_node = path[index], path[index + 1]
+        user_text = user_node["text"].strip()
+        assistant_text = assistant_node["text"].strip()
         if messages:
             document_length += 2
-        messages.append(message)
-        document_length += len(message)
-        if role == "assistant":
-            assistant_turn_end_offsets.append(document_length)
-        languages[language] += 1
+        messages.append(f"User:\n{user_text}")
+        document_length += len(messages[-1])
+        # Keep the separator outside the user message, but include it in the
+        # prefix ending at the exact Assistant header offset.
+        document_length += 2
+        assistant_turn_start_offsets.append(document_length)
+        messages.append(f"Assistant:\n{assistant_text}")
+        document_length += len(messages[-1])
+        assistant_turn_end_offsets.append(document_length)
+        languages[user_node["lang"]] += 1
+        languages[assistant_node["lang"]] += 1
+
     if not messages or not assistant_turn_end_offsets:
         return None
     document_text = "\n\n".join(messages)
     if assistant_turn_end_offsets[-1] != len(document_text):
         raise AssertionError("final assistant turn offset must end the serialized document")
-    return tree_id, document_text, languages, assistant_turn_end_offsets
+    return (
+        tree_id, document_text, languages,
+        assistant_turn_start_offsets, assistant_turn_end_offsets,
+    )
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -213,10 +226,13 @@ def main(argv=None) -> int:
             parsed = tree_document(tree)
             if parsed is None:
                 continue
-            tree_id, text, languages, assistant_turn_end_offsets = parsed
+            tree_id, text, languages, assistant_turn_start_offsets, assistant_turn_end_offsets = parsed
             message_counts.update(languages)
             rank = hashlib.sha256(f"{args.seed}\0{tree_id}".encode("utf-8")).hexdigest()
-            ranked.append((rank, tree_id, text, dict(languages), assistant_turn_end_offsets))
+            ranked.append((
+                rank, tree_id, text, dict(languages),
+                assistant_turn_start_offsets, assistant_turn_end_offsets,
+            ))
 
 
     if len(ranked) < 2:
@@ -247,10 +263,11 @@ def main(argv=None) -> int:
     selected = sorted(selected_by_id.values(), key=lambda row: (row[0], row[1]))
     documents_path = output / "documents.jsonl"
     with documents_path.open("w", encoding="utf-8", newline="\n") as target:
-        for _rank, tree_id, text, _languages, assistant_turn_end_offsets in selected:
+        for _rank, tree_id, text, _languages, assistant_turn_start_offsets, assistant_turn_end_offsets in selected:
             row = {
                 "id": f"oasst1-tree:{tree_id}",
                 "text": text,
+                "assistant_turn_start_offsets": assistant_turn_start_offsets,
                 "assistant_turn_end_offsets": assistant_turn_end_offsets,
             }
             target.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -258,7 +275,7 @@ def main(argv=None) -> int:
 
     selected_language_counts = Counter()
     selected_tree_counts_by_language = Counter()
-    for _rank, _tree_id, _text, languages, _assistant_turn_end_offsets in selected:
+    for _rank, _tree_id, _text, languages, _assistant_turn_start_offsets, _assistant_turn_end_offsets in selected:
         selected_language_counts.update(languages)
         for language in ("zh", "en"):
             if languages.get(language, 0) > 0:
@@ -271,7 +288,7 @@ def main(argv=None) -> int:
         "source_tree_count": source_tree_count,
         "usable_tree_count": len(ranked),
         "selected_tree_count": len(selected),
-        "selected_assistant_turn_count": sum(len(row[4]) for row in selected),
+        "selected_assistant_turn_count": sum(len(row[5]) for row in selected),
         "selected_tree_ids_sha256": hashlib.sha256(
             "\n".join(sorted(row[1] for row in selected)).encode("utf-8")
         ).hexdigest(),
