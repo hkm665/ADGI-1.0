@@ -1,6 +1,11 @@
 name: ADGI OASST1 dialogue-turn EOS pretraining
 
 on:
+  push:
+    branches:
+      - research/dialogue-turn-eos-20261229
+    paths:
+      - .github/workflows/oasst1-dialogue-turn-eos.yml
   workflow_dispatch:
 
 permissions:
@@ -10,7 +15,7 @@ permissions:
 concurrency:
   # Serialize this expensive CPU training workflow across commits and branches.
   # Do not include github.sha: that allowed duplicate runs to execute concurrently.
-  group: adgi-oasst1-context512
+  group: adgi-oasst1-context512-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
