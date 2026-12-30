@@ -140,6 +140,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
     rows = []
     baseline = Counter()
     replay = []
+    history_replay = {cap: [] for cap in (16, 32, 64, 128)}
     for document in train_docs:
         text = document.text
         offsets = list(document.assistant_turn_end_offsets)
