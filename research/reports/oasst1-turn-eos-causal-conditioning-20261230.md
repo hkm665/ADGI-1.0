@@ -124,3 +124,5 @@ The focused cloud workflow `52725040449` completed successfully and uploaded the
 - The exact audit source was the existing training artifact, whose JSONL predates authoritative start offsets; the next training workflow regenerates the same selected trees and uses validated start offsets before repeating the audit.
 
 This is a data/objective correctness result, not a trained-model quality result.
+
+The 512-token sequential audit produced 5,790 windows on the same training split; the 160/32 turn-anchored dataset produces 7,980 blocks, about 37.8% more blocks. This is the measured compute-side cost of repeatedly presenting the current question and recent answer history while supervising only assistant responses. It is a deliberate tradeoff, not a free context improvement.
