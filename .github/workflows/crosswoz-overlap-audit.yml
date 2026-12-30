@@ -1,0 +1,23 @@
+name: CrossWOZ overlap audit
+on:
+  push:
+    branches:
+      - chatgpt/crosswoz-overlap-audit-20261230
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  crosswoz-overlap-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile evaluation preparation and tests
+        run: python -m compileall -q scripts/prepare_crosswoz_eval_corpus.py tests/test_crosswoz_pilot_overlap.py
+      - name: Run overlap regression tests
+        run: python -m unittest tests.test_crosswoz_pilot_overlap -v
+      - name: Validate CLI contract
+        run: python scripts/prepare_crosswoz_eval_corpus.py --help
