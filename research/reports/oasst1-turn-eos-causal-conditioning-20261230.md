@@ -76,7 +76,7 @@ The turn-anchored dataset uses those offsets to avoid confusing role-like text i
 
 - Latest focused cloud regression: workflow `52720593838`, conclusion **success**.
 - Tests executed: **155 passed**, including corpus preparation, start/end offset validation, turn-anchored chunking, multi-turn history, prefix masking, model loss, EOS weighting, and CLI integration.
-- The dataset defaults remain `question_context_tokens=64`, `answer_history_tokens=16`; the controlled training configuration will explicitly select a larger question budget after the 512-token sequential baseline is evaluated.
+- The dataset defaults remain `question_context_tokens=64`, `answer_history_tokens=16`. The prepared controlled training configuration selects `max_seq_len=512`, `question_context_tokens=160`, and `answer_history_tokens=32`; this keeps full questions up to roughly 150 tokens in the prompt suffix while retaining recent answer history.
 - The separate 512-token sequential baseline run `52718356770` is still in progress. No turn-anchored model training result is claimed yet.
 
 ## EOS objective imbalance
