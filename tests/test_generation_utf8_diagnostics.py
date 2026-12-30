@@ -2,7 +2,10 @@ import unittest
 
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import ByteTokenizer
-from scripts.evaluate_native_pretrain_generation import _utf8_diagnostic
+from scripts.evaluate_native_pretrain_generation import (
+    _generation_output_gate_failures,
+    _utf8_diagnostic,
+)
 
 
 class GenerationUtf8DiagnosticTests(unittest.TestCase):
@@ -44,6 +47,35 @@ class GenerationUtf8DiagnosticTests(unittest.TestCase):
         self.assertEqual(result["error_kind"], "malformed_interior_utf8")
         self.assertFalse(result["at_output_boundary"])
         self.assertEqual(result["error_reason"], "invalid continuation byte")
+
+    def test_generation_gate_does_not_fail_on_codepoint_cut_by_token_cap(self):
+        summary = {
+            "greedy_malformed_interior_utf8_sample_count": 0,
+            "sampled_malformed_interior_utf8_sample_count": 0,
+            "greedy_terminal_incomplete_eos_sample_count": 0,
+            "sampled_terminal_incomplete_eos_sample_count": 0,
+            "greedy_invalid_special_token_sample_count": 0,
+            "sampled_invalid_special_token_sample_count": 0,
+            "greedy_empty_output_sample_count": 0,
+            "sampled_empty_output_sample_count": 0,
+        }
+        self.assertEqual(_generation_output_gate_failures(summary), [])
+
+    def test_generation_gate_rejects_interior_corruption_and_eos_mid_codepoint(self):
+        summary = {
+            "greedy_malformed_interior_utf8_sample_count": 1,
+            "sampled_malformed_interior_utf8_sample_count": 0,
+            "greedy_terminal_incomplete_eos_sample_count": 0,
+            "sampled_terminal_incomplete_eos_sample_count": 1,
+            "greedy_invalid_special_token_sample_count": 0,
+            "sampled_invalid_special_token_sample_count": 0,
+            "greedy_empty_output_sample_count": 0,
+            "sampled_empty_output_sample_count": 0,
+        }
+        failures = _generation_output_gate_failures(summary)
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(any("malformed interior UTF-8" in item for item in failures))
+        self.assertTrue(any("ended by EOS" in item for item in failures))
 
     def test_byte_bpe_pieces_are_audited_as_raw_bytes(self):
         tokenizer = ByteBPETokenizer.train(["hello 中文"], vocab_size=268)
