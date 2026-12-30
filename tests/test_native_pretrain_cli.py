@@ -188,8 +188,8 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             for index in range(10):
                 user_text = f"Explain the concept of number {index}."
                 assistant_text = f"Number {index} is a test concept. " * 8
-                prefix = f"User:\\n{user_text}\\n\\n"
-                assistant_header = "Assistant:\\n"
+                prefix = f"User:\n{user_text}\n\n"
+                assistant_header = "Assistant:\n"
                 text_value = prefix + assistant_header + assistant_text
                 rows.append({
                     "id": f"turn-anchored-{index}",
