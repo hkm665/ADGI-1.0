@@ -7,7 +7,9 @@ from pathlib import Path
 import torch
 
 from adgi.native_tokenizer import ByteBPETokenizer
-from scripts.audit_oasst1_training_windows import _encode_fast, audit
+from scripts.audit_oasst1_training_windows import (
+    _assistant_target_context_coverage, _encode_document_fast, _encode_fast, audit,
+)
 
 
 class OASST1WindowAuditTests(unittest.TestCase):
@@ -29,6 +31,31 @@ class OASST1WindowAuditTests(unittest.TestCase):
                     tokenizer.encode(sample, add_bos=True, add_eos=True),
                 )
 
+
+    def test_matching_user_marker_visibility_is_measured_per_answer_target(self):
+        short_text = "User:\nquestion\n\nAssistant:\n" + ("answer " * 8)
+        tokenizer = ByteBPETokenizer.train([short_text], vocab_size=300)
+        short_ids = _encode_document_fast(
+            tokenizer, short_text, [len(short_text)]
+        )
+        short_counts, _ = _assistant_target_context_coverage(
+            short_text, tokenizer, short_ids, max_seq_len=128
+        )
+        self.assertGreater(short_counts["assistant_targets_with_matching_user_marker_visible"], 0)
+        self.assertEqual(
+            short_counts["assistant_targets_without_matching_user_marker_visible"], 0
+        )
+
+    def test_long_user_question_falls_out_of_causal_window_for_answer_targets(self):
+        text_value = "User:\n" + ("question " * 90) + "\n\nAssistant:\n" + ("answer " * 30)
+        tokenizer = ByteBPETokenizer.train([text_value], vocab_size=320)
+        ids = _encode_document_fast(tokenizer, text_value, [len(text_value)])
+        counts, _ = _assistant_target_context_coverage(
+            text_value, tokenizer, ids, max_seq_len=32
+        )
+        self.assertGreater(counts["assistant_targets_without_matching_user_marker_visible"], 0)
+        self.assertGreater(counts["assistant_targets_question_truncated_by_window"], 0)
+        self.assertGreater(counts["assistant_targets_with_matching_user_marker_visible"], 0)
 
     def test_counts_eos_for_each_declared_assistant_turn(self):
         text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
