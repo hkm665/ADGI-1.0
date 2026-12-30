@@ -118,7 +118,10 @@ def _last_token_overlapping(spans, byte_start: int, byte_end: int):
     return matches[-1] if matches else None
 
 
-def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int], max_seq_len: int):
+def _assistant_target_context_coverage(
+    text: str, tokenizer, token_ids: list[int], max_seq_len: int,
+    assistant_turn_end_offsets: list[int] | None = None,
+):
     """Measure matching user-marker and user-content visibility per answer target.
 
     A target at global token index t is predicted from the block beginning at
@@ -127,6 +130,46 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
     """
     spans = _token_byte_spans(tokenizer, token_ids)
     matches = list(ROLE_RE.finditer(text))
+    if assistant_turn_end_offsets is not None:
+        turn_markers = []
+        previous_end = 0
+        for turn_end in assistant_turn_end_offsets:
+            candidates = [
+                marker for marker in matches
+                if previous_end <= marker.start() < turn_end
+            ]
+            user_markers = [marker for marker in candidates if marker.group(1) == "User"]
+            assistant_markers = [marker for marker in candidates if marker.group(1) == "Assistant"]
+            if not user_markers or not assistant_markers:
+                raise ValueError(
+                    "assistant turn offsets do not contain a matching User/Assistant role pair"
+                )
+            # The first role pair after the preceding assistant EOS belongs to
+            # this turn. Restricting by the authoritative EOS offset prevents
+            # role-like strings in the answer body from creating extra turns.
+            user_marker = user_markers[0]
+            assistant_marker = next(
+                (marker for marker in assistant_markers if marker.start() > user_marker.start()),
+                None,
+            )
+            if assistant_marker is None or assistant_marker.start() >= turn_end:
+                raise ValueError("assistant turn offset has no Assistant header after its User header")
+            turn_markers.append((user_marker, assistant_marker, turn_end))
+            previous_end = turn_end
+    else:
+        turn_markers = []
+        for index, marker in enumerate(matches):
+            if marker.group(1) != "Assistant":
+                continue
+            previous_user = next(
+                (candidate for candidate in reversed(matches[:index])
+                 if candidate.group(1) == "User"),
+                None,
+            )
+            next_marker = matches[index + 1] if index + 1 < len(matches) else None
+            turn_end = next_marker.start() if next_marker is not None else len(text)
+            if previous_user is not None:
+                turn_markers.append((previous_user, marker, turn_end))
     byte_prefix = [0]
     for char in text:
         byte_prefix.append(byte_prefix[-1] + len(char.encode("utf-8")))
@@ -135,15 +178,7 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
     distances = []
     turn_records = []
     stride = max_seq_len - 1
-    for index, marker in enumerate(matches):
-        if marker.group(1) != "Assistant":
-            continue
-        previous_user = next(
-            (candidate for candidate in reversed(matches[:index])
-             if candidate.group(1) == "User"),
-            None,
-        )
-        answer_end_char = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+    for previous_user, marker, answer_end_char in turn_markers:
         answer_start_byte = byte_prefix[marker.end()]
         answer_end_byte = byte_prefix[answer_end_char]
         user_token_index = None
@@ -254,7 +289,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
     for doc_id, text, offsets in documents:
         ids = _encode_document_fast(tokenizer, text, offsets)
         conditioning_counts, distances, turn_records = _assistant_target_context_coverage(
-            text, tokenizer, ids, max_seq_len
+            text, tokenizer, ids, max_seq_len,
+            assistant_turn_end_offsets=offsets,
         )
         totals.update(conditioning_counts)
         conditioning_distances.extend(distances)
