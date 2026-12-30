@@ -1161,6 +1161,7 @@ if torch is not None:
         dialogue_windowing: str = "sequential",
         question_context_tokens: int = 64,
         answer_history_tokens: int = 16,
+        question_truncation_strategy: str = "suffix",
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -1178,6 +1179,10 @@ if torch is not None:
             raise TypeError("include_cognitive_context must be bool")
         if not isinstance(dialogue_windowing, str) or dialogue_windowing not in ("sequential", "turn_anchored"):
             raise ValueError("dialogue_windowing must be 'sequential' or 'turn_anchored'")
+        if question_truncation_strategy not in ("suffix", "head_tail"):
+            raise ValueError("question_truncation_strategy must be 'suffix' or 'head_tail'")
+        if dialogue_windowing != "turn_anchored" and question_truncation_strategy != "suffix":
+            raise ValueError("question truncation strategy applies only to turn-anchored dialogue windowing")
         if dialogue_windowing == "turn_anchored" and question_context_tokens + answer_history_tokens >= max_seq_len:
             raise ValueError("question and answer history budgets must leave at least one target position")
         if dialogue_windowing == "turn_anchored" and include_cognitive_context:
@@ -1201,11 +1206,13 @@ if torch is not None:
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
                 question_context_tokens=question_context_tokens,
                 answer_history_tokens=answer_history_tokens,
+                question_truncation_strategy=question_truncation_strategy,
             )
             validation_dataset = TurnAnchoredDialogueDataset(
                 validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
                 question_context_tokens=question_context_tokens,
                 answer_history_tokens=answer_history_tokens,
+                question_truncation_strategy=question_truncation_strategy,
             )
             collator = collate_turn_anchored_blocks
         elif include_cognitive_context:
@@ -1295,6 +1302,7 @@ if torch is not None:
             ),
             "question_context_tokens": question_context_tokens if dialogue_windowing == "turn_anchored" else None,
             "answer_history_tokens": answer_history_tokens if dialogue_windowing == "turn_anchored" else None,
+            "question_truncation_strategy": question_truncation_strategy if dialogue_windowing == "turn_anchored" else None,
             "language_label_granularity": (
                 "assistant_target_chunk_majority"
                 if dialogue_windowing == "turn_anchored"
@@ -1337,6 +1345,7 @@ if torch is not None:
         dialogue_windowing: str = "sequential",
         question_context_tokens: int = 64,
         answer_history_tokens: int = 16,
+        question_truncation_strategy: str = "suffix",
     ):
         """Build train/validation loaders with an epoch-boundary resumable train source."""
         _require_torch()
@@ -1352,6 +1361,7 @@ if torch is not None:
             "dialogue_windowing": dialogue_windowing,
             "question_context_tokens": question_context_tokens,
             "answer_history_tokens": answer_history_tokens,
+            "question_truncation_strategy": question_truncation_strategy,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(
             source, **options
