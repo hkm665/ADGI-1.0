@@ -46,13 +46,39 @@ A second audit prototype now simulates repeating the question and role headers w
 
 This prototype:
 - keeps every answer target exactly once as a supervised target;
-- masks prior answer history conceptually as context-only in its cost accounting;
+- treats prior answer history as context-only in its cost accounting;
 - allocates the finite window between question tail and prior answer history;
 - measures the question-retention / history-retention / compute trade-off.
 
-Important limitation: this first history prototype only carries the previous chunk(s) of the same assistant answer. It does not yet replay earlier user/assistant turns from the broader conversation. It is still an audit estimator, not a training dataset implementation.
+Exact-HEAD history audit completed successfully:
+- Run `52720261907`, HEAD `9f717ebb3c9c11a0e253dc684a470c37b36a4d27`.
+- Artifact `18227538257`, SHA-256 `9a5fff54ee3527596b1efe03fb5e886d14d6b9d1cc78074c77d13d8b7c5c1803`.
+- Compile, unit tests, all four context-length audits, and exact train/validation fingerprint checks passed.
 
-Latest source changes after the completed baseline run are being validated in cloud Actions. The final history-cost results must be read from the successful exact-HEAD artifact before making a design decision.
+### History-reserved policy results
+
+| max_seq_len | History cap | Question retention | Mean history tokens/chunk | Mean answer targets/chunk | Model input tokens / target |
+|---:|---:|---:|---:|---:|---:|
+| 128 | 16 | 95.04% | 15.56 | 6.51 | 19.42 |
+| 128 | 32 | 93.60% | 30.99 | 5.04 | 25.12 |
+| 128 | 64 | 87.73% | 61.84 | 2.90 | 43.67 |
+| 128 | 128 | 24.70% | 119.59 | 1.22 | 104.41 |
+| 256 | 16 | 98.40% | 14.85 | 23.23 | 10.69 |
+| 256 | 32 | 98.26% | 29.64 | 20.44 | 12.20 |
+| 256 | 64 | 97.87% | 59.05 | 16.50 | 15.21 |
+| 256 | 128 | 96.42% | 119.27 | 9.26 | 27.35 |
+| 512 | 16 | 99.40% | 13.62 | 52.50 | 9.01 |
+| 512 | 32 | 99.37% | 26.94 | 51.91 | 9.13 |
+| 512 | 64 | 99.31% | 53.62 | 47.19 | 10.13 |
+| 512 | 128 | 99.17% | 105.49 | 41.97 | 11.51 |
+| 1024 | 16 | 99.84% | 10.77 | 121.64 | 6.67 |
+| 1024 | 32 | 99.83% | 22.32 | 110.37 | 7.53 |
+| 1024 | 64 | 99.82% | 45.49 | 101.13 | 8.39 |
+| 1024 | 128 | 99.78% | 91.21 | 92.21 | 9.38 |
+
+The ratio is total shifted model-input positions divided by supervised answer-body targets, not a measured wall-clock slowdown. A higher history cap can sharply reduce answer targets per chunk and raise total computation. At 128 tokens, a 128-token history cap is pathological: it leaves almost no room for the question or new answer. At 512 and 1024, caps 16–32 retain nearly all of the question with much lower overhead than larger history caps, but they preserve only a short same-answer suffix.
+
+Important limitation: this history prototype only carries the previous chunk(s) of the same assistant answer. It does not yet replay earlier user/assistant turns from the broader conversation. It is still an audit estimator, not a training dataset implementation. These metrics do not establish a loss or dialogue-quality gain.
 
 ## Decision gate
 
