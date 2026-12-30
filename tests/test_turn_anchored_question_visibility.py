@@ -8,6 +8,19 @@ from scripts.audit_turn_anchored_question_visibility import (
 
 
 class TurnAnchoredQuestionVisibilityTests(unittest.TestCase):
+    def test_fast_encoder_matches_reference_bpe_encoder(self):
+        tokenizer = ByteBPETokenizer.train(
+            ["hello hello world", "hello there", "worldwide hello"],
+            vocab_size=300,
+        )
+        for text in ("hello hello", "worldwide", "你好，世界", "line one\\nline two"):
+            for add_bos, add_eos in ((False, False), (True, False), (False, True), (True, True)):
+                self.assertEqual(
+                    _fast_encode(tokenizer, text, add_bos=add_bos, add_eos=add_eos),
+                    tokenizer.encode(text, add_bos=add_bos, add_eos=add_eos),
+                )
+
+
     def _document(self, question):
         text = f"User:\n{question}\n\nAssistant:\nAnswer."
         return TextDocument(
