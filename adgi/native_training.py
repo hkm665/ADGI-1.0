@@ -822,6 +822,7 @@ def load_native_checkpoint(
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
         "execution_profile_compatibility": execution_profile_compatibility,
+        "optimizer_state_restored": optimizer_state_restored,
         "rng_state_restored": rng_state_restored,
         "data_source_state": data_source_state,
         "data_source_preflight_performed": data_source_preflight_performed,
@@ -1101,6 +1102,7 @@ def train_native_transformer(
             weight_decay=config.weight_decay,
         )
     execution_profile_compatibility = None
+    optimizer_state_restored = False
     if resume_from is not None:
         current_data_source_state = _read_data_source_state(data_stateful)
         expected_data_source_identity = (
@@ -1128,6 +1130,7 @@ def train_native_transformer(
             require_data_source_preflight=require_data_source_preflight,
         )
         execution_profile_compatibility = restored["execution_profile_compatibility"]
+        optimizer_state_restored = bool(restored["optimizer_state_restored"])
         rng_state_restored = restored["rng_state_restored"]
         data_state = restored["data_source_state"]
         data_source_state_restored = False
