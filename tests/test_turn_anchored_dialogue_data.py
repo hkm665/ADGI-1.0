@@ -11,7 +11,9 @@ from adgi.native_data import (
     build_text_dataloaders,
     collate_turn_anchored_blocks,
 )
-from adgi.native_transformer import ByteTokenizer
+from adgi.native_transformer import (
+    ByteTokenizer, NativeTransformerConfig, build_model,
+)
 
 
 class TurnAnchoredDialogueDataTests(unittest.TestCase):
@@ -87,6 +89,32 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
         self.assertTrue(torch.all(batch["labels"][batch["attention_mask"] == 0] == -100))
         self.assertTrue(torch.any(batch["labels"] == -100))
         self.assertTrue(torch.any(batch["labels"] != -100))
+
+    def test_masked_prefix_labels_produce_assistant_only_model_loss(self):
+        text = "User:\\nquestion\\n\\nAssistant:\\n" + ("answer " * 20)
+        document = TextDocument(
+            "model-loss", text, "test", assistant_turn_end_offsets=(len(text),)
+        )
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=48,
+            question_context_tokens=24, answer_history_tokens=8,
+        )
+        batch = collate_turn_anchored_blocks([dataset[0]])
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=48,
+        ))
+        output = model(**batch)
+        expected_targets = int((batch["labels"][:, 1:] != -100).sum().item())
+        self.assertEqual(output["loss_token_count"], expected_targets)
+        self.assertTrue(torch.isfinite(output["loss"]))
+
+    def test_turn_anchored_dataset_rejects_documents_without_turn_offsets(self):
+        document = TextDocument("legacy", "plain text without turn markers", "test")
+        with self.assertRaisesRegex(ValueError, "requires assistant turn offsets"):
+            TurnAnchoredDialogueDataset(
+                [document], tokenizer=ByteTokenizer(), max_seq_len=64,
+            )
 
     def test_text_dataloader_exposes_turn_anchored_mode_in_manifest(self):
         first = "User:\nWhat is A?\n\nAssistant:\nA is the first answer."
