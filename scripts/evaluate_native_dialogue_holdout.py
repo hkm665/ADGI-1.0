@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -96,6 +97,42 @@ def _without_terminal_eos(token_ids, eos_token_id: int):
     return values
 
 
+def _truncate_at_role_boundary(text: str):
+    """Keep one assistant turn; the corpus EOS marks a whole conversation tree."""
+    match = re.search(r"(?m)^(User|Assistant):[ \\t]*\\n", text)
+    if match is None:
+        return text, "no_role_boundary"
+    visible = text[:match.start()].rstrip("\\r\\n")
+    if match.group(1) == "User":
+        return visible, "next_user_turn"
+    return visible, "unexpected_assistant_marker"
+
+
+def _visible_generation(tokenizer, raw_token_ids, *, max_new_tokens: int):
+    raw_ids = list(raw_token_ids)
+    eos_terminated = bool(raw_ids and raw_ids[-1] == tokenizer.EOS)
+    content_ids = _without_terminal_eos(raw_ids, tokenizer.EOS)
+    decoded = tokenizer.decode(content_ids)
+    visible_text, boundary_reason = _truncate_at_role_boundary(decoded)
+    visible_ids = tokenizer.encode(
+        visible_text, add_bos=False, add_eos=False
+    ) if visible_text else []
+    if boundary_reason != "no_role_boundary":
+        stop_reason = boundary_reason
+    elif eos_terminated:
+        stop_reason = "eos"
+    elif len(raw_ids) >= max_new_tokens:
+        stop_reason = "max_new_tokens"
+    else:
+        stop_reason = "other"
+    return visible_text, visible_ids, {
+        "raw_generated_token_count": len(content_ids),
+        "visible_token_count": len(visible_ids),
+        "eos_terminated": eos_terminated,
+        "stop_reason": stop_reason,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
@@ -146,6 +183,8 @@ def main(argv=None) -> int:
         "max_prompt_tokens": args.max_prompt_tokens,
         "min_reference_tokens": args.min_reference_tokens,
         "max_new_tokens": args.max_new_tokens,
+        "stop_at_next_role_marker": True,
+        "role_boundary_markers": ["User:\\n", "Assistant:\\n"],
         "sampling_temperature": args.sampling_temperature,
         "sampling_top_k": args.sampling_top_k,
         "sampling_top_p": args.sampling_top_p,
@@ -181,20 +220,26 @@ def main(argv=None) -> int:
             top_k=args.sampling_top_k,
             top_p=args.sampling_top_p,
         )[0, len(prompt_ids):].tolist()
-        greedy_ids = _without_terminal_eos(greedy_ids, tokenizer.EOS)
-        sampled_ids = _without_terminal_eos(sampled_ids, tokenizer.EOS)
+        greedy_text, greedy_visible_ids, greedy_stop = _visible_generation(
+            tokenizer, greedy_ids, max_new_tokens=args.max_new_tokens
+        )
+        sampled_text, sampled_visible_ids, sampled_stop = _visible_generation(
+            tokenizer, sampled_ids, max_new_tokens=args.max_new_tokens
+        )
         rows.append({
             **record,
             "prompt": tokenizer.decode(prompt_ids[1:], errors="strict"),
             "expected_continuation": tokenizer.decode(reference_ids, errors="strict"),
-            "greedy_continuation": tokenizer.decode(greedy_ids),
-            "sampled_continuation": tokenizer.decode(sampled_ids),
+            "greedy_continuation": greedy_text,
+            "sampled_continuation": sampled_text,
             "prompt_token_count": len(prompt_ids),
             "expected_token_count": len(reference_ids),
-            "greedy_token_count": len(greedy_ids),
-            "sampled_token_count": len(sampled_ids),
-            "greedy_metrics": _generation_metrics(greedy_ids),
-            "sampled_metrics": _generation_metrics(sampled_ids),
+            "greedy_token_count": greedy_stop["visible_token_count"],
+            "sampled_token_count": sampled_stop["visible_token_count"],
+            "greedy_generation_diagnostics": greedy_stop,
+            "sampled_generation_diagnostics": sampled_stop,
+            "greedy_metrics": _generation_metrics(greedy_visible_ids),
+            "sampled_metrics": _generation_metrics(sampled_visible_ids),
             "sampling_config": {
                 "temperature": args.sampling_temperature,
                 "top_k": args.sampling_top_k,
