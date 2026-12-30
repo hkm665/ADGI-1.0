@@ -6,9 +6,9 @@
 
 - Training workflow: `52418373500`
 - Training artifact: `18105901211`
-- Audit workflow: `52719889270`
-- Audit artifact: `18227173074` (four raw JSON reports for 128/256/512/1024-token windows)
-- Audit commit: `4c8e0ac96b16779d7e2ce789c7c5354530e36ef8`
+- Audit workflow: `52721222123`
+- Audit artifact: `18229020287` (four raw JSON reports for 128/256/512/1024-token windows)
+- Audit commit: `6dd1bbed59d07bf2613cc95565f7e71e9f735f66`
 - Dataset: OpenAssistant/OASST1 revision `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`
 - Source archive SHA-256: `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`
 - Checkpoint: 12-layer, 2,346,880 parameters, random initialization, tokenizer vocabulary 1,024, trained with `max_seq_len=128`.
@@ -63,7 +63,8 @@ A separate `turn_anchored` mode is now implemented without changing the default 
 - Chunks long answers so every assistant target chunk is preceded by that bounded context.
 - Masks conditioning-prefix labels with `-100`; only assistant response tokens and the turn EOS contribute to the loss.
 - Exposes `--dialogue-windowing turn_anchored`, `--question-context-tokens`, and `--answer-history-tokens` in the pretraining CLI.
-- Cloud regression passed for dataset construction, multi-turn history, target-token coverage, label masking, model loss, dataloader integration, and CLI wiring in run `52719889270`.
+- Cloud regression passed for dataset construction, multi-turn history, target-token coverage, label masking, model loss, dataloader integration, and CLI wiring in run `52721222123` (156 tests total).
+- An end-to-end one-epoch CLI smoke test trained a tiny model from random initialization with this mode and verified the checkpoint's corpus manifest records the assistant-only loss policy.
 
 **Training status:** this new data mode has passed cloud tests but has not yet been used for a full model training run. The existing 512-token sequential-window baseline is being trained separately.
 
