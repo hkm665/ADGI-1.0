@@ -573,6 +573,7 @@ if torch is not None:
             max_seq_len: int,
             question_context_tokens: int = 64,
             answer_history_tokens: int = 16,
+            question_truncation_strategy: str = "suffix",
         ) -> None:
             max_seq_len = _require_integer(max_seq_len, "max_seq_len", minimum=2)
             question_context_tokens = _require_integer(
@@ -585,6 +586,8 @@ if torch is not None:
                 raise ValueError(
                     "question_context_tokens + answer_history_tokens must be smaller than max_seq_len"
                 )
+            if question_truncation_strategy not in ("suffix", "head_tail"):
+                raise ValueError("question_truncation_strategy must be 'suffix' or 'head_tail'")
             self.blocks = []
             self.document_ids = []
             self.turn_indices = []
@@ -658,11 +661,29 @@ if torch is not None:
                     answer_ids = tokenizer.encode(
                         answer_text, add_bos=False, add_eos=False,
                     ) + [tokenizer.EOS]
-                    prefix_ids = conversation_prefix_ids + prefix_segment_ids
-                    if len(prefix_ids) > question_context_tokens:
-                        question_context = prefix_ids[-question_context_tokens:]
+                    if question_truncation_strategy == "head_tail" and len(prefix_segment_ids) > question_context_tokens:
+                        # Preserve the beginning (including the User role marker) and
+                        # ending of a long current question, with an explicit gap marker.
+                        truncation_marker = tokenizer.encode(
+                            "\\n[...question truncated...]\\n",
+                            add_bos=False, add_eos=False,
+                        )
+                        if len(truncation_marker) + 2 > question_context_tokens:
+                            raise ValueError("question context budget is too small for head-tail marker")
+                        remaining = question_context_tokens - len(truncation_marker)
+                        head_count = (remaining + 1) // 2
+                        tail_count = remaining - head_count
+                        question_context = (
+                            prefix_segment_ids[:head_count]
+                            + truncation_marker
+                            + (prefix_segment_ids[-tail_count:] if tail_count else [])
+                        )
                     else:
-                        question_context = list(prefix_ids)
+                        prefix_ids = conversation_prefix_ids + prefix_segment_ids
+                        if len(prefix_ids) > question_context_tokens:
+                            question_context = prefix_ids[-question_context_tokens:]
+                        else:
+                            question_context = list(prefix_ids)
                     if not question_context:
                         question_context = [tokenizer.BOS]
 
