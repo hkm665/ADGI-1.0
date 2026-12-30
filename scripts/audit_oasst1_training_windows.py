@@ -181,8 +181,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
             for key, value in totals.items()
             if key.startswith("windows_with_")
         },
-        "role_marker_counts_in_target_text": dict(by_role),
-        "assistant_without_user_examples": window_examples,
+        "role_marker_counts_by_side": dict(by_role),
+        "input_context_assistant_without_user_examples": window_examples,
         "interpretation_limit": (
             "Target-side marker presence is not evidence that those markers were available "
             "in the model input. Input-context marker counts are still window-level diagnostics, "
