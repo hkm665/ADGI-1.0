@@ -14,7 +14,7 @@ from adgi.native_data import (
 from adgi.native_transformer import (
     ByteTokenizer, NativeTransformerConfig, build_model,
 )
-from scripts.audit_turn_anchored_dialogue_dataset import audit_dataset
+from scripts.audit_turn_anchored_dialogue_dataset import audit_dataset, audit_paths
 
 
 class TurnAnchoredDialogueDataTests(unittest.TestCase):
@@ -135,6 +135,43 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
             len("First answer.") + len("Second answer.") + 2,
         )
         self.assertEqual(report["loss_target_policy"], "assistant_response_tokens_and_turn_eos_only")
+
+    def test_turn_anchored_audit_paths_loads_checkpoint_and_reproduces_training_split(self):
+        rows = []
+        for index, question in enumerate(("First question?", "Second question?")):
+            text = f"User:\n{question}\n\nAssistant:\nAnswer {index}."
+            start = len(f"User:\n{question}\n\n")
+            rows.append({
+                "id": f"doc-{index}",
+                "text": text,
+                "assistant_turn_start_offsets": [start],
+                "assistant_turn_end_offsets": [len(text)],
+            })
+        tokenizer = ByteBPETokenizer.train(
+            ["First question Answer one", "Second question Answer two"],
+            vocab_size=280,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "documents.jsonl"
+            source.write_text(
+                "".join(json.dumps(row) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            checkpoint = root / "checkpoint.pt"
+            torch.save({"tokenizer_metadata": tokenizer.to_metadata()}, checkpoint)
+            report = audit_paths(
+                source, checkpoint, max_seq_len=64,
+                question_context_tokens=32, answer_history_tokens=8,
+                validation_fraction=0.5, seed=17,
+            )
+        self.assertTrue(report["target_sequence_exact_match"])
+        self.assertTrue(report["target_count_matches_dataset"])
+        self.assertEqual(report["assistant_turns"], 1)
+        self.assertEqual(report["eos_targets"], 1)
+        self.assertEqual(report["split"]["source_documents"], 2)
+        self.assertEqual(report["split"]["training_documents"], 1)
+        self.assertEqual(len(report["train_document_ids_sha256"]), 64)
 
     def test_context_budgets_must_leave_room_for_a_target(self):
         text = "User:\nquestion\n\nAssistant:\nanswer"
