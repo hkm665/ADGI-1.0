@@ -54,6 +54,27 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
         self.assertEqual("zh", records[0]["language_bucket"])
         self.assertEqual("test", records[0]["source_split"])
 
+    def test_extracts_official_crosswoz_message_object_list_schema(self):
+        payload = {
+            "2303": {
+                "dialog_id": "2303",
+                "type": "S",
+                "messages": [
+                    {"content": "你好，我想找一家餐馆。", "role": "usr", "dialog_act": [["Request"]]},
+                    {"content": "当然可以，我可以帮您查找。", "role": "sys", "sys_state": {"private": "must not leak"}},
+                    {"content": "希望人均消费在一百元以内。", "role": "usr", "user_state": {"private": "must not leak"}},
+                    {"content": "我会优先筛选预算合适的餐馆。", "role": "sys", "sys_state": {"private": "must not leak"}},
+                ],
+            }
+        }
+        records, excluded = extract_records(payload)
+        self.assertEqual(2, len(records))
+        self.assertEqual({}, excluded)
+        self.assertIn("User:\\n你好", records[0]["prompt"])
+        self.assertTrue(records[0]["prompt"].endswith("Assistant:\\n"))
+        self.assertNotIn("private", records[0]["prompt"])
+        self.assertEqual("当然可以，我可以帮您查找。", records[0]["reference_continuation"])
+
     def test_extracts_no_pair_when_user_turn_is_not_followed_by_system_turn(self):
         payload = {
             "d1": _dialog(
