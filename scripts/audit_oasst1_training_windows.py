@@ -97,6 +97,85 @@ def _encode_document_fast(tokenizer: ByteBPETokenizer, text: str, offsets: list[
     return ids
 
 
+def _token_byte_spans(tokenizer: ByteBPETokenizer, token_ids: list[int]):
+    """Return byte spans for ordinary tokens; special tokens have empty spans."""
+    spans = []
+    cursor = 0
+    for token_id in token_ids:
+        piece = tokenizer._pieces[token_id] if token_id >= 4 else b""
+        end = cursor + len(piece)
+        spans.append((cursor, end))
+        cursor = end
+    return spans
+
+
+def _last_token_overlapping(spans, byte_start: int, byte_end: int):
+    matches = [
+        index for index, (start, end) in enumerate(spans)
+        if end > byte_start and start < byte_end
+    ]
+    return matches[-1] if matches else None
+
+
+def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int], max_seq_len: int):
+    """Count assistant answer tokens whose matching User marker is still visible.
+
+    A target at global token index t is predicted from the block beginning at
+    floor((t - 1) / stride) * stride. The user marker must be earlier than t
+    and inside that same block's causal input prefix.
+    """
+    spans = _token_byte_spans(tokenizer, token_ids)
+    matches = list(ROLE_RE.finditer(text))
+    byte_prefix = [0]
+    for char in text:
+        byte_prefix.append(byte_prefix[-1] + len(char.encode("utf-8")))
+
+    counts = Counter()
+    distances = []
+    stride = max_seq_len - 1
+    for index, marker in enumerate(matches):
+        if marker.group(1) != "Assistant":
+            continue
+        previous_user = next(
+            (candidate for candidate in reversed(matches[:index])
+             if candidate.group(1) == "User"),
+            None,
+        )
+        answer_end_char = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        answer_start_byte = byte_prefix[marker.end()]
+        answer_end_byte = byte_prefix[answer_end_char]
+        user_token_index = None
+        if previous_user is not None:
+            user_token_index = _last_token_overlapping(
+                spans, byte_prefix[previous_user.start()], byte_prefix[previous_user.end()]
+            )
+        for token_index, (token_start, token_end) in enumerate(spans):
+            if token_end <= answer_start_byte or token_start >= answer_end_byte:
+                continue
+            # The first token can straddle the role marker and answer boundary;
+            # it is still part of the model's next-token target sequence.
+            if token_index == 0:
+                continue
+            counts["assistant_answer_target_tokens"] += 1
+            block_start = ((token_index - 1) // stride) * stride
+            visible = (
+                user_token_index is not None
+                and block_start <= user_token_index < token_index
+            )
+            if visible:
+                counts["assistant_targets_with_matching_user_marker_visible"] += 1
+                distances.append(token_index - user_token_index)
+            else:
+                counts["assistant_targets_without_matching_user_marker_visible"] += 1
+                if previous_user is None:
+                    counts["assistant_targets_missing_prior_user_turn"] += 1
+                elif user_token_index is not None and user_token_index < block_start:
+                    counts["assistant_targets_question_truncated_by_window"] += 1
+                else:
+                    counts["assistant_targets_user_marker_not_in_causal_prefix"] += 1
+    return counts, distances
+
+
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict:
     payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     metadata = payload.get("tokenizer_metadata")
@@ -119,8 +198,14 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
     totals = Counter()
     by_role = Counter()
     window_examples = []
+    conditioning_distances = []
     for doc_id, text, offsets in documents:
         ids = _encode_document_fast(tokenizer, text, offsets)
+        conditioning_counts, distances = _assistant_target_context_coverage(
+            text, tokenizer, ids, max_seq_len
+        )
+        totals.update(conditioning_counts)
+        conditioning_distances.extend(distances)
         totals["assistant_turn_count"] += len(offsets)
         if offsets:
             totals["assistant_turn_eos_targets"] += sum(
@@ -180,6 +265,21 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
             key.replace("windows_", ""): value / totals["windows"]
             for key, value in totals.items()
             if key.startswith("windows_with_")
+        },
+        "assistant_target_conditioning": {
+            "matching_user_marker_visible_fraction": (
+                totals["assistant_targets_with_matching_user_marker_visible"]
+                / totals["assistant_answer_target_tokens"]
+                if totals["assistant_answer_target_tokens"] else 0.0
+            ),
+            "mean_user_marker_to_target_token_distance": (
+                sum(conditioning_distances) / len(conditioning_distances)
+                if conditioning_distances else None
+            ),
+            "interpretation": (
+                "Token-level causal-window availability of the most recent preceding User role marker; "
+                "does not prove semantic relevance or that all question content remains visible."
+            ),
         },
         "role_marker_counts_by_side": dict(by_role),
         "input_context_assistant_without_user_examples": window_examples,
