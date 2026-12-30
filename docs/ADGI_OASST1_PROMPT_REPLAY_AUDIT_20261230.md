@@ -105,41 +105,49 @@ The question-first policy preserves the same question-retention level as prompt 
 
 Important limitation: both history policies only carry the previous chunk(s) of the same assistant answer. They do not yet replay earlier user/assistant turns from the broader conversation. They are audit estimators, not training dataset implementations. These metrics do not establish a loss or dialogue-quality gain.
 
-## Multi-turn history audit — first-pass findings
+## Multi-turn history audit — completed
 
-Exact-HEAD run `52729655628` completed successfully at HEAD `8276814d68842feec4c6784c30428c2e2c6a04bb`. Artifact `18231697396`, SHA-256 `817a8038c93cfbd395a81771a85fe23aec325903be83f2fb0f8fb12fc4e8d406`. Compilation, unit tests, four context-length audits, and exact train/validation split fingerprint checks passed.
+The exact-HEAD workflow `52730446451` completed successfully at commit `4c4fd5a2c28c2acde975a42055f1da43a8e0b960`. Artifact `18233155666`, SHA-256 `cbe6ea73a0a3dfbacc349ff5c8827deab5bcada6e3fcc3e9374b705a56b821f1`. Compilation, all 18 unit tests, all four context-length audits, and exact train/validation split fingerprint verification passed.
 
-This first-pass estimator extended each answer chunk with:
-1. the current user question (priority);
-2. a suffix of all preceding dialogue tokens in the same conversation tree;
-3. up to 32 tokens of the already-seen prefix of the current assistant answer.
+The audited split is identical across the prior context-length audit and this replay audit:
+- Train document IDs: `d23f0c6f13e93283b774dea432f62c7c1e5c71b5738bde2602d6ad3ab78ae056`
+- Validation document IDs: `b8283a05512055b9d0ceb24bf969960201f62901d8bf8b0e1ba8cdedc764868c`
+- 5,074 assistant turns; 1,927,823 answer target tokens.
 
-All answer-body targets were counted once. The previous dialogue suffix was treated as context-only; this was a token-geometry estimate, not yet a validated serialized training example.
+The estimator reserves the current question first, then a suffix of preceding dialogue tokens, then up to 32 tokens of already-seen history from the same assistant answer. Prior dialogue and same-answer history are context-only; every answer-body target is counted once. Costs below are model input token positions per supervised answer target, not measured wall-clock compute.
 
-| max_seq_len | Prior-history cap | Question retention | Mean prior-history tokens/chunk | Mean same-answer history/chunk | Input tokens / supervised target |
+| max_seq_len | Prior-history cap | Question retention | Mean prior-history tokens/chunk | Mean same-answer history/chunk | Input positions / target |
 |---:|---:|---:|---:|---:|---:|
-| 128 | 32 | 96.05% | 11.70 | 10.58 | 34.62 |
-| 128 | 64 | 96.05% | 34.98 | 11.01 | 55.10 |
-| 128 | 128 | 96.05% | 56.71 | 2.54 | 70.68 |
-| 128 | 256 | 96.05% | 56.71 | 2.54 | 70.68 |
-| 256 | 32 | 98.53% | 5.14 | 6.70 | 13.19 |
-| 256 | 64 | 98.53% | 11.56 | 6.35 | 13.98 |
-| 256 | 128 | 98.53% | 60.78 | 10.22 | 23.64 |
-| 256 | 256 | 98.53% | 178.17 | 1.23 | 98.61 |
-| 512 | 32 | 99.43% | 4.62 | 3.04 | 9.67 |
-| 512 | 64 | 99.43% | 8.83 | 2.71 | 9.86 |
-| 512 | 128 | 99.43% | 21.45 | 2.94 | 10.71 |
-| 512 | 256 | 99.43% | 69.88 | 4.56 | 13.37 |
-| 1024 | 32 | 99.85% | 4.62 | 4.53 | 7.58 |
-| 1024 | 64 | 99.85% | 9.11 | 4.56 | 7.62 |
-| 1024 | 128 | 99.85% | 17.63 | 4.64 | 7.70 |
-| 1024 | 256 | 99.85% | 33.32 | 4.87 | 7.86 |
+| 128 | 32 | 95.11% | 13.46 | 16.72 | 4.604 |
+| 128 | 64 | 95.11% | 29.75 | 12.57 | 5.572 |
+| 128 | 128 | 95.11% | 37.27 | 6.83 | 5.722 |
+| 128 | 256 | 95.11% | 37.27 | 6.83 | 5.722 |
+| 256 | 32 | 98.41% | 11.32 | 16.37 | 2.520 |
+| 256 | 64 | 98.41% | 25.65 | 17.41 | 2.825 |
+| 256 | 128 | 98.41% | 73.49 | 18.65 | 4.360 |
+| 256 | 256 | 98.41% | 141.40 | 4.86 | 7.609 |
+| 512 | 32 | 99.40% | 11.80 | 9.04 | 1.902 |
+| 512 | 64 | 99.40% | 23.83 | 9.49 | 1.992 |
+| 512 | 128 | 99.40% | 48.62 | 10.09 | 2.169 |
+| 512 | 256 | 99.40% | 113.62 | 12.61 | 2.802 |
+| 1024 | 32 | 99.84% | 12.71 | 2.94 | 1.669 |
+| 1024 | 64 | 99.84% | 25.03 | 3.03 | 1.711 |
+| 1024 | 128 | 99.84% | 48.22 | 3.26 | 1.792 |
+| 1024 | 256 | 99.84% | 89.85 | 3.90 | 1.953 |
 
-### Important defect found in the estimator
+### Minimum answer-target reservation check
 
-The first-pass allocator reserved only one answer target per chunk. When a large prior-history cap consumed nearly all remaining context, it could emit one-target chunks. This caused pathological chunk counts and inflated costs (e.g. 70.68 input positions per target at 128 tokens, and 98.61 at 256 tokens with cap 256). This is not evidence that the model itself needs this much compute; it is a poor window-allocation policy.
+I added a 16-new-target reservation for non-final chunks and a synthetic test where history pressure would otherwise compete with answer targets. The synthetic test verifies that non-final chunks reserve at least 16 answer targets. On this real corpus and these four context lengths, the resulting aggregate metrics are identical to the one-target-reservation estimator: the selected history caps do not exhaust the remaining capacity enough to make the guardrail bind. Therefore this change is a safety bound, not a measured optimization, and it should not be described as reducing the real-corpus token cost.
 
-I corrected the next audit to reserve at least 16 new answer targets in every non-final chunk before allocating prior-dialogue and same-answer history. This is an explicit estimator guardrail, not a proven optimal training hyperparameter. The follow-up cloud run is testing it against the same corpus split.
+### Interpretation
+
+- The current question is retained at roughly 95.1%–99.8% weighted token coverage across these configurations.
+- Increasing prior-history cap increases retained prior dialogue, but also increases input cost; the penalty is especially visible at 256 tokens with cap 256 (7.609 input positions per target).
+- At 512 tokens, cap 32 gives 99.40% question retention, about 11.8 prior-dialogue tokens and 9.0 same-answer-history tokens per chunk, at 1.902 input positions per target. This is a useful candidate for a later controlled training comparison, not a selected production setting.
+- At 1024 tokens, the costs are lower, but this is only an audit geometry; no 1024-position model training or dialogue-quality validation was performed.
+- Token suffix inclusion is not semantic relevance. This audit does not show that the retained history is the history needed to answer correctly.
+
+This remains a window-geometry audit only. It does not construct the final training dataset, train a model, measure loss, or establish dialogue-quality improvement. It also does not validate whether replaying these prior-turn tokens teaches multi-turn coherence better than ordinary packed causal training.
 
 ## Decision gate
 
