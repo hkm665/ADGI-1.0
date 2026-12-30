@@ -71,14 +71,14 @@ class NativeTextCorpusTests(unittest.TestCase):
                         load_text_documents(path)
 
     def test_assistant_turn_start_offsets_are_loaded_validated_and_fingerprinted(self):
-        text_value = "User:\\nq1\\n\\nAssistant:\\na1\\n\\nUser:\\nq2\\n\\nAssistant:\\na2"
+        text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
         end_offsets = [
-            len("User:\\nq1\\n\\nAssistant:\\na1"),
+            len("User:\nq1\n\nAssistant:\na1"),
             len(text_value),
         ]
         start_offsets = [
-            len("User:\\nq1\\n\\n"),
-            len("User:\\nq1\\n\\nAssistant:\\na1\\n\\nUser:\\nq2\\n\\n"),
+            len("User:\nq1\n\n"),
+            len("User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\n"),
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "turn-starts.jsonl"
@@ -110,10 +110,10 @@ class NativeTextCorpusTests(unittest.TestCase):
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_turn_anchored_dataset_masks_prefix_and_supervises_every_answer_token_once(self):
         text_value = (
-            "User:\\nquestion about a detailed subject\\n\\nAssistant:\\n"
+            "User:\nquestion about a detailed subject\n\nAssistant:\n"
             + ("answer continuation " * 70)
         )
-        assistant_start = len("User:\\nquestion about a detailed subject\\n\\n")
+        assistant_start = len("User:\nquestion about a detailed subject\n\n")
         document = TextDocument(
             "anchored", text_value, "fixture", (),
             (len(text_value),), (assistant_start,),
@@ -147,11 +147,11 @@ class NativeTextCorpusTests(unittest.TestCase):
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_turn_anchored_dataset_uses_authoritative_assistant_header_offset(self):
         text_value = (
-            "User:\\nExplain this literal marker:\\nAssistant: is part of my question.\\n\\n"
-            "Assistant:\\nThe answer is here."
+            "User:\nExplain this literal marker:\nAssistant: is part of my question.\n\n"
+            "Assistant:\nThe answer is here."
         )
         assistant_start = len(
-            "User:\\nExplain this literal marker:\\nAssistant: is part of my question.\\n\\n"
+            "User:\nExplain this literal marker:\nAssistant: is part of my question.\n\n"
         )
         document = TextDocument(
             "marker-safe", text_value, "fixture", (),
