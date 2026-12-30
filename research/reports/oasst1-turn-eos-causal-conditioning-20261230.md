@@ -74,8 +74,8 @@ The corpus preparation step now emits both `assistant_turn_start_offsets` and `a
 
 The turn-anchored dataset uses those offsets to avoid confusing role-like text inside a question with the actual Assistant header. It tokenizes the prompt/header and answer body separately, excludes the formatting newline from answer targets, and keeps that newline in conversation history. Conditioning-prefix labels remain masked; assistant answer and EOS targets are supervised.
 
-- Latest focused cloud regression: workflow `52722564611`, conclusion **success**.
-- Tests executed: **160 passed**, including corpus preparation, start/end offset validation, turn-anchored chunking, multi-turn history, prefix masking, exact question-visibility accounting, model loss, EOS weighting, and CLI integration.
+- Latest focused cloud regression: workflow `52723820688`, conclusion **success**.
+- Tests executed: **161 passed**, including corpus preparation, start/end offset validation, turn-anchored chunking, multi-turn history, prefix masking, exact question-visibility accounting, model loss, EOS weighting, and CLI integration.
 - The dataset defaults remain `question_context_tokens=64`, `answer_history_tokens=16`. The prepared controlled training configuration selects `max_seq_len=512`, `question_context_tokens=160`, and `answer_history_tokens=32`; this keeps full questions up to roughly 150 tokens in the prompt suffix while retaining recent answer history.
 - The separate 512-token sequential baseline run `52718356770` is still in progress. No turn-anchored model training result is claimed yet.
 
