@@ -1055,14 +1055,11 @@ def _prediction_diagnostic_counts(
         raise ValueError("prediction diagnostic chunk_size must be a positive integer")
 
     valid_mask = shifted_labels.ne(-100)
-    flat_indices = valid_mask.reshape(-1).nonzero(as_tuple=False).flatten()
-    target_tokens = int(flat_indices.numel())
+    target_tokens = int(valid_mask.sum().item())
     if target_tokens <= 0:
         raise ValueError("prediction diagnostics require at least one valid target token")
 
     vocabulary_size = int(logits.shape[-1])
-    flat_logits = logits[:, :-1, :].reshape(-1, vocabulary_size)
-    flat_targets = shifted_labels.reshape(-1)
     top_k = min(5, vocabulary_size)
     predicted_token_counts = torch.zeros(
         vocabulary_size, dtype=torch.long, device=logits.device,
@@ -1070,64 +1067,60 @@ def _prediction_diagnostic_counts(
     top1_correct = 0
     top5_correct = 0
     entropy_sum = 0.0
-    correct_chunks = []
-
-    for offset in range(0, target_tokens, chunk_size):
-        selected = flat_indices[offset:offset + chunk_size]
-        chunk_logits = flat_logits.index_select(0, selected).float()
-        if not torch.isfinite(chunk_logits).all().item():
-            raise FloatingPointError("evaluation logits contain non-finite values")
-        log_probs = torch.log_softmax(chunk_logits, dim=-1)
-        probabilities = log_probs.exp()
-        entropy_sum += float(
-            (-(probabilities * log_probs).sum(dim=-1)).sum().item()
-        )
-        top_ids = torch.topk(log_probs, k=top_k, dim=-1).indices
-        targets = flat_targets.index_select(0, selected)
-        correct = top_ids[:, 0].eq(targets)
-        top1_correct += int(correct.sum().item())
-        top5_correct += int(
-            top_ids.eq(targets.unsqueeze(-1)).any(dim=-1).sum().item()
-        )
-        correct_chunks.append(correct)
-        predicted_token_counts += torch.bincount(
-            top_ids[:, 0], minlength=vocabulary_size,
-        )
-
-    correct_by_target = torch.cat(correct_chunks)
-    row_target_counts = valid_mask.sum(dim=1).tolist()
     first_correct = 0
     first_count = 0
     position_names = ("early", "middle", "late")
     position_correct = {name: 0 for name in position_names}
     position_counts = {name: 0 for name in position_names}
-    cursor = 0
-    for row_count in row_target_counts:
-        row_count = int(row_count)
-        if row_count <= 0:
+    processed_target_tokens = 0
+
+    # Iterate one sequence row at a time: flattening logits[:, :-1, :] across
+    # batch rows can materialize a full-size copy because each row has a gap
+    # where its final (non-prediction) position was sliced away.
+    for row_index in range(logits.shape[0]):
+        row_positions = valid_mask[row_index].nonzero(as_tuple=False).flatten()
+        row_count = int(row_positions.numel())
+        if row_count == 0:
             continue
-        row_correct = correct_by_target[cursor:cursor + row_count]
-        cursor += row_count
+        row_logits = logits[row_index, :-1, :]
+        row_targets = shifted_labels[row_index].index_select(0, row_positions)
+        row_correct_chunks = []
+
+        for offset in range(0, row_count, chunk_size):
+            selected = row_positions[offset:offset + chunk_size]
+            chunk_logits = row_logits.index_select(0, selected).float()
+            if not torch.isfinite(chunk_logits).all().item():
+                raise FloatingPointError("evaluation logits contain non-finite values")
+            log_probs = torch.log_softmax(chunk_logits, dim=-1)
+            probabilities = log_probs.exp()
+            entropy_sum += float(
+                (-(probabilities * log_probs).sum(dim=-1)).sum().item()
+            )
+            top_ids = torch.topk(log_probs, k=top_k, dim=-1).indices
+            targets = row_targets[offset:offset + selected.numel()]
+            correct = top_ids[:, 0].eq(targets)
+            top1_correct += int(correct.sum().item())
+            top5_correct += int(
+                top_ids.eq(targets.unsqueeze(-1)).any(dim=-1).sum().item()
+            )
+            row_correct_chunks.append(correct)
+            predicted_token_counts += torch.bincount(
+                top_ids[:, 0], minlength=vocabulary_size,
+            )
+
+        row_correct = torch.cat(row_correct_chunks)
+        if row_correct.numel() != row_count:
+            raise RuntimeError("prediction diagnostic row count does not match valid targets")
         first_correct += int(row_correct[0].item())
         first_count += 1
         for name, segment in zip(position_names, torch.tensor_split(row_correct, 3)):
             if segment.numel():
                 position_correct[name] += int(segment.sum().item())
                 position_counts[name] += int(segment.numel())
+        processed_target_tokens += row_count
 
-    if cursor != target_tokens:
+    if processed_target_tokens != target_tokens:
         raise RuntimeError("prediction diagnostic row accounting does not match target count")
-    top_counts, top_ids = torch.topk(
-        predicted_token_counts, k=min(5, vocabulary_size),
-    )
-    top_predicted_tokens = [
-        {
-            "token_id": int(token_id),
-            "count": int(count),
-            "share": float(count) / target_tokens,
-        }
-        for token_id, count in zip(top_ids.tolist(), top_counts.tolist())
-    ]
     return {
         "target_tokens": target_tokens,
         "top1_correct": top1_correct,
@@ -1138,9 +1131,7 @@ def _prediction_diagnostic_counts(
         "first_target_count": first_count,
         "position_correct": position_correct,
         "position_counts": position_counts,
-        "top_predicted_tokens": top_predicted_tokens,
     }
-
 
 def evaluate_native_transformer(
     model: Any,
