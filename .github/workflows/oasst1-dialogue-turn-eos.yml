@@ -167,6 +167,16 @@ jobs:
           assert audit["training_blocks"] == sum(report["corpus"]["train_block_count_by_language"].values())
           print(json.dumps(audit, ensure_ascii=False, indent=2))
           PY
+      - name: Audit question visibility in turn-anchored training windows
+        run: |
+          python scripts/audit_turn_anchored_question_visibility.py \
+            --documents "${DATA_DIR}/documents.jsonl" \
+            --checkpoint "${CHECKPOINT}.best" \
+            --max-seq-len 512 \
+            --question-context-tokens 160 \
+            --answer-history-tokens 32 \
+            --validation-fraction 0.1 --seed 17 \
+            --output "${DATA_DIR}/turn-anchored-question-visibility-audit.json"
       - name: Generate held-out user-to-assistant dialogue responses
         run: |
           python scripts/evaluate_native_pretrain_generation.py \
@@ -189,6 +199,7 @@ jobs:
             build/oasst1-turn-eos/native-12l-turn-anchored-512.pt
             build/oasst1-turn-eos/native-12l-turn-anchored-512.pt.best
             build/oasst1-turn-eos/turn-anchored-training-audit.json
+            build/oasst1-turn-eos/turn-anchored-question-visibility-audit.json
             build/oasst1-turn-eos/heldout-dialogue-turns.jsonl
           if-no-files-found: error
           retention-days: 30
