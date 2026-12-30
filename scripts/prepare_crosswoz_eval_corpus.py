@@ -116,9 +116,9 @@ def extract_records(payload, *, max_context_messages: int = 6):
                 continue
             context = messages[max(0, user_index - max_context_messages + 1):user_index + 1]
             prompt = "\n".join(
-                f"{'User' if item_role == 'user' else 'Assistant'}:\\n{text}"
+                f"{'User' if item_role == 'user' else 'Assistant'}:\n{text}"
                 for item_role, text in context
-            ) + "\n系统："
+            ) + "\nAssistant:\n"
             reference = messages[response_index][1]
             if len(reference.strip()) < 2:
                 excluded["empty_or_tiny_reference"] += 1
