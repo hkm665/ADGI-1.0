@@ -1,6 +1,16 @@
 name: ADGI OASST1 window audit tests
 
 on:
+  push:
+    branches:
+      - research/dialogue-turn-eos-20261229
+    paths:
+      - .github/workflows/oasst1-window-audit-tests.yml
+      - adgi/native_data.py
+      - scripts/prepare_oasst1_causal_corpus.py
+      - tests/test_native_data.py
+      - tests/test_oasst1_causal_corpus.py
+      - tests/test_turn_anchored_dialogue_data.py
   workflow_dispatch:
 
 permissions:
@@ -39,6 +49,7 @@ jobs:
         run: >-
           python -m unittest
           tests.test_oasst1_training_window_audit
+          tests.test_oasst1_causal_corpus
           tests.test_native_data
           tests.test_turn_anchored_dialogue_data
           tests.test_native_training
