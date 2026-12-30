@@ -32,38 +32,31 @@ def _overlapping_indices(spans, start: int, end: int) -> list[int]:
     ]
 
 
-def _prompt_replay_turn(question_count: int, prompt_count: int, answer_count: int,
-                        max_seq_len: int, mode: str) -> dict:
-    """Return exact target coverage and repeated-prefix cost for one turn."""
+def _prompt_replay_turn(question_count: int, header_count: int, answer_count: int,
+                        max_seq_len: int) -> dict:
+    """Estimate prompt-preserving answer chunks with role headers retained."""
     input_budget = max_seq_len - 1
-    # Keep a non-empty answer target after the repeated prompt.
-    prompt_budget = max(0, input_budget - 1)
-    kept_prompt = min(prompt_count, prompt_budget)
-    kept_question = min(question_count, kept_prompt)
-    if mode == "tail":
-        # Preserve the assistant header and the latest part of the question.
-        question_kept = kept_question
-    elif mode == "head_tail":
-        # Same token budget, but retain both ends of very long questions.
-        question_kept = kept_question
-    else:
-        raise ValueError(f"unsupported prompt replay mode: {mode}")
-    answer_capacity = max(1, input_budget - kept_prompt)
+    # Reserve at least one next-token target in every chunk.
+    question_budget = max(0, input_budget - header_count - 1)
+    kept_question = min(question_count, question_budget)
+    kept_prompt = header_count + kept_question
+    answer_capacity = input_budget - kept_prompt
+    if answer_capacity < 1:
+        raise ValueError("prompt/header leaves no room for an answer target")
     chunks = (answer_count + answer_capacity - 1) // answer_capacity if answer_count else 0
     replayed_prompt_tokens = chunks * kept_prompt
     return {
         "answer_target_tokens": answer_count,
         "question_tokens": question_count,
-        "prompt_tokens": prompt_count,
-        "kept_question_tokens_per_chunk": question_kept,
-        "question_visible_fraction": question_kept / question_count if question_count else 0.0,
+        "prompt_header_tokens": header_count,
+        "kept_question_tokens_per_chunk": kept_question,
+        "question_visible_fraction": kept_question / question_count if question_count else 0.0,
         "answer_tokens_per_chunk": answer_capacity,
         "answer_chunks": chunks,
         "replayed_prompt_tokens": replayed_prompt_tokens,
         "extra_prompt_tokens_vs_once": max(0, chunks - 1) * kept_prompt,
         "total_input_tokens_for_answer_chunks": answer_count + replayed_prompt_tokens,
     }
-
 
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
           validation_fraction: float = 0.1, seed: int = 17) -> dict:
@@ -78,7 +71,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
     )
     rows = []
     baseline = Counter()
-    replay = {"tail": [], "head_tail": []}
+    replay = []
     for document in train_docs:
         text = document.text
         offsets = list(document.assistant_turn_end_offsets)
@@ -122,13 +115,13 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 baseline["targets_with_any_question_token"] += int(visible > 0)
                 baseline["targets_with_full_question"] += int(visible == len(q_ids) and bool(q_ids))
                 baseline["visible_question_fraction_sum"] += visible / len(q_ids) if q_ids else 0.0
-            prompt_count = len(p_ids)
-            question_count = len(q_ids)
+            prompt_count = len(set(p_ids))
+            question_count = len(set(q_ids))
+            header_count = len(set(p_ids) - set(q_ids))
             answer_count = len(a_ids)
-            for mode in replay:
-                replay[mode].append(_prompt_replay_turn(
-                    question_count, prompt_count, answer_count, max_seq_len, mode
-                ))
+            replay.append(_prompt_replay_turn(
+                question_count, header_count, answer_count, max_seq_len
+            ))
             rows.append({
                 "document_id": document.document_id,
                 "question_tokens": question_count,
@@ -177,15 +170,13 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             "targets_with_full_question_fraction": baseline["targets_with_full_question"] / total if total else 0.0,
             "mean_question_content_visible_fraction": baseline["visible_question_fraction_sum"] / total if total else 0.0,
         },
-        "prompt_replay": {
-            mode: summarize(items) for mode, items in replay.items()
-        },
+        "prompt_replay_preserve_headers_and_question_tail": summarize(replay),
         "interpretation_limit": (
             "Prompt replay is a hypothetical window-construction strategy. "
             "This audit estimates conditioning coverage and token overhead only; "
             "it does not train models, measure loss, or establish dialogue-quality gains. "
-            "The head_tail mode currently shares the same retained-token count as tail; "
-            "actual token selection policy must be implemented and validated in the trainer."
+            "The replay estimate assumes role headers plus the latest question tokens are "
+            "repeated before each answer chunk. It does not yet implement a training dataset."
         ),
     }
 
