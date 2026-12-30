@@ -1,7 +1,7 @@
 import unittest
 
 from scripts.audit_oasst1_prompt_replay_windows import (
-    _prompt_replay_turn, _prompt_replay_turn_with_history,
+    _prompt_replay_turn, _prompt_replay_turn_with_history,\n    _prompt_replay_turn_with_multiturn_history,
 )
 
 
@@ -82,5 +82,25 @@ class PromptReplayWindowTests(unittest.TestCase):
         self.assertEqual(result["replayed_previous_answer_history_tokens"], 0)
         self.assertEqual(result["answer_target_tokens"], 10)
         self.assertEqual(result["answer_chunks"], 10)
+    def test_multiturn_history_is_context_only_and_answer_targets_are_preserved(self):
+        result = _prompt_replay_turn_with_multiturn_history(
+            question_count=2, header_count=2, prior_dialogue_count=3,
+            answer_count=4, max_seq_len=8, prior_history_cap=2,
+            same_answer_history_cap=1,
+        )
+        self.assertEqual(result["answer_target_tokens"], 4)
+        self.assertEqual(result["answer_chunks"], 3)
+        self.assertEqual(result["mean_prior_dialogue_history_tokens_per_chunk"], 2)
+        self.assertAlmostEqual(result["mean_same_answer_history_tokens_per_chunk"], 2 / 3)
+        self.assertEqual(result["total_model_input_tokens"], 21)
+        self.assertEqual(result["model_input_tokens_per_supervised_target_token"], 5.25)
+        self.assertEqual(result["question_tokens_kept_weighted_fraction"], 1.0)
+
+    def test_multiturn_history_caps_are_non_negative(self):
+        with self.assertRaises(ValueError):
+            _prompt_replay_turn_with_multiturn_history(
+                question_count=2, header_count=2, prior_dialogue_count=3,
+                answer_count=4, max_seq_len=8, prior_history_cap=-1,
+            )
 if __name__ == "__main__":
     unittest.main()
