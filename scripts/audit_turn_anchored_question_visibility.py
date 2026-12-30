@@ -190,7 +190,7 @@ def audit_turn_anchored_question_visibility(
             context_start = max(0, complete_prefix_len - question_context_tokens)
             if question_truncation_strategy == "head_tail" and len(prefix_segment_ids) > question_context_tokens:
                 truncation_marker = tokenizer.encode(
-                    "\\n[...question truncated...]\\n",
+                    "\n[...question truncated...]\n",
                     add_bos=False, add_eos=False,
                 )
                 remaining = question_context_tokens - len(truncation_marker)
