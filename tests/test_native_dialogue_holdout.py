@@ -215,6 +215,8 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
         self.assertEqual("完成", visible)
         self.assertEqual("eos", diagnostics["stop_reason"])
         self.assertTrue(diagnostics["eos_terminated"])
+        self.assertEqual(len(raw_ids), diagnostics["raw_generated_token_count"])
+        self.assertEqual(len(raw_ids) - 1, diagnostics["raw_content_token_count"])
         self.assertEqual(len(tokenizer.encode("完成", add_bos=False, add_eos=False)), len(visible_ids))
 
     def test_prompt_suffix_preserves_complete_utf8_characters(self):
