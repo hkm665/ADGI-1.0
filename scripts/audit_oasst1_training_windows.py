@@ -133,6 +133,7 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
 
     counts = Counter()
     distances = []
+    turn_records = []
     stride = max_seq_len - 1
     for index, marker in enumerate(matches):
         if marker.group(1) != "Assistant":
@@ -165,6 +166,7 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
                 if end > question_start_byte and start < question_end_byte
             ]
         question_token_count = len(question_token_indices)
+        turn_counts = Counter()
         for token_index, (token_start, token_end) in enumerate(spans):
             if token_end <= answer_start_byte or token_start >= answer_end_byte:
                 continue
@@ -173,6 +175,7 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
             if token_index == 0:
                 continue
             counts["assistant_answer_target_tokens"] += 1
+            turn_counts["answer_target_tokens"] += 1
             block_start = ((token_index - 1) // stride) * stride
             visible_question_count = (
                 bisect_left(question_token_indices, token_index)
@@ -183,17 +186,25 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
                 if question_token_count else 0.0
             )
             counts["matching_user_content_visibility_fraction_sum"] += question_fraction
+            turn_counts["question_visibility_fraction_sum"] += question_fraction
             if question_token_count:
-                counts["assistant_targets_with_any_matching_user_content_visible"] += int(visible_question_count > 0)
-                counts["assistant_targets_with_half_or_more_matching_user_content_visible"] += int(question_fraction >= 0.5)
-                counts["assistant_targets_with_full_matching_user_content_visible"] += int(visible_question_count == question_token_count)
-                counts["assistant_targets_with_no_matching_user_content_visible"] += int(visible_question_count == 0)
+                any_visible = visible_question_count > 0
+                half_visible = question_fraction >= 0.5
+                full_visible = visible_question_count == question_token_count
+                counts["assistant_targets_with_any_matching_user_content_visible"] += int(any_visible)
+                counts["assistant_targets_with_half_or_more_matching_user_content_visible"] += int(half_visible)
+                counts["assistant_targets_with_full_matching_user_content_visible"] += int(full_visible)
+                counts["assistant_targets_with_no_matching_user_content_visible"] += int(not any_visible)
+                turn_counts["targets_with_any_question_content_visible"] += int(any_visible)
+                turn_counts["targets_with_half_or_more_question_content_visible"] += int(half_visible)
+                turn_counts["targets_with_full_question_content_visible"] += int(full_visible)
             visible = (
                 user_token_index is not None
                 and block_start <= user_token_index < token_index
             )
             if visible:
                 counts["assistant_targets_with_matching_user_marker_visible"] += 1
+                turn_counts["targets_with_user_marker_visible"] += 1
                 distances.append(token_index - user_token_index)
             else:
                 counts["assistant_targets_without_matching_user_marker_visible"] += 1
@@ -203,7 +214,17 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
                     counts["assistant_targets_question_truncated_by_window"] += 1
                 else:
                     counts["assistant_targets_user_marker_not_in_causal_prefix"] += 1
-    return counts, distances
+        if turn_counts["answer_target_tokens"]:
+            turn_records.append({
+                "answer_target_tokens": turn_counts["answer_target_tokens"],
+                "question_tokens": question_token_count,
+                "question_visibility_fraction_sum": turn_counts["question_visibility_fraction_sum"],
+                "targets_with_any_question_content_visible": turn_counts["targets_with_any_question_content_visible"],
+                "targets_with_half_or_more_question_content_visible": turn_counts["targets_with_half_or_more_question_content_visible"],
+                "targets_with_full_question_content_visible": turn_counts["targets_with_full_question_content_visible"],
+                "targets_with_user_marker_visible": turn_counts["targets_with_user_marker_visible"],
+            })
+    return counts, distances, turn_records
 
 
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict:
@@ -229,13 +250,15 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
     by_role = Counter()
     window_examples = []
     conditioning_distances = []
+    conditioning_turns = []
     for doc_id, text, offsets in documents:
         ids = _encode_document_fast(tokenizer, text, offsets)
-        conditioning_counts, distances = _assistant_target_context_coverage(
+        conditioning_counts, distances, turn_records = _assistant_target_context_coverage(
             text, tokenizer, ids, max_seq_len
         )
         totals.update(conditioning_counts)
         conditioning_distances.extend(distances)
+        conditioning_turns.extend(turn_records)
         totals["assistant_turn_count"] += len(offsets)
         if offsets:
             totals["assistant_turn_eos_targets"] += sum(
@@ -285,8 +308,47 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
                 })
     if not documents or not totals["windows"]:
         raise ValueError("no usable training windows found")
+
+    def bucket(length):
+        if length <= 32:
+            return "1-32"
+        if length <= 64:
+            return "33-64"
+        if length <= 127:
+            return "65-127"
+        if length <= 255:
+            return "128-255"
+        return "256+"
+
+    def summarize_turn_buckets(key):
+        grouped = {}
+        for turn in conditioning_turns:
+            name = bucket(turn[key])
+            row = grouped.setdefault(name, Counter())
+            row["turns"] += 1
+            row["answer_target_tokens"] += turn["answer_target_tokens"]
+            row["question_visibility_fraction_sum"] += turn["question_visibility_fraction_sum"]
+            row["targets_with_any_question_content_visible"] += turn["targets_with_any_question_content_visible"]
+            row["targets_with_half_or_more_question_content_visible"] += turn["targets_with_half_or_more_question_content_visible"]
+            row["targets_with_full_question_content_visible"] += turn["targets_with_full_question_content_visible"]
+            row["targets_with_user_marker_visible"] += turn["targets_with_user_marker_visible"]
+        return {
+            name: {
+                **dict(row),
+                "mean_question_content_visible_fraction": (
+                    row["question_visibility_fraction_sum"] / row["answer_target_tokens"]
+                    if row["answer_target_tokens"] else 0.0
+                ),
+                "answer_targets_with_any_question_content_visible_fraction": (
+                    row["targets_with_any_question_content_visible"] / row["answer_target_tokens"]
+                    if row["answer_target_tokens"] else 0.0
+                ),
+            }
+            for name, row in grouped.items()
+        }
+
     return {
-        "schema": "adgi-oasst1-window-role-eos-audit-v1",
+        "schema": "adgi-oasst1-window-role-eos-audit-v2",
         "documents": len(documents),
         "max_seq_len": max_seq_len,
         "tokenizer_vocab_size": tokenizer.vocab_size,
@@ -322,6 +384,9 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
                 / totals["assistant_answer_target_tokens"]
                 if totals["assistant_answer_target_tokens"] else 0.0
             ),
+            "assistant_turn_count_with_answer_targets": len(conditioning_turns),
+            "answer_length_buckets": summarize_turn_buckets("answer_target_tokens"),
+            "question_length_buckets": summarize_turn_buckets("question_tokens"),
             "mean_user_marker_to_target_token_distance": (
                 sum(conditioning_distances) / len(conditioning_distances)
                 if conditioning_distances else None
