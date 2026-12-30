@@ -81,9 +81,11 @@ jobs:
           PY
       - name: Resume from epoch 5 for five additional epochs
         run: |
-          mkdir -p build/extended
+          set -o pipefail
+          mkdir -p build/extended build/pilot-training
+          cp build/pilot/documents.jsonl build/pilot-training/documents.jsonl
           python -m adgi.native_pretrain \
-            --data build/pilot \
+            --data build/pilot-training \
             --output build/extended/native-12l-extended.pt \
             --resume build/pilot/native-12l-bootstrap.pt \
             --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
