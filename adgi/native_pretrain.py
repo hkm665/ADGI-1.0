@@ -52,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--question-context-tokens", type=int, default=64)
     parser.add_argument("--answer-history-tokens", type=int, default=16)
+    parser.add_argument(
+        "--question-truncation-strategy", choices=("suffix", "head_tail"), default="suffix",
+        help="how to retain a long current question inside the bounded dialogue context",
+    )
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
@@ -250,6 +254,7 @@ def main(argv=None) -> int:
         dialogue_windowing=args.dialogue_windowing,
         question_context_tokens=args.question_context_tokens,
         answer_history_tokens=args.answer_history_tokens,
+        question_truncation_strategy=args.question_truncation_strategy,
     )
     if store_head is not None or args.resume:
         if tokenizer_metadata.get("corpus") != manifest:
