@@ -52,6 +52,49 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
             self.assertIn("What is two plus two?", visible)
             self.assertIn("Assistant:", visible)
 
+    def test_head_tail_policy_preserves_long_question_start_end_and_marker(self):
+        question = "START-OF-QUESTION " + ("middle-content " * 80) + " END-OF-QUESTION"
+        answer = "A concise answer."
+        text = f"User:\\n{question}\\n\\nAssistant:\\n{answer}"
+        document = TextDocument(
+            "long-question", text, "test",
+            assistant_turn_end_offsets=(len(text),),
+        )
+        tokenizer = ByteTokenizer()
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=tokenizer, max_seq_len=256,
+            question_context_tokens=96, answer_history_tokens=8,
+            question_truncation_strategy="head_tail",
+        )
+        visible = tokenizer.decode(dataset[0]["input_ids"].tolist(), errors="strict")
+        self.assertIn("User:", visible)
+        self.assertIn("START-OF-QUESTION", visible)
+        self.assertIn("END-OF-QUESTION", visible)
+        self.assertIn("[...question truncated...]", visible)
+        self.assertNotIn("middle-content " * 40, visible)
+        labels = dataset[0]["labels"]
+        first_target = int(torch.nonzero(labels != -100, as_tuple=False)[0].item())
+        self.assertTrue(torch.all(labels[:first_target] == -100))
+        self.assertEqual(
+            sum(dataset.target_token_counts),
+            len(tokenizer.encode(answer, add_bos=False, add_eos=False)) + 1,
+        )
+
+    def test_suffix_policy_remains_default_for_backward_compatibility(self):
+        question = "START-OF-QUESTION " + ("middle-content " * 80) + " END-OF-QUESTION"
+        text = f"User:\\n{question}\\n\\nAssistant:\\nAnswer."
+        document = TextDocument(
+            "legacy-suffix", text, "test",
+            assistant_turn_end_offsets=(len(text),),
+        )
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=256,
+            question_context_tokens=96, answer_history_tokens=8,
+        )
+        visible = ByteTokenizer().decode(dataset[0]["input_ids"].tolist(), errors="strict")
+        self.assertNotIn("START-OF-QUESTION", visible)
+        self.assertIn("END-OF-QUESTION", visible)
+
     def test_second_turn_context_retains_previous_conversation_history(self):
         first_turn = "User:\nFirst question?\n\nAssistant:\nFirst answer with useful context."
         second_turn = "\n\nUser:\nFollow-up question?\n\nAssistant:\nSecond answer."
