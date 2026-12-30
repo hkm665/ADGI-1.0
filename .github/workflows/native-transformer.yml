@@ -21,8 +21,160 @@ on:
       - chatgpt/oasst1-causal-pretraining-pilot-20261225
       - chatgpt/native-language-exposure-eval-20261225
       - chatgpt/native-12l-language-bootstrap-20261225
+      - chatgpt/native-12l-extended-training-20261230
   workflow_dispatch:
 jobs:
+  native-12l-extended-training:
+    if: github.event_name == 'push' && github.ref_name == 'chatgpt/native-12l-extended-training-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      actions: read
+      contents: read
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      CROSSWOZ_ARCHIVE: /tmp/crosswoz-test.json.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and run checkpoint-resume contracts
+        run: |
+          python -m compileall -q adgi scripts tests
+          python -m unittest discover -s tests -p 'test_native_training.py' -v
+          python -m unittest tests.test_native_pretraining_quality -v
+      - name: Download exact original 12-layer pilot artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-causal-pretraining-pilot-f5f7a109df64d77f3d1af3ffa82924640a350263
+          path: build/pilot
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 51788677597
+      - name: Verify original checkpoint and baseline history
+        run: |
+          echo "802f16c4bc7a5e388913e1a7f6c2d5fe7bf5195075ef7a928ed42885eb755fbd  build/pilot/native-12l-bootstrap.pt" | sha256sum --check
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("build/pilot/training-report.json").read_text())
+          assert report["completed_epochs"] == 5
+          assert report["global_step"] == 17920
+          assert len(report["history"]) == 5
+          print(json.dumps({
+              "global_step": report["global_step"],
+              "completed_epochs": report["completed_epochs"],
+              "history": [
+                  {
+                      "epoch": item["epoch"],
+                      "train_loss": item["train_loss"],
+                      "validation_loss": item["validation"]["loss"],
+                  }
+                  for item in report["history"]
+              ],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Resume from epoch 5 for five additional epochs
+        run: |
+          mkdir -p build/extended
+          python -m adgi.native_pretrain \
+            --data build/pilot \
+            --output build/extended/native-12l-extended.pt \
+            --resume build/pilot/native-12l-bootstrap.pt \
+            --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
+            --max-seq-len 256 --batch-size 4 --epochs 5 --warmup-steps 100 \
+            --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
+            --tokenizer-sample-seed 17 --validation-fraction 0.1 \
+            --language-sampling inverse_sqrt \
+            --seed 17 --learning-rate 3e-4 --device cpu \
+            | tee build/extended/training-report.json
+      - name: Verify exact resume and compare validation trajectory
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("build/extended/training-report.json").read_text())
+          assert report["status"] == "training_completed"
+          assert report["completed_epochs"] == 10
+          assert report["global_step"] > 17920
+          assert len(report["history"]) == 10
+          assert report["optimizer_state_restored"] is True
+          assert report["rng_state_restored"] is True
+          assert report["data_source_state_restored"] is True
+          assert report["data_source_preflight_performed"] is True
+          baseline=float(report["history"][4]["validation"]["loss"])
+          final=float(report["history"][-1]["validation"]["loss"])
+          summary={
+              "global_step": report["global_step"],
+              "completed_epochs": report["completed_epochs"],
+              "optimizer_state_restored": report["optimizer_state_restored"],
+              "rng_state_restored": report["rng_state_restored"],
+              "data_source_state_restored": report["data_source_state_restored"],
+              "data_source_preflight_performed": report["data_source_preflight_performed"],
+              "validation_loss_epoch5": baseline,
+              "validation_loss_epoch10": final,
+              "validation_loss_improved": final < baseline,
+              "history": [
+                  {
+                      "epoch": item["epoch"],
+                      "train_loss": item["train_loss"],
+                      "validation_loss": item["validation"]["loss"],
+                  }
+                  for item in report["history"]
+              ],
+              "validation_by_language": report["validation_by_language"],
+          }
+          Path("build/extended/extended-summary.json").write_text(
+              json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print(json.dumps(summary, ensure_ascii=False, indent=2))
+          PY
+      - name: Download pinned CrossWOZ official test split
+        run: |
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/thu-coai/CrossWOZ/df82c9fdff91b9b130f2d6b89110d3870ba6260e/data/crosswoz/test.json.zip --output "${CROSSWOZ_ARCHIVE}"
+          echo "e57703894995211bba8638f130dc7df81e8992b71f3c05c10022ad23d6ca5310  ${CROSSWOZ_ARCHIVE}" | sha256sum --check
+      - name: Prepare independent Chinese dialogue holdout
+        run: |
+          python scripts/prepare_crosswoz_eval_corpus.py \
+            --archive "${CROSSWOZ_ARCHIVE}" \
+            --output build/crosswoz-eval/records.jsonl \
+            --exclude-documents build/pilot/documents.jsonl \
+            --minimum-pairs 50
+      - name: Generate 50 blind continuations from extended checkpoint
+        run: |
+          python scripts/evaluate_native_dialogue_holdout.py \
+            --checkpoint build/extended/native-12l-extended.pt \
+            --records build/crosswoz-eval/records.jsonl \
+            --output build/crosswoz-eval/internal-evidence.jsonl \
+            --samples 50 --minimum-review-samples 50 \
+            --max-prompt-tokens 128 --min-reference-tokens 16 \
+            --max-new-tokens 80 --seed 1729
+      - name: Upload extended checkpoint and training report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-12l-extended-training-${{ github.sha }}
+          path: |
+            build/extended/native-12l-extended.pt
+            build/extended/training-report.json
+            build/extended/extended-summary.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload reviewer-only blind continuations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-crosswoz-extended-reviewer-blind-${{ github.sha }}
+          path: build/crosswoz-eval/internal-evidence.jsonl.blind.jsonl
+          if-no-files-found: warn
+          retention-days: 14
+
   native-bootstrap-hardening-contracts:
     if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/native-bootstrap-hardening-20261225') || (github.event_name == 'push' && github.ref_name == 'chatgpt/native-bootstrap-hardening-20261225')
     runs-on: ubuntu-latest
