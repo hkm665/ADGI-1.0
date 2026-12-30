@@ -3,6 +3,7 @@ import unittest
 from adgi.native_data import TextDocument
 from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.audit_turn_anchored_question_visibility import (
+    _fast_encode,
     audit_turn_anchored_question_visibility,
 )
 
