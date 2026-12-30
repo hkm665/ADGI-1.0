@@ -124,7 +124,7 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
         document = TextDocument("legacy", "plain text without turn markers", "test")
         with self.assertRaisesRegex(ValueError, "requires assistant turn offsets"):
             TurnAnchoredDialogueDataset(
-                [document], tokenizer=ByteTokenizer(), max_seq_len=64,
+                [document], tokenizer=ByteTokenizer(), max_seq_len=128,
             )
 
     def test_text_dataloader_exposes_turn_anchored_mode_in_manifest(self):
