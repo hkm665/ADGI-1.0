@@ -376,6 +376,8 @@ class NativeTrainingTests(unittest.TestCase):
                 require_data_source_state=True,
                 require_data_source_preflight=True,
             )
+            self.assertTrue(result["optimizer_state_restored"])
+            self.assertTrue(result["rng_state_restored"])
             self.assertTrue(result["data_source_state_restored"])
             self.assertTrue(result["data_source_preflight_performed"])
             self.assertEqual(source.cursor, 2)
