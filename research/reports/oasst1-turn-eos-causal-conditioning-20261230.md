@@ -103,3 +103,10 @@ These are dataset-window measurements, not model-quality measurements. The audit
 ## Precision path in the current CPU runs
 
 The native model is created with PyTorch's default `float32` parameters, and the training loop contains no autocast, GradScaler, FP16, or BF16 conversion. The current 512-token sequential baseline therefore runs forward, loss, and backward in FP32 on CPU. No claim is made that FP32 is 4x slower; a precision-speed comparison has not yet been run and should be benchmarked separately on supported hardware.
+
+## Controlled execution order
+
+1. Complete the 512-token sequential-window baseline from random initialization and retain its checkpoint, validation history, and held-out generation outputs.
+2. Train the same 12-layer/128-dimension/1024-vocabulary configuration from random initialization with turn-anchored assistant-only targets, 512-token windows, 160 question-context tokens, 32 answer-history tokens, and EOS weight 1.0.
+3. Compare held-out generation with identical prompts, decoding settings, and seeds. Treat validation losses as non-comparable across sequential and assistant-only objectives; prioritize answer relevance, repetition, UTF-8 validity, EOS termination, and max-token truncation.
+4. Only after the unweighted turn-anchored result, test EOS weighting as a separate objective ablation. Do not combine it with vocabulary or model-width changes in the same run.
