@@ -38,7 +38,7 @@ class OASST1WindowAuditTests(unittest.TestCase):
         short_ids = _encode_document_fast(
             tokenizer, short_text, [len(short_text)]
         )
-        short_counts, _ = _assistant_target_context_coverage(
+        short_counts, _, short_turns = _assistant_target_context_coverage(
             short_text, tokenizer, short_ids, max_seq_len=128
         )
         self.assertGreater(short_counts["assistant_targets_with_matching_user_marker_visible"], 0)
@@ -49,6 +49,8 @@ class OASST1WindowAuditTests(unittest.TestCase):
             short_counts["assistant_targets_with_full_matching_user_content_visible"],
             short_counts["assistant_answer_target_tokens"],
         )
+        self.assertEqual(len(short_turns), 1)
+        self.assertEqual(short_turns[0]["targets_with_full_question_content_visible"], short_turns[0]["answer_target_tokens"])
 
     def test_long_user_question_falls_out_of_causal_window_for_answer_targets(self):
         text_value = "User:\n" + ("question " * 90) + "\n\nAssistant:\n" + ("answer " * 30)
@@ -56,7 +58,7 @@ class OASST1WindowAuditTests(unittest.TestCase):
         # a few repeated BPE merges learned from this very fixture.
         tokenizer = ByteBPETokenizer.train(["unrelated seed text"], vocab_size=260)
         ids = _encode_document_fast(tokenizer, text_value, [len(text_value)])
-        counts, _ = _assistant_target_context_coverage(
+        counts, _, long_turns = _assistant_target_context_coverage(
             text_value, tokenizer, ids, max_seq_len=32
         )
         self.assertGreater(counts["assistant_answer_target_tokens"], 0)
@@ -65,6 +67,8 @@ class OASST1WindowAuditTests(unittest.TestCase):
         self.assertEqual(counts["assistant_targets_with_matching_user_marker_visible"], 0)
         self.assertEqual(counts["assistant_targets_with_any_matching_user_content_visible"], 0)
         self.assertEqual(counts["assistant_targets_with_full_matching_user_content_visible"], 0)
+        self.assertEqual(len(long_turns), 1)
+        self.assertEqual(long_turns[0]["targets_with_any_question_content_visible"], 0)
 
     def test_counts_eos_for_each_declared_assistant_turn(self):
         text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
