@@ -1,22 +1,13 @@
 name: ADGI OASST1 Balanced Exposure Pilot
 
+# Deliberately use one automatic trigger. The pull_request event and push
+# event have different github.ref values, so a concurrency group keyed by
+# github.ref cannot deduplicate the same commit across both event types.
+# Pushes to the dedicated experiment branch are the sole automatic entrypoint.
 on:
   push:
     branches:
       - chatgpt/oasst1-balanced-exposure-pilot-20261230
-  pull_request:
-    branches:
-      - chatgpt/oasst1-causal-pretraining-pilot-20261225
-    paths:
-      - "adgi/native_data.py"
-      - "adgi/native_pretrain.py"
-      - "adgi/native_training.py"
-      - "scripts/prepare_oasst1_causal_corpus.py"
-      - "scripts/verify_native_language_exposure.py"
-      - "tests/test_native_data.py"
-      - "tests/test_native_language_exposure.py"
-      - ".github/workflows/oasst1-balanced-exposure-pilot.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
