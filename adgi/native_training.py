@@ -894,6 +894,13 @@ def load_native_checkpoint(
                 raise ValueError(
                     f"checkpoint {field} does not match requested training schedule"
                 )
+        saved_eos_weight = saved_training_config.get("eos_loss_weight", 1.0)
+        expected_eos_weight = expected_training_config.get("eos_loss_weight", 1.0)
+        if saved_eos_weight != expected_eos_weight:
+            raise ValueError("checkpoint eos_loss_weight does not match requested training objective")
+        if expected_eos_weight > 1.0:
+            if saved_training_config.get("eos_token_id") != expected_training_config.get("eos_token_id"):
+                raise ValueError("checkpoint eos_token_id does not match requested training objective")
     if not isinstance(require_trainability_state, bool):
         raise TypeError("require_trainability_state must be a boolean")
     if expected_training_stage is not None and (
