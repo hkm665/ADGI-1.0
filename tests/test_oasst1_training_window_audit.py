@@ -45,6 +45,10 @@ class OASST1WindowAuditTests(unittest.TestCase):
         self.assertEqual(
             short_counts["assistant_targets_without_matching_user_marker_visible"], 0
         )
+        self.assertEqual(
+            short_counts["assistant_targets_with_full_matching_user_content_visible"],
+            short_counts["assistant_answer_target_tokens"],
+        )
 
     def test_long_user_question_falls_out_of_causal_window_for_answer_targets(self):
         text_value = "User:\n" + ("question " * 90) + "\n\nAssistant:\n" + ("answer " * 30)
@@ -59,6 +63,8 @@ class OASST1WindowAuditTests(unittest.TestCase):
         self.assertGreater(counts["assistant_targets_without_matching_user_marker_visible"], 0)
         self.assertGreater(counts["assistant_targets_question_truncated_by_window"], 0)
         self.assertEqual(counts["assistant_targets_with_matching_user_marker_visible"], 0)
+        self.assertEqual(counts["assistant_targets_with_any_matching_user_content_visible"], 0)
+        self.assertEqual(counts["assistant_targets_with_full_matching_user_content_visible"], 0)
 
     def test_counts_eos_for_each_declared_assistant_turn(self):
         text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
