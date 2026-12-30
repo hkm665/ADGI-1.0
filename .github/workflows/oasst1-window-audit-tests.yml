@@ -33,15 +33,19 @@ jobs:
         run: >-
           python -m compileall -q
           scripts/audit_oasst1_training_windows.py
+          adgi/native_data.py
           adgi/native_training.py
           adgi/native_pretrain.py
           tests/test_oasst1_training_window_audit.py
           tests/test_native_training.py
           tests/test_native_pretrain_cli.py
+          tests/test_turn_anchored_dialogue_data.py
       - name: Verify audit, EOS-weighted objective, and CLI regressions
         run: >-
           python -m unittest
           tests.test_oasst1_training_window_audit
+          tests.test_native_data
+          tests.test_turn_anchored_dialogue_data
           tests.test_native_training
           tests.test_native_pretrain_cli
           -v
