@@ -92,6 +92,7 @@ class TextDocument:
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
     assistant_turn_end_offsets: tuple[int, ...] = ()
+    assistant_turn_start_offsets: tuple[int, ...] = ()
 
 
 def encode_text_document(document: TextDocument, tokenizer) -> list[int]:
@@ -174,6 +175,21 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
             previous_offset = offset
         if turn_offsets and turn_offsets[-1] != len(text_value):
             raise ValueError(f"last assistant turn offset at {relative}:{line_number} must end the document")
+        raw_turn_starts = record.get("assistant_turn_start_offsets", [])
+        if not isinstance(raw_turn_starts, list):
+            raise ValueError(f"assistant_turn_start_offsets at {relative}:{line_number} must be a list")
+        turn_starts = []
+        previous_end = 0
+        if raw_turn_starts and len(raw_turn_starts) != len(turn_offsets):
+            raise ValueError(f"assistant turn start/end offset counts differ at {relative}:{line_number}")
+        for turn_index, start_offset in enumerate(raw_turn_starts):
+            end_offset = turn_offsets[turn_index]
+            if isinstance(start_offset, bool) or not isinstance(start_offset, int):
+                raise ValueError(f"assistant turn start offsets at {relative}:{line_number} must be integers")
+            if start_offset < previous_end or start_offset >= end_offset:
+                raise ValueError(f"assistant turn start offsets at {relative}:{line_number} must be ordered before their end offsets")
+            turn_starts.append(start_offset)
+            previous_end = end_offset
         context_items = []
         for item_index, item in enumerate(raw_context):
             if not isinstance(item, dict):
@@ -191,7 +207,7 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
             context_items.append(context_item)
         documents.append(TextDocument(
             document_id.strip(), text_value, relative, tuple(context_items),
-            tuple(turn_offsets),
+            tuple(turn_offsets), tuple(turn_starts),
         ))
 
     for path in files:
@@ -481,6 +497,8 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
         # Preserve legacy fingerprints for documents without turn metadata.
         if document.assistant_turn_end_offsets:
             record["assistant_turn_end_offsets"] = list(document.assistant_turn_end_offsets)
+        if document.assistant_turn_start_offsets:
+            record["assistant_turn_start_offsets"] = list(document.assistant_turn_start_offsets)
         canonical = json.dumps(
             record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
@@ -601,19 +619,40 @@ if torch is not None:
                 for turn_index, turn_end in enumerate(offsets):
                     segment_text = document.text[previous_end:turn_end]
                     markers = list(_DIALOGUE_ROLE_HEADER_RE.finditer(segment_text))
-                    user_marker = next(
-                        (marker for marker in markers if marker.group(1) == "User"),
-                        None,
-                    )
-                    assistant_marker = next(
-                        (
-                            marker for marker in markers
-                            if marker.group(1) == "Assistant"
-                            and user_marker is not None
-                            and marker.start() > user_marker.start()
-                        ),
-                        None,
-                    )
+                    if document.assistant_turn_start_offsets:
+                        if len(document.assistant_turn_start_offsets) != len(offsets):
+                            raise ValueError(
+                                f"assistant turn start/end offset counts differ: {document.document_id}"
+                            )
+                        assistant_start = document.assistant_turn_start_offsets[turn_index] - previous_end
+                        if assistant_start < 0 or assistant_start >= len(segment_text):
+                            raise ValueError(
+                                f"assistant turn start offset is outside its segment: {document.document_id}"
+                            )
+                        user_marker = next(
+                            (marker for marker in markers
+                             if marker.group(1) == "User" and marker.start() < assistant_start),
+                            None,
+                        )
+                        assistant_marker = next(
+                            (marker for marker in markers
+                             if marker.group(1) == "Assistant" and marker.start() >= assistant_start),
+                            None,
+                        )
+                    else:
+                        user_marker = next(
+                            (marker for marker in markers if marker.group(1) == "User"),
+                            None,
+                        )
+                        assistant_marker = next(
+                            (
+                                marker for marker in markers
+                                if marker.group(1) == "Assistant"
+                                and user_marker is not None
+                                and marker.start() > user_marker.start()
+                            ),
+                            None,
+                        )
                     if user_marker is None or assistant_marker is None:
                         raise ValueError(
                             f"turn {turn_index} in {document.document_id} lacks a User/Assistant role pair"
