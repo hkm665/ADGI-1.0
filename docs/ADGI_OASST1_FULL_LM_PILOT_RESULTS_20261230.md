@@ -65,6 +65,23 @@ A qualitative example:
 
 Sampling substantially reduces the mechanical repetition metric but does not make the answer semantically coherent. It must not be counted as a quality pass.
 
+## Same-configuration follow-up run
+
+A second run, `52713857305` (commit `6fce22626b3f296b47455b5407bf3d202178889d`, artifact `18229827205`), completed the same 9-epoch, 21,384-update, 12-layer / 128-width / 1,024-vocabulary / 128-token-window configuration with the same seed and split, and also failed held-out generation.
+
+| Metric | Run 52713857305 | Run 52713877231 |
+|---|---:|---:|
+| Best validation loss | 2.7574 | 2.7537 |
+| Greedy repeated n-gram ratio | 21.48% | 19.30% |
+| Sampled repeated n-gram ratio | 0.81% | 1.74% |
+| Greedy UTF-8-valid samples | 96% | 96% |
+| Sampled UTF-8-valid samples | 92% | 95% |
+| Sampled malformed interior UTF-8 samples | 2 | 1 |
+| Greedy EOS termination | 19% | 14% |
+| Sampled EOS termination | 16% | 18% |
+
+These are not independent-seed replications: both use seed 17 and the same data split. They are repeated executions of the same small configuration. Both show that optimization loss can improve while generated dialogue remains unusable, and both expose malformed interior UTF-8 in sampled output. This makes the failure reproducible at the configuration level, but does not isolate its cause.
+
 ## Interpretation
 
 1. The model did train from random initialization and reached a validation loss around 2.75, but the 100-sample held-out dialogue evaluation failed.
