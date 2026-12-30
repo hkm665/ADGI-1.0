@@ -554,23 +554,6 @@ if torch is not None:
     _DIALOGUE_ROLE_HEADER_RE = re.compile(r"(?m)^(User|Assistant):[ \t]*")
 
 
-    def _dialogue_token_byte_spans(tokenizer, token_ids):
-        spans = []
-        cursor = 0
-        pieces = getattr(tokenizer, "_pieces", None)
-        for token_id in token_ids:
-            if token_id < 4:
-                piece = b""
-            elif pieces is not None:
-                piece = pieces[token_id]
-            else:
-                piece = bytes([token_id - 4])
-            end = cursor + len(piece)
-            spans.append((cursor, end))
-            cursor = end
-        return spans
-
-
     class TurnAnchoredDialogueDataset(Dataset):
         """Assistant-only targets with the current conversation prefix retained per chunk.
 
