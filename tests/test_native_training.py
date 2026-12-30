@@ -1530,5 +1530,78 @@ class NativeTrainingTests(unittest.TestCase):
                     NativeTrainingConfig(**{field: value}).validate()
 
 
+    def test_evaluation_reports_prediction_distribution_and_target_position_metrics(self):
+        class FixedPredictionModel(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+
+            def forward(self, input_ids, labels, attention_mask=None):
+                batch_size, sequence_length = input_ids.shape
+                logits = torch.zeros(
+                    batch_size, sequence_length, 260,
+                    device=input_ids.device,
+                ) + self.anchor
+                logits[..., 10:15] = torch.tensor(
+                    [5.0, 4.0, 3.0, 2.0, 1.0],
+                    device=input_ids.device,
+                )
+                effective_labels = labels
+                if attention_mask is not None:
+                    effective_labels = effective_labels.masked_fill(
+                        ~attention_mask.bool(), -100,
+                    )
+                loss = torch.nn.functional.cross_entropy(
+                    logits[:, :-1, :].reshape(-1, 260),
+                    effective_labels[:, 1:].reshape(-1),
+                    ignore_index=-100,
+                )
+                return {"logits": logits, "language_model_loss": loss}
+
+        model = FixedPredictionModel()
+        batch = {
+            "input_ids": torch.tensor([
+                [1, 10, 11, 12, 13],
+                [1, 20, 21, 22, 23],
+            ]),
+            "labels": torch.tensor([
+                [-100, -100, 10, 12, 13],
+                [-100, -100, 20, 22, 23],
+            ]),
+        }
+        report = evaluate_native_transformer(model, [batch])
+
+        self.assertEqual(report["target_tokens"], 6)
+        self.assertAlmostEqual(report["top1_accuracy"], 1 / 6, places=7)
+        self.assertAlmostEqual(report["top5_accuracy"], 3 / 6, places=7)
+        self.assertEqual(report["top_predicted_token_id"], 10)
+        self.assertEqual(report["top_predicted_token_count"], 6)
+        self.assertAlmostEqual(report["top_predicted_token_share"], 1.0)
+        self.assertEqual(report["top_predicted_tokens"][0]["token_id"], 10)
+        self.assertAlmostEqual(report["top_predicted_tokens"][0]["share"], 1.0)
+        self.assertEqual(report["first_target_token_count"], 2)
+        self.assertAlmostEqual(
+            report["first_target_token_top1_accuracy"], 0.5, places=7,
+        )
+        self.assertEqual(report["early_target_tokens"], 2)
+        self.assertAlmostEqual(report["early_target_top1_accuracy"], 0.5, places=7)
+        self.assertEqual(report["middle_target_tokens"], 2)
+        self.assertEqual(report["middle_target_top1_accuracy"], 0.0)
+        self.assertEqual(report["late_target_tokens"], 2)
+        self.assertEqual(report["late_target_top1_accuracy"], 0.0)
+
+        reference_logits = torch.zeros(260)
+        reference_logits[10:15] = torch.tensor([5.0, 4.0, 3.0, 2.0, 1.0])
+        reference_log_probs = torch.log_softmax(reference_logits, dim=-1)
+        reference_probs = reference_log_probs.exp()
+        expected_entropy = float(
+            (-(reference_probs * reference_log_probs).sum()).item()
+        )
+        self.assertAlmostEqual(
+            report["mean_prediction_entropy_nats"], expected_entropy, places=6,
+        )
+        self.assertTrue(model.training)
+
+
 if __name__ == "__main__":
     unittest.main()
