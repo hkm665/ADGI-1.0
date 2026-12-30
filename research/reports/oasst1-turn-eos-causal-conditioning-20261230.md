@@ -84,3 +84,18 @@ The turn-anchored dataset uses those offsets to avoid confusing role-like text i
 On the exact 2,700-document training split, the sequential-window audit counted 5,074 EOS targets among 2,239,866 next-token targets (0.227%). In the assistant-only turn-anchored objective, the same 5,074 EOS targets are among 1,927,823 assistant targets (0.263%). EOS remains a rare target even after masking user-message loss.
 
 The training code now supports an explicit EOS target multiplier while preserving the default weight of 1.0. A multiplier of 20 would make EOS account for approximately 5.0% of the weighted token-loss mass in the assistant-only target distribution; this is a mathematical estimate, not a measured model improvement. It will be evaluated separately after the unweighted turn-anchored baseline, so context/target masking and EOS weighting are not confounded.
+
+## Turn-anchored question-budget simulation
+
+A second cloud audit (workflow `52722564611`, artifact `18229017078`) measured question visibility under the turn-anchored suffix policy on the exact 2,700-document training split. With a 512-token maximum sequence and 16 answer-history tokens:
+
+| Question-context budget | Mean question content visible | Full question visible | Any question content visible |
+|---:|---:|---:|---:|
+| 64 | 87.62% | 68.85% | 100% |
+| 128 | 96.15% | 90.28% | 100% |
+| 256 | 98.54% | 96.69% | 100% |
+| 384 | 99.15% | 97.97% | 100% |
+
+The 128-token budget already preserves some current-question content for every assistant target position and the full question for about 90% of targets. The planned 160-token question budget is a compute/context compromise between 128 and 256; the final training audit will measure the exact 160/32 configuration on the regenerated corpus with authoritative start offsets.
+
+These are dataset-window measurements, not model-quality measurements. The audit source artifact predates the new start-offset field, but the 5,074 assistant-turn count matched the exact training split; the next training workflow additionally validates and uses authoritative start offsets.
