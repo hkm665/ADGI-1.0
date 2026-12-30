@@ -42,6 +42,42 @@ class NativeTextCorpusTests(unittest.TestCase):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_head_tail_question_truncation_is_wired_through_stateful_loaders(self):
+        rows = []
+        for index in range(4):
+            question = "BEGIN-" + ("long question middle " * 20) + f"END-{index}"
+            text_value = f"User:\\n{question}\\n\\nAssistant:\\nAnswer {index}"
+            assistant_start = len(f"User:\\n{question}\\n\\n")
+            rows.append({
+                "id": f"long-question-{index}",
+                "text": text_value,
+                "assistant_turn_start_offsets": [assistant_start],
+                "assistant_turn_end_offsets": [len(text_value)],
+            })
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "long-questions.jsonl"
+            self.write_jsonl(path, rows)
+            train_loader, _validation_loader, manifest = build_text_dataloaders(
+                path,
+                batch_size=1,
+                max_seq_len=128,
+                validation_fraction=0.5,
+                seed=17,
+                tokenizer=ByteTokenizer(),
+                dialogue_windowing="turn_anchored",
+                question_context_tokens=80,
+                answer_history_tokens=8,
+                question_truncation_strategy="head_tail",
+            )
+        self.assertEqual(manifest["question_truncation_strategy"], "head_tail")
+        decoded_inputs = [
+            ByteTokenizer().decode(input_ids)
+            for input_ids, _labels in train_loader.dataset.blocks
+        ]
+        self.assertTrue(any("[...question truncated...]" in value for value in decoded_inputs))
+        self.assertTrue(any("BEGIN-" in value and "END-" in value for value in decoded_inputs))
+
     def test_assistant_turn_offsets_are_loaded_validated_and_fingerprinted(self):
         text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
         offsets = [
