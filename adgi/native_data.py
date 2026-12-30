@@ -1125,14 +1125,14 @@ if torch is not None:
         answer_history_tokens = _require_integer(
             answer_history_tokens, "answer_history_tokens", minimum=0
         )
+        if not isinstance(include_cognitive_context, bool):
+            raise TypeError("include_cognitive_context must be bool")
         if not isinstance(dialogue_windowing, str) or dialogue_windowing not in ("sequential", "turn_anchored"):
             raise ValueError("dialogue_windowing must be 'sequential' or 'turn_anchored'")
         if dialogue_windowing == "turn_anchored" and question_context_tokens + answer_history_tokens >= max_seq_len:
             raise ValueError("question and answer history budgets must leave at least one target position")
         if dialogue_windowing == "turn_anchored" and include_cognitive_context:
             raise ValueError("turn_anchored dialogue windowing does not yet support cognitive context")
-        if not isinstance(include_cognitive_context, bool):
-            raise TypeError("include_cognitive_context must be bool")
         if (
             isinstance(validation_fraction, bool)
             or not isinstance(validation_fraction, (int, float))
@@ -1240,6 +1240,10 @@ if torch is not None:
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
             "language_sampling": language_sampling,
             "dialogue_windowing": dialogue_windowing,
+            "loss_target_policy": (
+                "assistant_response_tokens_and_turn_eos_only"
+                if dialogue_windowing == "turn_anchored" else "all_next_tokens"
+            ),
             "question_context_tokens": question_context_tokens if dialogue_windowing == "turn_anchored" else None,
             "answer_history_tokens": answer_history_tokens if dialogue_windowing == "turn_anchored" else None,
             "language_label_granularity": (
