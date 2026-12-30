@@ -77,22 +77,34 @@ The first successful generation run produced a combined artifact:
 
 The workflow now has least-privilege read-only Actions permission and uploads only `internal-evidence.jsonl.blind.jsonl` as the reviewer artifact. Sealed references, internal records and the extracted source corpus are not uploaded. They remain reproducible from the pinned source revision, checkpoint digest and fixed generation seed after initial reviewer scoring is locked.
 
-The reviewer-only artifact is a single JSONL file with 50 rows and exactly these fields: `sample_id`, `language_bucket`, `prompt`, `continuation`. The latest artifact linked in the PR description uses the single-turn role-boundary stop policy above. Reviewer-only artifact `18228420373` was generated before this stop-policy correction and is superseded; do not use it. Do not use any earlier combined artifact; those artifacts have been deleted.
+The corrected reviewer-only artifact is:
+
+- Run: `52721018696`
+- Artifact ID: `18227693192`
+- Name: `adgi-crosswoz-reviewer-blind-36cfcc3e42b65314a19d5a4b483c9d7c54a4d9d4`
+- Size: 9,198 bytes
+- ZIP SHA-256: `44f584d252c1ddb404fb8fbdc2e75602515d0d7313a354014a7ed25f5e8f3ff6`
+- Link: https://github.com/hkm665/ADGI-1.0/actions/runs/52721018696/artifacts/18227693192
+
+It is a single JSONL file with 50 rows and exactly these fields: `sample_id`, `language_bucket`, `prompt`, `continuation`. The blind file contains no reference answers or dialogue IDs. Reviewer-only artifact `18228420373` was generated before the single-turn stop-policy correction and is superseded; do not use it. The two earlier combined artifacts containing sealed references were deleted.
 
 The blind file schema is exactly `sample_id`, `language_bucket`, `prompt`, `continuation`. It contains no reference answers, document/dialogue IDs, checkpoint identity, tokenizer identity or generation configuration. The sealed reference schema is exactly `sample_id`, `reference_continuation`; the 50 IDs match one-to-one in the internal run output.
 
 ## Preliminary output inspection — not a formal human score
 
-A preliminary inspection of the generated outputs shows that the checkpoint is still not producing usable Chinese dialogue:
+The final, turn-bounded blind file contains 50 single-turn continuations:
 
-- Sampled continuations contain Unicode replacement characters in 11/50 samples; greedy continuations contain them in 19/50.
-- 13/50 sampled continuations and 8/50 greedy continuations emit `User:` or `Assistant:` role markers inside the response.
-- Mean repeated-ngram ratio is low (sampled 0.00881; greedy 0.03854), so this set does **not** primarily show a simple repeated-loop failure. The dominant visible problem is incoherent word/character sequences, topic drift and malformed UTF-8 output.
-- Most sampled outputs contain Chinese characters, but CJK character presence is not evidence of intelligible Chinese.
+- 1/50 continuations is empty.
+- 11/50 contain Unicode replacement character U+FFFD, indicating malformed UTF-8 bytes in the generated stream.
+- 0/50 contain a visible `User:` or `Assistant:` role marker; the evaluator now truncates at the first role boundary.
+- 48/50 contain at least one CJK character, but CJK character presence is not evidence of intelligible Chinese.
+- Mean continuation length is 45.76 characters; median is 49.5 characters.
 
-This inspection is diagnostic only. It is not a substitute for the two-reviewer blinded rubric. The current checkpoint must not be described as a usable language model or as having passed the generation gate.
+A manual inspection of all 50 visible continuations finds the dominant defect is still incoherent word/character sequences and semantic drift. The role-boundary correction removes subsequent dialogue turns from the scored response, but it does not repair the language itself. The checkpoint is therefore not demonstrated to be a usable Chinese dialogue model.
 
-For the CrossWOZ slice, reviewers should score intelligibility, language correctness, prompt relevance and local coherence. Because database/state annotations are intentionally withheld from the model prompt, do not treat factual database correctness or successful task completion as measured by this language-quality slice.
+For context, the pre-boundary raw diagnostic output had role markers in 13/50 sampled and 8/50 greedy continuations. Those counts are not measurements of the corrected blind file and must not be used as reviewer scores. The raw generation often continued into later turns because the training corpus uses document-level EOS; the corrected evaluator now stops at the next role marker.
+
+This inspection is diagnostic only. It is not a substitute for the two-reviewer blinded rubric. The formal human readability gate remains unscored and has not passed.
 
 ## Next actions
 
