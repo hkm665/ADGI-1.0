@@ -31,8 +31,8 @@ jobs:
     timeout-minutes: 180
     env:
       PYTHONPATH: ${{ github.workspace }}
-      OASST1_ARCHIVE: build/oasst1-causal/2023-04-12_oasst_ready.trees.jsonl.gz
-      DATA_DIR: build/oasst1-causal/data
+      OASST1_ARCHIVE: /tmp/oasst1-ready.trees.jsonl.gz
+      DATA_DIR: build/oasst1-causal
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
