@@ -161,6 +161,7 @@ jobs:
           report = json.loads(Path("build/oasst1-turn-eos/training-report.json").read_text())
           audit = json.loads(Path("build/oasst1-turn-eos/turn-anchored-training-audit.json").read_text())
           assert audit["target_sequence_exact_match"] is True
+          assert audit["target_count_matches_dataset"] is True
           assert audit["train_document_ids_sha256"] == report["corpus"]["train_document_ids_sha256"]
           assert audit["eos_targets"] == audit["assistant_turns"]
           assert audit["assistant_target_tokens"] == sum(report["corpus"]["train_target_tokens_by_language"].values())
