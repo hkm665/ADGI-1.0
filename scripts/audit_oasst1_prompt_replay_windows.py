@@ -62,6 +62,70 @@ def _prompt_replay_turn(question_count: int, header_count: int, answer_count: in
         "total_input_tokens_for_answer_chunks": replayed_prompt_tokens + answer_count - chunks,
     }
 
+
+def _prompt_replay_turn_with_history(
+    question_count: int, header_count: int, answer_count: int,
+    max_seq_len: int, history_cap: int,
+) -> dict:
+    """Simulate answer chunks with repeated question and rolling same-answer history.
+
+    The history is the latest suffix of the already-seen part of this same
+    assistant answer. It is context-only; this estimator does not count it as
+    a newly supervised target. Earlier dialogue turns are not included.
+    """
+    if history_cap < 0:
+        raise ValueError("history_cap must be non-negative")
+    consumed = 0
+    chunks = 0
+    replayed_question = 0
+    replayed_headers = 0
+    replayed_history = 0
+    total_model_input_tokens = 0
+    question_kept_min = question_count
+    history_tokens_per_chunk = []
+    answer_tokens_per_chunk = []
+    while consumed < answer_count:
+        history = min(history_cap, consumed, max(0, max_seq_len - header_count - 2))
+        question_budget = max(0, max_seq_len - header_count - history - 1)
+        kept_question = min(question_count, question_budget)
+        prefix_tokens = header_count + history + kept_question
+        answer_capacity = max_seq_len - prefix_tokens
+        if answer_capacity < 1:
+            raise ValueError("context leaves no room for an answer target")
+        take = min(answer_capacity, answer_count - consumed)
+        # A training row has prefix + answer chunk tokens; shifted next-token
+        # loss consumes sequence_length - 1 model input positions.
+        total_model_input_tokens += prefix_tokens + take - 1
+        replayed_question += kept_question
+        replayed_headers += header_count
+        replayed_history += history
+        history_tokens_per_chunk.append(history)
+        answer_tokens_per_chunk.append(take)
+        question_kept_min = min(question_kept_min, kept_question)
+        consumed += take
+        chunks += 1
+    return {
+        "answer_target_tokens": answer_count,
+        "question_tokens": question_count,
+        "history_cap": history_cap,
+        "answer_chunks": chunks,
+        "question_tokens_kept_weighted_fraction": (
+            replayed_question / (chunks * question_count) if question_count else 0.0
+        ),
+        "minimum_question_tokens_kept_per_chunk": question_kept_min,
+        "replayed_question_tokens": replayed_question,
+        "replayed_role_header_tokens": replayed_headers,
+        "replayed_previous_answer_history_tokens": replayed_history,
+        "mean_previous_answer_history_tokens_per_chunk": (
+            replayed_history / chunks if chunks else 0.0
+        ),
+        "mean_answer_tokens_per_chunk": answer_count / chunks if chunks else 0.0,
+        "total_model_input_tokens": total_model_input_tokens,
+        "model_input_tokens_per_supervised_target_token": (
+            total_model_input_tokens / answer_count if answer_count else 0.0
+        ),
+    }
+
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
           validation_fraction: float = 0.1, seed: int = 17) -> dict:
     payload = __import__("torch").load(checkpoint_path, map_location="cpu", weights_only=True)
@@ -133,6 +197,10 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             replay.append(_prompt_replay_turn(
                 question_count, header_count, answer_count, max_seq_len
             ))
+            for history_cap, records in history_replay.items():
+                records.append(_prompt_replay_turn_with_history(
+                    question_count, header_count, answer_count, max_seq_len, history_cap
+                ))
             rows.append({
                 "document_id": document.document_id,
                 "question_tokens": question_count,
@@ -190,6 +258,34 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             "mean_question_content_visible_fraction": baseline["visible_question_fraction_sum"] / total if total else 0.0,
         },
         "prompt_replay_preserve_headers_and_question_tail": summarize(replay),
+        "prompt_replay_with_rolling_same_answer_history": {
+            str(cap): {
+                "assistant_turns": len(records),
+                "answer_target_tokens": sum(x["answer_target_tokens"] for x in records),
+                "answer_chunks": sum(x["answer_chunks"] for x in records),
+                "question_tokens_kept_weighted_fraction": (
+                    sum(x["question_tokens_kept_weighted_fraction"] * x["answer_target_tokens"] for x in records)
+                    / sum(x["answer_target_tokens"] for x in records)
+                    if records else 0.0
+                ),
+                "replayed_question_tokens": sum(x["replayed_question_tokens"] for x in records),
+                "replayed_role_header_tokens": sum(x["replayed_role_header_tokens"] for x in records),
+                "replayed_previous_answer_history_tokens": sum(x["replayed_previous_answer_history_tokens"] for x in records),
+                "mean_previous_answer_history_tokens_per_chunk": (
+                    sum(x["replayed_previous_answer_history_tokens"] for x in records)
+                    / sum(x["answer_chunks"] for x in records) if records else 0.0
+                ),
+                "mean_answer_tokens_per_chunk": (
+                    sum(x["answer_target_tokens"] for x in records)
+                    / sum(x["answer_chunks"] for x in records) if records else 0.0
+                ),
+                "total_model_input_tokens": sum(x["total_model_input_tokens"] for x in records),
+                "model_input_tokens_per_supervised_target_token": (
+                    sum(x["total_model_input_tokens"] for x in records)
+                    / sum(x["answer_target_tokens"] for x in records) if records else 0.0
+                ),
+            } for cap, records in history_replay.items()
+        },
         "interpretation_limit": (
             "Prompt replay is a hypothetical window-construction strategy. "
             "This audit estimates conditioning coverage and token overhead only; "
