@@ -70,8 +70,8 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
         records, excluded = extract_records(payload)
         self.assertEqual(2, len(records))
         self.assertEqual({}, excluded)
-        self.assertIn("User:\\n你好", records[0]["prompt"])
-        self.assertTrue(records[0]["prompt"].endswith("Assistant:\\n"))
+        self.assertIn("User:\n你好", records[0]["prompt"])
+        self.assertTrue(records[0]["prompt"].endswith("Assistant:\n"))
         self.assertNotIn("private", records[0]["prompt"])
         self.assertEqual("当然可以，我可以帮您查找。", records[0]["reference_continuation"])
 
