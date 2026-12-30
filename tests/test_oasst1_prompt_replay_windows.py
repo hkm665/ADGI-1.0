@@ -103,5 +103,25 @@ class PromptReplayWindowTests(unittest.TestCase):
                 question_count=2, header_count=2, prior_dialogue_count=3,
                 answer_count=4, max_seq_len=8, prior_history_cap=-1,
             )
+    def test_multiturn_history_reserves_minimum_answer_chunk(self):
+        result = _prompt_replay_turn_with_multiturn_history(
+            question_count=2, header_count=2, prior_dialogue_count=100,
+            answer_count=40, max_seq_len=32, prior_history_cap=256,
+            same_answer_history_cap=32, min_answer_targets=16,
+        )
+        self.assertEqual(result["answer_target_tokens"], 40)
+        self.assertEqual(result["answer_chunks"], 2)
+        self.assertEqual(result["minimum_answer_targets_per_nonfinal_chunk"], 16)
+        self.assertEqual(result["mean_prior_dialogue_history_tokens_per_chunk"], 10)
+        self.assertEqual(result["mean_same_answer_history_tokens_per_chunk"], 0)
+        self.assertEqual(result["total_model_input_tokens"], 61)
+
+    def test_multiturn_history_rejects_zero_minimum_answer_targets(self):
+        with self.assertRaises(ValueError):
+            _prompt_replay_turn_with_multiturn_history(
+                question_count=2, header_count=2, prior_dialogue_count=3,
+                answer_count=4, max_seq_len=8, prior_history_cap=2,
+                min_answer_targets=0,
+            )
 if __name__ == "__main__":
     unittest.main()
