@@ -173,14 +173,14 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
 
     def test_truncates_after_next_user_turn_marker(self):
         visible, reason = _truncate_at_role_boundary(
-            "这是当前回复。\\nUser:\\n下一轮用户消息。\\nAssistant:\\n后续回复。"
+            "这是当前回复。\nUser:\n下一轮用户消息。\nAssistant:\n后续回复。"
         )
         self.assertEqual("这是当前回复。", visible)
         self.assertEqual("next_user_turn", reason)
 
     def test_truncates_unexpected_duplicate_assistant_marker(self):
         visible, reason = _truncate_at_role_boundary(
-            "这是当前回复。\\nAssistant:\\n不应继续生成第二个助手轮次。"
+            "这是当前回复。\nAssistant:\n不应继续生成第二个助手轮次。"
         )
         self.assertEqual("这是当前回复。", visible)
         self.assertEqual("unexpected_assistant_marker", reason)
@@ -194,7 +194,7 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
     def test_visible_generation_truncates_and_records_role_stop_reason(self):
         tokenizer = ByteBPETokenizer()
         raw_ids = tokenizer.encode(
-            "当前回复。\\nUser:\\n下一轮用户消息。",
+            "当前回复。\nUser:\n下一轮用户消息。",
             add_bos=False,
             add_eos=False,
         )
