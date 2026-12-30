@@ -117,7 +117,7 @@ jobs:
           python scripts/audit_turn_anchored_dialogue_dataset.py \
             --documents build/oasst1-turn-eos/documents.jsonl \
             --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
-            --max-seq-len 512 --question-context-tokens 256 \
+            --max-seq-len 512 --question-context-tokens 160 \
             --answer-history-tokens 32 --validation-fraction 0.1 --seed 17 \
             --output build/oasst1-turn-eos/turn-anchored-target-audit.json
           python - <<'PY'
