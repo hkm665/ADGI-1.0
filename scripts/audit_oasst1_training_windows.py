@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left
 import heapq
 import json
 import re
@@ -118,11 +119,11 @@ def _last_token_overlapping(spans, byte_start: int, byte_end: int):
 
 
 def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int], max_seq_len: int):
-    """Count assistant answer tokens whose matching User marker is still visible.
+    """Measure matching user-marker and user-content visibility per answer target.
 
     A target at global token index t is predicted from the block beginning at
-    floor((t - 1) / stride) * stride. The user marker must be earlier than t
-    and inside that same block's causal input prefix.
+    floor((t - 1) / stride) * stride. Only tokens in that block's causal input
+    prefix can condition the target.
     """
     spans = _token_byte_spans(tokenizer, token_ids)
     matches = list(ROLE_RE.finditer(text))
@@ -145,10 +146,25 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
         answer_start_byte = byte_prefix[marker.end()]
         answer_end_byte = byte_prefix[answer_end_char]
         user_token_index = None
+        question_token_indices = []
         if previous_user is not None:
             user_token_index = _last_token_overlapping(
                 spans, byte_prefix[previous_user.start()], byte_prefix[previous_user.end()]
             )
+            question_start_char = previous_user.end()
+            question_end_char = marker.start()
+            question_text = text[question_start_char:question_end_char]
+            leading = len(question_text) - len(question_text.lstrip())
+            trailing = len(question_text.rstrip())
+            question_start_char += leading
+            question_end_char = question_start_char + max(0, trailing - leading)
+            question_start_byte = byte_prefix[question_start_char]
+            question_end_byte = byte_prefix[question_end_char]
+            question_token_indices = [
+                token_index for token_index, (start, end) in enumerate(spans)
+                if end > question_start_byte and start < question_end_byte
+            ]
+        question_token_count = len(question_token_indices)
         for token_index, (token_start, token_end) in enumerate(spans):
             if token_end <= answer_start_byte or token_start >= answer_end_byte:
                 continue
@@ -158,6 +174,20 @@ def _assistant_target_context_coverage(text: str, tokenizer, token_ids: list[int
                 continue
             counts["assistant_answer_target_tokens"] += 1
             block_start = ((token_index - 1) // stride) * stride
+            visible_question_count = (
+                bisect_left(question_token_indices, token_index)
+                - bisect_left(question_token_indices, block_start)
+            )
+            question_fraction = (
+                visible_question_count / question_token_count
+                if question_token_count else 0.0
+            )
+            counts["matching_user_content_visibility_fraction_sum"] += question_fraction
+            if question_token_count:
+                counts["assistant_targets_with_any_matching_user_content_visible"] += int(visible_question_count > 0)
+                counts["assistant_targets_with_half_or_more_matching_user_content_visible"] += int(question_fraction >= 0.5)
+                counts["assistant_targets_with_full_matching_user_content_visible"] += int(visible_question_count == question_token_count)
+                counts["assistant_targets_with_no_matching_user_content_visible"] += int(visible_question_count == 0)
             visible = (
                 user_token_index is not None
                 and block_start <= user_token_index < token_index
@@ -272,13 +302,33 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
                 / totals["assistant_answer_target_tokens"]
                 if totals["assistant_answer_target_tokens"] else 0.0
             ),
+            "mean_matching_user_content_visible_fraction": (
+                totals["matching_user_content_visibility_fraction_sum"]
+                / totals["assistant_answer_target_tokens"]
+                if totals["assistant_answer_target_tokens"] else 0.0
+            ),
+            "targets_with_any_matching_user_content_visible_fraction": (
+                totals["assistant_targets_with_any_matching_user_content_visible"]
+                / totals["assistant_answer_target_tokens"]
+                if totals["assistant_answer_target_tokens"] else 0.0
+            ),
+            "targets_with_half_or_more_matching_user_content_visible_fraction": (
+                totals["assistant_targets_with_half_or_more_matching_user_content_visible"]
+                / totals["assistant_answer_target_tokens"]
+                if totals["assistant_answer_target_tokens"] else 0.0
+            ),
+            "targets_with_full_matching_user_content_visible_fraction": (
+                totals["assistant_targets_with_full_matching_user_content_visible"]
+                / totals["assistant_answer_target_tokens"]
+                if totals["assistant_answer_target_tokens"] else 0.0
+            ),
             "mean_user_marker_to_target_token_distance": (
                 sum(conditioning_distances) / len(conditioning_distances)
                 if conditioning_distances else None
             ),
             "interpretation": (
-                "Token-level causal-window availability of the most recent preceding User role marker; "
-                "does not prove semantic relevance or that all question content remains visible."
+                "Token-level causal-window availability of the most recent preceding User marker and its content. "
+                "Content fractions are averaged across assistant answer target positions; they do not prove semantic relevance."
             ),
         },
         "role_marker_counts_by_side": dict(by_role),
