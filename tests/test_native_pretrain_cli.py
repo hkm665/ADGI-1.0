@@ -198,7 +198,7 @@ class NativePretrainCliResumeTests(unittest.TestCase):
                     "assistant_turn_end_offsets": [len(text_value)],
                 })
             corpus.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             with contextlib.redirect_stdout(io.StringIO()):
