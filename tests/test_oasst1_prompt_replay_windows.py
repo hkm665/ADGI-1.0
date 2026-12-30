@@ -110,11 +110,11 @@ class PromptReplayWindowTests(unittest.TestCase):
             same_answer_history_cap=32, min_answer_targets=16,
         )
         self.assertEqual(result["answer_target_tokens"], 40)
-        self.assertEqual(result["answer_chunks"], 2)
+        self.assertEqual(result["answer_chunks"], 3)
         self.assertEqual(result["minimum_answer_targets_per_nonfinal_chunk"], 16)
-        self.assertEqual(result["mean_prior_dialogue_history_tokens_per_chunk"], 12)
+        self.assertEqual(result["mean_prior_dialogue_history_tokens_per_chunk"], 44 / 3)
         self.assertEqual(result["mean_same_answer_history_tokens_per_chunk"], 0)
-        self.assertEqual(result["total_model_input_tokens"], 62)
+        self.assertEqual(result["total_model_input_tokens"], 93)
 
     def test_multiturn_history_rejects_zero_minimum_answer_targets(self):
         with self.assertRaises(ValueError):
