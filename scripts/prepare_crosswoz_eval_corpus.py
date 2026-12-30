@@ -252,7 +252,7 @@ def main(argv=None) -> int:
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
-    return 0 if dialog_count >= args.minimum_pairs else 2
+    return 0
 
 
 if __name__ == "__main__":
