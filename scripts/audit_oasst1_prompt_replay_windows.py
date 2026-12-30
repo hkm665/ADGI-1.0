@@ -204,6 +204,7 @@ def _prompt_replay_turn_with_multiturn_history(
     prior_history_total = 0
     same_answer_history_total = 0
     input_positions = 0
+    prior_history_tokens_per_chunk = []
     while consumed < answer_count:
         target_reserve = min(min_answer_targets, answer_count - consumed)
         question_budget = max(0, max_seq_len - header_count - target_reserve)
@@ -221,6 +222,7 @@ def _prompt_replay_turn_with_multiturn_history(
         question_target_weighted += kept_question * take
         prior_history_total += prior_history
         same_answer_history_total += same_answer_history
+        prior_history_tokens_per_chunk.append(prior_history)
         consumed += take
         chunks += 1
     return {
@@ -232,6 +234,7 @@ def _prompt_replay_turn_with_multiturn_history(
             if question_count and answer_count else 0.0
         ),
         "prior_dialogue_history_tokens_per_chunk_total": prior_history_total,
+        "prior_history_tokens_per_chunk": prior_history_tokens_per_chunk,
         "mean_prior_dialogue_history_tokens_per_chunk": prior_history_total / chunks if chunks else 0.0,
         "same_answer_history_tokens_per_chunk_total": same_answer_history_total,
         "mean_same_answer_history_tokens_per_chunk": same_answer_history_total / chunks if chunks else 0.0,
@@ -309,9 +312,35 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 baseline["targets_with_any_question_token"] += int(visible > 0)
                 baseline["targets_with_full_question"] += int(visible == len(q_ids) and bool(q_ids))
                 baseline["visible_question_fraction_sum"] += visible / len(q_ids) if q_ids else 0.0
-            prior_ids = _overlapping_indices(spans, 0, p_start)
-            prior_ids = [i for i in prior_ids if i > 0]
-            prior_dialogue_count = len(set(prior_ids))
+            prior_ids = sorted(i for i in set(_overlapping_indices(spans, 0, p_start)) if i > 0)
+            prior_dialogue_count = len(prior_ids)
+            # Identify the immediately preceding User/Assistant pair and map
+            # its body tokens into the compact prior-history token sequence.
+            prior_users = [m for m in markers if m.group(1) == "User" and m.start() < user.start()]
+            previous_user_range = (0, 0)
+            previous_assistant_range = (0, 0)
+            if prior_users:
+                previous_user = prior_users[-1]
+                previous_assistant = next(
+                    (m for m in markers
+                     if m.group(1) == "Assistant"
+                     and previous_user.start() < m.start() < user.start()),
+                    None,
+                )
+                if previous_assistant is not None:
+                    ordinal = {token_id: index for index, token_id in enumerate(prior_ids)}
+                    previous_user_ids = set(_overlapping_indices(
+                        spans, prefix[previous_user.end()], prefix[previous_assistant.start()]
+                    ))
+                    previous_assistant_ids = set(_overlapping_indices(
+                        spans, prefix[previous_assistant.end()], p_start
+                    ))
+                    previous_user_positions = [ordinal[i] for i in previous_user_ids if i in ordinal]
+                    previous_assistant_positions = [ordinal[i] for i in previous_assistant_ids if i in ordinal]
+                    if previous_user_positions:
+                        previous_user_range = (min(previous_user_positions), max(previous_user_positions) + 1)
+                    if previous_assistant_positions:
+                        previous_assistant_range = (min(previous_assistant_positions), max(previous_assistant_positions) + 1)
             prompt_count = len(set(p_ids))
             question_count = len(set(q_ids))
             header_count = len(set(p_ids) - set(q_ids))
@@ -329,16 +358,47 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     history_priority="question_first",
                 ))
             for history_cap, records in multiturn_replay.items():
-                records.append(_prompt_replay_turn_with_multiturn_history(
+                result = _prompt_replay_turn_with_multiturn_history(
                     question_count, header_count, prior_dialogue_count, answer_count,
                     max_seq_len, history_cap, same_answer_history_cap=32,
-                ))
+                )
+                result["prior_turn_pair_coverage_per_chunk"] = [
+                    _prior_turn_suffix_coverage(
+                        prior_dialogue_count, previous_user_range,
+                        previous_assistant_range, retained,
+                    )
+                    for retained in result["prior_history_tokens_per_chunk"]
+                ]
+                result["chunk_target_tokens"] = []
+                remaining_targets = answer_count
+                for _ in result["prior_history_tokens_per_chunk"]:
+                    # Reconstruct chunk target lengths using the same exact
+                    # capacity equation as the estimator.
+                    result["chunk_target_tokens"].append(min(
+                        max_seq_len - header_count - min(question_count, max_seq_len - header_count - min(min_answer_targets, remaining_targets))
+                        - min(history_cap, prior_dialogue_count,
+                              max(0, max_seq_len - header_count
+                                  - min(question_count, max_seq_len - header_count - min(min_answer_targets, remaining_targets))
+                                  - min(min_answer_targets, remaining_targets)))
+                        - min(32, answer_count - remaining_targets),
+                        remaining_targets,
+                    ))
+                    remaining_targets -= result["chunk_target_tokens"][-1]
+                records.append(result)
             for history_cap, records in multiturn_replay_min16.items():
-                records.append(_prompt_replay_turn_with_multiturn_history(
+                result = _prompt_replay_turn_with_multiturn_history(
                     question_count, header_count, prior_dialogue_count, answer_count,
                     max_seq_len, history_cap, same_answer_history_cap=32,
                     min_answer_targets=16,
-                ))
+                )
+                result["prior_turn_pair_coverage_per_chunk"] = [
+                    _prior_turn_suffix_coverage(
+                        prior_dialogue_count, previous_user_range,
+                        previous_assistant_range, retained,
+                    )
+                    for retained in result["prior_history_tokens_per_chunk"]
+                ]
+                records.append(result)
             rows.append({
                 "document_id": document.document_id,
                 "question_tokens": question_count,
