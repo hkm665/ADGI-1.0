@@ -78,7 +78,32 @@ Exact-HEAD history audit completed successfully:
 
 The ratio is total shifted model-input positions divided by supervised answer-body targets, not a measured wall-clock slowdown. A higher history cap can sharply reduce answer targets per chunk and raise total computation. At 128 tokens, a 128-token history cap is pathological: it leaves almost no room for the question or new answer. At 512 and 1024, caps 16–32 retain nearly all of the question with much lower overhead than larger history caps, but they preserve only a short same-answer suffix.
 
-Important limitation: this history prototype only carries the previous chunk(s) of the same assistant answer. It does not yet replay earlier user/assistant turns from the broader conversation. It is still an audit estimator, not a training dataset implementation. These metrics do not establish a loss or dialogue-quality gain.
+### Question-first allocation comparison
+
+A second policy uses the same total context budget but gives the current question priority, then uses only remaining slack for the rolling same-answer suffix. Exact-HEAD run `52720773084` passed compilation, unit tests, four context-length audits, and exact split-fingerprint verification. Artifact `18227054545`, SHA-256 `e4337c8866df8f1d6eea7146d959c29af4347edc00b9b6d9d9a922743be0c881`.
+
+| max_seq_len | History cap | Question-first retention | Mean history tokens/chunk | Model input tokens / target |
+|---:|---:|---:|---:|---:|
+| 128 | 16 | 96.05% | 3.36 | 19.42 |
+| 128 | 32 | 96.05% | 9.82 | 25.12 |
+| 128 | 64 | 96.05% | 29.13 | 43.67 |
+| 128 | 128 | 96.05% | 66.96 | 104.41 |
+| 256 | 16 | 98.53% | 2.13 | 10.69 |
+| 256 | 32 | 98.53% | 6.51 | 12.20 |
+| 256 | 64 | 98.53% | 17.71 | 15.21 |
+| 256 | 128 | 98.53% | 61.22 | 27.35 |
+| 512 | 16 | 99.43% | 1.34 | 9.01 |
+| 512 | 32 | 99.43% | 2.78 | 9.13 |
+| 512 | 64 | 99.43% | 8.62 | 10.13 |
+| 512 | 128 | 99.43% | 23.53 | 11.51 |
+| 1024 | 16 | 99.85% | 1.42 | 6.67 |
+| 1024 | 32 | 99.85% | 4.51 | 7.53 |
+| 1024 | 64 | 99.85% | 9.68 | 8.39 |
+| 1024 | 128 | 99.85% | 17.84 | 9.38 |
+
+The question-first policy preserves the same question-retention level as prompt replay without answer history, while using leftover context for same-answer history. For a fixed context length and history cap, both allocation policies have the same model-input cost and chunk count: they redistribute context slots between question and answer history rather than changing total window occupancy. The reserve-history policy favors same-answer history; question-first favors the current question. At short windows, the cost remains high even when allocation is improved.
+
+Important limitation: both history policies only carry the previous chunk(s) of the same assistant answer. They do not yet replay earlier user/assistant turns from the broader conversation. They are audit estimators, not training dataset implementations. These metrics do not establish a loss or dialogue-quality gain.
 
 ## Decision gate
 
