@@ -3,6 +3,7 @@ import unittest
 from scripts.audit_oasst1_prompt_replay_windows import (
     _prompt_replay_turn, _prompt_replay_turn_with_history,
     _prompt_replay_turn_with_multiturn_history, _prior_turn_suffix_coverage,
+    _summarize_prior_turn_pair_coverage,
 )
 
 
@@ -96,6 +97,36 @@ class PromptReplayWindowTests(unittest.TestCase):
         self.assertEqual(result["total_model_input_tokens"], 21)
         self.assertEqual(result["model_input_tokens_per_supervised_target_token"], 5.25)
         self.assertEqual(result["question_tokens_kept_weighted_fraction"], 1.0)
+
+    def test_multiturn_history_reports_exact_chunk_target_and_history_counts(self):
+        result = _prompt_replay_turn_with_multiturn_history(
+            question_count=2, header_count=2, prior_dialogue_count=12,
+            answer_count=20, max_seq_len=12, prior_history_cap=6,
+            same_answer_history_cap=2, min_answer_targets=4,
+        )
+        self.assertEqual(sum(result["chunk_target_tokens"]), 20)
+        self.assertEqual(len(result["chunk_target_tokens"]), result["answer_chunks"])
+        self.assertEqual(len(result["prior_history_tokens_per_chunk"]), result["answer_chunks"])
+
+    def test_pair_coverage_summary_is_target_weighted(self):
+        user_only = _prior_turn_suffix_coverage(10, (0, 4), (4, 10), 4)
+        full_pair = _prior_turn_suffix_coverage(10, (0, 4), (4, 10), 10)
+        summary = _summarize_prior_turn_pair_coverage([
+            {
+                "prior_turn_pair_coverage_per_chunk": [user_only, full_pair],
+                "chunk_target_tokens": [3, 1],
+            }
+        ])
+        self.assertEqual(summary["target_weighted_previous_user_content_retention"], 1.0)
+        self.assertAlmostEqual(
+            summary["target_weighted_previous_assistant_content_retention"], 0.25
+        )
+        self.assertEqual(
+            summary["target_fraction_with_both_previous_turn_sides_present"], 0.25
+        )
+        self.assertEqual(
+            summary["target_fraction_with_complete_previous_question_answer_pair"], 0.25
+        )
 
     def test_multiturn_history_caps_are_non_negative(self):
         with self.assertRaises(ValueError):
