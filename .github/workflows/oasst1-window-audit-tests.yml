@@ -102,15 +102,15 @@ jobs:
           PY
       - name: Audit exact turn-anchored question visibility
         run: |
-          for spec in "512 64" "512 128" "512 160" "512 256" "512 384" "1024 128" "1024 256" "1024 512" "1024 768"; do
-            read -r seq_len question_tokens <<< "$spec"
+          for spec in "512 64 16" "512 128 16" "512 160 32" "512 256 16" "512 384 16" "1024 128 16" "1024 256 16" "1024 512 16" "1024 768 16"; do
+            read -r seq_len question_tokens history_tokens <<< "$spec"
             python scripts/audit_turn_anchored_question_visibility.py \
               --documents build/oasst1-turn-eos/documents.jsonl \
               --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
               --max-seq-len "$seq_len" \
               --question-context-tokens "$question_tokens" \
-              --answer-history-tokens 16 --validation-fraction 0.1 --seed 17 \
-              --output "build/oasst1-turn-eos/turn-anchored-seq-${seq_len}-question-${question_tokens}.json"
+              --answer-history-tokens "$history_tokens" --validation-fraction 0.1 --seed 17 \
+              --output "build/oasst1-turn-eos/turn-anchored-seq-${seq_len}-question-${question_tokens}-history-${history_tokens}.json"
           done
       - name: Upload turn-anchored question visibility audit
         uses: actions/upload-artifact@v4
