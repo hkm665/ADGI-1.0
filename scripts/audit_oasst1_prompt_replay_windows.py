@@ -138,6 +138,62 @@ def _prompt_replay_turn_with_history(
         ),
     }
 
+
+def _prompt_replay_turn_with_multiturn_history(
+    question_count: int, header_count: int, prior_dialogue_count: int,
+    answer_count: int, max_seq_len: int, prior_history_cap: int,
+    same_answer_history_cap: int = 32,
+) -> dict:
+    """Estimate question-first windows with prior-turn and same-answer context.
+
+    Current question is retained first (up to the available budget), then the
+    latest prior-dialogue suffix, then the latest suffix of this same answer.
+    Both history segments are context-only; each answer target is supervised
+    exactly once. This is a geometry audit, not a dataset writer.
+    """
+    if min(prior_history_cap, same_answer_history_cap) < 0:
+        raise ValueError("history caps must be non-negative")
+    consumed = 0
+    chunks = 0
+    question_target_weighted = 0
+    prior_history_total = 0
+    same_answer_history_total = 0
+    input_positions = 0
+    while consumed < answer_count:
+        question_budget = max(0, max_seq_len - header_count - 1)
+        kept_question = min(question_count, question_budget)
+        remaining = max(0, max_seq_len - header_count - kept_question - 1)
+        prior_history = min(prior_history_cap, prior_dialogue_count, remaining)
+        remaining -= prior_history
+        same_answer_history = min(same_answer_history_cap, consumed, remaining)
+        prefix = header_count + kept_question + prior_history + same_answer_history
+        answer_capacity = max_seq_len - prefix
+        if answer_capacity < 1:
+            raise ValueError("context leaves no room for an answer target")
+        take = min(answer_capacity, answer_count - consumed)
+        input_positions += prefix + take - 1
+        question_target_weighted += kept_question * take
+        prior_history_total += prior_history
+        same_answer_history_total += same_answer_history
+        consumed += take
+        chunks += 1
+    return {
+        "answer_target_tokens": answer_count,
+        "answer_chunks": chunks,
+        "question_tokens_kept_weighted_fraction": (
+            question_target_weighted / (question_count * answer_count)
+            if question_count and answer_count else 0.0
+        ),
+        "prior_dialogue_history_tokens_per_chunk_total": prior_history_total,
+        "mean_prior_dialogue_history_tokens_per_chunk": prior_history_total / chunks if chunks else 0.0,
+        "same_answer_history_tokens_per_chunk_total": same_answer_history_total,
+        "mean_same_answer_history_tokens_per_chunk": same_answer_history_total / chunks if chunks else 0.0,
+        "total_model_input_tokens": input_positions,
+        "model_input_tokens_per_supervised_target_token": (
+            input_positions / answer_count if answer_count else 0.0
+        ),
+    }
+
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
           validation_fraction: float = 0.1, seed: int = 17) -> dict:
     payload = __import__("torch").load(checkpoint_path, map_location="cpu", weights_only=True)
@@ -154,6 +210,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
     replay = []
     history_replay = {cap: [] for cap in (16, 32, 64, 128)}
     history_replay_question_first = {cap: [] for cap in (16, 32, 64, 128)}
+    multiturn_replay = {cap: [] for cap in (32, 64, 128, 256)}
     for document in train_docs:
         text = document.text
         offsets = list(document.assistant_turn_end_offsets)
@@ -204,6 +261,9 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 baseline["targets_with_any_question_token"] += int(visible > 0)
                 baseline["targets_with_full_question"] += int(visible == len(q_ids) and bool(q_ids))
                 baseline["visible_question_fraction_sum"] += visible / len(q_ids) if q_ids else 0.0
+            prior_ids = _overlapping_indices(spans, 0, p_start)
+            prior_ids = [i for i in prior_ids if i > 0]
+            prior_dialogue_count = len(set(prior_ids))
             prompt_count = len(set(p_ids))
             question_count = len(set(q_ids))
             header_count = len(set(p_ids) - set(q_ids))
@@ -219,6 +279,11 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 records.append(_prompt_replay_turn_with_history(
                     question_count, header_count, answer_count, max_seq_len, history_cap,
                     history_priority="question_first",
+                ))
+            for history_cap, records in multiturn_replay.items():
+                records.append(_prompt_replay_turn_with_multiturn_history(
+                    question_count, header_count, prior_dialogue_count, answer_count,
+                    max_seq_len, history_cap, same_answer_history_cap=32,
                 ))
             rows.append({
                 "document_id": document.document_id,
@@ -332,6 +397,30 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     / sum(x["answer_target_tokens"] for x in records) if records else 0.0
                 ),
             } for cap, records in history_replay_question_first.items()
+        },
+        "prompt_replay_with_prior_multiturn_history": {
+            str(cap): {
+                "assistant_turns": len(records),
+                "answer_target_tokens": sum(x["answer_target_tokens"] for x in records),
+                "answer_chunks": sum(x["answer_chunks"] for x in records),
+                "question_tokens_kept_weighted_fraction": (
+                    sum(x["question_tokens_kept_weighted_fraction"] * x["answer_target_tokens"] for x in records)
+                    / sum(x["answer_target_tokens"] for x in records) if records else 0.0
+                ),
+                "mean_prior_dialogue_history_tokens_per_chunk": (
+                    sum(x["prior_dialogue_history_tokens_per_chunk_total"] for x in records)
+                    / sum(x["answer_chunks"] for x in records) if records else 0.0
+                ),
+                "mean_same_answer_history_tokens_per_chunk": (
+                    sum(x["same_answer_history_tokens_per_chunk_total"] for x in records)
+                    / sum(x["answer_chunks"] for x in records) if records else 0.0
+                ),
+                "total_model_input_tokens": sum(x["total_model_input_tokens"] for x in records),
+                "model_input_tokens_per_supervised_target_token": (
+                    sum(x["total_model_input_tokens"] for x in records)
+                    / sum(x["answer_target_tokens"] for x in records) if records else 0.0
+                ),
+            } for cap, records in multiturn_replay.items()
         },
         "interpretation_limit": (
             "Prompt replay is a hypothetical window-construction strategy. "
