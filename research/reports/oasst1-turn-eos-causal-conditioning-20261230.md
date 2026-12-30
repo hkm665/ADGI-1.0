@@ -6,9 +6,9 @@
 
 - Training workflow: `52418373500`
 - Training artifact: `18105901211`
-- Audit workflow: `52717191922`
-- Audit artifact: `18226708042` (four raw JSON reports for 128/256/512/1024-token windows)
-- Audit commit: `c606c6b595a8338539451902852a80de9fbd5e80`
+- Audit workflow: `52719889270`
+- Audit artifact: `18227173074` (four raw JSON reports for 128/256/512/1024-token windows)
+- Audit commit: `4c8e0ac96b16779d7e2ce789c7c5354530e36ef8`
 - Dataset: OpenAssistant/OASST1 revision `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`
 - Source archive SHA-256: `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`
 - Checkpoint: 12-layer, 2,346,880 parameters, random initialization, tokenizer vocabulary 1,024, trained with `max_seq_len=128`.
@@ -18,7 +18,7 @@
 
 For each assistant answer target token, the audit reconstructed the actual next-token training block. With block length (L), the block stride is (L-1); a target at global token index (t) is predicted from the causal prefix in the block beginning at `floor((t-1)/(L-1))*(L-1)`.
 
-The audit measures how much of the immediately preceding matching User message is still present in that causal prefix. Assistant turn boundaries are anchored to the corpus's authoritative `assistant_turn_end_offsets`, so role-like strings inside answer text do not create false turns.
+The audit measures how much of the immediately preceding matching User message is still present in that causal prefix. Assistant turn boundaries are anchored to the corpus's authoritative `assistant_turn_start_offsets` and `assistant_turn_end_offsets`, so role-like strings inside user or answer text do not create false turns.
 
 The 256/512/1024 rows below are **counterfactual data-window audits** over the same training documents and tokenizer. They measure how much question content would remain visible if the data were segmented at those lengths; they are not model evaluations and do not claim that the 128-token checkpoint can use those longer contexts.
 
