@@ -9,6 +9,7 @@ on:
       - adgi/native_data.py
       - scripts/prepare_oasst1_causal_corpus.py
       - tests/test_native_data.py
+      - tests/test_native_pretrain_cli.py
       - tests/test_oasst1_causal_corpus.py
       - tests/test_turn_anchored_dialogue_data.py
   workflow_dispatch:
