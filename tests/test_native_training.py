@@ -79,6 +79,41 @@ class NativeTrainingTests(unittest.TestCase):
             weighted_logits.grad[0, 2], torch.zeros_like(weighted_logits.grad[0, 2])
         ))
 
+    def test_training_loop_applies_eos_weighted_objective(self):
+        torch.manual_seed(303)
+        initial = build_model(self.config())
+        initial_state = {
+            key: value.detach().clone()
+            for key, value in initial.state_dict().items()
+        }
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 2, 11, 12]]),
+            "labels": torch.tensor([[1, 10, 2, 11, 12]]),
+            "attention_mask": torch.ones((1, 5), dtype=torch.long),
+        }
+        plain_model = build_model(self.config())
+        weighted_model = build_model(self.config())
+        plain_model.load_state_dict(initial_state)
+        weighted_model.load_state_dict(initial_state)
+        train_native_transformer(
+            plain_model, [batch],
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=1e-3, weight_decay=0.0, seed=303,
+                eos_token_id=2, eos_loss_weight=1.0,
+            ),
+        )
+        train_native_transformer(
+            weighted_model, [batch],
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=1e-3, weight_decay=0.0, seed=303,
+                eos_token_id=2, eos_loss_weight=20.0,
+            ),
+        )
+        self.assertTrue(any(
+            not torch.equal(plain_model.state_dict()[name], weighted_model.state_dict()[name])
+            for name in initial_state
+        ))
+
     def test_eos_weight_config_requires_valid_eos_id_and_weight(self):
         with self.assertRaisesRegex(ValueError, "eos_token_id is required"):
             NativeTrainingConfig(eos_loss_weight=2.0).validate()
