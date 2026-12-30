@@ -665,7 +665,7 @@ if torch is not None:
                         # Preserve the beginning (including the User role marker) and
                         # ending of a long current question, with an explicit gap marker.
                         truncation_marker = tokenizer.encode(
-                            "\\n[...question truncated...]\\n",
+                            "\n[...question truncated...]\n",
                             add_bos=False, add_eos=False,
                         )
                         if len(truncation_marker) + 2 > question_context_tokens:
