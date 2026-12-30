@@ -399,6 +399,8 @@ def main(argv=None) -> int:
         "tokenizer_sampling": tokenizer_metadata.get("tokenizer_sampling"),
         "model_config": model_config.to_dict(),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
+        "optimizer_state_restored": result["optimizer_state_restored"],
+        "rng_state_restored": result["rng_state_restored"],
         "data_source_state_restored": result["data_source_state_restored"],
         "data_source_preflight_performed": result["data_source_preflight_performed"],
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
