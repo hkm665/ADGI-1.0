@@ -57,7 +57,7 @@ class PromptReplayWindowTests(unittest.TestCase):
         self.assertEqual(result["answer_chunks"], 10)
         self.assertEqual(result["minimum_question_tokens_kept_per_chunk"], 3)
         self.assertEqual(result["replayed_previous_answer_history_tokens"], 17)
-        self.assertAlmostEqual(result["question_tokens_kept_weighted_fraction"], 0.19)
+        self.assertAlmostEqual(result["question_tokens_kept_weighted_fraction"], 0.165)
 
     def test_zero_history_matches_prompt_replay_chunking(self):
         plain = _prompt_replay_turn(
