@@ -13,6 +13,10 @@ from pathlib import Path
 import torch
 
 from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.native_data import (
+    document_ids_fingerprint, load_text_documents, ordered_document_ids_fingerprint,
+    split_text_documents,
+)
 
 ROLE_RE = re.compile(r"(?m)^(User|Assistant):[ \t]*")
 
@@ -262,24 +266,42 @@ def _assistant_target_context_coverage(
     return counts, distances, turn_records
 
 
-def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict:
+def audit(
+    documents_path: Path, checkpoint_path: Path, max_seq_len: int,
+    *, validation_fraction: float = 0.1, seed: int = 17,
+    split_training_data: bool = True,
+) -> dict:
     payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     metadata = payload.get("tokenizer_metadata")
     if not isinstance(metadata, dict):
         raise ValueError("checkpoint lacks tokenizer_metadata")
     tokenizer = ByteBPETokenizer.from_metadata(metadata)
-    documents = []
-    with documents_path.open(encoding="utf-8") as stream:
-        for line_no, line in enumerate(stream, 1):
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            if not isinstance(row, dict) or not isinstance(row.get("text"), str):
-                raise ValueError(f"invalid document row at line {line_no}")
-            offsets = row.get("assistant_turn_end_offsets", [])
-            if not isinstance(offsets, list):
-                raise ValueError(f"assistant_turn_end_offsets must be a list at line {line_no}")
-            documents.append((str(row.get("id", line_no)), row["text"], offsets))
+    loaded_documents = load_text_documents(documents_path)
+    if split_training_data:
+        train_documents, validation_documents = split_text_documents(
+            loaded_documents, validation_fraction=validation_fraction, seed=seed
+        )
+        documents = train_documents
+    else:
+        train_documents = loaded_documents
+        validation_documents = []
+        documents = loaded_documents
+    split_manifest = {
+        "split_applied": split_training_data,
+        "seed": seed if split_training_data else None,
+        "validation_fraction": validation_fraction if split_training_data else None,
+        "source_document_count": len(loaded_documents),
+        "audited_training_document_count": len(train_documents),
+        "validation_document_count": len(validation_documents),
+        "train_document_ids_sha256": document_ids_fingerprint(train_documents),
+        "train_document_order_sha256": ordered_document_ids_fingerprint(train_documents),
+        "validation_document_ids_sha256": document_ids_fingerprint(validation_documents),
+        "validation_document_order_sha256": ordered_document_ids_fingerprint(validation_documents),
+    }
+    documents = [
+        (document.document_id, document.text, list(document.assistant_turn_end_offsets))
+        for document in documents
+    ]
 
     totals = Counter()
     by_role = Counter()
@@ -386,6 +408,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
     return {
         "schema": "adgi-oasst1-window-role-eos-audit-v2",
         "documents": len(documents),
+        "split": split_manifest,
         "max_seq_len": max_seq_len,
         "tokenizer_vocab_size": tokenizer.vocab_size,
         "counts": dict(totals),
@@ -448,11 +471,19 @@ def main(argv=None) -> int:
     parser.add_argument("--documents", required=True, type=Path)
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--max-seq-len", type=int, default=128)
+    parser.add_argument("--validation-fraction", type=float, default=0.1)
+    parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--all-documents", action="store_true",
+                        help="audit all source documents instead of reproducing the training split")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     if args.max_seq_len < 2:
         parser.error("--max-seq-len must be at least 2")
-    report = audit(args.documents, args.checkpoint, args.max_seq_len)
+    report = audit(
+        args.documents, args.checkpoint, args.max_seq_len,
+        validation_fraction=args.validation_fraction, seed=args.seed,
+        split_training_data=not args.all_documents,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
