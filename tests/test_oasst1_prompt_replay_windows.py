@@ -87,7 +87,7 @@ class PromptReplayWindowTests(unittest.TestCase):
         result = _prompt_replay_turn_with_multiturn_history(
             question_count=2, header_count=2, prior_dialogue_count=3,
             answer_count=4, max_seq_len=8, prior_history_cap=2,
-            same_answer_history_cap=1,
+            same_answer_history_cap=1, min_answer_targets=1,
         )
         self.assertEqual(result["answer_target_tokens"], 4)
         self.assertEqual(result["answer_chunks"], 3)
