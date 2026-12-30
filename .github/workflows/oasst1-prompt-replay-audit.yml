@@ -4,7 +4,15 @@ on:
   push:
     branches:
       - research/oasst1-prompt-replay-windows-20261230
+    paths:
+      - scripts/audit_oasst1_prompt_replay_windows.py
+      - tests/test_oasst1_prompt_replay_windows.py
+      - .github/workflows/oasst1-prompt-replay-audit.yml
   workflow_dispatch:
+
+concurrency:
+  group: oasst1-prompt-replay-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
