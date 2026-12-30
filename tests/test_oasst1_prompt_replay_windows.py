@@ -73,5 +73,14 @@ class PromptReplayWindowTests(unittest.TestCase):
             plain["answer_chunks"] * plain["kept_question_tokens_per_chunk"],
         )
         self.assertEqual(replay["replayed_previous_answer_history_tokens"], 0)
+    def test_question_first_policy_does_not_sacrifice_question_for_history(self):
+        result = _prompt_replay_turn_with_history(
+            question_count=20, header_count=2, answer_count=10,
+            max_seq_len=8, history_cap=2, history_priority="question_first",
+        )
+        self.assertEqual(result["question_tokens_kept_weighted_fraction"], 0.25)
+        self.assertEqual(result["replayed_previous_answer_history_tokens"], 0)
+        self.assertEqual(result["answer_target_tokens"], 10)
+        self.assertEqual(result["answer_chunks"], 10)
 if __name__ == "__main__":
     unittest.main()
