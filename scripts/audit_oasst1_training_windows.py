@@ -132,27 +132,41 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
             block = ids[start:start + max_seq_len]
             if len(block) < 2:
                 continue
-            decoded = tokenizer.decode(block[1:], errors="replace")
-            roles = ROLE_RE.findall(decoded)
-            has_user = "User" in roles
-            has_assistant = "Assistant" in roles
+            # Next-token supervision uses block[:-1] as model input and
+            # block[1:] as labels. Keep the two sides separate: role markers
+            # in labels do not prove that the model had those markers in context.
+            input_text = tokenizer.decode(block[:-1], errors="replace")
+            target_text = tokenizer.decode(block[1:], errors="replace")
+            input_roles = ROLE_RE.findall(input_text)
+            target_roles = ROLE_RE.findall(target_text)
+            input_has_user = "User" in input_roles
+            input_has_assistant = "Assistant" in input_roles
+            target_has_user = "User" in target_roles
+            target_has_assistant = "Assistant" in target_roles
             has_eos = tokenizer.EOS in block[1:]
             totals["windows"] += 1
             totals["target_tokens"] += len(block) - 1
-            totals["windows_with_user_marker"] += int(has_user)
-            totals["windows_with_assistant_marker"] += int(has_assistant)
-            totals["windows_with_both_role_markers"] += int(has_user and has_assistant)
-            totals["windows_with_assistant_without_user_marker"] += int(has_assistant and not has_user)
+            totals["windows_with_user_marker"] += int(target_has_user)
+            totals["windows_with_assistant_marker"] += int(target_has_assistant)
+            totals["windows_with_both_role_markers"] += int(target_has_user and target_has_assistant)
+            totals["windows_with_assistant_without_user_marker"] += int(target_has_assistant and not target_has_user)
+            totals["windows_with_user_marker_in_input_context"] += int(input_has_user)
+            totals["windows_with_assistant_marker_in_input_context"] += int(input_has_assistant)
+            totals["windows_with_both_role_markers_in_input_context"] += int(input_has_user and input_has_assistant)
+            totals["windows_with_assistant_but_no_user_in_input_context"] += int(input_has_assistant and not input_has_user)
             totals["windows_with_eos_target"] += int(has_eos)
             totals["eos_targets"] += sum(token == tokenizer.EOS for token in block[1:])
-            by_role["user_markers"] += roles.count("User")
-            by_role["assistant_markers"] += roles.count("Assistant")
-            if len(window_examples) < 20 and has_assistant and not has_user:
+            by_role["user_markers_in_target"] += target_roles.count("User")
+            by_role["assistant_markers_in_target"] += target_roles.count("Assistant")
+            by_role["user_markers_in_input_context"] += input_roles.count("User")
+            by_role["assistant_markers_in_input_context"] += input_roles.count("Assistant")
+            if len(window_examples) < 20 and input_has_assistant and not input_has_user:
                 window_examples.append({
                     "document_id": doc_id,
                     "token_start": start,
                     "target_tokens": len(block) - 1,
-                    "decoded_target_preview": decoded[:500],
+                    "decoded_input_context_preview": input_text[:500],
+                    "decoded_target_preview": target_text[:500],
                 })
     if not documents or not totals["windows"]:
         raise ValueError("no usable training windows found")
@@ -170,8 +184,9 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int) -> dict
         "role_marker_counts_in_target_text": dict(by_role),
         "assistant_without_user_examples": window_examples,
         "interpretation_limit": (
-            "Marker presence is a window-level diagnostic, not proof that a user marker "
-            "is the semantically corresponding question for every assistant target. "
+            "Target-side marker presence is not evidence that those markers were available "
+            "in the model input. Input-context marker counts are still window-level diagnostics, "
+            "not proof that the user marker is the semantically corresponding question for every assistant target. "
             "Documents with assistant_turn_end_offsets receive one EOS per assistant turn; legacy documents receive one document-end EOS."
         ),
     }
