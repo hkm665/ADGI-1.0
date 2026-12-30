@@ -76,12 +76,12 @@ jobs:
             --samples 50 --minimum-review-samples 50 \
             --max-prompt-tokens 128 --min-reference-tokens 16 \
             --max-new-tokens 80 --seed 1729
-      - name: Upload CrossWOZ evaluation evidence
+      - name: Upload reviewer-only blind continuations
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: adgi-native-crosswoz-blind-review-${{ github.sha }}
-          path: build/crosswoz-eval/
+          name: adgi-crosswoz-reviewer-blind-${{ github.sha }}
+          path: build/crosswoz-eval/internal-evidence.jsonl.blind.jsonl
           if-no-files-found: warn
           retention-days: 14
 
