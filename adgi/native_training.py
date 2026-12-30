@@ -994,8 +994,8 @@ def configure_native_lcsi_trainability(
         "shared_state_embeddings_trainable": int(train_shared_state_embeddings),
     }
 
-def _count_valid_next_token_targets(prepared: Mapping[str, Any]) -> int:
-    """Count exactly the labels scored by ADGINativeTransformer.forward()."""
+def _effective_shifted_labels(prepared: Mapping[str, Any]) -> Any:
+    """Return the exact next-token labels scored by ADGINativeTransformer.forward()."""
     labels = prepared["labels"]
     attention_mask = prepared.get("attention_mask")
     context_ids = prepared.get("context_input_ids")
@@ -1028,7 +1028,118 @@ def _count_valid_next_token_targets(prepared: Mapping[str, Any]) -> int:
         labels = labels.masked_fill(~attention_mask.bool(), -100)
     if labels.ndim != 2 or labels.shape[1] < 2:
         raise ValueError("labels must contain at least two sequence positions")
-    return int((labels[:, 1:] != -100).sum().item())
+    return labels[:, 1:]
+
+
+def _count_valid_next_token_targets(prepared: Mapping[str, Any]) -> int:
+    """Count exactly the labels scored by ADGINativeTransformer.forward()."""
+    return int((_effective_shifted_labels(prepared) != -100).sum().item())
+
+
+def _prediction_diagnostic_counts(
+    logits: Any,
+    shifted_labels: Any,
+    *,
+    chunk_size: int = 128,
+) -> dict[str, Any]:
+    """Compute bounded-memory prediction diagnostics over valid next-token targets."""
+    if not isinstance(logits, torch.Tensor) or logits.ndim != 3:
+        raise ValueError("evaluation logits must have shape [batch, sequence, vocabulary]")
+    if (
+        not isinstance(shifted_labels, torch.Tensor)
+        or shifted_labels.ndim != 2
+        or logits.shape[:2] != (shifted_labels.shape[0], shifted_labels.shape[1] + 1)
+    ):
+        raise ValueError("evaluation logits and shifted labels have incompatible shapes")
+    if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size <= 0:
+        raise ValueError("prediction diagnostic chunk_size must be a positive integer")
+
+    valid_mask = shifted_labels.ne(-100)
+    flat_indices = valid_mask.reshape(-1).nonzero(as_tuple=False).flatten()
+    target_tokens = int(flat_indices.numel())
+    if target_tokens <= 0:
+        raise ValueError("prediction diagnostics require at least one valid target token")
+
+    vocabulary_size = int(logits.shape[-1])
+    flat_logits = logits[:, :-1, :].reshape(-1, vocabulary_size)
+    flat_targets = shifted_labels.reshape(-1)
+    top_k = min(5, vocabulary_size)
+    predicted_token_counts = torch.zeros(
+        vocabulary_size, dtype=torch.long, device=logits.device,
+    )
+    top1_correct = 0
+    top5_correct = 0
+    entropy_sum = 0.0
+    correct_chunks = []
+
+    for offset in range(0, target_tokens, chunk_size):
+        selected = flat_indices[offset:offset + chunk_size]
+        chunk_logits = flat_logits.index_select(0, selected).float()
+        if not torch.isfinite(chunk_logits).all().item():
+            raise FloatingPointError("evaluation logits contain non-finite values")
+        log_probs = torch.log_softmax(chunk_logits, dim=-1)
+        probabilities = log_probs.exp()
+        entropy_sum += float(
+            (-(probabilities * log_probs).sum(dim=-1)).sum().item()
+        )
+        top_ids = torch.topk(log_probs, k=top_k, dim=-1).indices
+        targets = flat_targets.index_select(0, selected)
+        correct = top_ids[:, 0].eq(targets)
+        top1_correct += int(correct.sum().item())
+        top5_correct += int(
+            top_ids.eq(targets.unsqueeze(-1)).any(dim=-1).sum().item()
+        )
+        correct_chunks.append(correct)
+        predicted_token_counts += torch.bincount(
+            top_ids[:, 0], minlength=vocabulary_size,
+        )
+
+    correct_by_target = torch.cat(correct_chunks)
+    row_target_counts = valid_mask.sum(dim=1).tolist()
+    first_correct = 0
+    first_count = 0
+    position_names = ("early", "middle", "late")
+    position_correct = {name: 0 for name in position_names}
+    position_counts = {name: 0 for name in position_names}
+    cursor = 0
+    for row_count in row_target_counts:
+        row_count = int(row_count)
+        if row_count <= 0:
+            continue
+        row_correct = correct_by_target[cursor:cursor + row_count]
+        cursor += row_count
+        first_correct += int(row_correct[0].item())
+        first_count += 1
+        for name, segment in zip(position_names, torch.tensor_split(row_correct, 3)):
+            if segment.numel():
+                position_correct[name] += int(segment.sum().item())
+                position_counts[name] += int(segment.numel())
+
+    if cursor != target_tokens:
+        raise RuntimeError("prediction diagnostic row accounting does not match target count")
+    top_counts, top_ids = torch.topk(
+        predicted_token_counts, k=min(5, vocabulary_size),
+    )
+    top_predicted_tokens = [
+        {
+            "token_id": int(token_id),
+            "count": int(count),
+            "share": float(count) / target_tokens,
+        }
+        for token_id, count in zip(top_ids.tolist(), top_counts.tolist())
+    ]
+    return {
+        "target_tokens": target_tokens,
+        "top1_correct": top1_correct,
+        "top5_correct": top5_correct,
+        "entropy_sum_nats": entropy_sum,
+        "predicted_token_counts": predicted_token_counts,
+        "first_target_correct": first_correct,
+        "first_target_count": first_count,
+        "position_correct": position_correct,
+        "position_counts": position_counts,
+        "top_predicted_tokens": top_predicted_tokens,
+    }
 
 
 def evaluate_native_transformer(
@@ -1037,8 +1148,8 @@ def evaluate_native_transformer(
     *,
     device: Any = None,
     cognitive_state_mode: Optional[str] = None,
-) -> dict[str, float | int]:
-    """Evaluate token-weighted LM NLL and separately averaged batch-level MoE loss."""
+) -> dict[str, Any]:
+    """Evaluate token-weighted loss and bounded-memory next-token diagnostics."""
     _require_torch()
     if device is None:
         device = next(model.parameters()).device
@@ -1050,6 +1161,14 @@ def evaluate_native_transformer(
     total_target_tokens = 0
     total_moe_aux_loss = 0.0
     batch_count = 0
+    top1_correct = 0
+    top5_correct = 0
+    entropy_sum_nats = 0.0
+    first_target_correct = 0
+    first_target_count = 0
+    position_correct = {"early": 0, "middle": 0, "late": 0}
+    position_counts = {"early": 0, "middle": 0, "late": 0}
+    predicted_token_counts = None
     try:
         with torch.no_grad():
             for batch in batches:
@@ -1074,22 +1193,82 @@ def evaluate_native_transformer(
                     if not torch.isfinite(moe_loss).item():
                         raise FloatingPointError("evaluation produced a non-finite MoE auxiliary loss")
                     total_moe_aux_loss += float(moe_loss.item())
+                logits = output.get("logits")
+                if logits is None:
+                    raise ValueError("evaluation model output is missing logits")
+                prediction_counts = _prediction_diagnostic_counts(
+                    logits, _effective_shifted_labels(prepared),
+                )
+                if prediction_counts["target_tokens"] != target_count:
+                    raise RuntimeError("prediction diagnostics do not match the language-model target count")
+                if predicted_token_counts is None:
+                    predicted_token_counts = prediction_counts["predicted_token_counts"].clone()
+                elif predicted_token_counts.numel() != prediction_counts["predicted_token_counts"].numel():
+                    raise ValueError("evaluation vocabulary size changed between batches")
+                else:
+                    predicted_token_counts += prediction_counts["predicted_token_counts"]
                 total_lm_loss += float(lm_loss.item()) * target_count
                 total_target_tokens += target_count
+                top1_correct += prediction_counts["top1_correct"]
+                top5_correct += prediction_counts["top5_correct"]
+                entropy_sum_nats += prediction_counts["entropy_sum_nats"]
+                first_target_correct += prediction_counts["first_target_correct"]
+                first_target_count += prediction_counts["first_target_count"]
+                for name in position_correct:
+                    position_correct[name] += prediction_counts["position_correct"][name]
+                    position_counts[name] += prediction_counts["position_counts"][name]
                 batch_count += 1
     finally:
         model.train(was_training)
-    if batch_count == 0 or total_target_tokens == 0:
+    if batch_count == 0 or total_target_tokens == 0 or predicted_token_counts is None:
         raise ValueError("evaluation batches must not be empty")
     lm_mean = total_lm_loss / total_target_tokens
     moe_mean = total_moe_aux_loss / batch_count
+    top_counts, top_ids = torch.topk(
+        predicted_token_counts, k=min(5, predicted_token_counts.numel()),
+    )
+    top_predicted_tokens = [
+        {
+            "token_id": int(token_id),
+            "count": int(count),
+            "share": float(count) / total_target_tokens,
+        }
+        for token_id, count in zip(top_ids.tolist(), top_counts.tolist())
+    ]
     return {
         "loss": lm_mean + moe_mean,
         "language_model_loss": lm_mean,
         "moe_aux_loss": moe_mean,
         "target_tokens": total_target_tokens,
         "batch_count": batch_count,
+        "top1_accuracy": top1_correct / total_target_tokens,
+        "top5_accuracy": top5_correct / total_target_tokens,
+        "mean_prediction_entropy_nats": entropy_sum_nats / total_target_tokens,
+        "top_predicted_token_id": top_predicted_tokens[0]["token_id"],
+        "top_predicted_token_count": top_predicted_tokens[0]["count"],
+        "top_predicted_token_share": top_predicted_tokens[0]["share"],
+        "top_predicted_tokens": top_predicted_tokens,
+        "first_target_token_top1_accuracy": (
+            first_target_correct / first_target_count if first_target_count else None
+        ),
+        "first_target_token_count": first_target_count,
+        "early_target_top1_accuracy": (
+            position_correct["early"] / position_counts["early"]
+            if position_counts["early"] else None
+        ),
+        "early_target_tokens": position_counts["early"],
+        "middle_target_top1_accuracy": (
+            position_correct["middle"] / position_counts["middle"]
+            if position_counts["middle"] else None
+        ),
+        "middle_target_tokens": position_counts["middle"],
+        "late_target_top1_accuracy": (
+            position_correct["late"] / position_counts["late"]
+            if position_counts["late"] else None
+        ),
+        "late_target_tokens": position_counts["late"],
     }
+}
 
 def train_native_transformer(
     model: Any,
