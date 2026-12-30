@@ -105,10 +105,11 @@ def extract_records(payload, *, max_context_messages: int = 6):
         for user_index, (role, _content) in enumerate(messages):
             if role != "user":
                 continue
-            response_index = next(
-                (index for index in range(user_index + 1, len(messages))
-                 if messages[index][0] == "system"),
-                None,
+            response_index = (
+                user_index + 1
+                if user_index + 1 < len(messages)
+                and messages[user_index + 1][0] == "system"
+                else None
             )
             if response_index is None:
                 excluded["user_turn_without_system_response"] += 1
