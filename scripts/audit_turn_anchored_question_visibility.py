@@ -20,6 +20,65 @@ from adgi.native_data import (
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
+
+def _fast_encode(tokenizer, text, *, add_bos=True, add_eos=False):
+    """Heap-based equivalent of ByteBPETokenizer.encode for corpus-scale audits."""
+    tokens = [byte + 4 for byte in text.encode("utf-8")]
+    size = len(tokens)
+    if size:
+        previous = [index - 1 for index in range(size)]
+        following = [index + 1 for index in range(size)]
+        following[-1] = -1
+        alive = [True] * size
+        heap = []
+        ranks = tokenizer._merge_rank
+        import heapq
+        for index in range(size - 1):
+            rank = ranks.get((tokens[index], tokens[index + 1]))
+            if rank is not None:
+                heapq.heappush(heap, (rank, index, tokens[index], tokens[index + 1]))
+        while heap:
+            rank, left, expected_left, expected_right = heapq.heappop(heap)
+            right = following[left]
+            if (
+                not alive[left] or right < 0 or not alive[right]
+                or tokens[left] != expected_left or tokens[right] != expected_right
+                or ranks.get((tokens[left], tokens[right])) != rank
+            ):
+                continue
+            tokens[left] = tokenizer.BASE_VOCAB_SIZE + rank
+            alive[right] = False
+            after = following[right]
+            following[left] = after
+            if after >= 0:
+                previous[after] = left
+            before = previous[left]
+            if before >= 0:
+                pair_rank = ranks.get((tokens[before], tokens[left]))
+                if pair_rank is not None:
+                    heapq.heappush(
+                        heap, (pair_rank, before, tokens[before], tokens[left])
+                    )
+            if after >= 0:
+                pair_rank = ranks.get((tokens[left], tokens[after]))
+                if pair_rank is not None:
+                    heapq.heappush(
+                        heap, (pair_rank, left, tokens[left], tokens[after])
+                    )
+        encoded = []
+        index = 0
+        while index >= 0:
+            encoded.append(tokens[index])
+            index = following[index]
+    else:
+        encoded = []
+    if add_bos:
+        encoded.insert(0, tokenizer.BOS)
+    if add_eos:
+        encoded.append(tokenizer.EOS)
+    return encoded
+
+
 def _byte_spans(tokenizer, token_ids):
     spans = []
     cursor = 0
@@ -55,6 +114,12 @@ def audit_turn_anchored_question_visibility(
     answer_history_tokens,
 ):
     """Measure question visibility using the exact turn-anchored dataset policy."""
+    # The reference BPE encoder scans every merge rank across the full sequence.
+    # Use the rank/position heap implementation from the regular window audit;
+    # it preserves merge order while avoiding a costly full-corpus quadratic pass.
+    tokenizer.encode = lambda text, *, add_bos=True, add_eos=False: _fast_encode(
+        tokenizer, text, add_bos=add_bos, add_eos=add_eos
+    )
     dataset = TurnAnchoredDialogueDataset(
         documents,
         tokenizer=tokenizer,
