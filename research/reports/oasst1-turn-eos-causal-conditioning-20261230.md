@@ -18,7 +18,7 @@
 
 For each assistant answer target token, the audit reconstructed the actual next-token training block. With block length (L), the block stride is (L-1); a target at global token index (t) is predicted from the causal prefix in the block beginning at `floor((t-1)/(L-1))*(L-1)`.
 
-The audit measures how much of the immediately preceding matching User message is still present in that causal prefix. Assistant turn boundaries are anchored to the corpus's authoritative `assistant_turn_start_offsets` and `assistant_turn_end_offsets`, so role-like strings inside user or answer text do not create false turns.
+The audit measures how much of the immediately preceding matching User message is still present in that causal prefix. The archived training artifact predates `assistant_turn_start_offsets`: it contains authoritative `assistant_turn_end_offsets`, while the assistant header is located by role-marker parsing inside each bounded turn segment. This prevents role-like strings in assistant answer bodies from extending or splitting the preceding turn, but a quoted `Assistant:` header inside a user message remains a rare parser limitation. The newer corpus-preparation path now emits both start and end offsets, and the turn-anchored dataset uses those exact offsets; a future audit on that new corpus artifact can remove this legacy-artifact caveat.
 
 The 256/512/1024 rows below are **counterfactual data-window audits** over the same training documents and tokenizer. They measure how much question content would remain visible if the data were segmented at those lengths; they are not model evaluations and do not claim that the 128-token checkpoint can use those longer contexts.
 
