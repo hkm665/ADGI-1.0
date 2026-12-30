@@ -46,6 +46,54 @@ def normalize_dialog_content(text: str) -> str:
     return normalize_text(value)
 
 
+def build_pilot_overlap_index(documents, *, min_overlap_chars: int = 48):
+    """Index normalized contiguous character spans from pilot documents.
+
+    A 48-character exact span is a conservative leakage signal. It catches
+    copied passages despite role-label/whitespace/case normalization without
+    treating generic short phrases as corpus overlap.
+    """
+    if min_overlap_chars < 16:
+        raise ValueError("min_overlap_chars must be at least 16")
+    normalized_documents = set()
+    shingles = set()
+    for document in documents:
+        if not isinstance(document, str):
+            continue
+        normalized = normalize_dialog_content(document)
+        if not normalized:
+            continue
+        normalized_documents.add(normalized)
+        if len(normalized) >= min_overlap_chars:
+            shingles.update(
+                normalized[index:index + min_overlap_chars]
+                for index in range(len(normalized) - min_overlap_chars + 1)
+            )
+    return {
+        "documents": normalized_documents,
+        "shingles": shingles,
+        "min_overlap_chars": min_overlap_chars,
+    }
+
+
+def has_pilot_overlap(candidate: str, overlap_index) -> bool:
+    """Return true for exact normalized document matches or long copied spans."""
+    normalized = normalize_dialog_content(candidate)
+    if not normalized:
+        return False
+    documents = overlap_index["documents"]
+    if normalized in documents:
+        return True
+    minimum = overlap_index["min_overlap_chars"]
+    if len(normalized) < minimum:
+        return False
+    shingles = overlap_index["shingles"]
+    return any(
+        normalized[index:index + minimum] in shingles
+        for index in range(len(normalized) - minimum + 1)
+    )
+
+
 def _dialog_items(payload):
     if isinstance(payload, list):
         return [(str(item.get("dialog_id", index)), item) for index, item in enumerate(payload) if isinstance(item, dict)]
@@ -186,31 +234,42 @@ def main(argv=None) -> int:
     parser.add_argument("--exclude-documents", help="Optional pilot documents.jsonl for exact normalized-text exclusion")
     parser.add_argument("--max-context-messages", type=int, default=6)
     parser.add_argument("--minimum-pairs", type=int, default=50)
+    parser.add_argument("--min-overlap-chars", type=int, default=48)
     args = parser.parse_args(argv)
     if args.minimum_pairs < 1:
         parser.error("--minimum-pairs must be positive")
+    if args.min_overlap_chars < 16:
+        parser.error("--min-overlap-chars must be at least 16")
     archive = Path(args.archive)
     output = Path(args.output)
     manifest_path = Path(args.manifest) if args.manifest else Path(str(output) + ".manifest.json")
     payload, member_name = load_test_payload(archive)
     records, excluded = extract_records(payload, max_context_messages=args.max_context_messages)
 
-    pilot_hashes = set()
+    overlap_index = build_pilot_overlap_index([])
+    overlap_checked = False
     if args.exclude_documents:
+        pilot_documents = []
         for line in Path(args.exclude_documents).read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             row = json.loads(line)
-            text = row.get("text")
-            if isinstance(text, str):
-                pilot_hashes.add(hashlib.sha256(normalize_text(text).encode("utf-8")).hexdigest())
-    if pilot_hashes:
+            document_text = row.get("text")
+            if isinstance(document_text, str):
+                pilot_documents.append(document_text)
+        overlap_index = build_pilot_overlap_index(
+            pilot_documents, min_overlap_chars=args.min_overlap_chars
+        )
+        overlap_checked = True
         kept = []
         for row in records:
-            combined = normalize_text(row["prompt"] + "\n" + row["reference_continuation"])
-            digest = hashlib.sha256(combined.encode("utf-8")).hexdigest()
-            if digest in pilot_hashes:
-                excluded["exact_pilot_corpus_overlap"] += 1
+            candidates = (
+                row["prompt"],
+                row["reference_continuation"],
+                row["prompt"] + "\n" + row["reference_continuation"],
+            )
+            if any(has_pilot_overlap(candidate, overlap_index) for candidate in candidates):
+                excluded["pilot_corpus_contiguous_overlap"] += 1
             else:
                 kept.append(row)
         records = kept
@@ -247,7 +306,13 @@ def main(argv=None) -> int:
         "max_context_messages": args.max_context_messages,
         "output_sha256": corpus_digest,
         "privacy_review": "PATTERN_FILTER_APPLIED_MANUAL_REVIEW_REQUIRED",
-        "pilot_overlap_filter": "normalized_role_stripped_prompt_reference_substring",
+        "pilot_overlap_filter": (
+            "normalized_role_stripped_exact_document_and_contiguous_character_shingles"
+            if overlap_checked else "NOT_RUN_NO_PILOT_DOCUMENTS_PROVIDED"
+        ),
+        "pilot_overlap_minimum_contiguous_chars": args.min_overlap_chars,
+        "pilot_overlap_index_documents": len(overlap_index["documents"]),
+        "pilot_overlap_index_shingles": len(overlap_index["shingles"]),
         "near_duplicate_review": "REQUIRED_BEFORE_HUMAN_REVIEW",
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
