@@ -205,6 +205,7 @@ def _prompt_replay_turn_with_multiturn_history(
     same_answer_history_total = 0
     input_positions = 0
     prior_history_tokens_per_chunk = []
+    chunk_target_tokens = []
     while consumed < answer_count:
         target_reserve = min(min_answer_targets, answer_count - consumed)
         question_budget = max(0, max_seq_len - header_count - target_reserve)
@@ -223,6 +224,7 @@ def _prompt_replay_turn_with_multiturn_history(
         prior_history_total += prior_history
         same_answer_history_total += same_answer_history
         prior_history_tokens_per_chunk.append(prior_history)
+        chunk_target_tokens.append(take)
         consumed += take
         chunks += 1
     return {
@@ -235,6 +237,7 @@ def _prompt_replay_turn_with_multiturn_history(
         ),
         "prior_dialogue_history_tokens_per_chunk_total": prior_history_total,
         "prior_history_tokens_per_chunk": prior_history_tokens_per_chunk,
+        "chunk_target_tokens": chunk_target_tokens,
         "mean_prior_dialogue_history_tokens_per_chunk": prior_history_total / chunks if chunks else 0.0,
         "same_answer_history_tokens_per_chunk_total": same_answer_history_total,
         "mean_same_answer_history_tokens_per_chunk": same_answer_history_total / chunks if chunks else 0.0,
@@ -369,21 +372,6 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     )
                     for retained in result["prior_history_tokens_per_chunk"]
                 ]
-                result["chunk_target_tokens"] = []
-                remaining_targets = answer_count
-                for _ in result["prior_history_tokens_per_chunk"]:
-                    # Reconstruct chunk target lengths using the same exact
-                    # capacity equation as the estimator.
-                    result["chunk_target_tokens"].append(min(
-                        max_seq_len - header_count - min(question_count, max_seq_len - header_count - min(min_answer_targets, remaining_targets))
-                        - min(history_cap, prior_dialogue_count,
-                              max(0, max_seq_len - header_count
-                                  - min(question_count, max_seq_len - header_count - min(min_answer_targets, remaining_targets))
-                                  - min(min_answer_targets, remaining_targets)))
-                        - min(32, answer_count - remaining_targets),
-                        remaining_targets,
-                    ))
-                    remaining_targets -= result["chunk_target_tokens"][-1]
                 records.append(result)
             for history_cap, records in multiturn_replay_min16.items():
                 result = _prompt_replay_turn_with_multiturn_history(
