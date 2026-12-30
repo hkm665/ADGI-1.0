@@ -2,7 +2,7 @@ import unittest
 
 from scripts.audit_oasst1_prompt_replay_windows import (
     _prompt_replay_turn, _prompt_replay_turn_with_history,
-    _prompt_replay_turn_with_multiturn_history,
+    _prompt_replay_turn_with_multiturn_history, _prior_turn_suffix_coverage,
 )
 
 
@@ -123,5 +123,40 @@ class PromptReplayWindowTests(unittest.TestCase):
                 answer_count=4, max_seq_len=8, prior_history_cap=2,
                 min_answer_targets=0,
             )
+
+    def test_prior_turn_suffix_can_retain_only_assistant_answer_tail(self):
+        result = _prior_turn_suffix_coverage(
+            total_prior_tokens=20, previous_user_range=(2, 8),
+            previous_assistant_range=(8, 20), retained_tokens=5,
+        )
+        self.assertEqual(result["previous_user"]["status"], "absent")
+        self.assertEqual(result["previous_assistant"]["status"], "partial")
+        self.assertFalse(result["both_sides_present"])
+        self.assertFalse(result["complete_pair"])
+
+    def test_prior_turn_suffix_can_retain_only_question_tail(self):
+        result = _prior_turn_suffix_coverage(
+            total_prior_tokens=20, previous_user_range=(10, 20),
+            previous_assistant_range=(0, 0), retained_tokens=4,
+        )
+        self.assertEqual(result["previous_user"]["retained_tokens"], 4)
+        self.assertEqual(result["previous_user"]["status"], "partial")
+        self.assertEqual(result["previous_assistant"]["status"], "absent")
+        self.assertFalse(result["both_sides_present"])
+
+    def test_prior_turn_suffix_can_retain_complete_question_answer_pair(self):
+        result = _prior_turn_suffix_coverage(
+            total_prior_tokens=20, previous_user_range=(8, 12),
+            previous_assistant_range=(12, 18), retained_tokens=12,
+        )
+        self.assertTrue(result["both_sides_present"])
+        self.assertTrue(result["complete_pair"])
+        self.assertEqual(result["previous_user"]["retained_fraction"], 1.0)
+        self.assertEqual(result["previous_assistant"]["retained_fraction"], 1.0)
+
+    def test_prior_turn_suffix_rejects_invalid_ranges(self):
+        with self.assertRaises(ValueError):
+            _prior_turn_suffix_coverage(10, (8, 12), (0, 4), 5)
+
 if __name__ == "__main__":
     unittest.main()
