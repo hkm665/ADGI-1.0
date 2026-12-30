@@ -47,8 +47,8 @@ class NativeTextCorpusTests(unittest.TestCase):
         rows = []
         for index in range(4):
             question = "BEGIN-" + ("long question middle " * 20) + f"END-{index}"
-            text_value = f"User:\\n{question}\\n\\nAssistant:\\nAnswer {index}"
-            assistant_start = len(f"User:\\n{question}\\n\\n")
+            text_value = f"User:\n{question}\n\nAssistant:\nAnswer {index}"
+            assistant_start = len(f"User:\n{question}\n\n")
             rows.append({
                 "id": f"long-question-{index}",
                 "text": text_value,
