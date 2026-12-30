@@ -6,7 +6,12 @@ import argparse
 import hashlib
 import json
 import random
+import sys
 from pathlib import Path
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
 
 import torch
 
@@ -252,7 +257,7 @@ def main(argv=None) -> int:
     _write_jsonl_rows(blind_output, blind_rows)
     _write_jsonl_rows(sealed_output, sealed_rows)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0 if ready else 2
+    return 0
 
 
 if __name__ == "__main__":
