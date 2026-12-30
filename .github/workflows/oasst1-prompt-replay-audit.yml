@@ -46,13 +46,21 @@ jobs:
               --max-seq-len "$seq_len" --validation-fraction 0.1 --seed 17 \
               --output "build/oasst1-turn-eos/prompt-replay-seq-${seq_len}.json"
           done
+      - name: Download exact context-length audit for split fingerprint comparison
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-context-length-comparison-c606c6b595a8338539451902852a80de9fbd5e80
+          path: build/context-length-audit
+          repository: hkm665/ADGI-1.0
+          run-id: 52717191922
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Verify split fingerprints match the prior exact-split audit
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
           root = Path("build/oasst1-turn-eos")
-          base = json.loads((root / "conditioning-audit-seq-128.json").read_text())
+          base = json.loads((Path("build/context-length-audit") / "conditioning-audit-seq-128.json").read_text())
           for seq_len in (128, 256, 512, 1024):
               report = json.loads((root / f"prompt-replay-seq-{seq_len}.json").read_text())
               assert report["split"]["train_document_count"] == base["documents"]
