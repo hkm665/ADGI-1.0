@@ -102,7 +102,7 @@ jobs:
           PY
       - name: Audit exact turn-anchored question visibility
         run: |
-          for spec in "512 64" "512 128" "512 256" "512 384" "1024 128" "1024 256" "1024 512" "1024 768"; do
+          for spec in "512 64" "512 128" "512 160" "512 256" "512 384" "1024 128" "1024 256" "1024 512" "1024 768"; do
             read -r seq_len question_tokens <<< "$spec"
             python scripts/audit_turn_anchored_question_visibility.py \
               --documents build/oasst1-turn-eos/documents.jsonl \
