@@ -21,7 +21,6 @@ on:
       - chatgpt/oasst1-causal-pretraining-pilot-20261225
       - chatgpt/native-language-exposure-eval-20261225
       - chatgpt/native-12l-language-bootstrap-20261225
-      - chatgpt/native-bootstrap-hardening-20261225
   workflow_dispatch:
 jobs:
   native-bootstrap-hardening-contracts:
