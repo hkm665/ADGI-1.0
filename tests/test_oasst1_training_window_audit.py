@@ -48,7 +48,9 @@ class OASST1WindowAuditTests(unittest.TestCase):
 
     def test_long_user_question_falls_out_of_causal_window_for_answer_targets(self):
         text_value = "User:\n" + ("question " * 90) + "\n\nAssistant:\n" + ("answer " * 30)
-        tokenizer = ByteBPETokenizer.train([text_value], vocab_size=320)
+        # Keep byte-level tokens so the long prompt cannot be compressed into
+        # a few repeated BPE merges learned from this very fixture.
+        tokenizer = ByteBPETokenizer.train(["unrelated seed text"], vocab_size=260)
         ids = _encode_document_fast(tokenizer, text_value, [len(text_value)])
         counts, _ = _assistant_target_context_coverage(
             text_value, tokenizer, ids, max_seq_len=32
