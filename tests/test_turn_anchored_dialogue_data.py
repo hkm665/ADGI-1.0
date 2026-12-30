@@ -109,6 +109,17 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
         self.assertEqual(output["loss_token_count"], expected_targets)
         self.assertTrue(torch.isfinite(output["loss"]))
 
+    def test_context_budgets_must_leave_room_for_a_target(self):
+        text = "User:\nquestion\n\nAssistant:\nanswer"
+        document = TextDocument(
+            "budget", text, "test", assistant_turn_end_offsets=(len(text),)
+        )
+        with self.assertRaisesRegex(ValueError, "smaller than max_seq_len"):
+            TurnAnchoredDialogueDataset(
+                [document], tokenizer=ByteTokenizer(), max_seq_len=32,
+                question_context_tokens=24, answer_history_tokens=8,
+            )
+
     def test_turn_anchored_dataset_rejects_documents_without_turn_offsets(self):
         document = TextDocument("legacy", "plain text without turn markers", "test")
         with self.assertRaisesRegex(ValueError, "requires assistant turn offsets"):
