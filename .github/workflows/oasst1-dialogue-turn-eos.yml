@@ -192,6 +192,16 @@ jobs:
             --prompt-tokens 64 --max-new-tokens 64 \
             --min-expected-continuation-tokens 8 \
             --validation-fraction 0.1 --seed 17
+      - name: Evaluate longer held-out prompts with the same decoding budget
+        run: |
+          python scripts/evaluate_native_pretrain_generation.py \
+            --checkpoint "${CHECKPOINT}.best" \
+            --data "${DATA_DIR}" \
+            --output "${DATA_DIR}/heldout-dialogue-turns-prompt128.jsonl" \
+            --samples 100 --min-samples-per-language 10 \
+            --prompt-tokens 128 --max-new-tokens 64 \
+            --min-expected-continuation-tokens 8 \
+            --validation-fraction 0.1 --seed 17
       - name: Upload turn-EOS training and dialogue evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -206,5 +216,6 @@ jobs:
             build/oasst1-turn-eos/turn-anchored-training-audit.json
             build/oasst1-turn-eos/turn-anchored-question-visibility-audit.json
             build/oasst1-turn-eos/heldout-dialogue-turns.jsonl
+            build/oasst1-turn-eos/heldout-dialogue-turns-prompt128.jsonl
           if-no-files-found: error
           retention-days: 30
