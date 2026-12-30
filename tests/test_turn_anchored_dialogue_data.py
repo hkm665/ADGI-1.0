@@ -91,7 +91,7 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
         self.assertTrue(torch.any(batch["labels"] != -100))
 
     def test_masked_prefix_labels_produce_assistant_only_model_loss(self):
-        text = "User:\\nquestion\\n\\nAssistant:\\n" + ("answer " * 20)
+        text = "User:\nquestion\n\nAssistant:\n" + ("answer " * 20)
         document = TextDocument(
             "model-loss", text, "test", assistant_turn_end_offsets=(len(text),)
         )
