@@ -20,7 +20,7 @@ class PromptReplayWindowTests(unittest.TestCase):
         result = _prompt_replay_turn(
             question_count=100, header_count=3, answer_count=7, max_seq_len=16
         )
-        self.assertEqual(result["kept_question_tokens_per_chunk"], 11)
+        self.assertEqual(result["kept_question_tokens_per_chunk"], 12)
         self.assertAlmostEqual(result["question_visible_fraction"], 0.12)
         self.assertEqual(result["answer_target_tokens"], 7)
         self.assertEqual(result["answer_tokens_per_chunk"], 1)
