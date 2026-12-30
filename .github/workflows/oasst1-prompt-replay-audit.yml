@@ -65,6 +65,9 @@ jobs:
               report = json.loads((root / f"prompt-replay-seq-{seq_len}.json").read_text())
               assert report["split"]["train_document_count"] == base["documents"]
               assert report["split"]["validation_document_count"] == base["split"]["validation_document_count"]
+              for key in ("train_document_ids_sha256", "train_document_order_sha256",
+                          "validation_document_ids_sha256", "validation_document_order_sha256"):
+                  assert report["split"][key] == base["split"][key], (seq_len, key)
           print("Prompt-replay reports use the same deterministic document split settings.")
           PY
       - name: Upload prompt replay audit
