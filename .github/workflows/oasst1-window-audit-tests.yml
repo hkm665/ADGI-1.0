@@ -12,7 +12,9 @@ on:
       - tests/test_native_pretrain_cli.py
       - tests/test_oasst1_causal_corpus.py
       - scripts/audit_turn_anchored_dialogue_dataset.py
+      - scripts/audit_turn_anchored_question_visibility.py
       - tests/test_turn_anchored_dialogue_data.py
+      - tests/test_turn_anchored_question_visibility.py
   workflow_dispatch:
 
 permissions:
@@ -39,6 +41,7 @@ jobs:
           python -m compileall -q
           scripts/audit_oasst1_training_windows.py
           scripts/audit_turn_anchored_dialogue_dataset.py
+          scripts/audit_turn_anchored_question_visibility.py
           adgi/native_data.py
           adgi/native_training.py
           adgi/native_pretrain.py
@@ -48,6 +51,7 @@ jobs:
           tests/test_native_training.py
           tests/test_native_pretrain_cli.py
           tests/test_turn_anchored_dialogue_data.py
+          tests/test_turn_anchored_question_visibility.py
       - name: Verify audit, EOS-weighted objective, and CLI regressions
         run: >-
           python -m unittest
@@ -55,6 +59,7 @@ jobs:
           tests.test_oasst1_causal_corpus
           tests.test_native_data
           tests.test_turn_anchored_dialogue_data
+          tests.test_turn_anchored_question_visibility
           tests.test_native_training
           tests.test_native_pretrain_cli
           -v
