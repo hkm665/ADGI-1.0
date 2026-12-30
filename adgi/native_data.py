@@ -834,6 +834,41 @@ if torch is not None:
 
 
 
+    def collate_turn_anchored_blocks(samples, *, pad_token_id: int = ByteTokenizer.PAD):
+        """Pad turn-anchored samples while preserving masked conditioning labels."""
+        if not samples:
+            raise ValueError("cannot collate an empty turn-anchored batch")
+        for sample in samples:
+            if not isinstance(sample, dict) or set(sample) != {"input_ids", "labels"}:
+                raise TypeError("each turn-anchored sample must contain input_ids and labels")
+            input_ids, labels = sample["input_ids"], sample["labels"]
+            if (
+                not isinstance(input_ids, torch.Tensor)
+                or not isinstance(labels, torch.Tensor)
+                or input_ids.ndim != 1
+                or labels.ndim != 1
+                or input_ids.numel() < 2
+                or labels.shape != input_ids.shape
+            ):
+                raise TypeError("turn-anchored input_ids and labels must be matching one-dimensional tensors")
+            if not torch.any(labels[1:] != -100):
+                raise ValueError("each turn-anchored sample must contain at least one next-token target")
+        width = max(int(sample["input_ids"].numel()) for sample in samples)
+        input_ids = torch.full((len(samples), width), pad_token_id, dtype=torch.long)
+        labels = torch.full((len(samples), width), -100, dtype=torch.long)
+        attention_mask = torch.zeros((len(samples), width), dtype=torch.long)
+        for row, sample in enumerate(samples):
+            length = int(sample["input_ids"].numel())
+            input_ids[row, :length] = sample["input_ids"]
+            labels[row, :length] = sample["labels"]
+            attention_mask[row, :length] = 1
+        return {
+            "input_ids": input_ids,
+            "labels": labels,
+            "attention_mask": attention_mask,
+        }
+
+
     class CognitiveTokenBlockDataset(Dataset):
         """Text blocks paired with a bounded, provenance-labelled cognitive prefix."""
 
