@@ -36,6 +36,8 @@ class NativeTrainingConfig:
     max_steps: Optional[int] = None
     seed: int = 17
     cognitive_state_mode: str = "pooled"
+    eos_token_id: Optional[int] = None
+    eos_loss_weight: float = 1.0
 
     def validate(self) -> None:
         integer_fields = (
@@ -76,6 +78,69 @@ class NativeTrainingConfig:
                 raise ValueError(f"{name} must be finite and {qualifier}")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+        if self.eos_token_id is not None and (
+            isinstance(self.eos_token_id, bool)
+            or not isinstance(self.eos_token_id, int)
+            or self.eos_token_id < 0
+        ):
+            raise ValueError("eos_token_id must be a non-negative integer or None")
+        if (
+            isinstance(self.eos_loss_weight, bool)
+            or not isinstance(self.eos_loss_weight, (int, float))
+            or not math.isfinite(float(self.eos_loss_weight))
+            or self.eos_loss_weight < 1.0
+        ):
+            raise ValueError("eos_loss_weight must be finite and at least 1.0")
+        if self.eos_loss_weight > 1.0 and self.eos_token_id is None:
+            raise ValueError("eos_token_id is required when eos_loss_weight is greater than 1.0")
+
+
+def _eos_weighted_language_model_loss(
+    logits: Any,
+    labels: Any,
+    *,
+    eos_token_id: int,
+    eos_loss_weight: float,
+    attention_mask: Any = None,
+):
+    """Average next-token loss with an explicit multiplier on EOS targets."""
+    if not isinstance(logits, torch.Tensor) or logits.ndim != 3:
+        raise TypeError("logits must be a [batch, sequence, vocabulary] tensor")
+    if not isinstance(labels, torch.Tensor) or labels.ndim != 2:
+        raise TypeError("labels must be a [batch, sequence] tensor")
+    if logits.shape[:2] != labels.shape:
+        raise ValueError("logits and labels must share batch and sequence dimensions")
+    if labels.device != logits.device:
+        raise ValueError("labels and logits must be on the same device")
+    if isinstance(eos_token_id, bool) or not isinstance(eos_token_id, int) or eos_token_id < 0:
+        raise ValueError("eos_token_id must be a non-negative integer")
+    if (
+        isinstance(eos_loss_weight, bool)
+        or not isinstance(eos_loss_weight, (int, float))
+        or not math.isfinite(float(eos_loss_weight))
+        or eos_loss_weight < 1.0
+    ):
+        raise ValueError("eos_loss_weight must be finite and at least 1.0")
+    shifted_labels = labels[:, 1:].contiguous()
+    if attention_mask is not None:
+        if not isinstance(attention_mask, torch.Tensor) or attention_mask.shape != labels.shape:
+            raise ValueError("attention_mask must match labels")
+        shifted_labels = shifted_labels.masked_fill(~attention_mask[:, 1:].bool(), -100)
+    shifted_logits = logits[:, :-1, :].contiguous()
+    flat_labels = shifted_labels.reshape(-1)
+    if flat_labels.numel() == 0 or not torch.any(flat_labels != -100).item():
+        raise ValueError("labels must contain at least one valid next-token target")
+    token_losses = torch.nn.functional.cross_entropy(
+        shifted_logits.reshape(-1, shifted_logits.size(-1)),
+        flat_labels,
+        ignore_index=-100,
+        reduction="none",
+    )
+    weights = torch.ones_like(token_losses)
+    weights.masked_fill_(flat_labels == eos_token_id, float(eos_loss_weight))
+    valid_count = (flat_labels != -100).sum().to(token_losses.dtype)
+    return (token_losses * weights).sum() / valid_count
+
 
 def _clip_gradients_or_raise(model: Any, max_norm: float):
     """Reject non-finite gradients before clipping or mutating model parameters."""
