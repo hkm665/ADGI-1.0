@@ -62,25 +62,41 @@ def _dialog_items(payload):
 
 def _messages(dialog: dict):
     raw = dialog.get("messages")
-    if not isinstance(raw, dict):
-        raise ValueError("dialog messages must be an object with content and role arrays")
-    contents = raw.get("content")
-    roles = raw.get("role")
-    if not isinstance(contents, list) or not isinstance(roles, list) or len(contents) != len(roles):
-        raise ValueError("dialog messages content/role arrays must be aligned")
     result = []
-    for content, role in zip(contents, roles):
+
+    def append_message(item):
+        if not isinstance(item, dict):
+            return
+        content = item.get("content")
+        role = item.get("role")
         if not isinstance(content, str) or not content.strip():
-            continue
+            return
         role = str(role).strip().lower()
         if role in {"usr", "user", "human"}:
             normalized_role = "user"
         elif role in {"sys", "system", "assistant"}:
             normalized_role = "system"
         else:
-            continue
+            return
         result.append((normalized_role, content.strip()))
-    return result
+
+    if isinstance(raw, list):
+        # Official CrossWOZ source archive stores one object per message.
+        for item in raw:
+            append_message(item)
+        return result
+
+    if isinstance(raw, dict):
+        # Some published conversions store aligned content and role arrays.
+        contents = raw.get("content")
+        roles = raw.get("role")
+        if not isinstance(contents, list) or not isinstance(roles, list) or len(contents) != len(roles):
+            raise ValueError("dialog messages content/role arrays must be aligned")
+        for content, role in zip(contents, roles):
+            append_message({"content": content, "role": role})
+        return result
+
+    raise ValueError("dialog messages must be a list of message objects or an object with content/role arrays")
 
 
 def extract_records(payload, *, max_context_messages: int = 6):
