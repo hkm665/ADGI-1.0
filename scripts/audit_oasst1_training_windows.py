@@ -13,7 +13,7 @@ import torch
 
 from adgi.native_tokenizer import ByteBPETokenizer
 
-ROLE_RE = re.compile(r"(?m)^(User|Assistant):[ \\t]*")
+ROLE_RE = re.compile(r"(?m)^(User|Assistant):[ \t]*")
 
 
 def _encode_fast(tokenizer: ByteBPETokenizer, text: str, *, add_bos: bool = True, add_eos: bool = True) -> list[int]:
