@@ -1,6 +1,18 @@
 name: ADGI OASST1 dialogue-turn EOS pretraining
 
 on:
+  push:
+    branches:
+      - research/dialogue-turn-eos-20261229
+    paths:
+      - .github/workflows/oasst1-dialogue-turn-eos.yml
+      - adgi/native_pretrain.py
+      - adgi/native_training.py
+      - scripts/prepare_oasst1_causal_corpus.py
+      - scripts/audit_oasst1_training_windows.py
+      - scripts/evaluate_native_pretrain_generation.py
+      - tests/test_native_training.py
+      - tests/test_native_pretrain_cli.py
   workflow_dispatch:
 
 permissions:
@@ -8,7 +20,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: adgi-oasst1-turn-eos-${{ github.sha }}
+  group: adgi-oasst1-context512-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
