@@ -126,7 +126,8 @@ def _visible_generation(tokenizer, raw_token_ids, *, max_new_tokens: int):
     else:
         stop_reason = "other"
     return visible_text, visible_ids, {
-        "raw_generated_token_count": len(content_ids),
+        "raw_generated_token_count": len(raw_ids),
+        "raw_content_token_count": len(content_ids),
         "visible_token_count": len(visible_ids),
         "eos_terminated": eos_terminated,
         "stop_reason": stop_reason,
