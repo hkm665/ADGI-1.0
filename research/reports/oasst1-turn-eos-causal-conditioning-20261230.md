@@ -1,0 +1,53 @@
+# OASST1 assistant-target causal conditioning audit
+
+**Status:** completed data-window audit; no new model training performed by this audit.
+
+## Provenance
+
+- Training workflow: `52418373500`
+- Training artifact: `18105901211`
+- Audit workflow: `52717191922`
+- Audit commit: `c606c6b595a8338539451902852a80de9fbd5e80`
+- Dataset: OpenAssistant/OASST1 revision `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`
+- Source archive SHA-256: `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`
+- Checkpoint: 12-layer, 2,346,880 parameters, random initialization, tokenizer vocabulary 1,024, trained with `max_seq_len=128`.
+- Exact split reproduced with seed 17 and validation fraction 0.1. The audit's train and validation document-ID fingerprints matched the training report: 2,700 training documents and 300 validation documents. Validation documents were excluded from the audited training counts.
+
+## Method
+
+For each assistant answer target token, the audit reconstructed the actual next-token training block. With block length (L), the block stride is (L-1); a target at global token index (t) is predicted from the causal prefix in the block beginning at `floor((t-1)/(L-1))*(L-1)`.
+
+The audit measures how much of the immediately preceding matching User message is still present in that causal prefix. Assistant turn boundaries are anchored to the corpus's authoritative `assistant_turn_end_offsets`, so role-like strings inside answer text do not create false turns.
+
+The 256/512/1024 rows below are **counterfactual data-window audits** over the same training documents and tokenizer. They measure how much question content would remain visible if the data were segmented at those lengths; they are not model evaluations and do not claim that the 128-token checkpoint can use those longer contexts.
+
+## Context-length comparison
+
+| Hypothetical block length | Mean fraction of matching user content visible per answer target | Targets with any user content visible | Targets with the full user message visible |
+|---:|---:|---:|---:|
+| 128 | 14.62% | 17.48% | 12.80% |
+| 256 | 31.58% | 34.17% | 29.62% |
+| 512 | 56.98% | 58.79% | 55.61% |
+| 1024 | 82.15% | 83.06% | 81.38% |
+
+All four runs covered the same 5,074 assistant turns and used the same exact 2,700-document training split.
+
+## Why 128-token windows fail on long answers
+
+At the actual training window length of 128:
+
+| Assistant answer length | Turns | Assistant target tokens | Mean user-content visibility |
+|---|---:|---:|---:|
+| 1–32 tokens | 426 | 7,940 | 86.60% |
+| 33–64 tokens | 440 | 20,967 | 80.16% |
+| 65–127 tokens | 653 | 61,988 | 65.68% |
+| 128–255 tokens | 944 | 176,910 | 34.23% |
+| 256+ tokens | 2,611 | 1,660,018 | 9.46% |
+
+The 256+ group accounts for 51.46% of assistant turns and 86.11% of assistant answer target tokens. Only 11.66% of its answer target positions have any matching user-message content in the causal prefix.
+
+## Conclusion and next experiment
+
+The current sequential 128-token block construction is a major data-objective defect for dialogue learning: most assistant answer targets, especially in long answers, are trained as continuation tokens after the matching user message has fallen out of the model's causal context. This can plausibly contribute to generic continuation behavior and weak prompt conditioning. It does **not** by itself prove the sole cause of repetition or explain every generation failure.
+
+Next, implement and test a turn-anchored training-window path that retains a bounded user-question prefix and recent assistant-answer history for every answer chunk, with labels masked on conditioning-only prefix tokens. Compare it against a 512-token sequential-window baseline using the same train/validation split, tokenizer, initialization policy, and held-out dialogue evaluator. Do not launch another long run until the new data path and loss-mask contracts pass cloud regression.
