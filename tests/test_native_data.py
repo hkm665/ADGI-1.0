@@ -12,12 +12,14 @@ except ImportError:
 from adgi.native_data import (
     TextDocument,
     TokenBlockDataset,
+    TurnAnchoredDialogueDataset,
     CognitiveTokenBlockDataset,
     TokenBalancedLanguageSampler,
     build_text_dataloaders,
     build_stateful_text_dataloaders,
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
+    collate_turn_anchored_blocks,
     collate_cognitive_token_blocks,
     corpus_fingerprint,
     document_ids_fingerprint,
@@ -67,6 +69,107 @@ class NativeTextCorpusTests(unittest.TestCase):
                 with self.subTest(offsets=bad_offsets):
                     with self.assertRaisesRegex(ValueError, "assistant turn"):
                         load_text_documents(path)
+
+    def test_assistant_turn_start_offsets_are_loaded_validated_and_fingerprinted(self):
+        text_value = "User:\\nq1\\n\\nAssistant:\\na1\\n\\nUser:\\nq2\\n\\nAssistant:\\na2"
+        end_offsets = [
+            len("User:\\nq1\\n\\nAssistant:\\na1"),
+            len(text_value),
+        ]
+        start_offsets = [
+            len("User:\\nq1\\n\\n"),
+            len("User:\\nq1\\n\\nAssistant:\\na1\\n\\nUser:\\nq2\\n\\n"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "turn-starts.jsonl"
+            self.write_jsonl(path, [{
+                "id": "turns", "text": text_value,
+                "assistant_turn_start_offsets": start_offsets,
+                "assistant_turn_end_offsets": end_offsets,
+            }])
+            document = load_text_documents(path)[0]
+        self.assertEqual(document.assistant_turn_start_offsets, tuple(start_offsets))
+        self.assertNotEqual(
+            corpus_fingerprint([document]),
+            corpus_fingerprint([TextDocument(
+                "turns", text_value, "fixture", (), tuple(end_offsets)
+            )]),
+        )
+        for bad_starts in ([True, start_offsets[1]], [start_offsets[0]], [end_offsets[0], end_offsets[1]]):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "bad-turn-starts.jsonl"
+                self.write_jsonl(path, [{
+                    "id": "bad", "text": text_value,
+                    "assistant_turn_start_offsets": bad_starts,
+                    "assistant_turn_end_offsets": end_offsets,
+                }])
+                with self.subTest(starts=bad_starts):
+                    with self.assertRaisesRegex(ValueError, "assistant turn start"):
+                        load_text_documents(path)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_turn_anchored_dataset_masks_prefix_and_supervises_every_answer_token_once(self):
+        text_value = (
+            "User:\\nquestion about a detailed subject\\n\\nAssistant:\\n"
+            + ("answer continuation " * 70)
+        )
+        assistant_start = len("User:\\nquestion about a detailed subject\\n\\n")
+        document = TextDocument(
+            "anchored", text_value, "fixture", (),
+            (len(text_value),), (assistant_start,),
+        )
+        tokenizer = ByteBPETokenizer.train(["unrelated tokenizer seed"], vocab_size=280)
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=tokenizer, max_seq_len=64,
+            question_context_tokens=16, answer_history_tokens=8,
+        )
+        expected_answer = tokenizer.encode(
+            "answer continuation " * 70, add_bos=False, add_eos=False
+        ) + [tokenizer.EOS]
+        self.assertGreater(len(dataset), 1)
+        self.assertEqual(sum(dataset.target_token_counts), len(expected_answer))
+        actual_targets = [
+            token
+            for _, labels in dataset.blocks
+            for token in labels if token != -100
+        ]
+        self.assertEqual(actual_targets, expected_answer)
+        for input_ids, labels in dataset.blocks:
+            first_target = next(index for index, value in enumerate(labels) if value != -100)
+            self.assertGreater(first_target, 0)
+            self.assertTrue(all(value == -100 for value in labels[:first_target]))
+            self.assertLessEqual(len(input_ids), 64)
+        batch = collate_turn_anchored_blocks([dataset[0], dataset[1]])
+        self.assertEqual(batch["input_ids"].shape, batch["labels"].shape)
+        self.assertEqual(batch["attention_mask"].shape, batch["labels"].shape)
+        self.assertTrue(torch.all(batch["labels"][batch["attention_mask"] == 0] == -100))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_turn_anchored_dataset_uses_authoritative_assistant_header_offset(self):
+        text_value = (
+            "User:\\nExplain this literal marker:\\nAssistant: is part of my question.\\n\\n"
+            "Assistant:\\nThe answer is here."
+        )
+        assistant_start = len(
+            "User:\\nExplain this literal marker:\\nAssistant: is part of my question.\\n\\n"
+        )
+        document = TextDocument(
+            "marker-safe", text_value, "fixture", (),
+            (len(text_value),), (assistant_start,),
+        )
+        tokenizer = ByteBPETokenizer.train(["unrelated tokenizer seed"], vocab_size=280)
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=tokenizer, max_seq_len=64,
+            question_context_tokens=32, answer_history_tokens=8,
+        )
+        supervised = [
+            token for _, labels in dataset.blocks for token in labels if token != -100
+        ]
+        self.assertEqual(
+            tokenizer.decode(supervised[:-1]),
+            "The answer is here.",
+        )
+        self.assertEqual(supervised[-1], tokenizer.EOS)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_blocks_supervise_eos_at_each_assistant_turn_end(self):
