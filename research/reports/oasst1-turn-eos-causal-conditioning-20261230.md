@@ -77,3 +77,9 @@ The turn-anchored dataset uses those offsets to avoid confusing role-like text i
 - Tests executed: **155 passed**, including corpus preparation, start/end offset validation, turn-anchored chunking, multi-turn history, prefix masking, model loss, EOS weighting, and CLI integration.
 - The dataset defaults remain `question_context_tokens=64`, `answer_history_tokens=16`; the controlled training configuration will explicitly select a larger question budget after the 512-token sequential baseline is evaluated.
 - The separate 512-token sequential baseline run `52718356770` is still in progress. No turn-anchored model training result is claimed yet.
+
+## EOS objective imbalance
+
+On the exact 2,700-document training split, the sequential-window audit counted 5,074 EOS targets among 2,239,866 next-token targets (0.227%). In the assistant-only turn-anchored objective, the same 5,074 EOS targets are among 1,927,823 assistant targets (0.263%). EOS remains a rare target even after masking user-message loss.
+
+The training code now supports an explicit EOS target multiplier while preserving the default weight of 1.0. A multiplier of 20 would make EOS account for approximately 5.0% of the weighted token-loss mass in the assistant-only target distribution; this is a mathematical estimate, not a measured model improvement. It will be evaluated separately after the unweighted turn-anchored baseline, so context/target masking and EOS weighting are not confounded.
