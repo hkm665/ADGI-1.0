@@ -66,3 +66,14 @@ A separate `turn_anchored` mode is now implemented without changing the default 
 - Cloud regression passed for dataset construction, multi-turn history, target-token coverage, label masking, model loss, dataloader integration, and CLI wiring in run `52719889270`.
 
 **Training status:** this new data mode has passed cloud tests but has not yet been used for a full model training run. The existing 512-token sequential-window baseline is being trained separately.
+
+## Authoritative turn-boundary metadata and latest regression
+
+The corpus preparation step now emits both `assistant_turn_start_offsets` and `assistant_turn_end_offsets` for every retained User/Assistant pair. It rejects non-alternating paths rather than silently treating an orphaned Assistant message as a new turn. The loader validates that each start offset points exactly to an `Assistant:` header, and the corpus fingerprint includes the new metadata.
+
+The turn-anchored dataset uses those offsets to avoid confusing role-like text inside a question with the actual Assistant header. It tokenizes the prompt/header and answer body separately, excludes the formatting newline from answer targets, and keeps that newline in conversation history. Conditioning-prefix labels remain masked; assistant answer and EOS targets are supervised.
+
+- Latest focused cloud regression: workflow `52720593838`, conclusion **success**.
+- Tests executed: **155 passed**, including corpus preparation, start/end offset validation, turn-anchored chunking, multi-turn history, prefix masking, model loss, EOS weighting, and CLI integration.
+- The dataset defaults remain `question_context_tokens=64`, `answer_history_tokens=16`; the controlled training configuration will explicitly select a larger question budget after the 512-token sequential baseline is evaluated.
+- The separate 512-token sequential baseline run `52718356770` is still in progress. No turn-anchored model training result is claimed yet.
