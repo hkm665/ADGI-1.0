@@ -112,7 +112,8 @@ def _prompt_replay_turn_with_history(
         "history_cap": history_cap,
         "answer_chunks": chunks,
         "question_tokens_kept_weighted_fraction": (
-            target_weighted_question / (answer_count * question_count)\n            if question_count and answer_count else 0.0
+            target_weighted_question / (answer_count * question_count)
+            if question_count and answer_count else 0.0
         ),
         "minimum_question_tokens_kept_per_chunk": question_kept_min,
         "replayed_question_tokens": replayed_question,
