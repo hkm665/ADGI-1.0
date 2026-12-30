@@ -33,7 +33,7 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
         self.assertGreater(len(dataset), 1)
         self.assertEqual(
             sum(dataset.target_token_counts),
-            len(tokenizer.encode(text[text.index("Assistant:\\n") + len("Assistant:\\n"):],
+            len(tokenizer.encode(text[text.index("Assistant:\n") + len("Assistant:\n"):],
                                  add_bos=False, add_eos=False)) + 1,
         )
         self.assertEqual(len(set(dataset.language_labels)), 1)
