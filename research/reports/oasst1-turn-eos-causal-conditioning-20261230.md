@@ -7,6 +7,7 @@
 - Training workflow: `52418373500`
 - Training artifact: `18105901211`
 - Audit workflow: `52717191922`
+- Audit artifact: `18226708042` (four raw JSON reports for 128/256/512/1024-token windows)
 - Audit commit: `c606c6b595a8338539451902852a80de9fbd5e80`
 - Dataset: OpenAssistant/OASST1 revision `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`
 - Source archive SHA-256: `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`
