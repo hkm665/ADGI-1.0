@@ -1,0 +1,78 @@
+# OASST1 balanced-exposure pilot: result analysis (2026-12-30)
+
+## Scope and provenance
+
+- Workflow run: `52717832489`
+- Source commit: `142c88895ea1f35e1bbb6956f37c3c8f49868267`
+- Artifact: `18232558006` (`oasst1-balanced-run-52717832489.zip`)
+- Source archive SHA-256: `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`
+- Corpus: 3,000 selected conversation trees; 2,700 train documents and 300 validation documents.
+- Eligibility remains `INTERNAL_RESEARCH_PILOT_ONLY`; production training remains `NOT_APPROVED`.
+
+This report records the first completed balanced-exposure run. It does not promote the model or approve this corpus for production.
+
+## Training and exposure evidence
+
+- 12 Transformer layers, d_model=128, d_ff=352, vocab=1,024, max sequence length=128.
+- 2,346,880 parameters; 9 epochs; 40,146 optimizer steps.
+- Each epoch realized a Chinese/English target-token ratio between 0.99994 and 1.00000, and sampled every unique language-labelled training block.
+- Epoch 1 training/validation loss: 4.0447 / 3.2520.
+- Best validation loss: 3.1265 at epoch 2.
+- Epoch 9 training/validation loss: 1.3480 / 3.1883.
+
+Validation loss improved through epoch 2, then deteriorated while training loss continued falling. This is direct evidence of overfitting after the second epoch under this setup. The workflow generated from the saved best checkpoint (`.pt.best`), not the final epoch checkpoint.
+
+### Important limitation of token balancing
+
+The selected corpus contains 373 Chinese trees and 2,627 English trees. The training split has 1,798 Chinese blocks versus 17,655 English blocks. To equalize target tokens, each epoch sampled 18,032 Chinese blocks from only 1,798 unique blocks (about 10.03 draws per unique Chinese block on average), while the 17,655 English blocks were sampled once.
+
+Thus token exposure was balanced, but independent content diversity was not. The sampler replays the minority-language blocks; it does not create new Chinese examples. This is a key limitation of interpreting a 1:1 token ratio as balanced learning opportunity.
+
+The tokenizer was trained from a 200 KB byte sample, stratified to 100 KB per language, with a 1,024-token vocabulary. This is a small diagnostic tokenizer budget, not evidence that the vocabulary is adequate for broad Chinese and English language modelling.
+
+## Held-out generation gate
+
+The generation step failed its quality gate. Its own log reports:
+- 12 held-out prompts: 6 Chinese and 6 English.
+- 2 sampled outputs with invalid UTF-8 (both Chinese).
+- 1 empty greedy continuation (Chinese; immediate EOS).
+- Greedy output-valid fraction: 11/12.
+- Sampled output-valid fraction: 10/12.
+- Mean greedy repeated n-gram ratio: 0.1731.
+- Mean sampled repeated n-gram ratio: 0.00855.
+- Human readability review remained explicitly required.
+
+The low sampled repetition ratio does not imply readable or coherent text. Inspection of the actual continuations shows substantial semantic incoherence in both languages; English greedy outputs repeatedly drift into finance-related phrases, and Chinese outputs contain malformed or semantically disconnected text.
+
+Language-specific metrics from the 6 prompts per language:
+- Chinese: greedy valid 5/6 (one empty), sampled valid 4/6 (two invalid UTF-8).
+- English: greedy valid 6/6, sampled valid 6/6; mean greedy repeated n-gram ratio 0.3397.
+
+The training job succeeded, but the held-out generation step failed. This run is therefore not a successful model-quality acceptance.
+
+## Findings: confirmed vs. hypotheses
+
+### Confirmed
+
+1. The previous English-heavy target-token exposure was corrected for this run.
+2. Equal target-token exposure did not yield usable bilingual generation.
+3. Validation loss began worsening after epoch 2 while training loss continued to fall.
+4. Minority-language balancing depended on roughly 10x replay of the available Chinese blocks.
+5. The generation quality gate correctly failed on invalid UTF-8 sampled outputs and an empty greedy output.
+
+### Plausible causes requiring controlled tests
+
+1. Insufficient independent Chinese data diversity, compounded by repeated replay.
+2. A 1,024-token byte-BPE vocabulary and 200 KB tokenizer sample may be inadequate for the intended bilingual coverage.
+3. The 2.35M-parameter model and short 128-token context are diagnostic-scale; the present result cannot tell us which capacity limit dominates.
+4. Training for nine epochs despite validation deterioration is inefficient. Best-checkpoint selection prevented the final epoch from being used for generation, but an early-stopping policy could save compute.
+
+These causes are not individually proven by this one run. Do not claim that simply enlarging the model, vocabulary, or corpus will fix generation.
+
+## Next experiment design
+
+Do not launch another identical run. First preserve this result as the exposure-control baseline. The next useful experiment should increase *independent* Chinese conversation-tree coverage rather than merely increase replay, while holding architecture, tokenizer, optimizer, and training budget fixed where feasible. Record per-language unique-tree and unique-block exposure, replay counts, per-language validation loss, and human-reviewed generation.
+
+Separately, test tokenizer vocabulary/sample budget as its own controlled variable. Do not change corpus diversity, vocabulary, model width, and optimizer simultaneously.
+
+The OASST1 source remains research-pilot-only. Any broader or production corpus needs its own rights, provenance, privacy, and eligibility review.
