@@ -186,6 +186,30 @@ A completed epoch writes the bounded diagnostics into checkpoint training state;
 
 The cloud run's expanded 48-case set still reports baseline positive preference of 47.92% and mean margin 0.02327. Layer-1 attention ablation changes the margin by +0.05583, while its matched random-direction control changes it by +0.0712; this remains insufficient evidence for a learned layer-specific semantic role. These measurements are diagnostics on the already-unqualified SFT-only checkpoint, not a language-competence result.
 
-### Remaining measurement gap
+### Prediction-distribution evaluation: implemented and exact-HEAD cloud-verified (2026-12-30)
 
-Per-update loss, pre-clipping gradient norm, learning rate and target-token count are now captured. Prediction-distribution diagnostics (entropy, top-token concentration, Top-1/Top-5, and first/early/middle/late response-position accuracy) are still not integrated into the training loop. They should be added to evaluation/reporting in a separate bounded pass before the next real training run, so output collapse can be localized without storing large logits or per-token traces.
+The prediction-distribution metrics listed as a remaining gap in the earlier report have since been implemented in `evaluate_native_transformer()` and covered by a deterministic regression test.
+
+The validation report now includes:
+
+- Token-weighted Top-1 and Top-5 next-token accuracy.
+- Mean next-token predictive entropy in nats.
+- The five most frequently selected argmax token IDs, counts and shares; the leading token share is an immediate concentration signal.
+- First supervised target-token accuracy per sequence.
+- Early, middle and late response-position Top-1 accuracy, with token denominators for each segment.
+- Total valid shifted target-token count.
+
+The implementation processes valid positions in bounded chunks and accumulates counts rather than retaining full-vocabulary logits or per-token traces. It checks finite logits and verifies that diagnostic target accounting matches the training loss target count. The deterministic test checks top-k accuracy, token concentration, entropy, first-token accuracy, position-segment accuracy and restoration of the model's original train/eval mode.
+
+The pretraining CLI already places the returned validation dictionary inside each completed epoch's `history[].validation` record. These metrics are evaluation-time measurements, not per-update training metrics; the latter remain separately available under `step_diagnostics`.
+
+### Exact-HEAD cloud verification
+
+- Branch HEAD: `ca14e7c5fe6072a42455b10542d46a75e0131a2c`
+- Workflow run: `52713240989`
+- Workflow conclusion: `success`
+- The run's diagnostic-tests job completed successfully, including tokenizer/CLI regression, native training regression, attention diagnostic tests, script compilation, and the actual 12-layer checkpoint ablation and expanded bilingual development-set analysis.
+
+### Interpretation and remaining limitations
+
+These metrics can expose a collapsed argmax distribution or a position-specific failure, but they do not establish readable dialogue. Top-1/Top-5 are teacher-forced next-token metrics; entropy and top-token concentration are distribution diagnostics, not standalone quality scores. They do not replace independent generation evaluation, human blind review, or a sufficiently broad held-out dialogue benchmark. The current metrics also aggregate positions across sequences for early/middle/late segments; they do not yet provide per-example confidence intervals or language/source-stratified summaries. Those should be added only when the approved corpus and evaluation split are available, so strata and thresholds are defined before seeing results.
