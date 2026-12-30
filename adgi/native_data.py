@@ -1109,6 +1109,9 @@ if torch is not None:
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
         language_sampling: str = "none",
+        dialogue_windowing: str = "sequential",
+        question_context_tokens: int = 64,
+        answer_history_tokens: int = 16,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -1116,6 +1119,18 @@ if torch is not None:
         max_seq_len = _require_integer(max_seq_len, "max_seq_len", minimum=2)
         seed = _require_integer(seed, "seed", minimum=0)
         max_context_tokens = _require_integer(max_context_tokens, "max_context_tokens", minimum=0)
+        question_context_tokens = _require_integer(
+            question_context_tokens, "question_context_tokens", minimum=1
+        )
+        answer_history_tokens = _require_integer(
+            answer_history_tokens, "answer_history_tokens", minimum=0
+        )
+        if not isinstance(dialogue_windowing, str) or dialogue_windowing not in ("sequential", "turn_anchored"):
+            raise ValueError("dialogue_windowing must be 'sequential' or 'turn_anchored'")
+        if dialogue_windowing == "turn_anchored" and question_context_tokens + answer_history_tokens >= max_seq_len:
+            raise ValueError("question and answer history budgets must leave at least one target position")
+        if dialogue_windowing == "turn_anchored" and include_cognitive_context:
+            raise ValueError("turn_anchored dialogue windowing does not yet support cognitive context")
         if not isinstance(include_cognitive_context, bool):
             raise TypeError("include_cognitive_context must be bool")
         if (
@@ -1132,7 +1147,19 @@ if torch is not None:
             documents, validation_fraction=validation_fraction, seed=seed
         )
         tokenizer = tokenizer or ByteTokenizer()
-        if include_cognitive_context:
+        if dialogue_windowing == "turn_anchored":
+            train_dataset = TurnAnchoredDialogueDataset(
+                train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                question_context_tokens=question_context_tokens,
+                answer_history_tokens=answer_history_tokens,
+            )
+            validation_dataset = TurnAnchoredDialogueDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                question_context_tokens=question_context_tokens,
+                answer_history_tokens=answer_history_tokens,
+            )
+            collator = collate_turn_anchored_blocks
+        elif include_cognitive_context:
             train_dataset = CognitiveTokenBlockDataset(
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
                 max_context_tokens=max_context_tokens,
@@ -1212,7 +1239,14 @@ if torch is not None:
             "context_item_count": sum(len(doc.context) for doc in documents),
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
             "language_sampling": language_sampling,
-            "language_label_granularity": "target_block_majority_with_document_fallback",
+            "dialogue_windowing": dialogue_windowing,
+            "question_context_tokens": question_context_tokens if dialogue_windowing == "turn_anchored" else None,
+            "answer_history_tokens": answer_history_tokens if dialogue_windowing == "turn_anchored" else None,
+            "language_label_granularity": (
+                "assistant_target_chunk_majority"
+                if dialogue_windowing == "turn_anchored"
+                else "target_block_majority_with_document_fallback"
+            ),
             "source_text_exposure": {
                 "train": language_exposure_counts(train_docs),
                 "validation": language_exposure_counts(validation_docs),
