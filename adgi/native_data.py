@@ -188,6 +188,8 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                 raise ValueError(f"assistant turn start offsets at {relative}:{line_number} must be integers")
             if start_offset < previous_end or start_offset >= end_offset:
                 raise ValueError(f"assistant turn start offsets at {relative}:{line_number} must be ordered before their end offsets")
+            if not text_value.startswith("Assistant:", start_offset):
+                raise ValueError(f"assistant turn start offset at {relative}:{line_number} must point to an Assistant header")
             turn_starts.append(start_offset)
             previous_end = end_offset
         context_items = []
