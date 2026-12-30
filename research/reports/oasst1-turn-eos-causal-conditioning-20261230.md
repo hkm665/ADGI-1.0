@@ -111,3 +111,16 @@ The native model is created with PyTorch's default `float32` parameters, and the
 2. Train the same 12-layer/128-dimension/1024-vocabulary configuration from random initialization with turn-anchored assistant-only targets, 512-token windows, 160 question-context tokens, 32 answer-history tokens, and EOS weight 1.0.
 3. Compare held-out generation with identical prompts, decoding settings, and seeds. Treat validation losses as non-comparable across sequential and assistant-only objectives; prioritize answer relevance, repetition, UTF-8 validity, EOS termination, and max-token truncation.
 4. Only after the unweighted turn-anchored result, test EOS weighting as a separate objective ablation. Do not combine it with vocabulary or model-width changes in the same run.
+
+## Exact turn-anchored target audit
+
+The focused cloud workflow `52725040449` completed successfully and uploaded the exact target audit (`turn-anchored-target-audit.json`) plus the matching question-visibility audit. On the 2,700-document training split, with 512 max sequence length, 160 question-context tokens, and 32 answer-history tokens:
+
+- 5,074 assistant turns produced exactly 5,074 EOS targets.
+- 7,980 turn-anchored blocks contain 1,927,824 assistant target tokens, including EOS.
+- The flattened target-token sequence exactly matches the independently tokenized assistant response bodies plus one EOS per turn; dataset target counts also match.
+- 938,282 conditioning-prefix input tokens are masked from loss; no prefix token is supervised.
+- Mean question-content visibility is 97.22%; full-question visibility is 93.48%; every assistant target position retains at least some current-question content.
+- The exact audit source was the existing training artifact, whose JSONL predates authoritative start offsets; the next training workflow regenerates the same selected trees and uses validated start offsets before repeating the audit.
+
+This is a data/objective correctness result, not a trained-model quality result.
