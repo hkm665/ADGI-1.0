@@ -1259,7 +1259,6 @@ def evaluate_native_transformer(
         ),
         "late_target_tokens": position_counts["late"],
     }
-}
 
 def train_native_transformer(
     model: Any,
