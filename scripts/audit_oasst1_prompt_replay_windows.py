@@ -35,6 +35,49 @@ def _overlapping_indices(spans, start: int, end: int) -> list[int]:
     ]
 
 
+def _prior_turn_suffix_coverage(
+    total_prior_tokens: int,
+    previous_user_range: tuple[int, int],
+    previous_assistant_range: tuple[int, int],
+    retained_tokens: int,
+) -> dict:
+    """Measure which parts of the latest prior turn survive a history suffix.
+
+    Ranges are half-open token offsets within the complete prior-dialogue
+    token sequence. The retained context is its latest retained_tokens.
+    """
+    if min(total_prior_tokens, retained_tokens) < 0:
+        raise ValueError("token counts must be non-negative")
+    if retained_tokens > total_prior_tokens:
+        raise ValueError("retained_tokens cannot exceed total_prior_tokens")
+    for name, bounds in (("previous_user_range", previous_user_range),
+                         ("previous_assistant_range", previous_assistant_range)):
+        if len(bounds) != 2 or not (0 <= bounds[0] <= bounds[1] <= total_prior_tokens):
+            raise ValueError(f"{name} must be a valid half-open range")
+    suffix_start = total_prior_tokens - retained_tokens
+
+    def coverage(bounds):
+        start, end = bounds
+        length = end - start
+        kept = max(0, end - max(start, suffix_start))
+        return {
+            "total_tokens": length,
+            "retained_tokens": kept,
+            "retained_fraction": kept / length if length else 0.0,
+            "status": "absent" if kept == 0 else "complete" if kept == length else "partial",
+        }
+
+    user = coverage(previous_user_range)
+    assistant = coverage(previous_assistant_range)
+    paired = user["retained_tokens"] > 0 and assistant["retained_tokens"] > 0
+    return {
+        "previous_user": user,
+        "previous_assistant": assistant,
+        "both_sides_present": paired,
+        "complete_pair": user["status"] == "complete" and assistant["status"] == "complete",
+    }
+
+
 def _prompt_replay_turn(question_count: int, header_count: int, answer_count: int,
                         max_seq_len: int) -> dict:
     """Estimate prompt-preserving answer chunks with role headers retained."""
