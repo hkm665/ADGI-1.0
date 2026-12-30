@@ -533,7 +533,7 @@ if torch is not None:
             return torch.tensor(self.blocks[index], dtype=torch.long)
 
 
-    _DIALOGUE_ROLE_HEADER_RE = re.compile(r"(?m)^(User|Assistant):[ \\t]*")
+    _DIALOGUE_ROLE_HEADER_RE = re.compile(r"(?m)^(User|Assistant):[ \t]*")
 
 
     def _dialogue_token_byte_spans(tokenizer, token_ids):
