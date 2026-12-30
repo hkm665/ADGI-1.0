@@ -40,7 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--lease-seconds", type=float, default=3600.0)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--max-seq-len", type=int, default=768)
+    parser.add_argument("--profile", choices=("bootstrap", "adgi_48l"), default="bootstrap", help="explicit model profile; adgi_48l selects the canonical bilingual 48-layer target")
+    parser.add_argument("--max-seq-len", type=int)
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
@@ -49,13 +50,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--d-model", type=int, default=128)
-    parser.add_argument("--layers", type=int, default=12)
-    parser.add_argument("--heads", type=int, default=4)
-    parser.add_argument("--kv-heads", type=int, default=2)
-    parser.add_argument("--d-ff", type=int, default=352)
-    parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
-    parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+    parser.add_argument("--d-model", type=int)
+    parser.add_argument("--layers", type=int)
+    parser.add_argument("--heads", type=int)
+    parser.add_argument("--kv-heads", type=int)
+    parser.add_argument("--d-ff", type=int)
+    parser.add_argument("--tokenizer-vocab-size", type=int)
+    parser.add_argument("--tokenizer-sample-bytes", type=int)
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
     return parser
@@ -169,6 +170,27 @@ def main(argv=None) -> int:
         store_head = None
         lease_owner = None
 
+    if args.profile == "adgi_48l":
+        profile_defaults = {
+            "d_model": 512, "layers": 48, "heads": 8, "kv_heads": 4,
+            "d_ff": 1408, "tokenizer_vocab_size": 32768,
+            "max_seq_len": 4096,
+        }
+        if args.tokenizer_sample_bytes is None:
+            raise ValueError(
+                "--profile adgi_48l requires an explicit --tokenizer-sample-bytes "
+                "budget; the old 200KB bootstrap sample is not an adequate default "
+                "for a 32K bilingual vocabulary"
+            )
+    else:
+        profile_defaults = {
+            "d_model": 128, "layers": 12, "heads": 4, "kv_heads": 2,
+            "d_ff": 352, "tokenizer_vocab_size": 512,
+            "max_seq_len": 768, "tokenizer_sample_bytes": 200000,
+        }
+    for name, default in profile_defaults.items():
+        if getattr(args, name) is None:
+            setattr(args, name, default)
     documents = load_text_documents(args.data)
     train_documents, _ = split_text_documents(
         documents,
@@ -223,6 +245,16 @@ def main(argv=None) -> int:
             samples,
             vocab_size=args.tokenizer_vocab_size,
         )
+        if (
+            args.profile == "adgi_48l"
+            and tokenizer.vocab_size != args.tokenizer_vocab_size
+        ):
+            raise ValueError(
+                f"32K foundation profile requested {args.tokenizer_vocab_size} "
+                f"tokenizer entries but corpus produced {tokenizer.vocab_size}; "
+                "increase and diversify --tokenizer-sample-bytes or review corpus "
+                "quality before training"
+            )
         tokenizer_metadata = None
         model_config = None
 
@@ -265,17 +297,22 @@ def main(argv=None) -> int:
                 },
             },
         }
-        model_config = NativeTransformerConfig(
-            vocab_size=tokenizer.vocab_size,
-            d_model=args.d_model,
-            n_layers=args.layers,
-            n_heads=args.heads,
-            n_kv_heads=args.kv_heads,
-            d_ff=args.d_ff,
-            max_seq_len=args.max_seq_len + (
+        configured_seq_len = args.max_seq_len or profile_defaults["max_seq_len"]
+        model_values = {
+            "vocab_size": tokenizer.vocab_size,
+            "d_model": args.d_model,
+            "n_layers": args.layers,
+            "n_heads": args.heads,
+            "n_kv_heads": args.kv_heads,
+            "d_ff": args.d_ff,
+            "max_seq_len": configured_seq_len + (
                 args.max_context_tokens if args.use_cognitive_context else 0
             ),
-        )
+        }
+        if args.profile == "adgi_48l":
+            model_config = NativeTransformerConfig.adgi_48l_profile(**model_values)
+        else:
+            model_config = NativeTransformerConfig(**model_values)
 
     model = build_model(model_config)
     training_config = NativeTrainingConfig(

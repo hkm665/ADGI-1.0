@@ -10,11 +10,25 @@ try:
 except ImportError:
     torch = None
 
-from adgi.native_pretrain import main
+from adgi.native_pretrain import build_parser, main
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativePretrainCliResumeTests(unittest.TestCase):
+    def test_profile_selection_defaults_are_explicit_and_not_silently_small(self):
+        parser = build_parser()
+        bootstrap = parser.parse_args(["--data", "corpus", "--output", "model"])
+        self.assertEqual(bootstrap.profile, "bootstrap")
+        self.assertIsNone(bootstrap.d_model)
+        self.assertIsNone(bootstrap.tokenizer_vocab_size)
+        target = parser.parse_args([
+            "--data", "corpus", "--output", "model",
+            "--profile", "adgi_48l", "--tokenizer-sample-bytes", "20000000",
+        ])
+        self.assertEqual(target.profile, "adgi_48l")
+        self.assertEqual(target.tokenizer_sample_bytes, 20000000)
+
+
     def test_native_pretrain_cli_commits_and_resumes_from_checkpoint_store(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

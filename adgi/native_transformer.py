@@ -127,7 +127,20 @@ class NativeTransformerConfig:
   not the raw request byte capacity. Long-context training uses chunking,
   activation checkpointing and bounded TBPTT.
   """
-  values={"n_layers":48,"max_seq_len":4096,"max_position_embeddings":1_000_000}
+  # Canonical bilingual foundation-model target. These dimensions are a
+  # research target, not a claim that every device can train this profile.
+  # Small-memory devices should use a separately declared bootstrap profile.
+  values={
+   "vocab_size":32_768,
+   "d_model":512,
+   "n_layers":48,
+   "n_heads":8,
+   "n_kv_heads":4,
+   "d_ff":1_408,
+   "max_seq_len":4_096,
+   "max_position_embeddings":1_000_000,
+   "tie_embeddings":True,
+  }
   values.update(overrides)
   config=cls(**values)
   config.validate()

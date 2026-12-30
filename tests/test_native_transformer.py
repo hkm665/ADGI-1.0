@@ -18,6 +18,20 @@ class NativeTransformerTests(unittest.TestCase):
   custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
   self.assertEqual(custom.max_seq_len,8192)
 
+ def test_adgi_48_layer_profile_is_a_real_bilingual_foundation_profile(self):
+  config=NativeTransformerConfig.adgi_48l_profile()
+  self.assertEqual(config.vocab_size,32768)
+  self.assertEqual(config.d_model,512)
+  self.assertEqual(config.n_layers,48)
+  self.assertEqual(config.n_heads,8)
+  self.assertEqual(config.n_kv_heads,4)
+  self.assertEqual(config.d_ff,1408)
+  self.assertEqual(config.max_seq_len,4096)
+  self.assertEqual(config.max_position_embeddings,1_000_000)
+  self.assertTrue(config.tie_embeddings)
+  self.assertEqual(NativeTransformerConfig().vocab_size,260)
+  self.assertEqual(NativeTransformerConfig().d_model,256)
+
  def test_config_rejects_non_integer_dimensions_and_invalid_numeric_settings(self):
   invalid_dimensions = (
    {"n_layers": 12.0},
