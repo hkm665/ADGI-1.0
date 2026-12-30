@@ -134,7 +134,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                 node("valid-leaf", "assistant", "valid"),
             ]),
         }
-        _tree_id, text, _languages, _offsets = tree_document(tree)
+        _tree_id, text, _languages, _starts, _ends = tree_document(tree)
         self.assertIn("valid", text)
         self.assertNotIn("must not leak", text)
 
@@ -190,7 +190,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         }
         result = tree_document(tree)
         self.assertIsNotNone(result)
-        _tree_id, document, _languages, _offsets = result
+        _tree_id, document, _languages, _starts, _ends = result
         self.assertIn("valid question", document)
         self.assertIn("valid answer", document)
         self.assertNotIn("français", document)
@@ -213,11 +213,16 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         }
         result = tree_document(tree)
         self.assertIsNotNone(result)
-        _tree_id, document, _languages, offsets = result
+        _tree_id, document, _languages, starts, offsets = result
         self.assertEqual(len(offsets), 2)
+        self.assertEqual(len(starts), 2)
         self.assertEqual(offsets[-1], len(document))
         self.assertTrue(document[:offsets[0]].endswith("First answer"))
         self.assertTrue(document[:offsets[1]].endswith("Second answer"))
+        self.assertTrue(document[starts[0]:].startswith("Assistant:\\nFirst answer"))
+        self.assertTrue(document[starts[1]:].startswith("Assistant:\\nSecond answer"))
+        self.assertLess(starts[0], offsets[0])
+        self.assertLess(offsets[0], starts[1])
         self.assertNotIn("Unanswered trailing prompt", document)
 
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
@@ -283,6 +288,13 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
             self.assertEqual(manifest["selected_assistant_turn_count"], 3)
             self.assertTrue(all(row["assistant_turn_end_offsets"][-1] == len(row["text"]) for row in rows))
+            self.assertTrue(all(
+                len(row["assistant_turn_start_offsets"]) == len(row["assistant_turn_end_offsets"])
+                and all(start < end for start, end in zip(
+                    row["assistant_turn_start_offsets"], row["assistant_turn_end_offsets"]
+                ))
+                for row in rows
+            ))
 
 
 if __name__ == "__main__":
