@@ -55,7 +55,7 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
     def test_head_tail_policy_preserves_long_question_start_end_and_marker(self):
         question = "START-OF-QUESTION " + ("middle-content " * 80) + " END-OF-QUESTION"
         answer = "A concise answer."
-        text = f"User:\\n{question}\\n\\nAssistant:\\n{answer}"
+        text = f"User:\n{question}\n\nAssistant:\n{answer}"
         document = TextDocument(
             "long-question", text, "test",
             assistant_turn_end_offsets=(len(text),),
@@ -82,7 +82,7 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
 
     def test_suffix_policy_remains_default_for_backward_compatibility(self):
         question = "START-OF-QUESTION " + ("middle-content " * 80) + " END-OF-QUESTION"
-        text = f"User:\\n{question}\\n\\nAssistant:\\nAnswer."
+        text = f"User:\n{question}\n\nAssistant:\nAnswer."
         document = TextDocument(
             "legacy-suffix", text, "test",
             assistant_turn_end_offsets=(len(text),),
