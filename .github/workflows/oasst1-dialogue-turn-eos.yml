@@ -46,6 +46,7 @@ jobs:
         run: python -m adgi.native_pretrain --help
 
   pretrain:
+    if: github.event_name == 'workflow_dispatch'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 300
