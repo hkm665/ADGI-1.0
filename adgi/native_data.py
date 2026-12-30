@@ -1501,6 +1501,13 @@ else:
         def __init__(self, *args, **kwargs):
             _require_torch()
 
+    class TurnAnchoredDialogueDataset:
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
+    def collate_turn_anchored_blocks(*args, **kwargs):
+        _require_torch()
+
     def collate_token_blocks(*args, **kwargs):
         _require_torch()
 
