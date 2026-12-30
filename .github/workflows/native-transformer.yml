@@ -28,10 +28,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      actions: read
+      actions: write
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Remove prior combined artifacts containing sealed references
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for artifact_id in 18226858478 18227023145; do
+            if gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"; then
+              echo "Deleted combined artifact ${artifact_id}"
+            else
+              echo "::warning::Could not delete combined artifact ${artifact_id}; repository owner must remove it manually"
+            fi
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
