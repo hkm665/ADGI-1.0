@@ -89,6 +89,7 @@ jobs:
           assert len(rows) == manifest["selected_tree_count"] == 3000
           assert turns == manifest["selected_assistant_turn_count"] == 5631
           assert manifest["selected_tree_ids_sha256"] == "1f334b6d589058c791f421f4fc19d74f43e77b9235241cb4c856f7172244ee18"
+          assert manifest["selected_message_counts_by_language"] == {"en": 9892, "zh": 1370}
           assert all(row["assistant_turn_end_offsets"][-1] == len(row["text"]) for row in rows)
           assert all(
               len(row["assistant_turn_start_offsets"]) == len(row["assistant_turn_end_offsets"])
