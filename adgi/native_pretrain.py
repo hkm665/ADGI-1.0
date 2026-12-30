@@ -48,6 +48,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
+    parser.add_argument(
+        "--eos-loss-weight", type=float, default=1.0,
+        help="multiply the next-token loss contribution of EOS targets (1 disables weighting)",
+    )
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--d-model", type=int, default=128)
     parser.add_argument("--layers", type=int, default=12)
@@ -284,6 +288,8 @@ def main(argv=None) -> int:
         warmup_steps=args.warmup_steps,
         max_steps=args.max_steps,
         seed=args.seed,
+        eos_token_id=tokenizer.EOS,
+        eos_loss_weight=args.eos_loss_weight,
     )
     train_batch_factory = lambda provider: provider.iter_batches()
 
