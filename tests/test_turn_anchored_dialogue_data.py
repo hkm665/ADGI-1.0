@@ -1,0 +1,121 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+
+from adgi.native_data import (
+    TextDocument,
+    TurnAnchoredDialogueDataset,
+    build_text_dataloaders,
+    collate_turn_anchored_blocks,
+)
+from adgi.native_transformer import ByteTokenizer
+
+
+class TurnAnchoredDialogueDataTests(unittest.TestCase):
+    def test_long_answer_chunks_keep_user_prompt_and_mask_conditioning_labels(self):
+        answer = "A useful answer continuation. " * 30
+        text = "User:\nWhat is two plus two?\n\nAssistant:\n" + answer
+        document = TextDocument(
+            "turn-1", text, "test",
+            assistant_turn_end_offsets=(len(text),),
+        )
+        tokenizer = ByteTokenizer()
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=tokenizer, max_seq_len=96,
+            question_context_tokens=64, answer_history_tokens=8,
+        )
+
+        self.assertGreater(len(dataset), 1)
+        self.assertEqual(
+            sum(dataset.target_token_counts),
+            len(tokenizer.encode(text[text.index("Assistant:") + len("Assistant:"):],
+                                 add_bos=False, add_eos=False)) + 1,
+        )
+        self.assertEqual(len(set(dataset.language_labels)), 1)
+        self.assertTrue(any(count > 0 for count in dataset.answer_history_token_counts))
+
+        for sample in dataset:
+            input_ids = sample["input_ids"]
+            labels = sample["labels"]
+            first_target = int(torch.nonzero(labels != -100, as_tuple=False)[0].item())
+            self.assertGreaterEqual(first_target, 1)
+            self.assertTrue(torch.all(labels[:first_target] == -100))
+            self.assertTrue(torch.equal(labels[first_target:], input_ids[first_target:]))
+            visible = tokenizer.decode(input_ids.tolist(), errors="strict")
+            self.assertIn("User:", visible)
+            self.assertIn("What is two plus two?", visible)
+            self.assertIn("Assistant:", visible)
+
+    def test_second_turn_context_retains_previous_conversation_history(self):
+        first_turn = "User:\nFirst question?\n\nAssistant:\nFirst answer with useful context."
+        second_turn = "\n\nUser:\nFollow-up question?\n\nAssistant:\nSecond answer."
+        text = first_turn + second_turn
+        offsets = (len(first_turn), len(text))
+        document = TextDocument(
+            "two-turns", text, "test", assistant_turn_end_offsets=offsets
+        )
+        tokenizer = ByteTokenizer()
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=tokenizer, max_seq_len=160,
+            question_context_tokens=128, answer_history_tokens=8,
+        )
+        second_turn_samples = [
+            dataset[index] for index, turn_index in enumerate(dataset.turn_indices)
+            if turn_index == 1
+        ]
+        self.assertTrue(second_turn_samples)
+        visible = tokenizer.decode(second_turn_samples[0]["input_ids"].tolist(), errors="strict")
+        self.assertIn("First answer with useful context.", visible)
+        self.assertIn("Follow-up question?", visible)
+
+    def test_collator_pads_inputs_and_keeps_prefix_labels_masked(self):
+        answer = "answer " * 20
+        text = "User:\nquestion\n\nAssistant:\n" + answer
+        document = TextDocument(
+            "collate", text, "test", assistant_turn_end_offsets=(len(text),)
+        )
+        dataset = TurnAnchoredDialogueDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=48,
+            question_context_tokens=24, answer_history_tokens=8,
+        )
+        batch = collate_turn_anchored_blocks([dataset[0], dataset[-1]])
+        self.assertEqual(batch["input_ids"].shape, batch["labels"].shape)
+        self.assertEqual(batch["attention_mask"].shape, batch["input_ids"].shape)
+        self.assertTrue(torch.all(batch["labels"][batch["attention_mask"] == 0] == -100))
+        self.assertTrue(torch.any(batch["labels"] == -100))
+        self.assertTrue(torch.any(batch["labels"] != -100))
+
+    def test_text_dataloader_exposes_turn_anchored_mode_in_manifest(self):
+        first = "User:\nWhat is A?\n\nAssistant:\nA is the first answer."
+        second = "User:\nWhat is B?\n\nAssistant:\nB is the second answer."
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "documents.jsonl"
+            rows = [
+                {"id": "a", "text": first, "assistant_turn_end_offsets": [len(first)]},
+                {"id": "b", "text": second, "assistant_turn_end_offsets": [len(second)]},
+            ]
+            source.write_text(
+                "\n".join(json.dumps(row) for row in rows) + "\n",
+                encoding="utf-8",
+            )
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                source, batch_size=1, max_seq_len=64, validation_fraction=0.5,
+                seed=17, tokenizer=ByteTokenizer(),
+                dialogue_windowing="turn_anchored",
+                question_context_tokens=32, answer_history_tokens=8,
+            )
+            self.assertEqual(manifest["dialogue_windowing"], "turn_anchored")
+            self.assertEqual(manifest["question_context_tokens"], 32)
+            self.assertEqual(manifest["answer_history_tokens"], 8)
+            batch = next(iter(train_loader))
+            self.assertIn("labels", batch)
+            self.assertTrue(torch.any(batch["labels"] == -100))
+            validation_batch = next(iter(validation_loader))
+            self.assertTrue(torch.any(validation_batch["labels"] != -100))
+
+
+if __name__ == "__main__":
+    unittest.main()
