@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -24,20 +25,111 @@ def _language_bucket(text: str) -> str:
 
 
 def _select_stratified_documents(documents, *, samples: int, seed: int):
-    buckets = {"zh": [], "en": [], "other": []}
+    """Select equal bilingual quotas; never hide a language shortfall with the other."""
+    buckets = {"zh": [], "en": []}
     for document in documents:
-        buckets[_language_bucket(document.text)].append(document)
+        language = _language_bucket(document.text)
+        if language in buckets:
+            buckets[language].append(document)
     rng = random.Random(seed)
     for values in buckets.values():
         values.sort(key=lambda item: item.document_id)
         rng.shuffle(values)
+
+    zh_target = (samples + 1) // 2
+    en_target = samples // 2
     selected = []
-    order = [key for key in ("zh", "en", "other") if buckets[key]]
-    while len(selected) < samples and any(buckets[key] for key in order):
-        for key in order:
-            if buckets[key] and len(selected) < samples:
-                selected.append(buckets[key].pop())
+    for language, target in (("zh", zh_target), ("en", en_target)):
+        selected.extend(buckets[language][:target])
     return selected
+
+
+
+def _bilingual_sample_report(eligible_documents, selected_documents, *, samples: int):
+    targets = {"zh": (samples + 1) // 2, "en": samples // 2}
+    eligible_counts = {
+        language: sum(
+            1 for document in eligible_documents
+            if _language_bucket(document.text) == language
+        )
+        for language in ("zh", "en")
+    }
+    selected_counts = {
+        language: sum(
+            1 for document in selected_documents
+            if _language_bucket(document.text) == language
+        )
+        for language in ("zh", "en")
+    }
+    shortfalls = {
+        language: max(0, targets[language] - selected_counts[language])
+        for language in ("zh", "en")
+    }
+    minimum_review_count = 50
+    review_minimum_shortfalls = {
+        language: max(0, minimum_review_count - selected_counts[language])
+        for language in ("zh", "en")
+    }
+    return {
+        "target_sample_count_by_language": targets,
+        "eligible_validation_document_count_by_language": eligible_counts,
+        "sample_count_by_language": selected_counts,
+        "sample_count_shortfall_by_language": shortfalls,
+        "minimum_review_samples_per_language": minimum_review_count,
+        "review_minimum_shortfall_by_language": review_minimum_shortfalls,
+        "bilingual_sample_gate": (
+            "READY_FOR_HUMAN_REVIEW"
+            if all(value == 0 for value in review_minimum_shortfalls.values())
+            else "INSUFFICIENT_BILINGUAL_SAMPLE_COUNT"
+        ),
+    }
+
+
+
+def _reference_content_tokens(token_ids, eos_token_id: int):
+    """Drop the terminal EOS marker; it is not readable reference content."""
+    values = list(token_ids)
+    if values and values[-1] == eos_token_id:
+        values.pop()
+    return values
+
+
+def _has_minimum_reference_content(token_ids, eos_token_id: int, minimum_tokens: int) -> bool:
+    if minimum_tokens <= 0:
+        raise ValueError("minimum reference token count must be positive")
+    return len(_reference_content_tokens(token_ids, eos_token_id)) >= minimum_tokens
+
+def _canonical_digest(value) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _write_jsonl_rows(path: Path, rows) -> None:
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+
+def _split_review_artifacts(rows):
+    """Separate anonymous blind-review rows from sealed references and internal evidence."""
+    blind_rows = []
+    sealed_reference_rows = []
+    internal_rows = []
+    for row in rows:
+        sample_id = row["sample_id"]
+        blind_rows.append({
+            "sample_id": sample_id,
+            "language_bucket": row["language_bucket"],
+            "prompt": row["prompt"],
+            "continuation": row["sampled_continuation"],
+        })
+        sealed_reference_rows.append({
+            "sample_id": sample_id,
+            "reference_continuation": row["expected_continuation"],
+        })
+        internal_rows.append(row)
+    return blind_rows, sealed_reference_rows, internal_rows
 
 
 def _utf8_safe_prompt_length(tokenizer, token_ids, max_tokens: int) -> int:
@@ -74,9 +166,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--data", required=True)
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--samples", type=int, default=12)
+    parser.add_argument("--output", required=True, help="Internal complete evidence JSONL")
+    parser.add_argument("--blind-output", help="Anonymous reviewer JSONL; defaults to OUTPUT.blind.jsonl")
+    parser.add_argument("--sealed-reference-output", help="Sealed reference JSONL; defaults to OUTPUT.sealed-references.jsonl")
+    parser.add_argument("--samples", type=int, default=100)
     parser.add_argument("--prompt-tokens", type=int, default=48)
+    parser.add_argument("--min-reference-tokens", type=int, default=16)
     parser.add_argument("--max-new-tokens", type=int, default=80)
     parser.add_argument("--sampling-temperature", type=float, default=0.8)
     parser.add_argument("--sampling-top-k", type=int, default=50)
@@ -84,7 +179,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     args = parser.parse_args(argv)
-    if min(args.samples, args.prompt_tokens, args.max_new_tokens) <= 0:
+    if min(args.samples, args.prompt_tokens, args.max_new_tokens, args.min_reference_tokens) <= 0:
         parser.error("sample and token counts must be positive")
     if args.sampling_temperature <= 0 or args.sampling_top_k <= 0 or not 0 < args.sampling_top_p <= 1:
         parser.error("sampling temperature/top-k/top-p must be positive and top-p <= 1")
@@ -99,6 +194,23 @@ def main(argv=None):
     if tokenizer.vocab_size != config.vocab_size:
         raise ValueError("checkpoint tokenizer/model vocabulary mismatch")
     model.eval()
+
+    checkpoint_digest = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
+    tokenizer_metadata = restored.get("tokenizer_metadata") or {}
+    tokenizer_identity = tokenizer.to_metadata()
+    tokenizer_digest = _canonical_digest(tokenizer_identity)
+    corpus_manifest = tokenizer_metadata.get("corpus")
+    corpus_fingerprint = _canonical_digest(corpus_manifest) if corpus_manifest is not None else None
+    generation_config = {
+        "max_new_tokens": args.max_new_tokens,
+        "sampling_temperature": args.sampling_temperature,
+        "sampling_top_k": args.sampling_top_k,
+        "sampling_top_p": args.sampling_top_p,
+        "seed": args.seed,
+        "prompt_tokens": args.prompt_tokens,
+        "min_reference_tokens": args.min_reference_tokens,
+        "validation_fraction": args.validation_fraction,
+    }
 
     documents = load_text_documents(args.data)
     _train, validation = split_text_documents(
@@ -120,7 +232,9 @@ def main(argv=None):
         prompt_length = _utf8_safe_prompt_length(
             tokenizer, tokens, args.prompt_tokens
         )
-        if prompt_length < len(tokens):
+        if prompt_length < len(tokens) and _has_minimum_reference_content(
+            tokens[prompt_length:], tokenizer.EOS, args.min_reference_tokens
+        ):
             prompt_lengths[document.document_id] = prompt_length
             eligible.append(document)
     skipped_short = len(validation) - len(eligible)
@@ -131,7 +245,7 @@ def main(argv=None):
         tokens = encoded_by_id[document.document_id]
         prompt_length = prompt_lengths[document.document_id]
         prompt = tokens[:prompt_length]
-        expected = tokens[prompt_length:prompt_length + args.max_new_tokens]
+        expected = _reference_content_tokens(tokens[prompt_length:], tokenizer.EOS)[:args.max_new_tokens]
         input_ids = torch.tensor([prompt], dtype=torch.long)
         greedy = model.generate(
             input_ids,
@@ -147,7 +261,11 @@ def main(argv=None):
             top_k=args.sampling_top_k,
             top_p=args.sampling_top_p,
         )[0, len(prompt):].tolist()
+        sample_id = hashlib.sha256(
+            f"{checkpoint_digest}:{args.seed}:{document.document_id}".encode("utf-8")
+        ).hexdigest()[:24]
         rows.append({
+            "sample_id": sample_id,
             "document_id": document.document_id,
             "language_bucket": _language_bucket(document.text),
             "prompt": tokenizer.decode(prompt),
@@ -157,6 +275,7 @@ def main(argv=None):
             "requested_prompt_token_count": args.prompt_tokens,
             "prompt_token_count": len(prompt),
             "expected_token_count": len(expected),
+            "minimum_reference_token_count": args.min_reference_tokens,
             "greedy_token_count": len(greedy),
             "sampled_token_count": len(sampled),
             "greedy_metrics": _generation_metrics(greedy),
@@ -167,11 +286,26 @@ def main(argv=None):
                 "top_p": args.sampling_top_p,
                 "seed": args.seed + len(rows) + 1,
             },
+            "evidence": {
+                "checkpoint_sha256": checkpoint_digest,
+                "corpus_fingerprint": corpus_fingerprint,
+                "tokenizer_sha256": tokenizer_digest,
+                "generation_config": generation_config,
+            },
         })
     if not rows:
         raise ValueError("no held-out document was long enough for generation")
     output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
+    blind_output = Path(args.blind_output) if args.blind_output else Path(str(output) + ".blind.jsonl")
+    sealed_output = (
+        Path(args.sealed_reference_output)
+        if args.sealed_reference_output
+        else Path(str(output) + ".sealed-references.jsonl")
+    )
+    for path in (output, blind_output, sealed_output):
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    blind_rows, sealed_reference_rows, internal_rows = _split_review_artifacts(rows)
     summary = {
         "record_type": "evaluation_summary",
         "requested_sample_count": args.samples,
@@ -179,10 +313,7 @@ def main(argv=None):
         "skipped_short_document_count": skipped_short,
         "sample_count": len(rows),
         "sample_count_shortfall": max(0, args.samples - len(rows)),
-        "sample_count_by_language": {
-            language: sum(1 for row in rows if row["language_bucket"] == language)
-            for language in ("zh", "en", "other")
-        },
+        **_bilingual_sample_report(eligible, selected_documents, samples=args.samples),
         "mean_greedy_repeated_ngram_ratio": sum(
             row["greedy_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
@@ -190,12 +321,25 @@ def main(argv=None):
             row["sampled_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
         "human_readability_review": "REQUIRED_NOT_AUTOMATICALLY_PASSED",
+        "artifact_separation": {
+            "blind_review_file": str(blind_output),
+            "sealed_reference_file": str(sealed_output),
+            "internal_evidence_file": str(output),
+        },
+        "evidence": {
+            "checkpoint_sha256": checkpoint_digest,
+            "corpus_fingerprint": corpus_fingerprint,
+            "tokenizer_sha256": tokenizer_digest,
+            "generation_config": generation_config,
+        },
     }
     output.write_text(
         json.dumps(summary, ensure_ascii=False) + "\n"
-        + "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        + "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in internal_rows),
         encoding="utf-8",
     )
+    _write_jsonl_rows(blind_output, blind_rows)
+    _write_jsonl_rows(sealed_output, sealed_reference_rows)
     print(json.dumps({**summary, "output": str(output)}, ensure_ascii=False, indent=2))
     return 0
 

@@ -1262,7 +1262,9 @@ def train_native_transformer(
                 for parameter in model.parameters():
                     if parameter.grad is not None:
                         parameter.grad.div_(pending_target_tokens)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+                torch.nn.utils.clip_grad_norm_(
+                    model.parameters(), config.grad_clip_norm, error_if_nonfinite=True
+                )
                 learning_rate_history.append(
                     _apply_learning_rate_warmup(
                         optimizer, config.learning_rate, config.warmup_steps, global_step + 1
@@ -1282,7 +1284,9 @@ def train_native_transformer(
             for parameter in model.parameters():
                 if parameter.grad is not None:
                     parameter.grad.div_(pending_target_tokens)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+            torch.nn.utils.clip_grad_norm_(
+                    model.parameters(), config.grad_clip_norm, error_if_nonfinite=True
+                )
             learning_rate_history.append(
                 _apply_learning_rate_warmup(
                     optimizer, config.learning_rate, config.warmup_steps, global_step + 1
