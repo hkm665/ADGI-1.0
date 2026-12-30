@@ -11,6 +11,7 @@ except ImportError:
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_training import (
     NativeTrainingConfig,
+    _eos_weighted_language_model_loss,
     _named_tensor_sha256,
     evaluate_native_transformer,
     load_native_checkpoint,
@@ -36,6 +37,54 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
+
+    def test_eos_weight_one_matches_standard_next_token_cross_entropy(self):
+        torch.manual_seed(101)
+        logits = torch.randn(2, 5, 9, dtype=torch.float32)
+        labels = torch.tensor([[1, 4, 2, 5, 6], [1, 3, 7, 2, 0]])
+        mask = torch.tensor([[1, 1, 1, 1, 1], [1, 1, 1, 1, 0]])
+        expected = torch.nn.functional.cross_entropy(
+            logits[:, :-1, :].reshape(-1, 9),
+            labels[:, 1:].masked_fill(~mask[:, 1:].bool(), -100).reshape(-1),
+            ignore_index=-100,
+        )
+        actual = _eos_weighted_language_model_loss(
+            logits, labels, eos_token_id=2, eos_loss_weight=1.0,
+            attention_mask=mask,
+        )
+        self.assertTrue(torch.allclose(actual, expected, atol=1e-7, rtol=1e-7))
+
+    def test_eos_weight_increases_eos_target_gradient_without_weighting_padding(self):
+        base_logits = torch.zeros(1, 4, 8, requires_grad=True)
+        weighted_logits = torch.zeros(1, 4, 8, requires_grad=True)
+        labels = torch.tensor([[1, 4, 2, 0]])
+        mask = torch.tensor([[1, 1, 1, 0]])
+        base = _eos_weighted_language_model_loss(
+            base_logits, labels, eos_token_id=2, eos_loss_weight=1.0,
+            attention_mask=mask,
+        )
+        weighted = _eos_weighted_language_model_loss(
+            weighted_logits, labels, eos_token_id=2, eos_loss_weight=5.0,
+            attention_mask=mask,
+        )
+        base.backward()
+        weighted.backward()
+        self.assertGreater(weighted.item(), base.item())
+        self.assertAlmostEqual(
+            weighted_logits.grad[0, 1, 2].item() / base_logits.grad[0, 1, 2].item(),
+            5.0,
+            places=5,
+        )
+        self.assertTrue(torch.equal(
+            weighted_logits.grad[0, 2], torch.zeros_like(weighted_logits.grad[0, 2])
+        ))
+
+    def test_eos_weight_config_requires_valid_eos_id_and_weight(self):
+        with self.assertRaisesRegex(ValueError, "eos_token_id is required"):
+            NativeTrainingConfig(eos_loss_weight=2.0).validate()
+        with self.assertRaisesRegex(ValueError, "at least 1.0"):
+            NativeTrainingConfig(eos_token_id=2, eos_loss_weight=0.5).validate()
+        NativeTrainingConfig(eos_token_id=2, eos_loss_weight=20.0).validate()
 
     def test_best_validation_checkpoint_preserves_best_epoch_and_final_checkpoint(self):
         model = build_model(self.config())
