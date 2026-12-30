@@ -50,6 +50,7 @@ def _prompt_replay_turn(question_count: int, header_count: int, answer_count: in
     replayed_prompt_tokens = chunks * kept_prompt
     return {
         "answer_target_tokens": answer_count,
+        "previous_answer_history_tokens_per_chunk": 0,
         "question_tokens": question_count,
         "prompt_header_tokens": header_count,
         "kept_question_tokens_per_chunk": kept_question,
@@ -93,8 +94,15 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             assistant = next((m for m in assistants if m.start() > user.start()), None)
             if assistant is None or assistant.start() >= turn_end:
                 raise ValueError(f"{document.document_id}: missing assistant header")
-            q_start = prefix[user.end()]
-            q_end = prefix[assistant.start()]
+            question_start_char = user.end()
+            question_end_char = assistant.start()
+            question_text = text[question_start_char:question_end_char]
+            leading = len(question_text) - len(question_text.lstrip())
+            trailing = len(question_text.rstrip())
+            question_start_char += leading
+            question_end_char = question_start_char + max(0, trailing - leading)
+            q_start = prefix[question_start_char]
+            q_end = prefix[question_end_char]
             p_start = prefix[user.start()]
             p_end = prefix[assistant.end()]
             a_start = prefix[assistant.end()]
@@ -146,6 +154,10 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             "replayed_prompt_tokens": sum(x["replayed_prompt_tokens"] for x in items),
             "extra_prompt_tokens_vs_once": sum(x["extra_prompt_tokens_vs_once"] for x in items),
             "total_input_tokens_for_answer_chunks": sum(x["total_input_tokens_for_answer_chunks"] for x in items),
+            "input_tokens_per_supervised_target_token": (
+                sum(x["total_input_tokens_for_answer_chunks"] for x in items) / total_targets
+                if total_targets else 0.0
+            ),
             "mean_answer_tokens_per_chunk": (
                 total_targets / sum(x["answer_chunks"] for x in items)
                 if sum(x["answer_chunks"] for x in items) else 0.0
@@ -183,7 +195,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             "This audit estimates conditioning coverage and token overhead only; "
             "it does not train models, measure loss, or establish dialogue-quality gains. "
             "The replay estimate assumes role headers plus the latest question tokens are "
-            "repeated before each answer chunk. It does not yet implement a training dataset."
+            "repeated before each answer chunk and carries no prior answer history. "
         ),
     }
 
