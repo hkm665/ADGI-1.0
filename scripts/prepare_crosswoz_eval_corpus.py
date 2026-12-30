@@ -39,7 +39,7 @@ def normalize_dialog_content(text: str) -> str:
     # Remove role labels so CrossWOZ Chinese labels can be compared with the
     # pilot's English "User:" / "Assistant:" serialization.
     value = re.sub(
-        r"(?im)^\\s*(?:user|assistant|用户|系统)\\s*[:：]\\s*",
+        r"(?im)^\s*(?:user|assistant|用户|系统)\s*[:：]\s*",
         "",
         text,
     )
