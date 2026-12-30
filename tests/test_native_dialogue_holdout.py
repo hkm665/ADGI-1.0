@@ -45,7 +45,7 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
         self.assertEqual({}, excluded)
         self.assertEqual("d1", records[1]["dialog_id"])
         self.assertIn("User:\n你好", records[0]["prompt"])
-        self.assertTrue(records[0]["prompt"].endswith("Assistant:\\n"))
+        self.assertTrue(records[0]["prompt"].endswith("Assistant:\n"))
         self.assertEqual(
             "当然可以，请问您希望人均消费大概是多少？",
             records[0]["reference_continuation"],
