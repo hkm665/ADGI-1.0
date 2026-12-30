@@ -53,6 +53,7 @@ class OASST1WindowAuditTests(unittest.TestCase):
         counts, _ = _assistant_target_context_coverage(
             text_value, tokenizer, ids, max_seq_len=32
         )
+        self.assertGreater(counts["assistant_answer_target_tokens"], 0)
         self.assertGreater(counts["assistant_targets_without_matching_user_marker_visible"], 0)
         self.assertGreater(counts["assistant_targets_question_truncated_by_window"], 0)
         self.assertGreater(counts["assistant_targets_with_matching_user_marker_visible"], 0)
