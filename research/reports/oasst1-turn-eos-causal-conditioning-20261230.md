@@ -52,3 +52,17 @@ The 256+ group accounts for 51.46% of assistant turns and 86.11% of assistant an
 The current sequential 128-token block construction is a major data-objective defect for dialogue learning: most assistant answer targets, especially in long answers, are trained as continuation tokens after the matching user message has fallen out of the model's causal context. This can plausibly contribute to generic continuation behavior and weak prompt conditioning. It does **not** by itself prove the sole cause of repetition or explain every generation failure.
 
 Next, implement and test a turn-anchored training-window path that retains a bounded user-question prefix and recent assistant-answer history for every answer chunk, with labels masked on conditioning-only prefix tokens. Compare it against a 512-token sequential-window baseline using the same train/validation split, tokenizer, initialization policy, and held-out dialogue evaluator. Do not launch another long run until the new data path and loss-mask contracts pass cloud regression.
+
+
+## Turn-anchored data path implementation
+
+A separate `turn_anchored` mode is now implemented without changing the default sequential mode:
+
+- Uses the corpus's authoritative assistant-turn start/end offsets to identify the actual assistant header.
+- Retains up to 64 tokens of the current conversation prefix and up to 16 tokens of recent answer history in each chunk.
+- Chunks long answers so every assistant target chunk is preceded by that bounded context.
+- Masks conditioning-prefix labels with `-100`; only assistant response tokens and the turn EOS contribute to the loss.
+- Exposes `--dialogue-windowing turn_anchored`, `--question-context-tokens`, and `--answer-history-tokens` in the pretraining CLI.
+- Cloud regression passed for dataset construction, multi-turn history, target-token coverage, label masking, model loss, dataloader integration, and CLI wiring in run `52719889270`.
+
+**Training status:** this new data mode has passed cloud tests but has not yet been used for a full model training run. The existing 512-token sequential-window baseline is being trained separately.
