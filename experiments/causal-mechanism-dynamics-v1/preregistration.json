@@ -1,0 +1,52 @@
+{
+  "schema": "adgi-causal-mechanism-dynamics-prereg-v1",
+  "experiment_id": "causal-mechanism-dynamics-v1",
+  "status": "preregistered_design_not_run",
+  "question": "Distinguish mechanism switching from parameter drift, state-distribution shift, observation-map shift, compound change, and non-identifiability; predict unseen interventions after a change.",
+  "families": [
+    "F0_stationary",
+    "F1_parameter_drift",
+    "F2_mechanism_switch",
+    "F3_state_shift",
+    "F4_observation_shift",
+    "F5_compound_change",
+    "F6_observational_equivalence",
+    "F7_execution_failure"
+  ],
+  "arms": [
+    "A_observational_only",
+    "B_randomized_interventions",
+    "C_discriminating_intervention",
+    "D_no_execution_ledger_ablation"
+  ],
+  "splits": {
+    "unit": "complete_episode_lineage",
+    "sets": [
+      "train",
+      "development",
+      "test",
+      "final_challenge"
+    ],
+    "random_row_split": false
+  },
+  "replication": {
+    "minimum_independent_seeds_per_family": 10,
+    "first_run_is_pipeline_pilot": true,
+    "final_challenge_single_run_after_freeze": true
+  },
+  "gates": {
+    "f0_false_mechanism_switch_rate_max": 0.05,
+    "f1_f3_f4_false_mechanism_switch_rate_max_each": 0.1,
+    "f2_mechanism_switch_macro_recall_min": 0.8,
+    "f6_requires_underdetermined_before_discriminating_intervention": true,
+    "f7_invalid_execution_receipts_excluded": true,
+    "require_heldout_interventional_log_score_gain_on_f2": true,
+    "preserve_false_switch_gates_on_f0_f1_f3_f4": true
+  },
+  "claim_boundary": {
+    "controlled_benchmark_only_is_not_real_world_causal_competence": true,
+    "real_world_claim_requires_rights_cleared_intervention_data_or_documented_physical_experiment": true,
+    "no_claim_of_autonomous_function_form_generation": true
+  },
+  "preregistration_note": "Thresholds are engineering acceptance gates for this benchmark, not universal statistical laws. Do not retune them on test or final-challenge episodes."
+}
