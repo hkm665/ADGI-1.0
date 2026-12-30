@@ -1,0 +1,116 @@
+name: ADGI OASST1 Balanced Exposure Pilot
+
+on:
+  push:
+    branches:
+      - chatgpt/oasst1-balanced-exposure-pilot-20261230
+  pull_request:
+    branches:
+      - chatgpt/oasst1-causal-pretraining-pilot-20261225
+    paths:
+      - "adgi/native_data.py"
+      - "adgi/native_pretrain.py"
+      - "adgi/native_training.py"
+      - "scripts/prepare_oasst1_causal_corpus.py"
+      - "scripts/verify_native_language_exposure.py"
+      - "tests/test_native_data.py"
+      - "tests/test_native_language_exposure.py"
+      - ".github/workflows/oasst1-balanced-exposure-pilot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oasst1-balanced-exposure-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  balanced-exposure-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OASST1_ARCHIVE: build/oasst1-causal/2023-04-12_oasst_ready.trees.jsonl.gz
+      DATA_DIR: build/oasst1-causal/data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+          python -c "import torch; print('PyTorch:', torch.__version__)"
+      - name: Compile and run bilingual exposure contracts
+        run: |
+          python -m compileall -q adgi scripts tests
+          python -m unittest tests.test_native_language_exposure -v
+          python -m unittest tests.test_native_pretraining_quality -v
+          python -m unittest discover -s tests -p 'test_native_data.py' -v
+          python -m unittest discover -s tests -p 'test_native_training.py' -v
+          python -m unittest tests.test_oasst1_causal_corpus -v
+      - name: Download pinned OASST1 archive and verify source digest
+        run: |
+          mkdir -p "$(dirname "$OASST1_ARCHIVE")"
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output "$OASST1_ARCHIVE"
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  $OASST1_ARCHIVE" | sha256sum --check
+      - name: Prepare the exact same deterministic tree-isolated corpus
+        run: |
+          python scripts/prepare_oasst1_causal_corpus.py --archive "$OASST1_ARCHIVE" --output-dir "$DATA_DIR" --max-trees 3000 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest=json.loads(Path("build/oasst1-causal/source-manifest.json").read_text())
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          assert manifest["selected_tree_count"] == 3000
+          assert manifest["selected_message_counts_by_language"].get("en", 0) > 0
+          assert manifest["selected_message_counts_by_language"].get("zh", 0) > 0
+          print(json.dumps({
+              "selected_tree_count": manifest["selected_tree_count"],
+              "selected_message_counts_by_language": manifest["selected_message_counts_by_language"],
+              "documents_sha256": manifest["documents_sha256"],
+              "training_eligibility": manifest["training_eligibility"],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Train same 12-layer bootstrap with token-balanced bilingual exposure
+        run: |
+          set -euo pipefail
+          python -m adgi.native_pretrain \
+            --data "$DATA_DIR" \
+            --output build/oasst1-causal/native-12l-balanced-exposure.pt \
+            --layers 12 --d-model 128 --heads 4 --kv-heads 2 --d-ff 352 \
+            --max-seq-len 128 --batch-size 8 --epochs 9 \
+            --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
+            --validation-fraction 0.1 --language-sampling token_balanced \
+            --seed 17 --learning-rate 3e-4 --device cpu \
+            | tee build/oasst1-causal/training-report.json
+      - name: Fail closed unless every epoch realizes bilingual token balance
+        run: |
+          python scripts/verify_native_language_exposure.py \
+            --report build/oasst1-causal/training-report.json \
+            --min-balance-ratio 0.90 --max-balance-ratio 1.10 \
+            | tee build/oasst1-causal/language-exposure-verification.json
+      - name: Generate bilingual held-out continuations
+        run: |
+          python scripts/evaluate_native_pretrain_generation.py \
+            --checkpoint build/oasst1-causal/native-12l-balanced-exposure.pt.best \
+            --data "$DATA_DIR" \
+            --output build/oasst1-causal/heldout-generations.jsonl \
+            --samples 12 --prompt-tokens 48 --max-new-tokens 80 \
+            --validation-fraction 0.1 --seed 17
+      - name: Upload complete balanced-exposure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-balanced-exposure-${{ github.sha }}
+          path: |
+            build/oasst1-causal/source-manifest.json
+            build/oasst1-causal/documents.jsonl
+            build/oasst1-causal/training-report.json
+            build/oasst1-causal/language-exposure-verification.json
+            build/oasst1-causal/native-12l-balanced-exposure.pt
+            build/oasst1-causal/native-12l-balanced-exposure.pt.best
+            build/oasst1-causal/heldout-generations.jsonl
