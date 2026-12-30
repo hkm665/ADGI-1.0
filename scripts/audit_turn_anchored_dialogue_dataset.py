@@ -86,6 +86,11 @@ def audit_dataset(
     question_context_tokens=64, answer_history_tokens=16,
 ):
     """Return exact target/EOS accounting for a turn-anchored dataset."""
+    if hasattr(tokenizer, "_merge_rank"):
+        from scripts.audit_turn_anchored_question_visibility import _fast_encode
+        tokenizer.encode = lambda text, *, add_bos=True, add_eos=False: _fast_encode(
+            tokenizer, text, add_bos=add_bos, add_eos=add_eos
+        )
     dataset = TurnAnchoredDialogueDataset(
         documents,
         tokenizer=tokenizer,
@@ -218,6 +223,60 @@ def main(argv=None):
     args.output.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--documents", required=True, type=Path)
+    parser.add_argument("--checkpoint", required=True, type=Path)
+    parser.add_argument("--max-seq-len", required=True, type=int)
+    parser.add_argument("--question-context-tokens", type=int, default=64)
+    parser.add_argument("--answer-history-tokens", type=int, default=16)
+    parser.add_argument("--validation-fraction", type=float, default=0.1)
+    parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--all-documents", action="store_true")
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args(argv)
+
+    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    tokenizer = ByteBPETokenizer.from_metadata(checkpoint["tokenizer_metadata"])
+    loaded = load_text_documents(args.documents)
+    if args.all_documents:
+        train_documents = loaded
+        validation_documents = []
+    else:
+        train_documents, validation_documents = split_text_documents(
+            loaded, validation_fraction=args.validation_fraction, seed=args.seed
+        )
+    report = audit_dataset(
+        train_documents,
+        tokenizer,
+        max_seq_len=args.max_seq_len,
+        question_context_tokens=args.question_context_tokens,
+        answer_history_tokens=args.answer_history_tokens,
+    )
+    report["documents"] = len(train_documents)
+    report["train_document_ids_sha256"] = document_ids_fingerprint(train_documents)
+    report["train_document_order_sha256"] = ordered_document_ids_fingerprint(train_documents)
+    report["split"] = {
+        "split_applied": not args.all_documents,
+        "seed": None if args.all_documents else args.seed,
+        "validation_fraction": None if args.all_documents else args.validation_fraction,
+        "source_document_count": len(loaded),
+        "validation_document_count": len(validation_documents),
+        "validation_document_ids_sha256": document_ids_fingerprint(validation_documents),
+        "validation_document_order_sha256": ordered_document_ids_fingerprint(validation_documents),
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8"
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
