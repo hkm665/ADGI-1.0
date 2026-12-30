@@ -1665,13 +1665,35 @@ def train_native_transformer(
                 prepared["cognitive_state_mode"] = config.cognitive_state_mode
             output = model(**prepared)
             loss = output.get("loss")
+            language_model_loss = output.get("language_model_loss", loss)
+            moe_aux_loss = output.get("moe_aux_loss")
+            if config.eos_loss_weight > 1.0:
+                if any(key in prepared for key in (
+                    "context_input_ids", "cognitive_state_input_ids",
+                )):
+                    raise ValueError(
+                        "EOS-weighted loss currently supports plain text batches without cognitive context"
+                    )
+                labels = prepared.get("labels")
+                logits = output.get("logits")
+                if labels is None or logits is None:
+                    raise ValueError("EOS-weighted loss requires labels and model logits")
+                weighted_lm_loss = _eos_weighted_language_model_loss(
+                    logits,
+                    labels,
+                    eos_token_id=config.eos_token_id,
+                    eos_loss_weight=config.eos_loss_weight,
+                    attention_mask=prepared.get("attention_mask"),
+                )
+                aux = moe_aux_loss if moe_aux_loss is not None else torch.zeros(
+                    (), device=weighted_lm_loss.device, dtype=weighted_lm_loss.dtype
+                )
+                loss = weighted_lm_loss + aux
             if loss is None or not torch.isfinite(loss).item():
                 raise FloatingPointError("training produced a missing or non-finite loss")
             target_tokens = int(output.get("loss_token_count", 0))
             if target_tokens <= 0:
                 raise ValueError("training batch has no valid next-token targets")
-            language_model_loss = output.get("language_model_loss", loss)
-            moe_aux_loss = output.get("moe_aux_loss")
             penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
             if ewc_strength > 0:
                 from .native_continual_learning import ewc_penalty
