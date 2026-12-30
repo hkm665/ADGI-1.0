@@ -100,8 +100,8 @@ class OASST1WindowAuditTests(unittest.TestCase):
 
     def test_question_visibility_never_decreases_with_larger_context(self):
         text_value = (
-            "User:\\n" + ("question details " * 20)
-            + "\\n\\nAssistant:\\n" + ("answer continuation " * 40)
+            "User:\n" + ("question details " * 20)
+            + "\n\nAssistant:\n" + ("answer continuation " * 40)
         )
         tokenizer = ByteBPETokenizer.train(["unrelated seed text"], vocab_size=260)
         ids = _encode_document_fast(tokenizer, text_value, [len(text_value)])
