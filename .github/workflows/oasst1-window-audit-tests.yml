@@ -39,8 +39,28 @@ jobs:
           python scripts/audit_oasst1_training_windows.py \
             --documents build/oasst1-turn-eos/documents.jsonl \
             --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
-            --max-seq-len 128 \
+            --max-seq-len 128 --validation-fraction 0.1 --seed 17 \
             --output build/oasst1-turn-eos/training-window-causal-conditioning-audit.json
+      - name: Verify exact training and validation split fingerprints
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/oasst1-turn-eos")
+          audit = json.loads((root / "training-window-causal-conditioning-audit.json").read_text())
+          training = json.loads((root / "training-report.json").read_text())
+          split = audit["split"]
+          corpus = training["corpus"]
+          assert split["train_document_ids_sha256"] == corpus["train_document_ids_sha256"]
+          assert split["validation_document_ids_sha256"] == corpus["validation_document_ids_sha256"]
+          assert audit["documents"] == corpus["train_document_count"]
+          print(json.dumps({
+              "audited_training_documents": audit["documents"],
+              "validation_documents_excluded": split["validation_document_count"],
+              "train_document_ids_sha256": split["train_document_ids_sha256"],
+              "validation_document_ids_sha256": split["validation_document_ids_sha256"],
+          }, indent=2))
+          PY
       - name: Upload causal conditioning audit
         uses: actions/upload-artifact@v4
         with:
