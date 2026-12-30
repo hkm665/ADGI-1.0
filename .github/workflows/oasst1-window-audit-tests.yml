@@ -11,6 +11,7 @@ on:
       - tests/test_native_data.py
       - tests/test_native_pretrain_cli.py
       - tests/test_oasst1_causal_corpus.py
+      - scripts/audit_turn_anchored_dialogue_dataset.py
       - tests/test_turn_anchored_dialogue_data.py
   workflow_dispatch:
 
@@ -37,6 +38,7 @@ jobs:
         run: >-
           python -m compileall -q
           scripts/audit_oasst1_training_windows.py
+          scripts/audit_turn_anchored_dialogue_dataset.py
           adgi/native_data.py
           adgi/native_training.py
           adgi/native_pretrain.py
