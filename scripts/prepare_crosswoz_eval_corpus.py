@@ -35,6 +35,17 @@ def normalize_text(text: str) -> str:
     return " ".join(value.split())
 
 
+def normalize_dialog_content(text: str) -> str:
+    # Remove role labels so CrossWOZ Chinese labels can be compared with the
+    # pilot's English "User:" / "Assistant:" serialization.
+    value = re.sub(
+        r"(?im)^\\s*(?:user|assistant|用户|系统)\\s*[:：]\\s*",
+        "",
+        text,
+    )
+    return normalize_text(value)
+
+
 def _dialog_items(payload):
     if isinstance(payload, list):
         return [(str(item.get("dialog_id", index)), item) for index, item in enumerate(payload) if isinstance(item, dict)]
@@ -219,6 +230,7 @@ def main(argv=None) -> int:
         "max_context_messages": args.max_context_messages,
         "output_sha256": corpus_digest,
         "privacy_review": "PATTERN_FILTER_APPLIED_MANUAL_REVIEW_REQUIRED",
+        "pilot_overlap_filter": "normalized_role_stripped_prompt_reference_substring",
         "near_duplicate_review": "REQUIRED_BEFORE_HUMAN_REVIEW",
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
