@@ -39,7 +39,8 @@ class OASST1WindowAuditTests(unittest.TestCase):
             tokenizer, short_text, [len(short_text)]
         )
         short_counts, _, short_turns = _assistant_target_context_coverage(
-            short_text, tokenizer, short_ids, max_seq_len=128
+            short_text, tokenizer, short_ids, max_seq_len=128,
+            assistant_turn_end_offsets=[len(short_text)],
         )
         self.assertGreater(short_counts["assistant_targets_with_matching_user_marker_visible"], 0)
         self.assertEqual(
@@ -59,7 +60,8 @@ class OASST1WindowAuditTests(unittest.TestCase):
         tokenizer = ByteBPETokenizer.train(["unrelated seed text"], vocab_size=260)
         ids = _encode_document_fast(tokenizer, text_value, [len(text_value)])
         counts, _, long_turns = _assistant_target_context_coverage(
-            text_value, tokenizer, ids, max_seq_len=32
+            text_value, tokenizer, ids, max_seq_len=32,
+            assistant_turn_end_offsets=[len(text_value)],
         )
         self.assertGreater(counts["assistant_answer_target_tokens"], 0)
         self.assertGreater(counts["assistant_targets_without_matching_user_marker_visible"], 0)
@@ -77,6 +79,24 @@ class OASST1WindowAuditTests(unittest.TestCase):
             long_turns[0]["targets_with_any_question_content_visible"],
             long_turns[0]["answer_target_tokens"],
         )
+
+    def test_authoritative_turn_offsets_ignore_role_like_text_inside_answer(self):
+        first_end = len("User:\nfirst question\n\nAssistant:\nanswer text")
+        text_value = (
+            "User:\nfirst question\n\nAssistant:\nanswer text\n"
+            "Assistant:\nthis is quoted content, not a new turn\n"
+            "User:\nsecond question\n\nAssistant:\nsecond answer"
+        )
+        offsets = [first_end, len(text_value)]
+        tokenizer = ByteBPETokenizer.train(["unrelated seed text"], vocab_size=260)
+        ids = _encode_document_fast(tokenizer, text_value, offsets)
+        counts, _, turns = _assistant_target_context_coverage(
+            text_value, tokenizer, ids, max_seq_len=128,
+            assistant_turn_end_offsets=offsets,
+        )
+        self.assertEqual(len(turns), 2)
+        self.assertEqual(counts["assistant_answer_target_tokens"],
+                         sum(turn["answer_target_tokens"] for turn in turns))
 
     def test_counts_eos_for_each_declared_assistant_turn(self):
         text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
