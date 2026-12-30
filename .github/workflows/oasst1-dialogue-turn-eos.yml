@@ -8,7 +8,9 @@ permissions:
   actions: read
 
 concurrency:
-  group: adgi-oasst1-context512-${{ github.sha }}
+  # Serialize this expensive CPU training workflow across commits and branches.
+  # Do not include github.sha: that allowed duplicate runs to execute concurrently.
+  group: adgi-oasst1-context512
   cancel-in-progress: false
 
 jobs:
