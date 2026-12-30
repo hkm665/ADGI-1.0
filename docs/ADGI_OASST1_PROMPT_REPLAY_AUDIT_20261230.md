@@ -105,6 +105,42 @@ The question-first policy preserves the same question-retention level as prompt 
 
 Important limitation: both history policies only carry the previous chunk(s) of the same assistant answer. They do not yet replay earlier user/assistant turns from the broader conversation. They are audit estimators, not training dataset implementations. These metrics do not establish a loss or dialogue-quality gain.
 
+## Multi-turn history audit — first-pass findings
+
+Exact-HEAD run `52729655628` completed successfully at HEAD `8276814d68842feec4c6784c30428c2e2c6a04bb`. Artifact `18231697396`, SHA-256 `817a8038c93cfbd395a81771a85fe23aec325903be83f2fb0f8fb12fc4e8d406`. Compilation, unit tests, four context-length audits, and exact train/validation split fingerprint checks passed.
+
+This first-pass estimator extended each answer chunk with:
+1. the current user question (priority);
+2. a suffix of all preceding dialogue tokens in the same conversation tree;
+3. up to 32 tokens of the already-seen prefix of the current assistant answer.
+
+All answer-body targets were counted once. The previous dialogue suffix was treated as context-only; this was a token-geometry estimate, not yet a validated serialized training example.
+
+| max_seq_len | Prior-history cap | Question retention | Mean prior-history tokens/chunk | Mean same-answer history/chunk | Input tokens / supervised target |
+|---:|---:|---:|---:|---:|---:|
+| 128 | 32 | 96.05% | 11.70 | 10.58 | 34.62 |
+| 128 | 64 | 96.05% | 34.98 | 11.01 | 55.10 |
+| 128 | 128 | 96.05% | 56.71 | 2.54 | 70.68 |
+| 128 | 256 | 96.05% | 56.71 | 2.54 | 70.68 |
+| 256 | 32 | 98.53% | 5.14 | 6.70 | 13.19 |
+| 256 | 64 | 98.53% | 11.56 | 6.35 | 13.98 |
+| 256 | 128 | 98.53% | 60.78 | 10.22 | 23.64 |
+| 256 | 256 | 98.53% | 178.17 | 1.23 | 98.61 |
+| 512 | 32 | 99.43% | 4.62 | 3.04 | 9.67 |
+| 512 | 64 | 99.43% | 8.83 | 2.71 | 9.86 |
+| 512 | 128 | 99.43% | 21.45 | 2.94 | 10.71 |
+| 512 | 256 | 99.43% | 69.88 | 4.56 | 13.37 |
+| 1024 | 32 | 99.85% | 4.62 | 4.53 | 7.58 |
+| 1024 | 64 | 99.85% | 9.11 | 4.56 | 7.62 |
+| 1024 | 128 | 99.85% | 17.63 | 4.64 | 7.70 |
+| 1024 | 256 | 99.85% | 33.32 | 4.87 | 7.86 |
+
+### Important defect found in the estimator
+
+The first-pass allocator reserved only one answer target per chunk. When a large prior-history cap consumed nearly all remaining context, it could emit one-target chunks. This caused pathological chunk counts and inflated costs (e.g. 70.68 input positions per target at 128 tokens, and 98.61 at 256 tokens with cap 256). This is not evidence that the model itself needs this much compute; it is a poor window-allocation policy.
+
+I corrected the next audit to reserve at least 16 new answer targets in every non-final chunk before allocating prior-dialogue and same-answer history. This is an explicit estimator guardrail, not a proven optimal training hyperparameter. The follow-up cloud run is testing it against the same corpus split.
+
 ## Decision gate
 
 Do not change the production training pipeline or start formal training based on these estimates alone. First:
