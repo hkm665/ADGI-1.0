@@ -45,6 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--language-sampling", choices=("none", "token_balanced"), default="none")
+    parser.add_argument(
+        "--dialogue-windowing", choices=("sequential", "turn_anchored"), default="sequential",
+        help="use sequential blocks or question-anchored assistant-target chunks",
+    )
+    parser.add_argument("--question-context-tokens", type=int, default=64)
+    parser.add_argument("--answer-history-tokens", type=int, default=16)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
@@ -240,6 +246,9 @@ def main(argv=None) -> int:
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         language_sampling=args.language_sampling,
+        dialogue_windowing=args.dialogue_windowing,
+        question_context_tokens=args.question_context_tokens,
+        answer_history_tokens=args.answer_history_tokens,
     )
     if store_head is not None or args.resume:
         if tokenizer_metadata.get("corpus") != manifest:
