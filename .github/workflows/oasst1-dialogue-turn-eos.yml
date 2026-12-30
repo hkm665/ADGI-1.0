@@ -33,7 +33,7 @@ jobs:
       - name: OASST1 conversation-tree corpus contracts
         run: python -m unittest tests.test_oasst1_causal_corpus -v
       - name: Native text data and turn-EOS contracts
-        run: python -m unittest tests.test_native_data -v
+        run: python -m unittest tests.test_native_data tests.test_turn_anchored_dialogue_data -v
       - name: Exact training-window and EOS audit contracts
         run: python -m unittest tests.test_oasst1_training_window_audit -v
       - name: Turn-aware dialogue evaluation contracts
@@ -56,7 +56,7 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}
       OASST1_ARCHIVE: /tmp/oasst1-ready.trees.jsonl.gz
       DATA_DIR: build/oasst1-turn-eos
-      CHECKPOINT: build/oasst1-turn-eos/native-12l-dialogue-512.pt
+      CHECKPOINT: build/oasst1-turn-eos/native-12l-turn-anchored-512.pt
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -106,6 +106,8 @@ jobs:
             --max-seq-len 512 --batch-size 2 --epochs 9 \
             --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 \
             --validation-fraction 0.1 --language-sampling none \
+            --dialogue-windowing turn_anchored \
+            --question-context-tokens 160 --answer-history-tokens 32 \
             --seed 17 --learning-rate 3e-4 --eos-loss-weight 1.0 --device cpu \
             | tee "${DATA_DIR}/training-report.json"
       - name: Verify training report and best checkpoint
@@ -119,9 +121,15 @@ jobs:
           assert report["stopped_at_max_steps"] is False
           assert report["parameter_count"] == 2346880
           assert report["corpus"]["max_seq_len"] == 512
+          assert report["corpus"]["dialogue_windowing"] == "turn_anchored"
+          assert report["corpus"]["question_context_tokens"] == 160
+          assert report["corpus"]["answer_history_tokens"] == 32
+          assert report["corpus"]["loss_target_policy"] == "assistant_response_tokens_and_turn_eos_only"
+          assert report["training_config"]["eos_loss_weight"] == 1.0
+          assert report["training_config"]["eos_token_id"] == 2
           assert report["best_validation_epoch"] is not None
           assert report["best_validation_loss"] is not None
-          assert Path("build/oasst1-turn-eos/native-12l-dialogue-512.pt.best").is_file()
+          assert Path("build/oasst1-turn-eos/native-12l-turn-anchored-512.pt.best").is_file()
           print(json.dumps({
               "global_step": report["global_step"],
               "completed_epochs": report["completed_epochs"],
@@ -131,22 +139,25 @@ jobs:
               "corpus": report["corpus"],
           }, ensure_ascii=False, indent=2))
           PY
-      - name: Audit exact turn-level EOS supervision in training windows
+      - name: Audit exact assistant-only targets and EOS in turn-anchored windows
         run: |
-          python scripts/audit_oasst1_training_windows.py \
+          python scripts/audit_turn_anchored_dialogue_dataset.py \
             --documents "${DATA_DIR}/documents.jsonl" \
             --checkpoint "${CHECKPOINT}.best" \
             --max-seq-len 512 \
-            --output "${DATA_DIR}/training-window-eos-audit.json"
+            --question-context-tokens 160 \
+            --answer-history-tokens 32 \
+            --output "${DATA_DIR}/turn-anchored-training-audit.json"
           python - <<'PY'
           import json
           from pathlib import Path
-          report = json.loads(Path("build/oasst1-turn-eos/training-window-eos-audit.json").read_text())
-          counts = report["counts"]
-          assert counts["assistant_turn_count"] == counts["assistant_turn_eos_targets"]
-          assert counts["assistant_turn_count"] == counts["eos_targets"]
-          assert counts["documents_with_turn_eos_metadata"] == report["documents"]
-          print(json.dumps(counts, indent=2))
+          report = json.loads(Path("build/oasst1-turn-eos/training-report.json").read_text())
+          audit = json.loads(Path("build/oasst1-turn-eos/turn-anchored-training-audit.json").read_text())
+          assert audit["target_sequence_exact_match"] is True
+          assert audit["eos_targets"] == audit["assistant_turns"]
+          assert audit["assistant_target_tokens"] == sum(report["corpus"]["train_target_tokens_by_language"].values())
+          assert audit["training_blocks"] == sum(report["corpus"]["train_block_count_by_language"].values())
+          print(json.dumps(audit, ensure_ascii=False, indent=2))
           PY
       - name: Generate held-out user-to-assistant dialogue responses
         run: |
@@ -162,14 +173,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: adgi-oasst1-context512-turn-eos-pretraining-${{ github.sha }}
+          name: adgi-oasst1-turn-anchored-context512-pretraining-${{ github.sha }}
           path: |
             build/oasst1-turn-eos/source-manifest.json
             build/oasst1-turn-eos/documents.jsonl
             build/oasst1-turn-eos/training-report.json
-            build/oasst1-turn-eos/native-12l-dialogue-512.pt
-            build/oasst1-turn-eos/native-12l-dialogue-512.pt.best
-            build/oasst1-turn-eos/training-window-eos-audit.json
+            build/oasst1-turn-eos/native-12l-turn-anchored-512.pt
+            build/oasst1-turn-eos/native-12l-turn-anchored-512.pt.best
+            build/oasst1-turn-eos/turn-anchored-training-audit.json
             build/oasst1-turn-eos/heldout-dialogue-turns.jsonl
           if-no-files-found: error
           retention-days: 30
