@@ -136,6 +136,8 @@ jobs:
           assert report["corpus"]["loss_target_policy"] == "assistant_response_tokens_and_turn_eos_only"
           assert report["training_config"]["eos_loss_weight"] == 1.0
           assert report["training_config"]["eos_token_id"] == 2
+          assert report["precision"]["parameter_dtypes"] == ["torch.float32"]
+          assert report["precision"]["autocast_enabled"] is False
           assert report["best_validation_epoch"] is not None
           assert report["best_validation_loss"] is not None
           assert Path("build/oasst1-turn-eos/native-12l-turn-anchored-512.pt.best").is_file()
