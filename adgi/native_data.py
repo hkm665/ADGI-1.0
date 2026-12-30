@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import operator
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -530,6 +531,158 @@ if torch is not None:
 
         def __getitem__(self, index: int):
             return torch.tensor(self.blocks[index], dtype=torch.long)
+
+
+    _DIALOGUE_ROLE_HEADER_RE = re.compile(r"(?m)^(User|Assistant):[ \\t]*")
+
+
+    def _dialogue_token_byte_spans(tokenizer, token_ids):
+        spans = []
+        cursor = 0
+        pieces = getattr(tokenizer, "_pieces", None)
+        for token_id in token_ids:
+            if token_id < 4:
+                piece = b""
+            elif pieces is not None:
+                piece = pieces[token_id]
+            else:
+                piece = bytes([token_id - 4])
+            end = cursor + len(piece)
+            spans.append((cursor, end))
+            cursor = end
+        return spans
+
+
+    class TurnAnchoredDialogueDataset(Dataset):
+        """Assistant-only targets with the current conversation prefix retained per chunk.
+
+        Every answer chunk is trained with a bounded suffix of the conversation
+        prefix plus recent answer history. Conditioning-only prefix labels are
+        masked, so only assistant response tokens (including turn EOS) contribute
+        to the language-model objective.
+        """
+
+        def __init__(
+            self,
+            documents: Sequence[TextDocument],
+            *,
+            tokenizer: ByteTokenizer,
+            max_seq_len: int,
+            question_context_tokens: int = 64,
+            answer_history_tokens: int = 16,
+        ) -> None:
+            max_seq_len = _require_integer(max_seq_len, "max_seq_len", minimum=2)
+            question_context_tokens = _require_integer(
+                question_context_tokens, "question_context_tokens", minimum=1
+            )
+            answer_history_tokens = _require_integer(
+                answer_history_tokens, "answer_history_tokens", minimum=0
+            )
+            if question_context_tokens + answer_history_tokens >= max_seq_len:
+                raise ValueError(
+                    "question_context_tokens + answer_history_tokens must be smaller than max_seq_len"
+                )
+            self.blocks = []
+            self.document_ids = []
+            self.turn_indices = []
+            self.language_labels = []
+            self.target_token_counts = []
+            self.question_context_token_counts = []
+            self.answer_history_token_counts = []
+            for document in documents:
+                offsets = document.assistant_turn_end_offsets
+                if not offsets:
+                    raise ValueError(
+                        f"turn-anchored dialogue data requires assistant turn offsets: {document.document_id}"
+                    )
+                document_language = _language_bucket(document.text)
+                conversation_prefix_ids = [tokenizer.BOS]
+                previous_end = 0
+                for turn_index, turn_end in enumerate(offsets):
+                    segment_text = document.text[previous_end:turn_end]
+                    markers = list(_DIALOGUE_ROLE_HEADER_RE.finditer(segment_text))
+                    user_marker = next(
+                        (marker for marker in markers if marker.group(1) == "User"),
+                        None,
+                    )
+                    assistant_marker = next(
+                        (
+                            marker for marker in markers
+                            if marker.group(1) == "Assistant"
+                            and user_marker is not None
+                            and marker.start() > user_marker.start()
+                        ),
+                        None,
+                    )
+                    if user_marker is None or assistant_marker is None:
+                        raise ValueError(
+                            f"turn {turn_index} in {document.document_id} lacks a User/Assistant role pair"
+                        )
+                    segment_ids = tokenizer.encode(
+                        segment_text, add_bos=False, add_eos=False
+                    )
+                    spans = _dialogue_token_byte_spans(tokenizer, segment_ids)
+                    answer_start_byte = len(
+                        segment_text[:assistant_marker.end()].encode("utf-8")
+                    )
+                    answer_start_index = next(
+                        (
+                            index for index, (_, token_end) in enumerate(spans)
+                            if token_end > answer_start_byte
+                        ),
+                        len(segment_ids),
+                    )
+                    prefix_ids = (
+                        conversation_prefix_ids + segment_ids[:answer_start_index]
+                    )
+                    answer_ids = segment_ids[answer_start_index:] + [tokenizer.EOS]
+                    if len(prefix_ids) > question_context_tokens:
+                        question_context = prefix_ids[-question_context_tokens:]
+                    else:
+                        question_context = list(prefix_ids)
+                    if not question_context:
+                        question_context = [tokenizer.BOS]
+
+                    answer_start = 0
+                    while answer_start < len(answer_ids):
+                        history_start = max(0, answer_start - answer_history_tokens)
+                        answer_history = answer_ids[history_start:answer_start]
+                        context_ids = question_context + answer_history
+                        target_capacity = max_seq_len - len(context_ids)
+                        if target_capacity <= 0:
+                            raise RuntimeError("turn-anchored context leaves no room for answer targets")
+                        target_ids = answer_ids[answer_start:answer_start + target_capacity]
+                        input_ids = context_ids + target_ids
+                        labels = ([-100] * len(context_ids)) + target_ids
+                        if len(input_ids) < 2 or not any(value != -100 for value in labels[1:]):
+                            raise RuntimeError("turn-anchored sample contains no next-token targets")
+                        self.blocks.append((input_ids, labels))
+                        self.document_ids.append(document.document_id)
+                        self.turn_indices.append(turn_index)
+                        self.language_labels.append(
+                            _target_block_language(tokenizer, target_ids, document_language)
+                        )
+                        self.target_token_counts.append(len(target_ids))
+                        self.question_context_token_counts.append(len(question_context))
+                        self.answer_history_token_counts.append(len(answer_history))
+                        answer_start += len(target_ids)
+
+                    conversation_prefix_ids.extend(segment_ids)
+                    conversation_prefix_ids.append(tokenizer.EOS)
+                    previous_end = turn_end
+
+            if not self.blocks:
+                raise ValueError("documents produced no turn-anchored dialogue training blocks")
+
+        def __len__(self) -> int:
+            return len(self.blocks)
+
+        def __getitem__(self, index: int):
+            input_ids, labels = self.blocks[index]
+            return {
+                "input_ids": torch.tensor(input_ids, dtype=torch.long),
+                "labels": torch.tensor(labels, dtype=torch.long),
+            }
 
 
     class TokenBalancedLanguageSampler(Sampler):
