@@ -179,5 +179,60 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             self.assertEqual(len(resumed_report["history"]), 2)
 
 
+    def test_native_pretrain_cli_runs_turn_anchored_assistant_only_training(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "dialogue-corpus.jsonl"
+            checkpoint = root / "turn-anchored.pt"
+            rows = []
+            for index in range(10):
+                user_text = f"Explain the concept of number {index}."
+                assistant_text = f"Number {index} is a test concept. " * 8
+                prefix = f"User:\\n{user_text}\\n\\n"
+                assistant_header = "Assistant:\\n"
+                text_value = prefix + assistant_header + assistant_text
+                rows.append({
+                    "id": f"turn-anchored-{index}",
+                    "text": text_value,
+                    "assistant_turn_start_offsets": [len(prefix)],
+                    "assistant_turn_end_offsets": [len(text_value)],
+                })
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--layers", "1",
+                    "--d-model", "32",
+                    "--heads", "4",
+                    "--kv-heads", "2",
+                    "--d-ff", "64",
+                    "--max-seq-len", "64",
+                    "--batch-size", "2",
+                    "--epochs", "1",
+                    "--tokenizer-vocab-size", "260",
+                    "--validation-fraction", "0.2",
+                    "--seed", "17",
+                    "--learning-rate", "1e-3",
+                    "--device", "cpu",
+                    "--dialogue-windowing", "turn_anchored",
+                    "--question-context-tokens", "24",
+                    "--answer-history-tokens", "8",
+                ])
+            self.assertEqual(result, 0)
+            self.assertTrue(checkpoint.is_file())
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            corpus_manifest = payload["tokenizer_metadata"]["corpus"]
+            self.assertEqual(corpus_manifest["dialogue_windowing"], "turn_anchored")
+            self.assertEqual(
+                corpus_manifest["loss_target_policy"],
+                "assistant_response_tokens_and_turn_eos_only",
+            )
+            self.assertGreater(corpus_manifest["train_target_tokens_by_language"].get("en", 0), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
