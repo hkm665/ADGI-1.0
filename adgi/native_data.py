@@ -553,7 +553,7 @@ if torch is not None:
             return torch.tensor(self.blocks[index], dtype=torch.long)
 
 
-    _DIALOGUE_ROLE_HEADER_RE = re.compile(r"(?m)^(User|Assistant):[ \t]*")
+    _DIALOGUE_ROLE_HEADER_RE = re.compile(r"(?m)^(User|Assistant):[ \t]*(?:\r?\n)?")
 
 
     class TurnAnchoredDialogueDataset(Dataset):
