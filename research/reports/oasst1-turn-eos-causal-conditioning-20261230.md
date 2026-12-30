@@ -99,3 +99,7 @@ A second cloud audit (workflow `52722564611`, artifact `18229017078`) measured q
 The 128-token budget already preserves some current-question content for every assistant target position and the full question for about 90% of targets. The planned 160-token question budget is a compute/context compromise between 128 and 256; the final training audit will measure the exact 160/32 configuration on the regenerated corpus with authoritative start offsets.
 
 These are dataset-window measurements, not model-quality measurements. The audit source artifact predates the new start-offset field, but the 5,074 assistant-turn count matched the exact training split; the next training workflow additionally validates and uses authoritative start offsets.
+
+## Precision path in the current CPU runs
+
+The native model is created with PyTorch's default `float32` parameters, and the training loop contains no autocast, GradScaler, FP16, or BF16 conversion. The current 512-token sequential baseline therefore runs forward, loss, and backward in FP32 on CPU. No claim is made that FP32 is 4x slower; a precision-speed comparison has not yet been run and should be benchmarked separately on supported hardware.
