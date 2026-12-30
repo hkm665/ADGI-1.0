@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 import json
 import os
 import random
@@ -378,6 +379,7 @@ def main(argv=None) -> int:
         "stopped_at_max_steps": result["stopped_at_max_steps"],
         "checkpoint_may_be_stale": result["checkpoint_may_be_stale"],
         "history": result["history"],
+        "training_config": asdict(training_config),
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
         "tokenizer_sampling": tokenizer_metadata.get("tokenizer_sampling"),
