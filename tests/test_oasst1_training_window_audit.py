@@ -98,6 +98,25 @@ class OASST1WindowAuditTests(unittest.TestCase):
         self.assertEqual(counts["assistant_answer_target_tokens"],
                          sum(turn["answer_target_tokens"] for turn in turns))
 
+    def test_question_visibility_never_decreases_with_larger_context(self):
+        text_value = (
+            "User:\\n" + ("question details " * 20)
+            + "\\n\\nAssistant:\\n" + ("answer continuation " * 40)
+        )
+        tokenizer = ByteBPETokenizer.train(["unrelated seed text"], vocab_size=260)
+        ids = _encode_document_fast(tokenizer, text_value, [len(text_value)])
+        fractions = []
+        for context_length in (32, 64, 128, 256):
+            counts, _, _ = _assistant_target_context_coverage(
+                text_value, tokenizer, ids, max_seq_len=context_length,
+                assistant_turn_end_offsets=[len(text_value)],
+            )
+            fractions.append(
+                counts["matching_user_content_visibility_fraction_sum"]
+                / counts["assistant_answer_target_tokens"]
+            )
+        self.assertEqual(fractions, sorted(fractions))
+
     def test_counts_eos_for_each_declared_assistant_turn(self):
         text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
         offsets = [
