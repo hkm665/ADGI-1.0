@@ -28,6 +28,9 @@ jobs:
     if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chatgpt/native-bootstrap-hardening-20261225') || (github.event_name == 'push' && github.ref_name == 'chatgpt/native-bootstrap-hardening-20261225')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,8 +44,48 @@ jobs:
         run: python -m unittest tests.test_native_pretraining_quality -v
       - name: Native training, checkpoint and data regressions
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v && python -m unittest discover -s tests -p 'test_native_data.py' -v
+      - name: Independent CrossWOZ dialogue holdout contracts
+        run: python -m unittest tests.test_native_dialogue_holdout -v
       - name: Native pretraining CLI contract
         run: python -m adgi.native_pretrain --help
+      - name: Download original 12-layer pilot artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-causal-pretraining-pilot-f5f7a109df64d77f3d1af3ffa82924640a350263
+          path: build/pilot
+          repository: ${{ github.repository }}
+          run-id: 51788677597
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download pinned CrossWOZ official test split
+        run: |
+          mkdir -p build/crosswoz-eval
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/thu-coai/CrossWOZ/df82c9fdff91b9b130f2d6b89110d3870ba6260e/data/crosswoz/test.json.zip --output build/crosswoz-eval/test.json.zip
+          test "$(git hash-object build/crosswoz-eval/test.json.zip)" = "5408e20adcc61347533b5ab1fa9ca4e65f269743"
+      - name: Prepare independent Chinese task-oriented holdout
+        run: |
+          python scripts/prepare_crosswoz_eval_corpus.py \
+            --archive build/crosswoz-eval/test.json.zip \
+            --output build/crosswoz-eval/records.jsonl \
+            --exclude-documents build/pilot/documents.jsonl \
+            --minimum-pairs 50
+      - name: Generate 50 blind Chinese dialogue continuations
+        continue-on-error: true
+        run: |
+          python scripts/evaluate_native_dialogue_holdout.py \
+            --checkpoint build/pilot/native-12l-bootstrap.pt \
+            --records build/crosswoz-eval/records.jsonl \
+            --output build/crosswoz-eval/internal-evidence.jsonl \
+            --samples 50 --minimum-review-samples 50 \
+            --max-prompt-tokens 128 --min-reference-tokens 16 \
+            --max-new-tokens 80 --seed 1729
+      - name: Upload CrossWOZ evaluation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-crosswoz-blind-review-${{ github.sha }}
+          path: build/crosswoz-eval/
+          if-no-files-found: warn
+          retention-days: 14
 
   # PR #319 is a focused checkpoint integration milestone. Its dedicated job
   # below replaces the unrelated native experiment matrix for this branch only.
