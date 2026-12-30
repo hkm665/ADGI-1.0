@@ -9,6 +9,7 @@ from scripts.evaluate_native_dialogue_holdout import (
     _safe_prompt_suffix,
     _select_one_record_per_dialog,
     _truncate_at_role_boundary,
+    _visible_generation,
 )
 from scripts.prepare_crosswoz_eval_corpus import (
     extract_records,
@@ -189,6 +190,32 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
         visible, reason = _truncate_at_role_boundary(text)
         self.assertEqual(text, visible)
         self.assertEqual("no_role_boundary", reason)
+
+    def test_visible_generation_truncates_and_records_role_stop_reason(self):
+        tokenizer = ByteBPETokenizer()
+        raw_ids = tokenizer.encode(
+            "当前回复。\\nUser:\\n下一轮用户消息。",
+            add_bos=False,
+            add_eos=False,
+        )
+        visible, visible_ids, diagnostics = _visible_generation(
+            tokenizer, raw_ids, max_new_tokens=80
+        )
+        self.assertEqual("当前回复。", visible)
+        self.assertEqual("next_user_turn", diagnostics["stop_reason"])
+        self.assertEqual(len(raw_ids), diagnostics["raw_generated_token_count"])
+        self.assertEqual(len(visible_ids), diagnostics["visible_token_count"])
+
+    def test_visible_generation_records_terminal_eos(self):
+        tokenizer = ByteBPETokenizer()
+        raw_ids = tokenizer.encode("完成", add_bos=False, add_eos=True)
+        visible, visible_ids, diagnostics = _visible_generation(
+            tokenizer, raw_ids, max_new_tokens=80
+        )
+        self.assertEqual("完成", visible)
+        self.assertEqual("eos", diagnostics["stop_reason"])
+        self.assertTrue(diagnostics["eos_terminated"])
+        self.assertEqual(len(tokenizer.encode("完成", add_bos=False, add_eos=False)), len(visible_ids))
 
     def test_prompt_suffix_preserves_complete_utf8_characters(self):
         tokenizer = ByteBPETokenizer()
