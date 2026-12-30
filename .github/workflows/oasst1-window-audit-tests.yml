@@ -25,10 +25,22 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
-      - name: Compile audit and tests
-        run: python -m compileall -q scripts/audit_oasst1_training_windows.py tests/test_oasst1_training_window_audit.py
-      - name: Verify input-context and target-side role audit
-        run: python -m unittest tests.test_oasst1_training_window_audit -v
+      - name: Compile audit, training objective, CLI, and tests
+        run: >-
+          python -m compileall -q
+          scripts/audit_oasst1_training_windows.py
+          adgi/native_training.py
+          adgi/native_pretrain.py
+          tests/test_oasst1_training_window_audit.py
+          tests/test_native_training.py
+          tests/test_native_pretrain_cli.py
+      - name: Verify audit, EOS-weighted objective, and CLI regressions
+        run: >-
+          python -m unittest
+          tests.test_oasst1_training_window_audit
+          tests.test_native_training
+          tests.test_native_pretrain_cli
+          -v
       - name: Download the existing from-scratch training artifact
         uses: actions/download-artifact@v4
         with:
