@@ -34,20 +34,22 @@ jobs:
           repository: hkm665/ADGI-1.0
           run-id: 52418373500
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run exact per-target question visibility audit on existing checkpoint
+      - name: Compare causal question visibility across context lengths
         run: |
-          python scripts/audit_oasst1_training_windows.py \
-            --documents build/oasst1-turn-eos/documents.jsonl \
-            --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
-            --max-seq-len 128 --validation-fraction 0.1 --seed 17 \
-            --output build/oasst1-turn-eos/training-window-causal-conditioning-audit.json
+          for seq_len in 128 256 512 1024; do
+            python scripts/audit_oasst1_training_windows.py \
+              --documents build/oasst1-turn-eos/documents.jsonl \
+              --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
+              --max-seq-len "$seq_len" --validation-fraction 0.1 --seed 17 \
+              --output "build/oasst1-turn-eos/conditioning-audit-seq-${seq_len}.json"
+          done
       - name: Verify exact training and validation split fingerprints
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
           root = Path("build/oasst1-turn-eos")
-          audit = json.loads((root / "training-window-causal-conditioning-audit.json").read_text())
+          audit = json.loads((root / "conditioning-audit-seq-128.json").read_text())
           training = json.loads((root / "training-report.json").read_text())
           split = audit["split"]
           corpus = training["corpus"]
@@ -64,6 +66,6 @@ jobs:
       - name: Upload causal conditioning audit
         uses: actions/upload-artifact@v4
         with:
-          name: adgi-oasst1-causal-conditioning-audit-${{ github.sha }}
-          path: build/oasst1-turn-eos/training-window-causal-conditioning-audit.json
+          name: adgi-oasst1-context-length-comparison-${{ github.sha }}
+          path: build/oasst1-turn-eos/conditioning-audit-seq-*.json
           if-no-files-found: error
