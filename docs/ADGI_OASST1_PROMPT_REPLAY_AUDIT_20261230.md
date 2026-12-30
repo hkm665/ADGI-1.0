@@ -159,3 +159,11 @@ Do not change the production training pipeline or start formal training based on
 - run regression tests for no target loss/duplication, no cross-document leakage, deterministic splits, and checkpoint-resume consistency.
 
 Corpus legal eligibility and independent dialogue evaluation remain separate gates.
+
+## Newly identified limitation: prior-turn role pairing is not measured
+
+A source review after the multi-turn audit found that `prior_dialogue_count` is currently computed as the number of tokenizer spans overlapping the entire byte range before the current User marker (excluding token index 0). The estimator then retains a suffix of that undifferentiated token count. It does not separately count the previous User message and previous Assistant response, nor report whether either side of the latest prior turn survives the suffix budget.
+
+Consequently, the reported prior-history tokens/chunk and question-retention metrics cannot establish that a previous user question remains paired with its corresponding assistant answer. A suffix may contain mostly the end of the previous assistant response while omitting the question that elicited it. This is a measurement gap, not evidence that the actual audit output necessarily loses every prior question.
+
+Before treating any multi-turn configuration as a dataset design, extend the audit to classify the latest prior turn into user-question and assistant-answer spans, measure retained tokens for each separately, and report complete/partial/absent coverage of both. Add synthetic tests for suffix boundaries that retain only the previous answer, only a tail of the previous question, or the complete pair. Keep all conclusions at the data-geometry level until a real dataset prototype and controlled training/evaluation exist.
