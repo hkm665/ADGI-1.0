@@ -56,21 +56,18 @@ The report records `READY_FOR_HUMAN_REVIEW` because 50 independent eligible Chin
 
 ## Artifact separation and integrity
 
-GitHub Actions artifact:
+The first successful generation run produced a combined artifact:
 
 - Artifact ID: `18226858478`
 - Name: `adgi-native-crosswoz-blind-review-11f62fae85c7beb7d615939eeb36b426068a2807`
 - Size: 1,687,640 bytes
 - Artifact ZIP SHA-256: `ac5245872b6f00257dcc5b942974aacff0f9721168eb0969f5604ca982a5c992`
-- Run URL: https://github.com/hkm665/ADGI-1.0/actions/runs/52718640654/artifacts/18226858478
 
-The artifact contains the source archive snapshot, extracted evaluation records and manifest, plus three evaluation outputs:
+**Do not distribute this combined artifact to reviewers.** The repository is public, and this archive contains the blind file together with sealed references and internal evidence. The repository owner should delete artifact `18226858478` from GitHub Actions before reviewer distribution. This assistant connection cannot delete workflow artifacts.
 
-1. **Blind review JSONL:** 50 rows, exactly `sample_id`, `language_bucket`, `prompt`, `continuation`.
-2. **Sealed reference JSONL:** 50 rows, exactly `sample_id`, `reference_continuation`.
-3. **Internal evidence JSONL:** one summary row plus 50 full rows, including references, greedy/sampled outputs, diagnostics and checkpoint/tokenizer/corpus/evaluation digests.
+The workflow has now been changed to upload only `internal-evidence.jsonl.blind.jsonl` as the reviewer artifact. Sealed references, internal records and the extracted source corpus are no longer uploaded. They remain reproducible from the pinned source revision, checkpoint digest and fixed generation seed after initial reviewer scoring is locked.
 
-The 50 blind sample IDs and 50 sealed-reference IDs match one-to-one. The blind file contains no reference answers, document/dialogue IDs, checkpoint identity, tokenizer identity or generation configuration.
+The blind file schema is exactly `sample_id`, `language_bucket`, `prompt`, `continuation`. It contains no reference answers, document/dialogue IDs, checkpoint identity, tokenizer identity or generation configuration. The sealed reference schema is exactly `sample_id`, `reference_continuation`; the 50 IDs match one-to-one in the internal run output.
 
 ## Preliminary output inspection — not a formal human score
 
