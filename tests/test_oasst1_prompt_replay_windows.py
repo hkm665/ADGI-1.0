@@ -1,7 +1,8 @@
 import unittest
 
 from scripts.audit_oasst1_prompt_replay_windows import (
-    _prompt_replay_turn, _prompt_replay_turn_with_history,\n    _prompt_replay_turn_with_multiturn_history,
+    _prompt_replay_turn, _prompt_replay_turn_with_history,
+    _prompt_replay_turn_with_multiturn_history,
 )
 
 
