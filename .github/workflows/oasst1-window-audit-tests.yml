@@ -1,6 +1,13 @@
 name: ADGI OASST1 window audit tests
 
 on:
+  push:
+    branches:
+      - research/dialogue-turn-eos-20261229
+    paths:
+      - adgi/native_data.py
+      - adgi/native_pretrain.py
+      - tests/test_turn_anchored_dialogue_data.py
   workflow_dispatch:
 
 permissions:
