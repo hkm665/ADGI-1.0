@@ -10,7 +10,17 @@ try:
 except ImportError:
     torch = None
 
-from adgi.native_pretrain import main
+from adgi.native_pretrain import build_parser, main
+
+
+class NativePretrainCliArgumentTests(unittest.TestCase):
+    def test_question_truncation_strategy_is_available_in_cli(self):
+        args = build_parser().parse_args([
+            "--data", "corpus", "--output", "checkpoint.pt",
+            "--dialogue-windowing", "turn_anchored",
+            "--question-truncation-strategy", "head_tail",
+        ])
+        self.assertEqual(args.question_truncation_strategy, "head_tail")
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
