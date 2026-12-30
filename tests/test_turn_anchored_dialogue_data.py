@@ -110,12 +110,12 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(output["loss"]))
 
     def test_turn_anchored_audit_matches_every_assistant_target_and_eos(self):
-        first = "User:\\nFirst question?\\n\\nAssistant:\\nFirst answer."
-        second = "\\n\\nUser:\\nFollow-up?\\n\\nAssistant:\\nSecond answer."
+        first = "User:\nFirst question?\n\nAssistant:\nFirst answer."
+        second = "\n\nUser:\nFollow-up?\n\nAssistant:\nSecond answer."
         text = first + second
         starts = (
-            len("User:\\nFirst question?\\n\\n"),
-            len(first) + len("\\n\\nUser:\\nFollow-up?\\n\\n"),
+            len("User:\nFirst question?\n\n"),
+            len(first) + len("\n\nUser:\nFollow-up?\n\n"),
         )
         ends = (len(first), len(text))
         document = TextDocument(
