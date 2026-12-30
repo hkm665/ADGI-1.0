@@ -156,3 +156,36 @@ Keep these records bounded (configurable interval and capped history) and checkp
 ### Interpretation
 
 The source audit did not uncover a demonstrated causal bug in label shifting or gradient accumulation. The confirmed failure remains that a randomly initialized model was trained only on a very small dialogue-SFT subset, with no preceding base-language pretraining. The missing per-update observability is an additional engineering defect because it prevents a trustworthy diagnosis of the learning trajectory.
+
+## Follow-up: bounded update diagnostics implemented and cloud-verified (2026-12-30)
+
+The observability gap above has now been addressed in the native training path and exposed through the pretraining CLI.
+
+### Captured per-update fields
+
+- Epoch and global optimizer step.
+- Target-token-weighted language-model loss for the complete gradient-accumulation group.
+- Total gradient norm returned by `clip_grad_norm_` before clipping.
+- Learning rate for each optimizer parameter group.
+- Number of valid shifted target tokens in the update.
+
+The diagnostic interval and maximum retained record count are configurable through `--diagnostic-interval-steps` (default 100) and `--max-diagnostic-records` (default 1000). The CLI report emits these records under `step_diagnostics`. Records are finite-value checked and bounded. The final optimizer update of an epoch is retained even if it does not land on the configured interval.
+
+A completed epoch writes the bounded diagnostics into checkpoint training state; resume restores and continues the retained history. A `max_steps` interruption returns diagnostics for the partial run but deliberately does not save a checkpoint that would falsely advance the epoch/data cursor. Thus partial-run diagnostics are available to the caller, while the previous completed checkpoint remains the recoverable state.
+
+### Cloud verification
+
+- Latest workflow: `52418151942`
+- Verified commit: `22e0107ba5b0adc84768f4d598a2d7a1bf1d522f`
+- Conclusion: `success`
+- Tokenizer sampling + pretrain CLI regression: 19 tests passed.
+- Native training regression: 54 tests passed, including diagnostics, final-step retention, bounded history, partial-stop behavior and resume continuity.
+- Attention diagnostic case validation: 5 tests passed.
+- Diagnostic script compilation passed.
+- Actual 12-layer pilot checkpoint download, layer ablations, expanded bilingual development-set run and artifact upload all passed.
+
+The cloud run's expanded 48-case set still reports baseline positive preference of 47.92% and mean margin 0.02327. Layer-1 attention ablation changes the margin by +0.05583, while its matched random-direction control changes it by +0.0712; this remains insufficient evidence for a learned layer-specific semantic role. These measurements are diagnostics on the already-unqualified SFT-only checkpoint, not a language-competence result.
+
+### Remaining measurement gap
+
+Per-update loss, pre-clipping gradient norm, learning rate and target-token count are now captured. Prediction-distribution diagnostics (entropy, top-token concentration, Top-1/Top-5, and first/early/middle/late response-position accuracy) are still not integrated into the training loop. They should be added to evaluation/reporting in a separate bounded pass before the next real training run, so output collapse can be localized without storing large logits or per-token traces.
