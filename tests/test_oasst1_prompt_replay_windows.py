@@ -1,6 +1,8 @@
 import unittest
 
-from scripts.audit_oasst1_prompt_replay_windows import _prompt_replay_turn
+from scripts.audit_oasst1_prompt_replay_windows import (
+    _prompt_replay_turn, _prompt_replay_turn_with_history,
+)
 
 
 class PromptReplayWindowTests(unittest.TestCase):
@@ -33,5 +35,43 @@ class PromptReplayWindowTests(unittest.TestCase):
             )
 
 
+    def test_rolling_history_is_replayed_without_dropping_answer_targets(self):
+        result = _prompt_replay_turn_with_history(
+            question_count=2, header_count=2, answer_count=10,
+            max_seq_len=8, history_cap=2,
+        )
+        self.assertEqual(result["answer_target_tokens"], 10)
+        self.assertEqual(result["answer_chunks"], 4)
+        self.assertEqual(result["replayed_previous_answer_history_tokens"], 6)
+        self.assertEqual(result["replayed_question_tokens"], 8)
+        self.assertEqual(result["replayed_role_header_tokens"], 8)
+        self.assertEqual(result["total_model_input_tokens"], 28)
+        self.assertEqual(result["model_input_tokens_per_supervised_target_token"], 2.8)
+
+    def test_long_question_and_history_share_the_fixed_context_budget(self):
+        result = _prompt_replay_turn_with_history(
+            question_count=20, header_count=2, answer_count=10,
+            max_seq_len=8, history_cap=2,
+        )
+        self.assertEqual(result["answer_target_tokens"], 10)
+        self.assertEqual(result["answer_chunks"], 10)
+        self.assertEqual(result["minimum_question_tokens_kept_per_chunk"], 3)
+        self.assertEqual(result["replayed_previous_answer_history_tokens"], 17)
+        self.assertAlmostEqual(result["question_tokens_kept_weighted_fraction"], 0.19)
+
+    def test_zero_history_matches_prompt_replay_chunking(self):
+        plain = _prompt_replay_turn(
+            question_count=10, header_count=3, answer_count=10, max_seq_len=16
+        )
+        replay = _prompt_replay_turn_with_history(
+            question_count=10, header_count=3, answer_count=10,
+            max_seq_len=16, history_cap=0,
+        )
+        self.assertEqual(replay["answer_chunks"], plain["answer_chunks"])
+        self.assertEqual(
+            replay["replayed_question_tokens"],
+            plain["answer_chunks"] * plain["kept_question_tokens_per_chunk"],
+        )
+        self.assertEqual(replay["replayed_previous_answer_history_tokens"], 0)
 if __name__ == "__main__":
     unittest.main()
