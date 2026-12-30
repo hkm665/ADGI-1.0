@@ -14,6 +14,7 @@ from adgi.native_data import (
 from adgi.native_transformer import (
     ByteTokenizer, NativeTransformerConfig, build_model,
 )
+from scripts.audit_turn_anchored_dialogue_dataset import audit_dataset
 
 
 class TurnAnchoredDialogueDataTests(unittest.TestCase):
@@ -107,6 +108,33 @@ class TurnAnchoredDialogueDataTests(unittest.TestCase):
         expected_targets = int((batch["labels"][:, 1:] != -100).sum().item())
         self.assertEqual(output["loss_token_count"], expected_targets)
         self.assertTrue(torch.isfinite(output["loss"]))
+
+    def test_turn_anchored_audit_matches_every_assistant_target_and_eos(self):
+        first = "User:\\nFirst question?\\n\\nAssistant:\\nFirst answer."
+        second = "\\n\\nUser:\\nFollow-up?\\n\\nAssistant:\\nSecond answer."
+        text = first + second
+        starts = (
+            len("User:\\nFirst question?\\n\\n"),
+            len(first) + len("\\n\\nUser:\\nFollow-up?\\n\\n"),
+        )
+        ends = (len(first), len(text))
+        document = TextDocument(
+            "audit-turns", text, "test",
+            assistant_turn_end_offsets=ends,
+            assistant_turn_start_offsets=starts,
+        )
+        report = audit_dataset(
+            [document], ByteTokenizer(), max_seq_len=64,
+            question_context_tokens=32, answer_history_tokens=8,
+        )
+        self.assertTrue(report["target_sequence_exact_match"])
+        self.assertEqual(report["assistant_turns"], 2)
+        self.assertEqual(report["eos_targets"], 2)
+        self.assertEqual(
+            report["assistant_target_tokens"],
+            len("First answer.") + len("Second answer.") + 2,
+        )
+        self.assertEqual(report["loss_target_policy"], "assistant_response_tokens_and_turn_eos_only")
 
     def test_context_budgets_must_leave_room_for_a_target(self):
         text = "User:\nquestion\n\nAssistant:\nanswer"
