@@ -63,14 +63,11 @@ The first successful generation run produced a combined artifact:
 - Size: 1,687,640 bytes
 - Artifact ZIP SHA-256: `ac5245872b6f00257dcc5b942974aacff0f9721168eb0969f5604ca982a5c992`
 
-**Do not distribute this combined artifact to reviewers.** The repository is public, and this archive contains the blind file together with sealed references and internal evidence. The repository owner should delete these combined artifacts from GitHub Actions before reviewer distribution:
+**Do not distribute this combined artifact to reviewers.** The repository is public, and this archive contains the blind file together with sealed references and internal evidence. The two initial combined artifacts (`18226858478` from run `52718640654` and `18227023145` from run `52719260783`) were successfully deleted by the one-time cleanup step in run `52719656266`. A subsequent artifact listing confirmed that neither remains.
 
-- `18226858478` — run `52718640654`, SHA-256 `ac5245872b6f00257dcc5b942974aacff0f9721168eb0969f5604ca982a5c992`.
-- `18227023145` — run `52719260783`, SHA-256 `6e2011d3f0c774f9920a90e781b0f6eff48cd0398d5ddcefebfb68b59d1994ee`.
+The workflow now has least-privilege read-only Actions permission and uploads only `internal-evidence.jsonl.blind.jsonl` as the reviewer artifact. Sealed references, internal records and the extracted source corpus are not uploaded. They remain reproducible from the pinned source revision, checkpoint digest and fixed generation seed after initial reviewer scoring is locked.
 
-This assistant connection cannot delete workflow artifacts.
-
-The workflow has now been changed to upload only `internal-evidence.jsonl.blind.jsonl` as the reviewer artifact. Sealed references, internal records and the extracted source corpus are no longer uploaded. They remain reproducible from the pinned source revision, checkpoint digest and fixed generation seed after initial reviewer scoring is locked.
+The reviewer-only artifact is a single JSONL file with 50 rows and exactly these fields: `sample_id`, `language_bucket`, `prompt`, `continuation`. The current reviewer-only artifact is linked in the PR description. Do not use any earlier combined artifact; those artifacts have been deleted.
 
 The blind file schema is exactly `sample_id`, `language_bucket`, `prompt`, `continuation`. It contains no reference answers, document/dialogue IDs, checkpoint identity, tokenizer identity or generation configuration. The sealed reference schema is exactly `sample_id`, `reference_continuation`; the 50 IDs match one-to-one in the internal run output.
 
