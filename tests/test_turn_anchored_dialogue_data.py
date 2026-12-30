@@ -14,6 +14,7 @@ from adgi.native_data import (
 from adgi.native_transformer import (
     ByteTokenizer, NativeTransformerConfig, build_model,
 )
+from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.audit_turn_anchored_dialogue_dataset import audit_dataset, audit_paths
 
 
