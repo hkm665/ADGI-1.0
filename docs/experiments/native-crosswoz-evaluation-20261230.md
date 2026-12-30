@@ -40,6 +40,16 @@ The extractor compared normalized, role-label-stripped prompt/reference sequence
 
 Each selected dialogue contributes at most one sample. The evaluator chooses one eligible turn per session, uses the checkpoint's existing tokenizer, keeps the latest prompt context within 128 tokens, and requires at least 16 reference-content tokens after tokenization. It does not refit or alter the tokenizer.
 
+### Single-turn stopping contract
+
+The OASST1 preparation code serializes a complete root-to-leaf conversation path as alternating `User:` / `Assistant:` messages and places EOS at the document boundary. It does not insert an EOS token after every assistant turn. Therefore a chat-style evaluation prompt ending in `Assistant:\n` must not wait only for document EOS.
+
+The dialogue evaluator now truncates the visible assistant continuation at the first subsequent role marker:
+- `User:\n`: normal end of the current assistant turn.
+- `Assistant:\n`: unexpected duplicate assistant-role marker; stop and flag it rather than treating the marker and following text as part of the reply.
+
+Internal diagnostics preserve the raw generated-token count, visible continuation-token count, whether EOS was reached, and the stop reason. Blind reviewers see only the truncated single-turn continuation. This aligns the evaluation unit with one assistant reply rather than the remainder of a whole dialogue tree.
+
 ## Model and generation evidence
 
 - Checkpoint SHA-256: `802f16c4bc7a5e388913e1a7f6c2d5fe7bf5195075ef7a928ed42885eb755fbd`
@@ -67,7 +77,7 @@ The first successful generation run produced a combined artifact:
 
 The workflow now has least-privilege read-only Actions permission and uploads only `internal-evidence.jsonl.blind.jsonl` as the reviewer artifact. Sealed references, internal records and the extracted source corpus are not uploaded. They remain reproducible from the pinned source revision, checkpoint digest and fixed generation seed after initial reviewer scoring is locked.
 
-The reviewer-only artifact is a single JSONL file with 50 rows and exactly these fields: `sample_id`, `language_bucket`, `prompt`, `continuation`. The current reviewer-only artifact is linked in the PR description. Do not use any earlier combined artifact; those artifacts have been deleted.
+The reviewer-only artifact is a single JSONL file with 50 rows and exactly these fields: `sample_id`, `language_bucket`, `prompt`, `continuation`. The latest artifact linked in the PR description uses the single-turn role-boundary stop policy above. Reviewer-only artifact `18228420373` was generated before this stop-policy correction and is superseded; do not use it. Do not use any earlier combined artifact; those artifacts have been deleted.
 
 The blind file schema is exactly `sample_id`, `language_bucket`, `prompt`, `continuation`. It contains no reference answers, document/dialogue IDs, checkpoint identity, tokenizer identity or generation configuration. The sealed reference schema is exactly `sample_id`, `reference_continuation`; the 50 IDs match one-to-one in the internal run output.
 
