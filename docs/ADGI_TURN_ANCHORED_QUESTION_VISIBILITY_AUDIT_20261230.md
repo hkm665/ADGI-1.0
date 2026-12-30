@@ -51,18 +51,19 @@ This CLI run used question budget 256 to validate the full target audit path. Th
 
 ## Long-question failure mode
 
-There are 117 turns whose current user question is at least 256 tokenizer tokens, representing 65,173 answer target tokens. For this subset:
+The exact 512/160/32 training configuration has a 93.48% complete-question visibility rate overall, but the aggregate hides a sharp length-dependent failure:
 
-| Max sequence length | Question context budget | Mean question content visible | Full question visible | User marker visible |
-|---:|---:|---:|---:|---:|
-| 512 | 128 | 28.38% | 0.00% | 0.00% |
-| 512 | 160 | 35.51% | 0.00% | 0.00% |
-| 512 | 256 | 56.92% | 2.04% | 0.00% |
-| 512 | 384 | 74.73% | 39.91% | 39.91% |
-| 1024 | 512 | 83.26% | 59.09% | 57.36% |
-| 1024 | 768 | 90.88% | 74.08% | 74.08% |
+| Current question length | Turns | Answer target tokens | Mean question content visible | Full question visible | User marker visible |
+|---|---:|---:|---:|---:|---:|
+| 1–32 tokens | 2,361 | 700,244 | 100.00% | 100.00% | 100.00% |
+| 33–64 tokens | 1,519 | 631,091 | 100.00% | 100.00% | 100.00% |
+| 65–127 tokens | 822 | 408,696 | 100.00% | 100.00% | 100.00% |
+| 128–255 tokens | 255 | 122,620 | 90.53% | 50.67% | 48.30% |
+| 256+ tokens | 117 | 65,173 | 35.51% | 0.00% | 0.00% |
 
-The current implementation takes the last `question_context_tokens` from the entire conversation prefix. It does not reserve a separate region for the beginning of the current user message. Consequently, long questions lose their opening portion and often lose the `User:` marker entirely. This is a confirmed limitation of the present suffix-truncation policy, not merely a theoretical concern.
+The current implementation takes the last 160 tokens from the entire conversation prefix. Thus, for a question longer than the budget, it drops the beginning of the question and eventually drops the `User:` role marker as well. The assistant is still supervised on the complete answer, even though it may only see the end of the question. This is a confirmed training-conditioning defect for the long-question tail, not a model-capacity issue.
+
+The 256+ bucket is small by turn count (117/5,074) but accounts for 65,173 answer target tokens. It should not be dismissed as a few isolated prompts.
 
 ## Comparison with ordinary sliding windows
 
