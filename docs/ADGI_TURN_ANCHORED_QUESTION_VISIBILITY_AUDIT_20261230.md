@@ -9,7 +9,7 @@ Quantify whether the current `TurnAnchoredDialogueDataset` windowing policy pres
 - Repository: `hkm665/ADGI-1.0`
 - Branch: `research/dialogue-turn-eos-20261229`
 - Cloud workflow run: `52722302232` (main comparison)
-- Configured-budget follow-up: run `52723170414`, artifact `18229009677`, question budget 160 with 16 answer-history tokens.
+- Configured-budget follow-up: run `52723170414`, artifact `18229009677`, question budget 160 with 16 answer-history tokens; run `52724071174`, artifact `18228794984`, validates the actual 160/32 training configuration.
 - Audited code HEAD: `74d0b99affc7350d7c5af90f12f376a969932dc2`
 - Artifact: `18227779362` (`adgi-oasst1-turn-anchored-question-visibility-74d0b99affc7350d7c5af90f12f376a969932dc2`)
 - Source training artifact: run `52418373500`, pinned OASST1 revision and BPE tokenizer checkpoint.
@@ -24,7 +24,7 @@ Quantify whether the current `TurnAnchoredDialogueDataset` windowing policy pres
 |---:|---:|---:|---:|---:|---:|
 | 512 | 64 | 68.85% | 68.08% | 87.62% | 7,333 |
 | 512 | 128 | 90.28% | 90.09% | 96.15% | 7,714 |
-| 512 | 160 | 93.48% | 93.33% | 97.22% | 7,898 |
+| 512 | 160 | 93.48% | 93.33% | 97.22% | 7,980* |
 | 512 | 256 | 96.69% | 96.62% | 98.54% | 8,722 |
 | 512 | 384 | 97.97% | 97.97% | 99.15% | 11,517 |
 | 1024 | 128 | 90.28% | 90.09% | 96.15% | 5,496 |
@@ -32,7 +32,7 @@ Quantify whether the current `TurnAnchoredDialogueDataset` windowing policy pres
 | 1024 | 512 | 98.62% | 98.56% | 99.43% | 5,948 |
 | 1024 | 768 | 99.12% | 99.12% | 99.69% | 6,679 |
 
-The 512/160 row uses 16 answer-history tokens; the current experimental training workflow requests 32, so its exact window count is still being audited separately. The 512/256 and 1024/256 configurations have the same question-visibility rates. Increasing maximum sequence length without increasing the question-context budget does not improve current-question visibility under this suffix policy. It changes answer chunk capacity and window count, not the question suffix itself.
+* The 512/160 result above uses the actual training configuration of 32 answer-history tokens. A separate 16-token-history comparison produced the same visibility rates and 7,898 windows. The 32-token-history audit produced 7,980 windows. The 512/256 and 1024/256 configurations have the same question-visibility rates. Increasing maximum sequence length without increasing the question-context budget does not improve current-question visibility under this suffix policy. It changes answer chunk capacity and window count, not the question suffix itself.
 
 ## Long-question failure mode
 
@@ -41,6 +41,7 @@ There are 117 turns whose current user question is at least 256 tokenizer tokens
 | Max sequence length | Question context budget | Mean question content visible | Full question visible | User marker visible |
 |---:|---:|---:|---:|---:|
 | 512 | 128 | 28.38% | 0.00% | 0.00% |
+| 512 | 160 | 35.51% | 0.00% | 0.00% |
 | 512 | 256 | 56.92% | 2.04% | 0.00% |
 | 512 | 384 | 74.73% | 39.91% | 39.91% |
 | 1024 | 512 | 83.26% | 59.09% | 57.36% |
