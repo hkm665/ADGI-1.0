@@ -657,24 +657,18 @@ if torch is not None:
                         raise ValueError(
                             f"turn {turn_index} in {document.document_id} lacks a User/Assistant role pair"
                         )
-                    segment_ids = tokenizer.encode(
-                        segment_text, add_bos=False, add_eos=False
+                    # Keep the role-header/prompt and answer tokenization
+                    # separate so a BPE merge cannot make a masked prompt token
+                    # straddle the first supervised answer token.
+                    prefix_segment_ids = tokenizer.encode(
+                        segment_text[:assistant_marker.end()],
+                        add_bos=False, add_eos=False,
                     )
-                    spans = _dialogue_token_byte_spans(tokenizer, segment_ids)
-                    answer_start_byte = len(
-                        segment_text[:assistant_marker.end()].encode("utf-8")
-                    )
-                    answer_start_index = next(
-                        (
-                            index for index, (_, token_end) in enumerate(spans)
-                            if token_end > answer_start_byte
-                        ),
-                        len(segment_ids),
-                    )
-                    prefix_ids = (
-                        conversation_prefix_ids + segment_ids[:answer_start_index]
-                    )
-                    answer_ids = segment_ids[answer_start_index:] + [tokenizer.EOS]
+                    answer_ids = tokenizer.encode(
+                        segment_text[assistant_marker.end():],
+                        add_bos=False, add_eos=False,
+                    ) + [tokenizer.EOS]
+                    prefix_ids = conversation_prefix_ids + prefix_segment_ids
                     if len(prefix_ids) > question_context_tokens:
                         question_context = prefix_ids[-question_context_tokens:]
                     else:
@@ -706,7 +700,8 @@ if torch is not None:
                         self.answer_history_token_counts.append(len(answer_history))
                         answer_start += len(target_ids)
 
-                    conversation_prefix_ids.extend(segment_ids)
+                    conversation_prefix_ids.extend(prefix_segment_ids)
+                    conversation_prefix_ids.extend(answer_ids[:-1])
                     conversation_prefix_ids.append(tokenizer.EOS)
                     previous_end = turn_end
 
