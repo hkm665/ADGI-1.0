@@ -34,6 +34,21 @@ Quantify whether the current `TurnAnchoredDialogueDataset` windowing policy pres
 
 * The 512/160 result above uses the actual training configuration of 32 answer-history tokens. A separate 16-token-history comparison produced the same visibility rates and 7,898 windows. The 32-token-history audit produced 7,980 windows. The 512/256 and 1024/256 configurations have the same question-visibility rates. Increasing maximum sequence length without increasing the question-context budget does not improve current-question visibility under this suffix policy. It changes answer chunk capacity and window count, not the question suffix itself.
 
+## Exact assistant-target and EOS audit
+
+The real-corpus CLI audit in workflow run `52724461220` (artifact `18230121158`) independently exercised the target-label audit on the same 2,700-document training split, using a 512-token maximum, 256-token question budget and 32-token answer-history budget.
+
+- Assistant turns: 5,074.
+- Assistant target tokens including EOS: 1,927,824.
+- Assistant response tokens excluding EOS: 1,922,750.
+- EOS targets: 5,074; EOS target fraction: 0.2632%.
+- Training blocks: 8,882.
+- Target sequence exact match: `true`.
+- Dataset target-count match: `true`.
+- Train document ID fingerprint matches the original split: `d23f0c6f13e93283b774dea432f62c7c1e5c71b5738bde2602d6ad3ab78ae056`.
+
+This CLI run used question budget 256 to validate the full target audit path. The separate visibility run `52724071174` measured the actual 160/32 window configuration. The target sequence and EOS counts are invariant to the question budget; block count and context repetition are not.
+
 ## Long-question failure mode
 
 There are 117 turns whose current user question is at least 256 tokenizer tokens, representing 65,173 answer target tokens. For this subset:
