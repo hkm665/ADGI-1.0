@@ -1383,6 +1383,7 @@ def train_native_transformer(
         "stopped_at_max_steps": stop,
         "checkpoint_may_be_stale": bool(stop and (checkpoint_path is not None or checkpoint_callback is not None)),
         "execution_profile_compatibility": execution_profile_compatibility,
+        "optimizer_state_restored": optimizer_state_restored,
         "rng_state_restored": rng_state_restored,
         "data_source_state_restored": data_source_state_restored,
         "data_source_preflight_performed": data_source_preflight_performed,
