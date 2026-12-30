@@ -111,7 +111,7 @@ def _bucket(length):
 
 def audit_turn_anchored_question_visibility(
     documents, tokenizer, *, max_seq_len, question_context_tokens,
-    answer_history_tokens,
+    answer_history_tokens, question_truncation_strategy="suffix",
 ):
     """Measure question visibility using the exact turn-anchored dataset policy."""
     # The reference BPE encoder scans every merge rank across the full sequence.
@@ -126,6 +126,7 @@ def audit_turn_anchored_question_visibility(
         max_seq_len=max_seq_len,
         question_context_tokens=question_context_tokens,
         answer_history_tokens=answer_history_tokens,
+        question_truncation_strategy=question_truncation_strategy,
     )
     target_counts = defaultdict(int)
     window_counts = Counter()
@@ -187,6 +188,26 @@ def audit_turn_anchored_question_visibility(
             prefix_len = len(conversation_prefix_ids)
             complete_prefix_len = prefix_len + len(prefix_segment_ids)
             context_start = max(0, complete_prefix_len - question_context_tokens)
+            if question_truncation_strategy == "head_tail" and len(prefix_segment_ids) > question_context_tokens:
+                truncation_marker = tokenizer.encode(
+                    "\\n[...question truncated...]\\n",
+                    add_bos=False, add_eos=False,
+                )
+                remaining = question_context_tokens - len(truncation_marker)
+                head_count = (remaining + 1) // 2
+                tail_count = remaining - head_count
+                visible_prefix_indices = set(range(head_count))
+                if tail_count:
+                    visible_prefix_indices.update(
+                        range(len(prefix_segment_ids) - tail_count, len(prefix_segment_ids))
+                    )
+            elif question_truncation_strategy == "head_tail":
+                visible_prefix_indices = set(range(len(prefix_segment_ids)))
+            else:
+                visible_prefix_indices = {
+                    index for index in range(len(prefix_segment_ids))
+                    if prefix_len + index >= context_start
+                }
 
             question_text = segment_text[user_marker.end():assistant_marker.start()]
             leading = len(question_text) - len(question_text.lstrip())
@@ -201,7 +222,7 @@ def audit_turn_anchored_question_visibility(
             )
             question_global_indices = [prefix_len + item for item in question_indices]
             visible_question_tokens = sum(
-                item >= context_start for item in question_global_indices
+                item in visible_prefix_indices for item in question_indices
             )
             question_token_count = len(question_indices)
             question_fraction = (
@@ -214,8 +235,8 @@ def audit_turn_anchored_question_visibility(
             marker_indices = _overlapping_indices(
                 spans, marker_start_byte, marker_end_byte
             )
-            marker_visible = bool(marker_indices) and (
-                prefix_len + marker_indices[-1] >= context_start
+            marker_visible = bool(marker_indices) and any(
+                item in visible_prefix_indices for item in marker_indices
             )
 
             answer_text = segment_text[assistant_marker.end():]
@@ -301,6 +322,7 @@ def audit_turn_anchored_question_visibility(
         "max_seq_len": max_seq_len,
         "question_context_tokens": question_context_tokens,
         "answer_history_tokens": answer_history_tokens,
+        "question_truncation_strategy": question_truncation_strategy,
         "documents": len(documents),
         "assistant_turns": turn_count,
         "windows": totals["windows"],
@@ -329,6 +351,11 @@ def main(argv=None):
     parser.add_argument("--max-seq-len", required=True, type=int)
     parser.add_argument("--question-context-tokens", required=True, type=int)
     parser.add_argument("--answer-history-tokens", type=int, default=16)
+    parser.add_argument(
+        "--question-truncation-strategy",
+        choices=("suffix", "head_tail"),
+        default="suffix",
+    )
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--all-documents", action="store_true")
@@ -351,6 +378,7 @@ def main(argv=None):
         max_seq_len=args.max_seq_len,
         question_context_tokens=args.question_context_tokens,
         answer_history_tokens=args.answer_history_tokens,
+        question_truncation_strategy=args.question_truncation_strategy,
     )
     report["split"] = {
         "split_applied": not args.all_documents,
