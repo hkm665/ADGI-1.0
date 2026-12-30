@@ -112,6 +112,31 @@ jobs:
               --answer-history-tokens "$history_tokens" --validation-fraction 0.1 --seed 17 \
               --output "build/oasst1-turn-eos/turn-anchored-seq-${seq_len}-question-${question_tokens}-history-${history_tokens}.json"
           done
+      - name: Audit assistant-only target and EOS accounting through the CLI
+        run: |
+          python scripts/audit_turn_anchored_dialogue_dataset.py \
+            --documents build/oasst1-turn-eos/documents.jsonl \
+            --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
+            --max-seq-len 512 --question-context-tokens 256 \
+            --answer-history-tokens 32 --validation-fraction 0.1 --seed 17 \
+            --output build/oasst1-turn-eos/turn-anchored-target-audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/oasst1-turn-eos/turn-anchored-target-audit.json").read_text())
+          assert report["target_sequence_exact_match"] is True
+          assert report["target_count_matches_dataset"] is True
+          assert report["eos_targets"] == report["assistant_turns"]
+          assert report["train_document_ids_sha256"] == "d23f0c6f13e93283b774dea432f62c7c1e5c71b5738bde2602d6ad3ab78ae056"
+          assert report["assistant_target_tokens"] == 1927824
+          print(json.dumps(report, ensure_ascii=False, indent=2))
+          PY
+      - name: Upload assistant-only target audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-turn-anchored-target-audit-${{ github.sha }}
+          path: build/oasst1-turn-eos/turn-anchored-target-audit.json
+          if-no-files-found: error
       - name: Upload turn-anchored question visibility audit
         uses: actions/upload-artifact@v4
         with:
