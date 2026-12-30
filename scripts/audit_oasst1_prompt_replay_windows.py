@@ -78,6 +78,7 @@ def _prompt_replay_turn_with_history(
     consumed = 0
     chunks = 0
     replayed_question = 0
+    target_weighted_question = 0
     replayed_headers = 0
     replayed_history = 0
     total_model_input_tokens = 0
@@ -97,6 +98,7 @@ def _prompt_replay_turn_with_history(
         # loss consumes sequence_length - 1 model input positions.
         total_model_input_tokens += prefix_tokens + take - 1
         replayed_question += kept_question
+        target_weighted_question += kept_question * take
         replayed_headers += header_count
         replayed_history += history
         history_tokens_per_chunk.append(history)
@@ -110,7 +112,7 @@ def _prompt_replay_turn_with_history(
         "history_cap": history_cap,
         "answer_chunks": chunks,
         "question_tokens_kept_weighted_fraction": (
-            replayed_question / (chunks * question_count) if question_count else 0.0
+            target_weighted_question / (answer_count * question_count)\n            if question_count and answer_count else 0.0
         ),
         "minimum_question_tokens_kept_per_chunk": question_kept_min,
         "replayed_question_tokens": replayed_question,
