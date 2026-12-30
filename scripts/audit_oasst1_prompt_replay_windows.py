@@ -15,7 +15,10 @@ from scripts.audit_oasst1_training_windows import (
     ROLE_RE, _encode_document_fast, _token_byte_spans,
 )
 from adgi.native_tokenizer import ByteBPETokenizer
-from adgi.native_data import (\n    document_ids_fingerprint, load_text_documents,\n    ordered_document_ids_fingerprint, split_text_documents,\n)
+from adgi.native_data import (
+    document_ids_fingerprint, load_text_documents,
+    ordered_document_ids_fingerprint, split_text_documents,
+)
 
 
 def _byte_prefix(text: str) -> list[int]:
