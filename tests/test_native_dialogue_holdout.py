@@ -8,6 +8,7 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from scripts.evaluate_native_dialogue_holdout import (
     _safe_prompt_suffix,
     _select_one_record_per_dialog,
+    _truncate_at_role_boundary,
 )
 from scripts.prepare_crosswoz_eval_corpus import (
     extract_records,
@@ -168,6 +169,26 @@ class NativeDialogueHoldoutTests(unittest.TestCase):
         self.assertEqual(["long"], [row["sample_id"] for row in selected])
         self.assertEqual(1, report["rejected_short_reference_turn_count"])
         self.assertEqual(1, report["eligible_distinct_dialog_count"])
+
+    def test_truncates_after_next_user_turn_marker(self):
+        visible, reason = _truncate_at_role_boundary(
+            "这是当前回复。\\nUser:\\n下一轮用户消息。\\nAssistant:\\n后续回复。"
+        )
+        self.assertEqual("这是当前回复。", visible)
+        self.assertEqual("next_user_turn", reason)
+
+    def test_truncates_unexpected_duplicate_assistant_marker(self):
+        visible, reason = _truncate_at_role_boundary(
+            "这是当前回复。\\nAssistant:\\n不应继续生成第二个助手轮次。"
+        )
+        self.assertEqual("这是当前回复。", visible)
+        self.assertEqual("unexpected_assistant_marker", reason)
+
+    def test_keeps_text_when_no_role_boundary_is_generated(self):
+        text = "这是当前回复，没有生成下一个角色标记。"
+        visible, reason = _truncate_at_role_boundary(text)
+        self.assertEqual(text, visible)
+        self.assertEqual("no_role_boundary", reason)
 
     def test_prompt_suffix_preserves_complete_utf8_characters(self):
         tokenizer = ByteBPETokenizer()
