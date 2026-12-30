@@ -99,10 +99,10 @@ def _without_terminal_eos(token_ids, eos_token_id: int):
 
 def _truncate_at_role_boundary(text: str):
     """Keep one assistant turn; the corpus EOS marks a whole conversation tree."""
-    match = re.search(r"(?m)^(User|Assistant):[ \\t]*\\n", text)
+    match = re.search(r"(?m)^(User|Assistant):[ \t]*\n", text)
     if match is None:
         return text, "no_role_boundary"
-    visible = text[:match.start()].rstrip("\\r\\n")
+    visible = text[:match.start()].rstrip("\r\n")
     if match.group(1) == "User":
         return visible, "next_user_turn"
     return visible, "unexpected_assistant_marker"
@@ -184,7 +184,7 @@ def main(argv=None) -> int:
         "min_reference_tokens": args.min_reference_tokens,
         "max_new_tokens": args.max_new_tokens,
         "stop_at_next_role_marker": True,
-        "role_boundary_markers": ["User:\\n", "Assistant:\\n"],
+        "role_boundary_markers": ["User:\n", "Assistant:\n"],
         "sampling_temperature": args.sampling_temperature,
         "sampling_top_k": args.sampling_top_k,
         "sampling_top_p": args.sampling_top_p,
