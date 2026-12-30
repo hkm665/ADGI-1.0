@@ -37,10 +37,10 @@ def _prompt_replay_turn(question_count: int, header_count: int, answer_count: in
     """Estimate prompt-preserving answer chunks with role headers retained."""
     input_budget = max_seq_len - 1
     # Reserve at least one next-token target in every chunk.
-    question_budget = max(0, input_budget - header_count - 1)
+    question_budget = max(0, max_seq_len - header_count - 1)
     kept_question = min(question_count, question_budget)
     kept_prompt = header_count + kept_question
-    answer_capacity = input_budget - kept_prompt
+    answer_capacity = max_seq_len - kept_prompt
     if answer_capacity < 1:
         raise ValueError("prompt/header leaves no room for an answer target")
     chunks = (answer_count + answer_capacity - 1) // answer_capacity if answer_count else 0
@@ -55,7 +55,7 @@ def _prompt_replay_turn(question_count: int, header_count: int, answer_count: in
         "answer_chunks": chunks,
         "replayed_prompt_tokens": replayed_prompt_tokens,
         "extra_prompt_tokens_vs_once": max(0, chunks - 1) * kept_prompt,
-        "total_input_tokens_for_answer_chunks": answer_count + replayed_prompt_tokens,
+        "total_input_tokens_for_answer_chunks": replayed_prompt_tokens + answer_count - chunks,
     }
 
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
