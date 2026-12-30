@@ -1281,6 +1281,9 @@ if torch is not None:
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
         language_sampling: str = "none",
+        dialogue_windowing: str = "sequential",
+        question_context_tokens: int = 64,
+        answer_history_tokens: int = 16,
     ):
         """Build train/validation loaders with an epoch-boundary resumable train source."""
         _require_torch()
@@ -1293,6 +1296,9 @@ if torch is not None:
             "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens,
             "language_sampling": language_sampling,
+            "dialogue_windowing": dialogue_windowing,
+            "question_context_tokens": question_context_tokens,
+            "answer_history_tokens": answer_history_tokens,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(
             source, **options
