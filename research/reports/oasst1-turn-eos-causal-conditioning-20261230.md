@@ -93,10 +93,11 @@ A second cloud audit (workflow `52722564611`, artifact `18229017078`) measured q
 |---:|---:|---:|---:|
 | 64 | 87.62% | 68.85% | 100% |
 | 128 | 96.15% | 90.28% | 100% |
+| 160 | 97.22% | 93.48% | 100% |
 | 256 | 98.54% | 96.69% | 100% |
 | 384 | 99.15% | 97.97% | 100% |
 
-The 128-token budget already preserves some current-question content for every assistant target position and the full question for about 90% of targets. The planned 160-token question budget is a compute/context compromise between 128 and 256; the final training audit will measure the exact 160/32 configuration on the regenerated corpus with authoritative start offsets.
+The 128-token budget already preserves some current-question content for every assistant target position and the full question for about 90% of targets. At 160 tokens, mean visibility rises to 97.22% and full-question visibility to 93.48%, with 7,898 windows versus 7,714 at 128 and 8,722 at 256 (all with 16 answer-history tokens). The planned 160-token question budget is therefore a compute/context compromise; the final training audit will measure the exact 160/32 configuration on the regenerated corpus with authoritative start offsets.
 
 These are dataset-window measurements, not model-quality measurements. The audit source artifact predates the new start-offset field, but the 5,074 assistant-turn count matched the exact training split; the next training workflow additionally validates and uses authoritative start offsets.
 
