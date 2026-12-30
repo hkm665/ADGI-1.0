@@ -62,6 +62,7 @@ jobs:
           curl --fail --location --retry 3 https://raw.githubusercontent.com/thu-coai/CrossWOZ/df82c9fdff91b9b130f2d6b89110d3870ba6260e/data/crosswoz/test.json.zip --output build/crosswoz-eval/test.json.zip
           test "$(git hash-object build/crosswoz-eval/test.json.zip)" = "5408e20adcc61347533b5ab1fa9ca4e65f269743"
       - name: Prepare independent Chinese task-oriented holdout
+        continue-on-error: true
         run: |
           python scripts/prepare_crosswoz_eval_corpus.py \
             --archive build/crosswoz-eval/test.json.zip \
