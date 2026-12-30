@@ -28,3 +28,24 @@ jobs:
         run: python -m compileall -q scripts/audit_oasst1_training_windows.py tests/test_oasst1_training_window_audit.py
       - name: Verify input-context and target-side role audit
         run: python -m unittest tests.test_oasst1_training_window_audit -v
+      - name: Download the existing from-scratch training artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-turn-eos-pretraining-03c000f0a78317939db186a6042160546588e5f6
+          path: build/oasst1-turn-eos
+          repository: hkm665/ADGI-1.0
+          run-id: 52418373500
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run exact per-target question visibility audit on existing checkpoint
+        run: |
+          python scripts/audit_oasst1_training_windows.py \
+            --documents build/oasst1-turn-eos/documents.jsonl \
+            --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
+            --max-seq-len 128 \
+            --output build/oasst1-turn-eos/training-window-causal-conditioning-audit.json
+      - name: Upload causal conditioning audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-causal-conditioning-audit-${{ github.sha }}
+          path: build/oasst1-turn-eos/training-window-causal-conditioning-audit.json
+          if-no-files-found: error
