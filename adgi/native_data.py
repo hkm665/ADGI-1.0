@@ -649,9 +649,14 @@ if torch is not None:
                         segment_text[:assistant_marker.end()],
                         add_bos=False, add_eos=False,
                     )
+                    answer_text = segment_text[assistant_marker.end():]
+                    answer_separator = ""
+                    if answer_text.startswith("\\r\\n"):
+                        answer_separator, answer_text = "\\r\\n", answer_text[2:]
+                    elif answer_text.startswith("\\n"):
+                        answer_separator, answer_text = "\\n", answer_text[1:]
                     answer_ids = tokenizer.encode(
-                        segment_text[assistant_marker.end():],
-                        add_bos=False, add_eos=False,
+                        answer_text, add_bos=False, add_eos=False,
                     ) + [tokenizer.EOS]
                     prefix_ids = conversation_prefix_ids + prefix_segment_ids
                     if len(prefix_ids) > question_context_tokens:
@@ -686,6 +691,10 @@ if torch is not None:
                         answer_start += len(target_ids)
 
                     conversation_prefix_ids.extend(prefix_segment_ids)
+                    if answer_separator:
+                        conversation_prefix_ids.extend(tokenizer.encode(
+                            answer_separator, add_bos=False, add_eos=False,
+                        ))
                     conversation_prefix_ids.extend(answer_ids[:-1])
                     conversation_prefix_ids.append(tokenizer.EOS)
                     previous_end = turn_end
