@@ -117,7 +117,7 @@ class OASST1WindowAuditTests(unittest.TestCase):
                 encoding="utf-8",
             )
             torch.save({"tokenizer_metadata": tokenizer.to_metadata()}, checkpoint)
-            report = audit(documents, checkpoint, max_seq_len=32)
+            report = audit(documents, checkpoint, max_seq_len=32, split_training_data=False)
 
         counts = report["counts"]
         self.assertEqual(counts["assistant_turn_count"], 2)
@@ -138,7 +138,7 @@ class OASST1WindowAuditTests(unittest.TestCase):
                 encoding="utf-8",
             )
             torch.save({"tokenizer_metadata": tokenizer.to_metadata()}, checkpoint)
-            report = audit(documents, checkpoint, max_seq_len=32)
+            report = audit(documents, checkpoint, max_seq_len=32, split_training_data=False)
 
         counts = report["counts"]
         self.assertGreater(counts["windows"], 1)
