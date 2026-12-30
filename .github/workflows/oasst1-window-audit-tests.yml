@@ -1,9 +1,6 @@
 name: ADGI OASST1 window audit tests
 
 on:
-  push:
-    branches:
-      - research/dialogue-turn-eos-20261229
   workflow_dispatch:
 
 permissions:
