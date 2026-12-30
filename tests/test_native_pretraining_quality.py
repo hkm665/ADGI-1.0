@@ -225,6 +225,14 @@ class NativePretrainingQualityTests(unittest.TestCase):
         ])
         self.assertEqual(balanced_args.language_sampling, "token_balanced")
 
+    def test_pretraining_cli_exposes_question_truncation_strategy(self):
+        args = build_pretrain_parser().parse_args([
+            "--data", "corpus", "--output", "checkpoint.pt",
+            "--dialogue-windowing", "turn_anchored",
+            "--question-truncation-strategy", "head_tail",
+        ])
+        self.assertEqual(args.question_truncation_strategy, "head_tail")
+
     def test_native_pretraining_default_depth_is_twelve_layers(self):
         self.assertEqual(build_pretrain_parser().get_default("layers"), 12)
 
