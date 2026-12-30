@@ -659,6 +659,16 @@ def load_native_checkpoint(
     payload = torch.load(path, map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
+    # Reject inference-only partial snapshots before validating any resume-only
+    # contract (learning rate, optimizer layout, RNG, etc.). Such snapshots are
+    # intentionally non-resumable, and the caller's model/optimizer must remain
+    # untouched when this guard fires.
+    saved_training_state = payload.get("training_state")
+    if optimizer is not None and isinstance(saved_training_state, Mapping):
+        if saved_training_state.get("resume_supported") is False:
+            raise ValueError(
+                "checkpoint is an inference-only partial snapshot and cannot resume training"
+            )
     if not isinstance(allow_legacy_optimizer_parameter_order, bool):
         raise TypeError("allow_legacy_optimizer_parameter_order must be a boolean")
     if not isinstance(require_matching_execution_profile, bool):
