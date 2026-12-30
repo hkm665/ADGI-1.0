@@ -305,8 +305,10 @@ def _invalid_special_token_ids(tokenizer, token_ids):
 def _generation_output_gate_failures(summary):
     """Return hard machine-validity failures without scoring language quality."""
     checks = (
-        ("greedy_invalid_utf8_sample_count", "greedy outputs contain invalid UTF-8"),
-        ("sampled_invalid_utf8_sample_count", "sampled outputs contain invalid UTF-8"),
+        ("greedy_malformed_interior_utf8_sample_count", "greedy outputs contain malformed interior UTF-8"),
+        ("sampled_malformed_interior_utf8_sample_count", "sampled outputs contain malformed interior UTF-8"),
+        ("greedy_terminal_incomplete_eos_sample_count", "greedy outputs ended by EOS inside a UTF-8 codepoint"),
+        ("sampled_terminal_incomplete_eos_sample_count", "sampled outputs ended by EOS inside a UTF-8 codepoint"),
         ("greedy_invalid_special_token_sample_count", "greedy outputs contain forbidden special tokens"),
         ("sampled_invalid_special_token_sample_count", "sampled outputs contain forbidden special tokens"),
         ("greedy_empty_output_sample_count", "greedy outputs contain empty continuations"),
@@ -723,6 +725,16 @@ def main(argv=None):
         ),
         "sampled_malformed_interior_utf8_sample_count": sum(
             row["sampled_utf8_diagnostic"]["error_kind"] == "malformed_interior_utf8"
+            for row in rows
+        ),
+        "greedy_terminal_incomplete_eos_sample_count": sum(
+            row["greedy_utf8_diagnostic"]["error_kind"] == "terminal_incomplete_codepoint"
+            and row["greedy_termination"]["termination_reason"] == "eos"
+            for row in rows
+        ),
+        "sampled_terminal_incomplete_eos_sample_count": sum(
+            row["sampled_utf8_diagnostic"]["error_kind"] == "terminal_incomplete_codepoint"
+            and row["sampled_termination"]["termination_reason"] == "eos"
             for row in rows
         ),
         "greedy_invalid_special_token_sample_count": sum(
