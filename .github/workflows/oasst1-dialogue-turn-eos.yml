@@ -115,9 +115,10 @@ jobs:
           assert report["completed_epochs"] == 9
           assert report["stopped_at_max_steps"] is False
           assert report["parameter_count"] == 2346880
+          assert report["corpus"]["max_seq_len"] == 512
           assert report["best_validation_epoch"] is not None
           assert report["best_validation_loss"] is not None
-          assert Path("build/oasst1-turn-eos/native-12l-dialogue.pt.best").is_file()
+          assert Path("build/oasst1-turn-eos/native-12l-dialogue-512.pt.best").is_file()
           print(json.dumps({
               "global_step": report["global_step"],
               "completed_epochs": report["completed_epochs"],
@@ -163,8 +164,8 @@ jobs:
             build/oasst1-turn-eos/source-manifest.json
             build/oasst1-turn-eos/documents.jsonl
             build/oasst1-turn-eos/training-report.json
-            build/oasst1-turn-eos/native-12l-dialogue.pt
-            build/oasst1-turn-eos/native-12l-dialogue.pt.best
+            build/oasst1-turn-eos/native-12l-dialogue-512.pt
+            build/oasst1-turn-eos/native-12l-dialogue-512.pt.best
             build/oasst1-turn-eos/training-window-eos-audit.json
             build/oasst1-turn-eos/heldout-dialogue-turns.jsonl
           if-no-files-found: error
