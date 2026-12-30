@@ -247,6 +247,37 @@ def _prompt_replay_turn_with_multiturn_history(
         ),
     }
 
+def _summarize_prior_turn_pair_coverage(records: list[dict]) -> dict:
+    target_total = 0
+    user_retained = 0.0
+    assistant_retained = 0.0
+    both_present_targets = 0
+    complete_pair_targets = 0
+    chunks = 0
+    for record in records:
+        for coverage, targets in zip(
+            record.get("prior_turn_pair_coverage_per_chunk", []),
+            record.get("chunk_target_tokens", []),
+        ):
+            target_total += targets
+            user_retained += coverage["previous_user"]["retained_fraction"] * targets
+            assistant_retained += coverage["previous_assistant"]["retained_fraction"] * targets
+            both_present_targets += targets * int(coverage["both_sides_present"])
+            complete_pair_targets += targets * int(coverage["complete_pair"])
+            chunks += 1
+    return {
+        "chunks": chunks,
+        "target_weighted_previous_user_content_retention": user_retained / target_total if target_total else 0.0,
+        "target_weighted_previous_assistant_content_retention": assistant_retained / target_total if target_total else 0.0,
+        "target_fraction_with_both_previous_turn_sides_present": both_present_targets / target_total if target_total else 0.0,
+        "target_fraction_with_complete_previous_question_answer_pair": complete_pair_targets / target_total if target_total else 0.0,
+        "interpretation": (
+            "Coverage is token-suffix inclusion only, weighted by new answer targets in each chunk; "
+            "it does not measure semantic relevance or whether the prior turn is needed."
+        ),
+    }
+
+
 def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
           validation_fraction: float = 0.1, seed: int = 17) -> dict:
     payload = __import__("torch").load(checkpoint_path, map_location="cpu", weights_only=True)
@@ -522,6 +553,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     sum(x["total_model_input_tokens"] for x in records)
                     / sum(x["answer_target_tokens"] for x in records) if records else 0.0
                 ),
+                "previous_turn_question_answer_pair_coverage": _summarize_prior_turn_pair_coverage(records),
             } for cap, records in multiturn_replay.items()
         },
 
@@ -547,6 +579,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     sum(x["total_model_input_tokens"] for x in records)
                     / sum(x["answer_target_tokens"] for x in records) if records else 0.0
                 ),
+                "previous_turn_question_answer_pair_coverage": _summarize_prior_turn_pair_coverage(records),
             } for cap, records in multiturn_replay_min16.items()
         },
         "interpretation_limit": (
