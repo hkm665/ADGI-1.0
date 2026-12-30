@@ -651,10 +651,10 @@ if torch is not None:
                     )
                     answer_text = segment_text[assistant_marker.end():]
                     answer_separator = ""
-                    if answer_text.startswith("\\r\\n"):
-                        answer_separator, answer_text = "\\r\\n", answer_text[2:]
-                    elif answer_text.startswith("\\n"):
-                        answer_separator, answer_text = "\\n", answer_text[1:]
+                    if answer_text.startswith("\r\n"):
+                        answer_separator, answer_text = "\r\n", answer_text[2:]
+                    elif answer_text.startswith("\n"):
+                        answer_separator, answer_text = "\n", answer_text[1:]
                     answer_ids = tokenizer.encode(
                         answer_text, add_bos=False, add_eos=False,
                     ) + [tokenizer.EOS]
