@@ -382,3 +382,10 @@ The accidentally triggered full corpus audit for the code commit completed succe
 - Artifact `adgi-tokenizer-corpus-audit-74cfaa16c457b24f36e059e794a10c180817901b` was uploaded (artifact ID `18321132885`).
 
 A second duplicate audit for the regression-test commit `6dd1cc3597d9a3f87cc4b68fbba291b451d060cd` is still running under [workflow run 52945022635](https://github.com/hkm665/ADGI-1.0/actions/runs/52945022635) as of this update. It is redundant for the metadata correction; the focused CI above is the required contract verification. The full-audit workflow path filters have since been narrowed to avoid retriggering this expensive corpus-wide job for unrelated pretraining test edits.
+
+
+The duplicate full corpus audit for the regression-test commit has now also completed successfully:
+- [Workflow run 52945022635](https://github.com/hkm665/ADGI-1.0/actions/runs/52945022635), head `6dd1cc3597d9a3f87cc4b68fbba291b451d060cd`, conclusion: success.
+- Artifact `adgi-tokenizer-corpus-audit-6dd1cc3597d9a3f87cc4b68fbba291b451d060cd` uploaded as artifact ID `18321532952`.
+
+Both accidentally triggered corpus audits completed. The metadata contract itself remains verified by focused workflow `52945060680`; the duplicate full audit did not change the metadata correction's scope or justify production training.
