@@ -104,3 +104,10 @@ The manifest is now wired as an optional first-class field, while preserving leg
 The growth-event store round-trip test now asserts first-class payload/store persistence and candidate exposure. A second test constructs two valid but different growth histories with identical final width and capacity levels, then verifies that an explicitly requested alternate history is rejected without changing live model or RNG. An earlier test fixture had a capacity-level mismatch and was correctly rejected by CI; the fixture was corrected by using two valid histories with identical final config. PR workflow [52953384300](https://github.com/hkm665/ADGI-1.0/actions/runs/52953384300) passed on commit `5c726b655a715b637cc4f0ece72f27a16f9c4231`: compile passed, **57/57 focused tests passed**, and the CPU benchmark completed. The growth manifest is now verified end-to-end through native payload, durable metadata, digest, candidate restore, and strict alternate-history rejection.
 
 Scope remains optional checkpoint metadata only. The dynamic router/basis is still not connected to NativeTransformer forward or formal training.
+
+
+## Outer-manifest tamper rejection test (CI pending)
+
+Added a durable-store corruption test that commits a valid native checkpoint payload, then advances the store head with the same payload but a deliberately corrupted outer `capacity_growth_manifest_sha256`. Candidate restore must reject the corrupted outer digest before activating or mutating the caller's live model/RNG. This complements the alternate-history mismatch test by directly testing the integrity binding between outer store metadata and the first-class payload manifest.
+
+Latest cloud push run [52953683249](https://github.com/hkm665/ADGI-1.0/actions/runs/52953683249) on commit `39b3c6f14caefc0bb73bf9a649a2da2ff77d1a37` is in progress. Expected focused suite count is now **58**; no pass is claimed until the run completes.
