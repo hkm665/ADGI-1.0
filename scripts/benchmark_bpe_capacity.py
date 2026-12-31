@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import random
 import resource
 import statistics
 import sys
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from adgi.native_data import load_text_documents, split_text_documents, document_ids_fingerprint
 from adgi.native_tokenizer import ByteBPETokenizer
-from audit_oasst1_corpus import sha256_file
+from audit_oasst1_corpus import script_bucket, sha256_file
 
 
 def _sha256_texts(documents) -> str:
