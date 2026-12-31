@@ -30,7 +30,7 @@ jobs:
           python -m py_compile adgi/native_data.py adgi/native_pretrain.py adgi/native_tokenizer.py scripts/prepare_oasst1_causal_corpus.py scripts/simulate_native_language_sampling.py
       - name: Download pinned OASST1 and verify SHA-256
         run: |
-          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13e4d7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output "$OASST1_ARCHIVE"
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output "$OASST1_ARCHIVE"
           echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  $OASST1_ARCHIVE" | sha256sum --check
       - name: Prepare the deterministic 3000-tree pilot corpus
         run: |
