@@ -30,6 +30,7 @@ def publish_cached_tiles(
     store: DiskTensorGenerationStore,
     *,
     step: int,
+    expected_parent: int,
     generation_metadata: Mapping | None = None,
     stage_hook=None,
 ) -> int:
@@ -45,6 +46,10 @@ def publish_cached_tiles(
         raise TypeError("store must be a DiskTensorGenerationStore")
     generation_meta, manifest = store.current_generation_metadata()
     parent = manifest["generation"]
+    if isinstance(expected_parent, bool) or not isinstance(expected_parent, int) or expected_parent < 0:
+        raise ValueError("expected_parent must be a non-negative generation number")
+    if expected_parent != parent:
+        raise RuntimeError(f"stale cache generation: expected {expected_parent}, current {parent}")
     tensor_metadata = {
         key: {
             "shape": tuple(record["shape"]),
