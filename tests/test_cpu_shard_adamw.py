@@ -117,5 +117,40 @@ class CPUShardAdamWTests(unittest.TestCase):
         self.assertEqual(target._steps, before_steps)
 
 
+    def test_mid_computation_failure_leaves_parameters_and_moments_unchanged(self):
+        parameter = torch.nn.Parameter(torch.tensor([1.0, -2.0, 3.0, -4.0]))
+        optimizer = CPUShardAdamW([parameter], tile_size=2, lr=5e-4)
+        parameter.grad = torch.tensor([0.2, -0.1, 0.3, -0.4])
+        optimizer.step()
+
+        before_parameter = parameter.detach().clone()
+        before_steps = dict(optimizer._steps)
+        before_store = optimizer.store.state_dict()
+        parameter.grad = torch.tensor([-0.7, 0.6, -0.5, 0.4])
+        original_read = optimizer.store.read_tile
+        calls = {"count": 0}
+
+        def fail_during_second_tile(key, start, end, *, device=None):
+            calls["count"] += 1
+            if calls["count"] == 3:
+                raise RuntimeError("injected mid-step shard read failure")
+            return original_read(key, start, end, device=device)
+
+        optimizer.store.read_tile = fail_during_second_tile
+        with self.assertRaisesRegex(RuntimeError, "injected mid-step"):
+            optimizer.step()
+        optimizer.store.read_tile = original_read
+
+        self.assertTrue(torch.equal(parameter, before_parameter))
+        self.assertEqual(optimizer._steps, before_steps)
+        after_store = optimizer.store.state_dict()
+        self.assertEqual(after_store["entries"].keys(), before_store["entries"].keys())
+        for key in before_store["entries"]:
+            for before, after in zip(before_store["entries"][key]["shards"],
+                                     after_store["entries"][key]["shards"]):
+                self.assertTrue(torch.equal(before["tensor"], after["tensor"]))
+                self.assertEqual(before["sha256"], after["sha256"])
+
+
 if __name__ == "__main__":
     unittest.main()
