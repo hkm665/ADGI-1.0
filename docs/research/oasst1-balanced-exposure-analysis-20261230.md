@@ -24,7 +24,7 @@ Validation loss improved through epoch 2, then deteriorated while training loss 
 
 ### Important limitation of token balancing
 
-The selected corpus contains 373 Chinese trees and 2,627 English trees. The training split has 1,798 Chinese blocks versus 17,655 English blocks. To equalize target tokens, each epoch sampled 18,032 Chinese blocks from only 1,798 unique blocks (about 10.03 draws per unique Chinese block on average), while the 17,655 English blocks were sampled once.
+The selected corpus contains 373 Chinese-containing trees and 2,627 English-containing trees. The training split has 1,798 Chinese-labelled blocks versus 17,655 English-labelled blocks. The corpus-preparation script ranks eligible trees by a seeded SHA-256 key, attempts language-stratified selection, then fills remaining capacity from the ranked pool. It retains only one longest valid root-to-leaf path per tree, so sibling reply branches are deliberately discarded. The 373 figure describes this selected corpus output; it should not be generalized to all possible Chinese material in OASST1 without a separate full-source count. To equalize target tokens, each epoch sampled 18,032 Chinese blocks from only 1,798 unique blocks (about 10.03 draws per unique Chinese block on average), while the 17,655 English blocks were sampled once.
 
 Thus token exposure was balanced, but independent content diversity was not. The sampler replays the minority-language blocks; it does not create new Chinese examples. This is a key limitation of interpreting a 1:1 token ratio as balanced learning opportunity.
 
@@ -77,5 +77,9 @@ These causes are not individually proven by this one run. Do not claim that simp
 Do not launch another identical run. First preserve this result as the exposure-control baseline. The next useful experiment should increase *independent* Chinese conversation-tree coverage rather than merely increase replay, while holding architecture, tokenizer, optimizer, and training budget fixed where feasible. Record per-language unique-tree and unique-block exposure, replay counts, per-language validation loss, and human-reviewed generation.
 
 Separately, test tokenizer vocabulary/sample budget as its own controlled variable. Do not change corpus diversity, vocabulary, model width, and optimizer simultaneously.
+
+## Workflow trigger safety
+
+The dedicated workflow file on the pilot branch still contains `push`, `pull_request`, and `workflow_dispatch` triggers. The proposed single-trigger correction is isolated in Draft PR #369 and is not active until that change is authorized and integrated into the pilot branch. The two same-commit runs above demonstrate that the current concurrency group did not deduplicate the overlapping event paths. Do not start another run while the trigger correction remains unapplied; a future push plus pull-request event could again launch duplicate long CPU jobs.
 
 The OASST1 source remains research-pilot-only. Any broader or production corpus needs its own rights, provenance, privacy, and eligibility review.
