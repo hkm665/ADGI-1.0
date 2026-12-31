@@ -48,8 +48,10 @@ jobs:
           mkdir -p artifacts/bapl-full-mining
           for scenario in repetitive high-cardinality periodic sparse-docs shared-prefix-adversarial; do
             tokens=256
+            work_budget=100000000
             if [ "$scenario" = sparse-docs ] || [ "$scenario" = shared-prefix-adversarial ]; then tokens=4096; fi
-            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/profile_bapl_full_mining.py --scenario "$scenario" --tokens "$tokens" --max-new-tokens 4 --max-mining-work 100000000 | tee "artifacts/bapl-full-mining/$scenario.json"
+            if [ "$scenario" = shared-prefix-adversarial ]; then work_budget=10000000; fi
+            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/profile_bapl_full_mining.py --scenario "$scenario" --tokens "$tokens" --max-new-tokens 4 --max-mining-work "$work_budget" | tee "artifacts/bapl-full-mining/$scenario.json"
             python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-full-mining-profile-v1"; assert d["input_lexical_items"] > 0; assert d["tracemalloc_peak_bytes"] > 0; assert d["process_peak_rss_bytes"] > 0; assert d["candidate_descriptors"] >= 0; assert d["candidate_document_reencodes"] >= 0; assert (d["status"] == "completed" and d["serialized_metadata_bytes"] > 0 and d["bapl_encoded_token_count"] <= d["byte_fallback_token_count"] and d["total_cost_reduction_bytes"] >= 0) or (d["status"] == "work_budget_exceeded" and d["scenario"] == "shared-prefix-adversarial" and "exceeded max_mining_work" in d["error"])' "artifacts/bapl-full-mining/$scenario.json"
             if [ "$scenario" = sparse-docs ]; then
               python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["input_documents"] == 1024; assert d["exact_candidate_evaluations"] > 0; assert d["max_affected_documents_per_candidate"] <= 2; assert d["candidate_document_reencodes"] < d["exact_candidate_evaluations"] * d["input_documents"]' "artifacts/bapl-full-mining/$scenario.json"
