@@ -54,10 +54,7 @@ def script_bucket(char: str) -> str:
         return "greek"
     if "HEBREW" in name:
         return "hebrew"
-    if (
-        0x3400 <= cp <= 0x4DBF or 0x4E00 <= cp <= 0x9FFF
-        or 0xF900 <= cp <= 0xFAFF or 0x20000 <= cp <= 0x323AF
-    ):
+    if "CJK UNIFIED IDEOGRAPH" in name or "CJK COMPATIBILITY IDEOGRAPH" in name:
         return "han"
     if "LATIN" in name:
         return "latin"
