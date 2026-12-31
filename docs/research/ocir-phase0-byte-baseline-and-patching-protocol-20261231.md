@@ -140,11 +140,12 @@ B2 有效且没有信息损失后，再引入动态边界。
 
 ### 当前云端验证状态
 
-- ADGI test suite run：`52935771262`，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`。focused job 已 SUCCESS；其中新增 pure-byte tokenizer/CLI contract test、native Transformer 和 native training/checkpoint lifecycle 均 SUCCESS。full-suite job 当时仍在运行，不能将其标记为全套通过。
-- 专用纯字节 workflow 的首次 smoke run `52935931692` 失败于 workflow 的 checkpoint 文件检查，而不是训练本身：训练 CLI 使用 `--max-steps 2` 中断在 epoch 中间；当前 trainer 明确只在 epoch 边界写 checkpoint，因此该路径不会生成最终 checkpoint。该失败揭示的是 smoke 设计错误，也验证了训练中断时 checkpoint 不会冒充完整 epoch。
-- 修正后 fresh byte-mode smoke：run `52936200197` SUCCESS。完成一个完整 epoch，`global_step=4`；模型参数量 27,104；tokenizer identity 为 `utf8-byte-v1`、vocab_size 260；Checkpoint 存在且其 tokenizer metadata、corpus manifest 与 model vocab_size 通过断言。artifact ID：`18316928620`。
-- 为验证真正恢复而不是只验证 metadata，新增 fresh → save → resume 的端到端 smoke。当前 run：`52936415796`，正在执行；它会要求恢复后的 global_step 大于初始训练，并核对 tokenizer identity 和 vocab_size。
-- 最新 PR 仍为 Draft/Open/Unmerged；无生产默认值切换、无合并、无发布或部署。
+- ADGI test suite run：`52935771262`，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`。focused job 已 SUCCESS；新增 pure-byte tokenizer/CLI contract test、native Transformer 和 native training/checkpoint lifecycle 均 SUCCESS。full-suite job 仍在运行，不能将其标记为全套通过。
+- 专用纯字节 workflow 首次 smoke run `52935931692` 失败于测试脚本的 checkpoint 检查，而非训练本身：`--max-steps 2` 在 epoch 中间停止；trainer 只在 epoch 边界写 checkpoint，因此不会生成该文件。已修正为完成完整 epoch。
+- Fresh byte-mode smoke：run `52936200197` SUCCESS。完整 epoch，`global_step=4`；参数量 27,104；tokenizer 为 `utf8-byte-v1`，vocab_size 260；Checkpoint 存在且 metadata、corpus manifest 和 model vocab_size 断言通过。artifact ID：`18316928620`。
+- End-to-end resume smoke：run `52936415796` SUCCESS。先 fresh train 到 global_step 4，再从 checkpoint 恢复训练至 global_step 8；恢复后的 tokenizer identity 仍为 `utf8-byte-v1`、vocab_size 260。六项 byte tokenizer contract tests 全部通过；native data tests 也通过。
+- 这只是 tiny correctness smoke：2 层、d_model 32、27,104 参数、合成语料。它证明入口、编码、checkpoint 保存/恢复的工程链路可运行，不证明自然语言能力、效率或生产可用性。
+- PR #376 仍 Draft/Open/Unmerged；无生产默认值切换、无合并、无发布或部署。
 
 ### 尚未完成
 
