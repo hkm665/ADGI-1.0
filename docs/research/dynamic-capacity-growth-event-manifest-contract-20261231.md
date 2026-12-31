@@ -119,4 +119,11 @@ Extended the durable growth round-trip test to execute one identical determinist
 
 Added a failure-injection test that deep-copies the live model/optimizer, grows only the candidate pair, and forces the durable `commit_checkpoint` call to fail. It asserts the live model, optimizer groups/moments, RNG, and store head remain unchanged. This validates the required caller-side staging discipline; it does not make the growth helper itself transactional with a store commit.
 
-Latest cloud run [52954030935](https://github.com/hkm665/ADGI-1.0/actions/runs/52954030935) on `cc14676f5b7fc313fdc21a08e4b039fa98599f27` is queued. Expected focused test count is **59**; no result claimed yet.
+Cloud run [52954030935](https://github.com/hkm665/ADGI-1.0/actions/runs/52954030935) on `cc14676f5b7fc313fdc21a08e4b039fa98599f27` completed successfully: compile passed, **59/59 focused tests passed**, and the CPU benchmark completed. The new post-growth exact-resume and injected commit-failure isolation tests both passed.
+
+
+## Strict manifest integer and capacity-level validation hardening (CI pending)
+
+A follow-up source audit found two permissive Python equality cases in the manifest validator: `0.0 == 0` allowed a floating-point event sequence, and `True == 1` could allow a boolean coordinate ID to compare equal to integer 1. The validator now requires exact Python integer types for event sequence and every coordinate ID. It also requires the largest declared capacity level to equal `current_width`, preventing a manifest from claiming a width larger than its maximum selectable capacity level.
+
+Two regression tests cover float sequence tampering with a recomputed valid event digest, boolean coordinate tampering with a recomputed digest, and a capacity-level maximum below current width. Latest PR run on `03d7db515c53140af47364b4361bd8d429b123f5` is in progress; focused suite expected **61 tests**. No pass is claimed for this hardening until cloud CI completes.
