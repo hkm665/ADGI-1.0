@@ -44,7 +44,7 @@ class NativeTextCorpusTests(unittest.TestCase):
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_pair_aware_dataset_uses_loaded_spans_and_answer_only_collation(self):
-        text_value = "User:\\nquestion one\\n\\nAssistant:\\nanswer one\\n\\nUser:\\nquestion two\\n\\nAssistant:\\nanswer two"
+        text_value = "User:\nquestion one\n\nAssistant:\nanswer one\n\nUser:\nquestion two\n\nAssistant:\nanswer two"
         messages = [
             ("User", "question one"),
             ("Assistant", "answer one"),
@@ -95,7 +95,7 @@ class NativeTextCorpusTests(unittest.TestCase):
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_pair_aware_dataset_rejects_documents_without_authoritative_spans(self):
-        document = TextDocument("legacy", "User:\\nq\\n\\nAssistant:\\na", "fixture")
+        document = TextDocument("legacy", "User:\nq\n\nAssistant:\na", "fixture")
         tokenizer = ByteBPETokenizer.train([document.text], vocab_size=300)
         with self.assertRaisesRegex(ValueError, "no authoritative message_spans"):
             PairAwareDialogueWindowDataset(
@@ -109,11 +109,11 @@ class NativeTextCorpusTests(unittest.TestCase):
         for index in range(6):
             user = f"question {index}"
             answer = f"answer {index}"
-            text_value = f"User:\\n{user}\\n\\nAssistant:\\n{answer}"
-            user_start = len("User:\\n")
+            text_value = f"User:\n{user}\n\nAssistant:\n{answer}"
+            user_start = len("User:\n")
             user_end = user_start + len(user)
             assistant_start = user_end + 2
-            assistant_body_start = assistant_start + len("Assistant:\\n")
+            assistant_body_start = assistant_start + len("Assistant:\n")
             answer_end = assistant_body_start + len(answer)
             rows.append({
                 "id": f"dialogue-{index}",
@@ -150,7 +150,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(state["source_fingerprint"], train_source.source_fingerprint)
 
     def test_message_spans_are_loaded_validated_and_fingerprinted(self):
-        text_value = "User:\\nquestion\\n\\nAssistant:\\nanswer"
+        text_value = "User:\nquestion\n\nAssistant:\nanswer"
         spans = [
             {"role": "User", "header_start": 0, "body_start": 6,
              "body_end": 14, "message_end": 14},
