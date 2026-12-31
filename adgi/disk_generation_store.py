@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
@@ -43,8 +44,11 @@ def _sha256(path: Path) -> str:
 
 
 def _tensor_checksum_for_disk(tensor: torch.Tensor) -> str:
-    raw = bytes(tensor.detach().contiguous().view(torch.uint8).untyped_storage())
-    return hashlib.sha256(raw).hexdigest()
+    # Keep this byte-compatible with optimizer_state_shards._tensor_checksum
+    # without a Python-level iteration over every byte in the tensor storage.
+    buffer = io.BytesIO()
+    torch.save(tensor.detach().contiguous(), buffer)
+    return hashlib.sha256(buffer.getbuffer()).hexdigest()
 
 class DiskTensorGenerationStore:
     """Publish/load named CPU tensors as immutable, checksummed generations."""
