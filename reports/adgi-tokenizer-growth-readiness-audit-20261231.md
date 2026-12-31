@@ -94,6 +94,24 @@ Keep the train/validation split fixed across tokenizers. Do not train the Transf
 - Candidate improves held-out encoding efficiency without sacrificing rare-word, mixed-language, code, punctuation or Unicode fidelity.
 - Pair-aware window tests pass at multiple sequence lengths with no lost, duplicated or multiply-supervised answer targets/EOS.
 
+## Implementation follow-up (2026-12-31)
+
+After the static audit, an initial append-only growth slice was implemented:
+
+- `ByteBPETokenizer.extend()` returns a new tokenizer snapshot with the prior merge table unchanged and additions appended after all existing IDs.
+- Tokenizer snapshots now expose a SHA-256 content fingerprint and carry the immediate parent fingerprint on extension. Metadata loading verifies the content fingerprint when present.
+- `ByteBPETokenizer.train()` now accepts `vocab_size=None`; in that mode it stops when no adjacent pair reaches `min_frequency`. The native pretraining CLI no longer defaults `--tokenizer-vocab-size` to 512; a vocabulary cap is optional and user-selected.
+- `ADGINativeTransformer.resize_token_embeddings()` expands input/output vocabulary rows without changing old rows. It keeps tied embeddings tied and can migrate optimizer parameter references plus row-shaped optimizer state when an optimizer is supplied. Without an optimizer argument, callers must rebuild any existing optimizer.
+- Regression tests cover append-only ID/byte-meaning stability, deterministic extension, metadata tamper detection, uncapped-by-size training, tied-weight expansion, Adam moment migration and checkpoint save/load after tokenizer/model growth.
+
+The implementation is still a **byte-level BPE growth prototype**, not the proposed phrase-first / word-next / character-or-byte-fallback encoder. It also does not yet provide a complete multi-generation lineage chain, explicit checkpoint migration policy for every optimizer type, or OASST1 multilingual held-out efficiency measurements.
+
+Current cloud test evidence:
+- Pair-aware workflow Run 52955546901 on exact HEAD `c5285b5a1df393da593d958b6b3edd94cad4fdbb`: success, 83 tests passed.
+- The subsequent checkpoint lifecycle test was added at commit `b48b12de677692cf0822664d502b91ee06d69836`; its exact-HEAD workflow result is pending at the time of this report update.
+
+No formal model pretraining was started and no sampler or trained weights were changed.
+
 ## Current decision
 
 **NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should specify and test append-only tokenizer growth and model embedding expansion before running the joint OASST1 window-budget comparison.
