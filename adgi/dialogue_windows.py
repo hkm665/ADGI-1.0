@@ -107,6 +107,8 @@ def build_pair_aware_answer_windows(
         assistant = _ids(turn.get("assistant_ids"), f"turn {index} assistant_ids")
         if not user:
             raise ValueError(f"turn {index} user_ids must not be empty")
+        if not assistant:
+            raise ValueError(f"turn {index} assistant_ids must not be empty")
         normalized.append({"user_ids": user, "assistant_ids": assistant})
 
     windows = []
