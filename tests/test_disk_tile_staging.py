@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import torch
@@ -49,6 +50,17 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             constrained[key] = torch.tensor([9.0])
             self.assertTrue(torch.equal(constrained[key], torch.tensor([9.0])))
 
+    def test_index_commit_failure_preserves_previous_staged_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            original = torch.tensor([1.0, 2.0])
+            area[key] = original
+            with patch("adgi.disk_tile_staging._atomic_json", side_effect=OSError("injected index failure")):
+                with self.assertRaisesRegex(OSError, "index failure"):
+                    area[key] = torch.tensor([8.0, 9.0])
+            reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            self.assertTrue(torch.equal(reopened[key], original))
     def test_corrupt_payload_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             area = DiskTileStagingArea(directory, base_generation=1, max_bytes=100_000)
@@ -117,6 +129,26 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             self.assertEqual(len(stage), 0)
 
 
+    def test_reconciliation_rejects_generation_more_than_one_step_ahead(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            stage = DiskTileStagingArea(Path(directory) / "stage", base_generation=0,
+                                        max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            value = torch.tensor([60.0, 61.0])
+            stage[key] = value
+            # Simulate the staged values becoming visible in generation 1.
+            updated = initial.clone()
+            updated[:2] = value
+            store.publish({"moment_m": updated}, step=2, expected_parent=0)
+            # A later unrelated generation means the old staging owner cannot
+            # be reconciled merely because its one tile still happens to match.
+            store.publish({"moment_m": updated + 1}, step=3, expected_parent=1)
+            cache = type("CleanCache", (), {"flush_transaction": lambda self, callback: False})()
+            with self.assertRaisesRegex(RuntimeError, "immediately preceding generation"):
+                publish_cached_tiles(cache, store, step=4, expected_parent=2, staged_tiles=stage)
     def test_post_pointer_error_reconciles_staged_tiles_after_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
