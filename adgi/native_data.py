@@ -576,6 +576,7 @@ if torch is not None:
         def __init__(
             self, documents, *, tokenizer, max_seq_len: int,
             history_cap: int = 256, continuation_context_cap: int = 128,
+            min_answer_tokens_per_window: int = 128,
             allocation: str = "balanced",
         ):
             from .dialogue_windows import build_pair_aware_answer_windows
@@ -603,6 +604,7 @@ if torch is not None:
                     max_seq_len=max_seq_len,
                     history_cap=history_cap,
                     continuation_context_cap=continuation_context_cap,
+                    min_answer_tokens_per_window=min_answer_tokens_per_window,
                     allocation=allocation,
                     dialogue_id=document.document_id,
                 )
@@ -1061,6 +1063,7 @@ if torch is not None:
         pair_aware_dialogue: bool = False,
         dialogue_history_cap: int = 256,
         dialogue_continuation_context_cap: int = 128,
+        dialogue_min_answer_tokens_per_window: int = 128,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -1075,6 +1078,9 @@ if torch is not None:
         dialogue_history_cap = _require_integer(dialogue_history_cap, "dialogue_history_cap", minimum=0)
         dialogue_continuation_context_cap = _require_integer(
             dialogue_continuation_context_cap, "dialogue_continuation_context_cap", minimum=0
+        )
+        dialogue_min_answer_tokens_per_window = _require_integer(
+            dialogue_min_answer_tokens_per_window, "dialogue_min_answer_tokens_per_window", minimum=1
         )
         if pair_aware_dialogue and include_cognitive_context:
             raise ValueError("pair-aware dialogue windows cannot be combined with cognitive context")
@@ -1097,6 +1103,7 @@ if torch is not None:
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
                 history_cap=dialogue_history_cap,
                 continuation_context_cap=dialogue_continuation_context_cap,
+                min_answer_tokens_per_window=dialogue_min_answer_tokens_per_window,
             )
             validation_dataset = PairAwareDialogueWindowDataset(
                 validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
