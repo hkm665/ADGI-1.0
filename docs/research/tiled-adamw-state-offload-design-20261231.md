@@ -173,3 +173,16 @@ The live CPU moment store already occupies approximately 8P bytes. Thus, during 
 Before any CUDA implementation, this staging strategy must be redesigned around bounded tile buffers and a clearly stated failure/commit contract. Do not simply transplant this CPU reference step into the GPU training path.
 
 Runner audit: the current branch's focused test workflow and the inspected output-memory/streaming benchmark workflows use `ubuntu-latest` and explicitly install CPU-only PyTorch. No CUDA-enabled runner or CUDA test job is configured in the inspected workflow set. This confirms the absence of a configured GPU path in these inspected workflows; it does not establish that no separately managed self-hosted runner exists outside the repository configuration. GPU memory, transfer throughput, and CUDA optimizer parity remain unmeasured.
+
+
+## Required redesign before scaling beyond the CPU reference
+
+The next implementation must choose and test an explicit failure contract rather than inheriting the current all-tile staging behavior.
+
+Candidate approaches:
+- **Bounded tile staging (O(tile) transient memory):** validate all metadata and tensor shapes first, then process one tile at a time. This minimizes extra memory but cannot promise whole-step rollback if an unexpected error occurs after earlier tiles have committed.
+- **Two-pass deterministic update (O(tile) transient memory, extra compute/reads):** first pass reads and computes every candidate tile without writes; second pass recomputes and commits. This catches deterministic validation/arithmetic/read failures before mutation, but it still depends on the store/gradient not changing between passes and does not provide crash consistency.
+- **Full transactional staging (O(P) transient memory):** retain all candidate moments/parameters until commit, as the current CPU reference does. This gives a stronger in-process computation-failure guarantee but is unsuitable as the default for large-scale host-memory offload.
+- **Journal/checkpoint rollback:** persist enough pre-step state to recover after interrupted commits. This has storage, I/O, and recovery complexity and requires a separately specified durability model.
+
+Decision: keep the current implementation as a CPU correctness reference only. Do not optimize it prematurely or use its memory profile to estimate a scalable offload path. Before CUDA work, define the required failure boundary (ordinary Python exception, device error, process termination, or machine loss), select the matching strategy, and benchmark its additional host/device traffic and memory. A bounded tile strategy with explicit non-transactional failure semantics may be preferable to silently doubling host moment storage; checkpoint-level recovery can be evaluated as a separate layer.
