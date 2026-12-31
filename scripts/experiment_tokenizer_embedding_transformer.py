@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import time
 from typing import Iterable
@@ -74,6 +75,13 @@ def _evaluate(model, tokenizer, texts, device):
 
 def _loss(model, tokenizer, texts, device):
     return _evaluate(model, tokenizer, texts, device)["loss"]
+
+
+def _target_token_count(tokenizer, texts: Iterable[str]) -> int:
+    return sum(
+        len(tokenizer.encode(text, add_bos=True, add_eos=True)) - 1
+        for text in texts
+    )
 
 
 def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device):
@@ -150,6 +158,8 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
         "training_steps": steps,
         "training_objective": "summed_next_token_nll_per_source_utf8_byte",
         "training_utf8_bytes_per_step": train_utf8_bytes,
+        "total_training_target_positions": steps * initial_train_metrics["target_tokens"],
+        "total_training_utf8_bytes": steps * train_utf8_bytes,
         "initial_training_seconds": round(train_seconds, 6),
         "old_embedding_rows_preserved": True,
         "tied_embedding_head_preserved": True,
@@ -159,7 +169,7 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
     }
 
 
-def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8):
+def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8, budget_mode="fixed"):
     if device != "cpu" and not (device.startswith("cuda") and torch.cuda.is_available()):
         raise ValueError("requested device is unavailable")
     train, validation, growth = _corpora(seed)
@@ -168,14 +178,26 @@ def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8):
     matched = bapl.vocab_size == bpe.vocab_size
     if not matched:
         raise AssertionError("BAPL and byte-BPE did not reach the same initial vocabulary size")
+    bapl_target_count = _target_token_count(bapl, train)
+    bpe_target_count = _target_token_count(bpe, train)
+    if bapl_target_count <= 0 or bpe_target_count <= 0:
+        raise AssertionError("both tokenizers must produce positive training target counts")
+    if budget_mode == "fixed":
+        bapl_steps = steps
+    elif budget_mode == "target-matched":
+        bapl_steps = math.ceil(steps * bpe_target_count / bapl_target_count)
+    else:
+        raise ValueError(f"unsupported training budget mode: {budget_mode}")
     results = [
-        _run_one("BAPL", bapl, train, validation, growth, seed=seed, steps=steps, device=device),
+        _run_one("BAPL", bapl, train, validation, growth, seed=seed, steps=bapl_steps, device=device),
         _run_one("byte-BPE", bpe, train, validation, growth, seed=seed, steps=steps, device=device),
     ]
     return {
         "schema": "adgi-tokenizer-embedding-transformer-v1",
         "seed": seed,
         "bapl_max_new_tokens": bapl_max_new_tokens,
+        "budget_mode": budget_mode,
+        "base_training_steps": steps,
         "device": device,
         "synthetic_only": True,
         "pretrained_weights_used": False,
@@ -204,11 +226,12 @@ def main():
     parser.add_argument("--steps", type=int, default=32)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--bapl-max-new-tokens", type=int, default=8)
+    parser.add_argument("--budget-mode", choices=("fixed", "target-matched"), default="fixed")
     parser.add_argument("--output")
     args = parser.parse_args()
     if args.seed < 0 or args.steps < 1 or args.bapl_max_new_tokens < 1:
         parser.error("seed must be non-negative; steps and BAPL max-new-tokens must be positive")
-    result = run_experiment(seed=args.seed, steps=args.steps, device=args.device, bapl_max_new_tokens=args.bapl_max_new_tokens)
+    result = run_experiment(seed=args.seed, steps=args.steps, device=args.device, bapl_max_new_tokens=args.bapl_max_new_tokens, budget_mode=args.budget_mode)
     payload = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as handle:
