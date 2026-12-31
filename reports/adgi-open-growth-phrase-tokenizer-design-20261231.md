@@ -1,0 +1,103 @@
+# ADGI open-growth phrase/word tokenizer candidate: mechanism design
+
+Date: 2026-12-31
+Status: design proposal only; not implemented, fitted, or benchmarked.
+
+## 1. Candidate identity
+
+Working name: Boundary-Aware Phrase Lexicon (BAPL).
+
+BAPL is a separate tokenizer candidate, not a modification to the production Byte-BPE tokenizer. Its distinguishing mechanism is variable-length phrase/word discovery over lossless lexical spans, followed by longest-match phrase encoding with byte fallback. It does not learn a sequence of pairwise byte merges.
+
+The candidate is intended to test the user's phrase-first, word-next, character/byte-fallback direction while avoiding fixed semantic categories, fixed vocabulary ceilings, and permanent language-specific ID ranges.
+
+## 2. Lossless lexical span layer
+
+The mining layer segments training text into reversible spans. Every span retains its exact original UTF-8 bytes and source offsets.
+
+Proposed deterministic span classes are descriptive only, not token-ID partitions:
+- whitespace runs: preserve exact spaces, tabs, and line breaks;
+- letter/mark/digit runs: maximal Unicode runs, including mixed Latin letters and digits where no explicit separator occurs;
+- CJK ideographs: individual Unicode code points as initial atoms, allowing variable-length phrases to be mined across adjacent CJK atoms;
+- punctuation and symbols: exact code-point spans, with emoji sequences kept intact where the chosen grapheme segmenter supports them; otherwise byte fallback preserves them exactly;
+- invalid or unclassified sequences: UTF-8 byte fallback.
+
+These classes are not semantic labels, model inputs, or fixed ID ranges. They only provide candidate boundaries. The implementation must version its Unicode segmentation policy and record it in the tokenizer fingerprint.
+
+A future implementation must prove that concatenating the span bytes reconstructs every input document exactly, including mixed scripts, whitespace, punctuation, combining marks, and emoji.
+
+## 3. Variable-length phrase discovery
+
+Phrase discovery operates on the train split only.
+
+1. Build a stream of reversible lexical spans for each document.
+2. Enumerate repeated contiguous spans with variable length. Do not impose a fixed n-gram length or fixed phrase depth. Candidate enumeration must be bounded by observed document boundaries and available memory, not a semantic category inventory.
+3. Exclude candidates that cross document boundaries. By default, punctuation-delimited spans are mined separately; whitespace between words remains part of a candidate phrase so multiword expressions can be represented losslessly.
+4. Count non-overlapping occurrences under a deterministic left-to-right occurrence policy. Also record raw overlapping frequency for audit, but do not use it as if all occurrences could be encoded simultaneously.
+5. Score each candidate by net description-length gain:
+   - gross saving = bytes or fallback units avoided by replacing its selected non-overlapping occurrences;
+   - dictionary cost = serialized candidate bytes plus required metadata and an amortized identifier/index cost;
+   - selection score = gross saving minus dictionary cost, with a deterministic tie-break based on byte sequence.
+6. Select the best positive-gain candidate, add it as a new phrase unit, replace its selected occurrences in the training representation, then recompute affected candidates. Stop naturally when no candidate has positive net gain or no repeated candidate remains.
+
+The exact score unit and accounting model must be frozen before implementation. It must account for the actual encoding baseline, not assume every phrase saves one token. A phrase must not be selected merely because its raw occurrence count is high.
+
+This is variable-length substring/phrase selection with explicit dictionary-description cost. It is not a literal fixed n-gram table. It is also not claimed to be novel until benchmarked and compared against standard alternatives.
+
+## 4. Encoding and decoding
+
+- Phrase units are matched against the original text using a deterministic longest-match scan.
+- When two phrase candidates have equal span length, choose the lower stable token ID; all matching behavior is versioned.
+- Unmatched text falls back to reversible UTF-8 byte IDs. No unknown text is discarded or normalized.
+- Whitespace and punctuation can be part of a phrase only when those exact bytes were observed in the candidate; otherwise they use byte fallback.
+- Decode concatenates phrase bytes and fallback byte values, then decodes UTF-8 under an explicit error policy.
+- Reserved control IDs remain separate from text pieces.
+- The candidate's tokenizer ID and metadata schema must be distinct from `utf8-byte-bpe-v1`; it must never be loaded as a ByteBPETokenizer by inference code.
+
+## 5. Open growth and immutable snapshots
+
+The initial snapshot contains only reserved IDs and byte fallback. Learned phrase IDs append after the current vocabulary end.
+
+An extension:
+- reads new approved training documents only;
+- mines candidates against the current phrase/byte representation without rewriting existing entries;
+- appends new phrase entries only;
+- preserves every old ID's exact byte meaning and all old matching priorities;
+- fingerprints tokenizer ID, schema version, segmentation-policy version, phrase bytes, ordering, parent fingerprint, and full ancestor chain;
+- rejects shrinkage, ID reuse, duplicate phrase entries, invalid byte sequences, and inconsistent lineage.
+
+Because longest-match behavior can change when new phrases are added, compatibility means old IDs and decode meanings remain stable; it does not mean the same input text must retain the same token sequence after extension. This distinction must be explicit in metadata and tests.
+
+## 6. Complexity and feasibility gates
+
+A naive enumeration of all substrings is quadratic or worse in document length and is not acceptable for the full OASST1 pilot without memory profiling.
+
+Before full-corpus fitting, implement and test:
+- a bounded-memory candidate miner (e.g. suffix-array/LCP or suffix-automaton based, with document-boundary sentinels that cannot appear in text);
+- deterministic non-overlap selection;
+- streaming or chunked corpus ingestion;
+- deterministic candidate ordering independent of input iteration order;
+- explicit memory/time accounting;
+- exact byte round-trip for arbitrary unseen text.
+
+The first engineering milestone should be algorithmic unit tests and a synthetic micro-corpus fixture only. Do not run on OASST1 until the miner's asymptotic behavior, memory bound, and leakage-safe train-only input interface are reviewed.
+
+## 7. Falsifiable hypotheses
+
+H1: BAPL can reduce held-out UTF-8 bytes per text token versus standard byte-BPE at comparable vocabulary and serialized-storage budgets.
+
+H2: Any gain persists separately for English and Chinese, rather than being driven by one language or repeated template strings.
+
+H3: Longest-match phrase lookup and candidate discovery remain within practical latency and memory budgets.
+
+H4: 100% exact round-trip fidelity is maintained for held-out and arbitrary unseen mixed-script text.
+
+A failure of any of H1-H4 means the candidate does not qualify for the next window-budget stage, regardless of its conceptual appeal.
+
+## 8. Explicit non-claims and stop conditions
+
+- This design is not yet implemented and has no measured compression, runtime, or memory results.
+- It does not claim improved language learning or model quality.
+- It does not authorize full OASST1 fitting, model training, sampler changes, or weight updates.
+- If variable-length phrase discovery collapses into an inefficient or near-equivalent BPE implementation, stop and document that result rather than relabeling it as a new mechanism.
+- If dictionary overhead erases token savings, reject the candidate or revise the hypothesis before any held-out run.
