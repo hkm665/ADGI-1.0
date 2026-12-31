@@ -122,3 +122,38 @@ The first model-level CI attempt exposed a test-fixture omission: native Transfo
 - Compilation passed and all 8 tests passed, including the model-level loss and all-parameter gradient parity test.
 
 This strengthens CPU FP32 correctness evidence for the current model path, including prefix and mask semantics. It still does not integrate the custom loss into the native model/trainer, establish BF16/FP16 behavior, or demonstrate GPU performance.
+
+
+## Randomized chunk-size sweep (18 configurations)
+
+Completed [workflow run 52946983080](https://github.com/hkm665/ADGI-1.0/actions/runs/52946983080), artifact `18321913202`. Each configuration ran in its own process, in one seeded randomized order, with 2 warmups and 7 measured steps. Workload: CPU FP32, synthetic inputs, batch 2, sequence 256, d_model 128, 510 positions (valid target count as recorded per run). Losses for all chunked configurations matched the dense reference within (10^{-4}).
+
+| Vocab | Path | Median step seconds | Valid target tokens/s | Peak process RSS |
+|---:|---|---:|---:|---:|
+| 32K | Dense | 0.13094 | 3,688.8 | 508.2 MiB |
+| 32K | Chunk 16 | 0.20954 | 2,305.0 | 350.5 MiB |
+| 32K | Chunk 32 | 0.15186 | 3,180.6 | 360.5 MiB |
+| 32K | Chunk 64 | 0.12943 | 3,731.7 | 384.6 MiB |
+| 32K | Chunk 128 | 0.14634 | 3,300.5 | 432.7 MiB |
+| 32K | Chunk 256 | 0.16206 | 2,980.4 | 432.5 MiB |
+| 64K | Dense | 0.26358 | 1,832.4 | 699.4 MiB |
+| 64K | Chunk 16 | 0.72393 | 667.2 | 408.8 MiB |
+| 64K | Chunk 32 | 0.46785 | 1,032.4 | 432.6 MiB |
+| 64K | Chunk 64 | 0.33447 | 1,444.1 | 480.7 MiB |
+| 64K | Chunk 128 | 0.34637 | 1,394.5 | 511.2 MiB |
+| 64K | Chunk 256 | 0.34610 | 1,395.6 | 544.5 MiB |
+| 128K | Dense | 0.53228 | 907.4 | 1,113.9 MiB |
+| 128K | Chunk 16 | 1.39539 | 346.1 | 528.5 MiB |
+| 128K | Chunk 32 | 0.93753 | 515.2 | 576.8 MiB |
+| 128K | Chunk 64 | 0.72959 | 662.0 | 637.6 MiB |
+| 128K | Chunk 128 | 0.74516 | 648.2 | 609.1 MiB |
+| 128K | Chunk 256 | 0.68594 | 704.1 | 800.1 MiB |
+
+### What this says
+
+- 32K: chunk 64 was effectively tied with dense in this run (about 1.1% faster, likely within noise) and reduced process RSS by about 24.3%. It is a promising candidate, not a proven speedup.
+- 64K: chunk 64 reduced RSS by about 31.3%, while taking about 26.9% longer per step.
+- 128K: chunk 256 was the fastest chunked option, but still about 28.9% slower than dense; chunk 64 was about 37.1% slower and reduced RSS by about 42.8%. Chunk 16 saved about 52.6% RSS but took about 2.62x as long as dense.
+- Smaller chunks are not universally faster. The measured best latency among chunked options was 64 at 32K, 64 at 64K, and 256 at 128K. These are per-run observations, not stable defaults.
+
+The CPU process RSS metric includes runtime overhead and is not accelerator peak allocation. One randomized order and one seed, even with seven repeats per configuration, are insufficient to fix chunk-size defaults. The next validation should repeat multiple independent seeds/orders, and then run on an actual supported GPU. No production trainer integration is authorized or justified by this microbenchmark alone.
