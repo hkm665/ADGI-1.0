@@ -55,7 +55,7 @@ class TiledAdamWTests(unittest.TestCase):
                 self._compare(torch.bfloat16, 1e-4, tile_size)
 
 
-    def test_state_dict_resume_matches_uninterrupted_adamw(self):
+    def test_state_dict_resume_matches_uninterrupted_adamw_after_three_updates(self):
         torch.manual_seed(20270101)
         initial = torch.randn(9, 13, dtype=torch.float32)
         reference_param = torch.nn.Parameter(initial.clone())
