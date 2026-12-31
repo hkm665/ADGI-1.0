@@ -27,10 +27,14 @@ class ADGIJointCodeObjective(nn.Module):
     """
     SPECIAL, DICTIONARY, UNICODE = 0, 1, 2
 
-    def __init__(self, dictionary_codes, d_model, *, conditional_unicode=True):
+    def __init__(self, dictionary_codes, d_model, *, conditional_unicode=True, input_embedding=None, tie_embeddings=False):
         super().__init__()
         if not isinstance(conditional_unicode, bool):
             raise TypeError("conditional_unicode must be a bool")
+        if not isinstance(tie_embeddings, bool):
+            raise TypeError("tie_embeddings must be a bool")
+        if tie_embeddings and input_embedding is None:
+            raise ValueError("input_embedding is required when tie_embeddings=True")
         raw_codes = list(dictionary_codes)
         if any(isinstance(x, bool) or not isinstance(x, int) for x in raw_codes):
             raise TypeError("dictionary codes must be integers")
@@ -50,6 +54,25 @@ class ADGIJointCodeObjective(nn.Module):
         self.middle = nn.Linear(d_model, 256)
         self.middle_context = nn.Embedding(256, d_model)
         self.low = nn.Linear(d_model, 256)
+        self.tie_embeddings = tie_embeddings
+        if tie_embeddings:
+            expected = {
+                "special_embedding": (input_embedding.special_embedding.weight, self.special.weight),
+                "dictionary_embedding": (input_embedding.dictionary_embedding.weight, self.dictionary.weight),
+                "unicode_high_embedding": (input_embedding.unicode_high_embedding.weight, self.high.weight),
+                "unicode_mid_embedding": (input_embedding.unicode_mid_embedding.weight, self.middle.weight),
+                "unicode_low_embedding": (input_embedding.unicode_low_embedding.weight, self.low.weight),
+            }
+            for name, (source, target) in expected.items():
+                if source.shape != target.shape:
+                    raise ValueError(f"cannot tie {name}: input/output parameter shapes differ")
+            # One parameter per information-unit component serves both lookup
+            # and classification. Output biases remain independent.
+            self.special.weight = input_embedding.special_embedding.weight
+            self.dictionary.weight = input_embedding.dictionary_embedding.weight
+            self.high.weight = input_embedding.unicode_high_embedding.weight
+            self.middle.weight = input_embedding.unicode_mid_embedding.weight
+            self.low.weight = input_embedding.unicode_low_embedding.weight
         self.dictionary_size = len(codes)
         self.conditional_unicode = bool(conditional_unicode)
         if not self.conditional_unicode:
