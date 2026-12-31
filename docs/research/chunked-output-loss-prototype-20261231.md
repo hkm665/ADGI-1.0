@@ -653,3 +653,18 @@ BF16, 4K vocab: dense measured 3.38 ms / 298.0 MiB; streaming tile 512 measured 
 All reported losses matched dense within the displayed precision (FP32 4K: 29.29382; FP32 8K: 30.33754; BF16 4K: 29.5). These are synthetic CPU measurements and process RSS includes a roughly 290–320 MiB Python/PyTorch baseline. No GPU peak-memory conclusion follows.
 
 Decision: streaming has passed a correctness gate and shows a modest FP32 RSS signal at 8K, but this first benchmark is too small/noisy to justify integration. Run a larger FP32 16K/512-position screen with more repeats before deciding whether to continue optimization.
+
+
+### Audit hold: vocabulary-tiled low-precision benchmark outputs
+
+The first completed artifacts from CPU benchmark run [52956136926](https://github.com/hkm665/ADGI-1.0/actions/runs/52956136926) are **not accepted as comparative performance evidence**. Matched configuration labels produced materially different final losses between separate dense and tiled jobs (for example BF16 / vocab 4096: dense 20.75 versus tiled 28.875; BF16 / vocab 16384: dense 22.75 versus tiled 31.125). Since the jobs are separate processes, the benchmark had not recorded input fingerprints; therefore the cause cannot yet be distinguished between input mismatch and a path discrepancy. No speed or RSS conclusion should be drawn from these artifacts.
+
+Two audit improvements are now committed:
+- `tests/test_chunked_output_vocab_tiling.py` adds paired same-input loss and gradient comparisons at vocabularies 4096 and 16384 for BF16 and FP16.
+- `scripts/benchmark_chunked_output_vocab_tiling.py` records SHA-256 fingerprints for hidden states, output weights, and targets in every result JSON. Dense and tiled artifacts can now be checked for byte-identical inputs before comparing their losses or memory/time.
+
+The expanded correctness workflow and fingerprinted benchmark rerun are pending. The existing small-vocabulary parity tests passing is not sufficient to explain the discrepancy in the larger benchmark matrix.
+
+### Prototype consolidation
+
+The first independent FP32-only `streaming_vocab_loss.py` draft failed hidden-gradient parity because it initially did not zero ignored-target rows. Although that local defect was corrected, a separate, more complete `streaming_vocab_cross_entropy.py` implementation subsequently passed the expanded 29-test CPU equivalence workflow. To avoid leaving two competing APIs and confusing future integration, the superseded `streaming_vocab_loss.py` and its test file have been removed. The validated candidate to continue reviewing is `streaming_vocab_cross_entropy.py`; it remains isolated and is not integrated into the model or trainer.
