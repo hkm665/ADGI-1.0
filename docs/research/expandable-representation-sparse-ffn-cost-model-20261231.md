@@ -100,3 +100,37 @@ C_{sparse}=2kH+kH=3kH
 The native Transformer block applies `ffn_norm(x)` before `SwiGLU`, then adds the FFN output to the original residual stream. The prototype now takes `residual` and `ffn_input` separately. This prevents a misleading equivalence in which the normalized tensor would accidentally be used as the residual output.
 
 The fixed-mask tests additionally cover two sequential local FFN updates: a coordinate inactive in the first layer remains unchanged in that layer, then can be selected and updated by a later layer. This establishes the intended reactivation semantics at the isolated FFN level only; it does not yet establish cross-position attention behavior or a complete Transformer implementation.
+
+
+## Native implementation alignment and current omissions
+
+The audited `SwiGLU` in `adgi/native_transformer.py` uses three bias-free linear layers:
+`d_model -> d_ff` for gate and up, then `d_ff -> d_model` for down, with
+`SiLU(gate) * up`. The prototype matches this projection/activation structure
+and accepts the pre-normalized FFN input separately from the residual stream.
+
+The reference function intentionally does not apply the Transformer block's
+dropout. Its exact comparison therefore corresponds to dropout disabled (the
+native config default), or to comparing the pre-dropout FFN branch. A later
+integration experiment must preserve dropout placement and RNG behavior rather
+than silently treating this reference function as a drop-in block replacement.
+
+Attention, Q/K/V, residual attention updates, KV cache, and output projection
+remain full-width and are not represented in this local FFN benchmark. Any
+end-to-end claim must include those costs and test complete-block behavior.
+
+## Next phase after correctness
+
+The focused cloud suite passed on commit
+`50262e19df8c35b88d7ac290097cdb1580422897` (17 tests: 9 FFN and 8 RMSNorm).
+The workflow trigger was subsequently expanded to research-branch pushes; the
+workflow-only commit `37832a4a4fb5db137f00076f3bf5f684ddc9ac1a` also passed
+the focused cloud job.
+
+The next implementation task is not a learned router. First build a grouped-by-
+mask execution candidate and compare it against the current per-position
+reference, dense full-width SwiGLU, and fixed-small-width dense baseline. The
+benchmark must include grouping/sorting, gather, GEMM, scatter, and backward
+costs. If mask diversity is high, grouped execution may be worse than the
+reference or dense path; that is an expected falsification outcome, not a test
+failure.
