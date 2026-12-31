@@ -8,6 +8,27 @@ import torch
 from adgi.disk_generation_store import DiskTensorGenerationStore
 
 
+def _kill_gc_after_partial_generation_unlink(root, entered):
+    import threading
+    from unittest.mock import patch
+    import adgi.disk_generation_store as generation_module
+
+    real_rmtree = generation_module.shutil.rmtree
+
+    def pause_after_unlink(path, *args, **kwargs):
+        victim = next((Path(path).glob("*.pt")), None)
+        if victim is not None:
+            victim.unlink()
+        entered.set()
+        threading.Event().wait(30)
+        return real_rmtree(path, *args, **kwargs)
+
+    store = DiskTensorGenerationStore(root, tile_numel=2)
+    with patch("adgi.disk_generation_store.shutil.rmtree",
+               side_effect=pause_after_unlink):
+        store.collect_garbage(keep_latest=1)
+
+
 class DiskTensorGenerationStoreTests(unittest.TestCase):
     def test_round_trip_and_parent_generation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -572,6 +593,51 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             self.assertEqual(manifest_again["generation"], 1)
             self.assertTrue(torch.equal(loaded_again["m"], torch.full((4,), 5.0)))
 
+
+    def test_collect_garbage_recovers_after_forced_process_termination(self):
+        import multiprocessing
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.arange(4, dtype=torch.float32)},
+                          step=1, expected_parent=None)
+            store.publish({"m": torch.full((4,), 5.0)},
+                          step=2, expected_parent=0)
+
+            ctx = multiprocessing.get_context("spawn")
+            entered = ctx.Event()
+            process = ctx.Process(
+                target=_kill_gc_after_partial_generation_unlink,
+                args=(directory, entered),
+            )
+            process.start()
+            try:
+                self.assertTrue(entered.wait(15), "GC did not reach partial unlink")
+                process.kill()
+                process.join(10)
+                self.assertFalse(process.is_alive())
+                self.assertNotEqual(process.exitcode, 0)
+
+                # CURRENT's generation was not selected for deletion. A fresh
+                # reader must still verify all of its payloads after the kill.
+                loaded, manifest = store.load_current()
+                self.assertEqual(manifest["generation"], 1)
+                self.assertTrue(torch.equal(loaded["m"], torch.full((4,), 5.0)))
+
+                # The exclusive flock is released by process death and a
+                # subsequent GC can finish deleting the partial old directory.
+                self.assertEqual(store.collect_garbage(keep_latest=1), (0,))
+                self.assertEqual(store.collect_garbage(keep_latest=1), ())
+                self.assertFalse(
+                    (Path(directory) / "generations" / "gen-00000000000000000000").exists()
+                )
+                loaded_again, manifest_again = store.load_current()
+                self.assertEqual(manifest_again["generation"], 1)
+                self.assertTrue(torch.equal(loaded_again["m"], torch.full((4,), 5.0)))
+            finally:
+                if process.is_alive():
+                    process.kill()
+                    process.join(5)
 
     def test_collect_garbage_recovers_after_lock_holder_process_exits(self):
         import multiprocessing
