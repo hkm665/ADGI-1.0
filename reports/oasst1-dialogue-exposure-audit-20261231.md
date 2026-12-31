@@ -123,3 +123,57 @@ Prompt replay 审计与先前 exact-context-length audit 使用完全相同的 t
 **证据边界：**以上证明 Native 数据链路具备 pair-aware 模式，并通过小型合成数据的训练/验证和 checkpoint 元数据链路测试；尚未证明完整 OASST1 数据集在该模式下已重新构建、重新审计或完成正式训练。之前的 2,700-dialogue exposure 数字仍应视为窗口策略审计结果，不能自动改称为 Native CLI 实际全量训练暴露统计。下一步需在相同 pinned OASST1 输入上通过 Native pair-aware loader 重新计算 train/validation window 与 target-token exposure，并逐项对照旧审计结果。
 
 生产语料资格仍为 NOT_APPROVED；本次 CI 的合成语料 smoke test 不等于 OASST1 训练获批，也不代表模型能力验证。
+
+
+## Native 实际入口复审结果（2026-12-31，Run 52943915850）
+
+本节基于 Native loader 真实构造的 train/validation Dataset，而非重新手工调用独立窗口构造器。GitHub Actions 在 exact HEAD `6df9968ab1459c66b5536a9f7fb2e5536e80c4ca` 完成全部步骤，结论 `success`；pair-aware 专项 workflow Run `52943915864` 同一 HEAD 亦成功。
+
+### 实际 Native loader 计数
+
+- Dataset：`PairAwareDialogueWindowDataset`；`pair_aware_dialogue=true`。
+- train/validation 文档：2,700 / 300；窗口：18,878 / 637。
+- train/validation supervised target tokens：1,925,215 / 213,182。
+- train source fingerprint：`470514ac870103d7075e872c739a5ccecfa4b5f83c7b2eb387729a2c59bfca6d`。
+- train sampler fingerprint：`ce9eac268a74f08e7726126ef4c71d79f1a4d6299465a82b2d7417dd35720cea`。
+- 训练集 2,700 份对话均生成窗口；无有效 pair 的对话为 0。
+- assistant turns=5,074；answer body tokens=1,920,141；窗口=18,878；监督目标=1,925,215（每个回答含一次最终 EOS）。
+- 5,074 个问题中 14 个触发 suffix 截断，占 0.2759%；原始 token 合计 26,260，保留 14,252。
+
+### 与之前独立构造器审计的对照
+
+Native loader 的上述 train 窗口数、目标 token 数、问题截断数、窗口/目标分布统计与此前独立构造器审计一致。说明此次 Native 集成没有改变本次固定子集与指定配置下的窗口暴露结果；此前的核心统计现在得到实际 Native Dataset 的直接复核，而不再只是独立 builder 估算。
+
+Native 实际窗口分布仍呈明显长尾：window-count Gini=0.7516，top 10% 对话占 75.30% 窗口、top 1% 占 70.17%；target-token Gini=0.4362，top 10% 占 28.80%、top 1% 占 5.31%。因此不能用窗口数偏斜直接推出梯度或参数影响偏斜，当前不据此擅自改 sampler。
+
+### Prompt replay 对照和切分指纹
+
+seq_len=128/256/512/1024 四份 prompt replay 审计均成功；与此前 exact-context audit 的 train/validation 文档数、ID hashes、order hashes 全部一致。Native 实际 loader 与 replay 审计使用相同固定切分：
+- train IDs SHA-256：`d23f0c6f13e93283b774dea432f62c7c1e5c71b5738bde2602d6ad3ab78ae056`
+- train order SHA-256：`6d6d18174b0b214fa9f73068408728b84ec2ef912b19caf9078aff810a37a7fc`
+- validation IDs SHA-256：`b8283a05512055b9d0ceb24bf969960201f62901d8bf8b0e1ba8cdedc764868c`
+- validation order SHA-256：`9bb3e884727541064c52dc2ed33110da5809b93a76074a7ba204106551f39266`
+
+prior-multiturn-history（每个非最终 chunk 至少 32 个新 answer targets）复核值：
+| max_seq_len | history cap | chunks | question-tail 保留率 | input tokens / supervised target |
+|---:|---:|---:|---:|---:|
+| 128 | 32 | 48,434 | 93.7683% | 3.144 |
+| 256 | 32 | 17,737 | 98.3788% | 2.107 |
+| 512 | 32 | 8,638 | 99.4691% | 1.607 |
+| 1,024 | 32 | 5,882 | 99.8871% | 1.425 |
+| 1,024 | 256 | 6,097 | 99.8871% | 1.709 |
+
+这些数据反映窗口构造的上下文保留和计算输入成本，不是模型质量或对话能力指标。
+
+### 原始 CI 产物
+
+- Run：`52943915850`，exact HEAD：`6df9968ab1459c66b5536a9f7fb2e5536e80c4ca`，success。
+- Dialogue exposure artifact：`18320473106`。
+- Prompt replay artifact：`18320583102`。
+- Pair-aware integration tests：Run `52943915864`，success。
+
+### 结论与边界
+
+Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实际 loader 构建、train/validation 计数、目标 token 暴露和 fingerprint 核验；与先前独立构造器统计一致。四种上下文长度 replay 审计也与先前 exact split 一致。
+
+这仍然不是全量 47,795 对话树审计，不是模型重新训练，不是语言能力验收，也不是数据许可批准。当前仍为 `INTERNAL_RESEARCH_PILOT_ONLY`，`production_training_eligibility=NOT_APPROVED`，本次审计没有启动训练。
