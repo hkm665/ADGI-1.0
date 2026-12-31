@@ -164,3 +164,22 @@ Exact-head cloud Push run [52958259335](https://github.com/hkm665/ADGI-1.0/actio
 The PR workflow on the preceding test commit `bc805494636a36debaafdc9ff81f3e9524c55331` also passed; the exact-head Push run above additionally includes the subsequent custom-backward gradient-mode correction.
 
 Important boundary: only the forward FFN projections are compact. Backward recomputes dense ST equations, so this establishes reference-equivalent gradients for the tested first-order fixture, not end-to-end training compute savings. The Python per-position loop is a correctness reference, not a fused accelerator kernel. No GPU performance, full-Transformer integration, language-model quality, or training-efficiency claim. NativeTransformer/default training paths remain unchanged; PR remains Draft/unmerged.
+
+
+## 13. Manual compact backward and fixed-mask gate passed (2026-12-31)
+
+Replaced dense-autograd backward recomputation in the compact prototype with an explicit first-order VJP:
+- gate/up/down parameter gradients are accumulated only for active columns/rows;
+- fixed-mask FFN-input gradients use compact active projections;
+- when the ST mask requires gradients, the implementation computes the exact full-width mask VJP, including inactive coordinates, so router gradients match the dense ST reference;
+- the learned-router path therefore retains a dense mask-gradient component. This is not fully sparse backward.
+
+Exact-head Push run [52958792523](https://github.com/hkm665/ADGI-1.0/actions/runs/52958792523) passed on commit `7347c3743d653060e56f4ca2ff15e8d8fb4cd61e`:
+- compile passed;
+- **76/76 focused tests passed** across ten suites;
+- compact dynamic-capacity FFN suite: **5/5**, including a new fixed-mask comparison against dense reference gradients and checks that inactive FFN input/parameter slices receive zero gradients;
+- CPU benchmark completed.
+
+The analytical operation-count implications are frozen separately in `docs/research/dynamic-capacity-compact-backward-compute-contract-20261231.md`. At matched mean R/2 capacity, current exact-ST A2 is estimated at 7.5 HNR linear MACs versus 5.5 HNR for fixed compact A1 and 10 HNR for dense ST, before router/sort/gather/scatter costs. These are analytical counts, not profiler measurements. The exact-ST router VJP makes A2 more expensive than A1 in this accounting; no dynamic-vs-fixed efficiency advantage is established.
+
+This remains an isolated reference implementation. No target-GPU profiling, fused kernel, NativeTransformer integration, language-model training, or quality claim. PR remains Draft/unmerged.
