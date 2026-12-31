@@ -7,8 +7,8 @@ the only publication/commit pointer. See the research design for durability limi
 from __future__ import annotations
 
 import fcntl
+import ctypes
 import hashlib
-import io
 import json
 import os
 import re
@@ -44,11 +44,11 @@ def _sha256(path: Path) -> str:
 
 
 def _tensor_checksum_for_disk(tensor: torch.Tensor) -> str:
-    # Keep this byte-compatible with optimizer_state_shards._tensor_checksum
-    # without a Python-level iteration over every byte in the tensor storage.
-    buffer = io.BytesIO()
-    torch.save(tensor.detach().contiguous(), buffer)
-    return hashlib.sha256(buffer.getbuffer()).hexdigest()
+    # Match optimizer_state_shards raw-byte checksums without Python byte loops.
+    contiguous = tensor.detach().contiguous()
+    byte_count = contiguous.numel() * contiguous.element_size()
+    raw = (ctypes.c_ubyte * byte_count).from_address(contiguous.data_ptr())
+    return hashlib.sha256(raw).hexdigest()
 
 class DiskTensorGenerationStore:
     """Publish/load named CPU tensors as immutable, checksummed generations."""
