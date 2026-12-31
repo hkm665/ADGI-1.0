@@ -50,4 +50,24 @@ CPU-only storage experiment. No optimizer stepping, native trainer integration, 
 
 ## Incremental benchmark extension
 
-The benchmark now publishes a baseline, changes exactly one logical tile, publishes a second generation, and restores/verifies every tile in that second generation. It reports reused versus newly written shards, logical file bytes (which double-count hard links), and unique-inode file bytes (which deduplicate shared payload inodes). This is intended to quantify payload reuse; it does not measure filesystem block allocation, directory metadata, or garbage-collection cost. CI run 52970708761 is pending.
+The benchmark now publishes a baseline, changes exactly one logical tile, publishes a second generation, and restores/verifies every tile in that second generation. It reports reused versus newly written shards, logical file bytes (which double-count hard links), and unique-inode file bytes (which deduplicate shared payload inodes). This is intended to quantify payload reuse; it does not measure filesystem block allocation, directory metadata, or garbage-collection cost. CI [run 52970708761](https://github.com/hkm665/ADGI-1.0/actions/runs/52970708761) completed successfully.
+
+
+## First incremental benchmark result
+
+Successful CPU workflow [52970708761](https://github.com/hkm665/ADGI-1.0/actions/runs/52970708761) used two FP32 moment tensors with 4,194,304 elements each, 1,048,576 elements (4 MiB) per durable tile, and eight total shards.
+
+| Measurement | Result |
+|---|---:|
+| Baseline publish | 0.254308 s |
+| Baseline restore | 0.066448 s |
+| Incremental publish (one changed tile) | 0.110726 s |
+| Parent shards reused | 7 of 8 |
+| New shards written | 1 of 8 |
+| Logical file bytes across both generations | 67,132,834 |
+| Unique-inode file bytes across both generations | 37,764,446 |
+| Incremental restore tiles validated | 8 of 8 |
+
+The unique-inode byte count is lower than the logical sum because seven payload files are hard-linked between generations. The increase over the first generation is approximately one 4 MiB payload plus manifest and filesystem bookkeeping. This is direct evidence that the tested local filesystem reuses unchanged payload inodes. It is not a measurement of physical allocated blocks, and it does not establish behavior on other filesystems.
+
+This is one synthetic run, not a stable performance estimate. The benchmark confirms correctness and payload reuse for a one-tile update; next compare multiple changed-tile ratios and repeat runs before deciding whether the optimization is worthwhile at realistic optimizer-state sizes.
