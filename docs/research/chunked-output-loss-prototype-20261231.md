@@ -1048,3 +1048,13 @@ Workflow: `https://github.com/hkm665/ADGI-1.0/actions/runs/52961454047`. All res
 ### Long-run BF16 moment stress test added
 
 Added a 5,000-step CPU comparison against FP32 AdamW using 512 FP32 master parameters. Per-element gradient magnitudes span eight orders of magnitude (1e-8 through 1), gradients are deterministically sparsified to emulate intermittent feature/row activity, and periodic low-gradient bursts are included. The test records first/second-moment relative L2 error, cosine similarity, maximum absolute error, and parameter-update cosine. It asserts finite values but deliberately does not impose arbitrary FP32 trajectory-parity thresholds on quantized state. This is a stronger synthetic stress test than the prior 200-step fixed-scale sweep, but it still does not replace real Transformer gradient traces or CUDA validation. Await cloud CI before interpreting measured errors.
+
+
+The 5,000-step stress workflow completed successfully in cloud run `52961666934`: compilation passed and all 59 tests passed. The mixed-scale/sparsified BF16-state diagnostics were:
+- First moment: relative L2 error 0.4124%, cosine 0.99999189, max absolute error 0.0013535.
+- Second moment: relative L2 error 78.0691%, cosine 0.99775743, max absolute error 0.642559.
+- Parameters: maximum absolute difference from FP32 reference 0.00781181; update-vector cosine 0.99567169.
+
+This is an important caution. The first moment remained close in this synthetic run, but the second-moment relative L2 error became large after 5,000 updates over an eight-order gradient range. Its high cosine indicates broadly similar direction, not close elementwise magnitude. The parameter update direction also remained similar but was not identical. Therefore BF16 moment storage is not yet qualified for training: the test shows finite values under this one schedule, while also exposing substantial second-moment drift. The result does not establish whether the same drift occurs on real ADGI Transformer gradients. No training integration was performed.
+
+Workflow: `https://github.com/hkm665/ADGI-1.0/actions/runs/52961666934`.
