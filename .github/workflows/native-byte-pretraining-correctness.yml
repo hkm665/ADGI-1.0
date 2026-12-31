@@ -85,9 +85,34 @@ jobs:
           assert payload["model_config"]["vocab_size"] == 260
           print(json.dumps({"status": report["status"], "global_step": report["global_step"], "tokenizer": report["tokenizer"], "parameter_count": report["parameter_count"]}, ensure_ascii=False))
           PY
+      - name: Resume pure-byte checkpoint and verify tokenizer identity
+        run: |
+          python -m adgi.native_pretrain \
+            --data build/byte-smoke/corpus.jsonl \
+            --output build/byte-smoke/resumed-checkpoint.pt \
+            --resume build/byte-smoke/byte-checkpoint.pt \
+            --tokenizer-type byte \
+            --epochs 1 \
+            --batch-size 2 --max-seq-len 32 \
+            --validation-fraction 0.25 --seed 17 \
+            --d-model 32 --layers 2 --heads 4 --kv-heads 2 --d-ff 64 \
+            --learning-rate 3e-4 --device cpu \
+            > build/byte-smoke/resume-report.json
+          python - <<'PY'
+          import json, torch
+          from pathlib import Path
+          first = json.loads(Path("build/byte-smoke/report.json").read_text(encoding="utf-8"))
+          resumed = json.loads(Path("build/byte-smoke/resume-report.json").read_text(encoding="utf-8"))
+          payload = torch.load("build/byte-smoke/resumed-checkpoint.pt", map_location="cpu", weights_only=True)
+          assert resumed["global_step"] > first["global_step"], (first["global_step"], resumed["global_step"])
+          assert resumed["tokenizer"] == first["tokenizer"]
+          assert payload["tokenizer_metadata"]["kind"] == "byte-utf8-v1"
+          assert payload["model_config"]["vocab_size"] == 260
+          print(json.dumps({"initial_global_step": first["global_step"], "resumed_global_step": resumed["global_step"], "tokenizer": resumed["tokenizer"]}, ensure_ascii=False))
+          PY
       - name: Upload correctness-only report
         uses: actions/upload-artifact@v4
         with:
           name: adgi-pure-byte-correctness-${{ github.run_id }}
-          path: build/byte-smoke/report.json
+          path: build/byte-smoke/*.json
           if-no-files-found: error
