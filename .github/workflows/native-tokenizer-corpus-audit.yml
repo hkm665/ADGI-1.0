@@ -77,7 +77,7 @@ jobs:
             --output-json build/oasst1-tokenizer-audit/corpus-coverage.json \
             --output-markdown build/oasst1-tokenizer-audit/corpus-coverage.md \
             --source-manifest "$DATA_DIR/source-manifest.json" \
-            --tokenizer-sample-bytes 200000 \
+            --tokenizer-sample-bytes 0 \
             --legacy-diagnostic-vocab-size 512 \
             --validation-fraction 0.1 --seed 17
       - name: Upload audit reports (no raw corpus)
