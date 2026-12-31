@@ -1,6 +1,6 @@
 # ADGI Open, High-Density Language Encoding System
 
-Status: research specification v0.1 (design only; not an implementation or validated result)
+Status: research specification v0.2 (design only; not an implementation or validated result)
 
 ## 1. Purpose
 
@@ -15,9 +15,10 @@ The ambition to unlock "100x value" is a research ambition, not a claim that tok
 3. **Stable identity:** a tokenizer version fixes token IDs and merge/encoding rules. A vocabulary update creates a new version; it must not silently reinterpret old IDs.
 4. **Separation of concerns:** lexical segmentation, token identity, semantic learning, and optional metadata are separate layers.
 5. **Composition before memorization:** a phrase may be represented as a whole when beneficial, but its subparts and novel combinations must remain representable.
-6. **Evidence over intuition:** vocabulary size, token compression, and semantic usefulness are measured on held-out corpora and under equal compute budgets.
+6. **Evidence over intuition:** vocabulary capacity, token compression, and semantic usefulness are measured on held-out corpora and under equal compute budgets.
 7. **No hidden semantic hard-coding:** token IDs do not encode a mandatory ontology, language, domain, or grammatical role.
 8. **Reversibility:** exact text reconstruction is a core contract, not an optional quality metric.
+9. **No arbitrary small-vocabulary ceiling:** vocabulary capacity must be determined from corpus coverage, encoding efficiency, model cost, and learning results—not inherited from a debugging default.
 
 ## 3. What the current baseline actually does
 
@@ -30,6 +31,10 @@ At the inspected revision, `adgi/native_tokenizer.py` implements deterministic U
 - The pretraining CLI currently defaults to vocabulary size 512 and a 200,000-byte tokenizer sample.
 
 This is a valid compact baseline and has universal byte fallback, but it is not yet a broad, high-coverage lexical inventory. Its merge objective is frequency-based; it does not directly optimize information density, compositional reuse, multilingual fairness, or downstream learning quality.
+
+**Important interpretation of 512:** 512 is an existing engineering/debug configuration, not an ADGI vocabulary target, not a maximum, and not an acceptable ceiling for formal natural-language capability experiments. It must not be used to conclude that the model architecture or training method has reached its learning limit. At that capacity, the experiment can be dominated by fragmentation and representation bottlenecks. The 512 run may be retained only as a historical diagnostic control to quantify the cost of the undersized setup; it is not the principal candidate or a fair standalone measure of model learning capacity.
+
+Likewise, the current 200,000-byte tokenizer sample is a CLI default, not evidence that the sample is representative or sufficient for a general-purpose vocabulary.
 
 ## 4. Proposed architecture
 
@@ -98,7 +103,9 @@ Optional metadata may describe observed language/script, provenance, frequency, 
 
 Semantic relations should primarily be learned by the model from training evidence, not asserted by tokenizer labels.
 
-## 5. Vocabulary coverage and size policy
+## 5. Vocabulary coverage and capacity policy
+
+There is **no predetermined maximum vocabulary size** for the ADGI research program. A vocabulary must be large enough to represent the actual training distribution efficiently, including common lexical items and recurring multiword expressions, while retaining compositional subunits and lossless fallback for the long tail. Capacity is a variable to be measured, not a fixed design constraint.
 
 "Comprehensive" means:
 - all training text is encodable without unknown-text failure;
@@ -107,7 +114,9 @@ Semantic relations should primarily be learned by the model from training eviden
 - language/script coverage is measured rather than assumed;
 - novel compositions remain possible through smaller units and byte fallback.
 
-A 32K vocabulary is a candidate comparison point, not a predetermined answer. Compare multiple budgets (for example 8K, 16K, 32K, 48K, and 64K) under the same corpus and evaluation protocol. Include the existing 512 baseline for continuity. Do not choose the largest vocabulary automatically: larger vocabularies increase embedding and output-head costs and can worsen rare-token learning.
+The candidate sweep must be corpus-informed and may extend well beyond conventional small debug vocabularies. Initial comparison points can include 8K, 16K, 32K, 48K, 64K and larger budgets where corpus statistics and resource measurements justify them. These are experimental checkpoints, not an upper bound or a presumption that 64K is sufficient. The 512 configuration is retained only as a historical undersized diagnostic control, never as the primary baseline for judging language-learning capability.
+
+Do not choose the largest vocabulary automatically: larger vocabularies increase embedding and output-head costs and can worsen rare-token learning. Conversely, do not constrain capacity merely to fit an arbitrary legacy default. Measure the trade-off, and report where added capacity stops producing meaningful gains.
 
 Tokenizer training data must be representative of the actual training distribution, with explicit accounting for language, script, document type, and byte coverage. A small 200KB sample must not be treated as sufficient evidence for a production vocabulary. Record the exact corpus snapshot, split, sample policy, random seed, byte counts, and tokenizer fingerprint.
 
@@ -146,18 +155,19 @@ Report at least:
 - repetition, malformed output, and long-context behavior;
 - human-readable dialogue quality using an independent rubric.
 
-A lower token count alone is not proof of a better tokenizer. A tokenizer can shorten sequences but make prediction harder or increase output-layer cost. The final decision must use equal-compute model experiments and human-readable generation checks.
+A lower token count alone is not proof of a better tokenizer. A tokenizer can shorten sequences but make prediction harder or increase output-layer cost. The final decision must use equal-compute model experiments and human-readable generation checks. A 512-only experiment cannot establish the model's natural-language learning ceiling.
 
 ## 7. Controlled experiment sequence
 
-1. Freeze the current Byte-BPE baseline and record its exact revision, vocabulary, sample, and fingerprint.
+1. Freeze the current Byte-BPE implementation as a historical diagnostic baseline and record its exact revision, vocabulary, sample, and fingerprint.
 2. Build a representative tokenizer corpus report before changing algorithms.
-3. Implement and test candidate generation and scoring offline, without changing model training.
-4. Compare vocabulary budgets and segmentation objectives on identical held-out text.
-5. Run adversarial and long-tail round-trip tests.
-6. Select a small number of candidates for equal-compute model training.
-7. Evaluate Chinese, English, mixed-language, and novel-composition generation independently.
-8. Only then decide whether a new tokenizer becomes the ADGI baseline.
+3. Determine a data-driven vocabulary-capacity sweep from corpus statistics; do not cap it at 512 or any other arbitrary legacy default.
+4. Implement and test candidate generation and scoring offline, without changing model training.
+5. Compare vocabulary budgets and segmentation objectives on identical held-out text.
+6. Run adversarial and long-tail round-trip tests.
+7. Select a small number of candidates for equal-compute model training.
+8. Evaluate Chinese, English, mixed-language, and novel-composition generation independently.
+9. Only then decide whether a new tokenizer becomes the ADGI baseline.
 
 Keep tokenizer experiments separate from the current bilingual exposure/sampler work. Do not launch production pretraining or alter existing checkpoints as part of this design-only phase.
 
@@ -194,6 +204,6 @@ A 100x result, if ever claimed, must specify the exact metric, baseline, corpus,
 
 ## 10. Immediate next deliverable
 
-Before implementing a new tokenizer, produce a **corpus coverage and baseline report** from the actual approved research corpus. It should identify language/script distribution, document-type distribution, byte counts, long-tail characteristics, current token counts, fallback behavior, and sample representativeness. This establishes whether the bottleneck is vocabulary size, sample bias, segmentation objective, or another factor.
+Before implementing a new tokenizer, produce a **corpus coverage and baseline report** from the actual approved research corpus. It should identify language/script distribution, document-type distribution, byte counts, long-tail characteristics, current token counts, fallback behavior, and sample representativeness. This establishes whether the bottleneck is vocabulary capacity, sample bias, segmentation objective, or another factor.
 
 No production corpus approval is implied by this document. OASST1 remains internal-research-pilot-only unless separately approved.
