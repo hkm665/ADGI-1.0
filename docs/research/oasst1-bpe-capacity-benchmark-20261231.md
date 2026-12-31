@@ -119,3 +119,47 @@ This diagnostic is not language identification. Each contiguous script run is en
 5. Next, expand capacity beyond 32K (for example 64K and 128K) only after checking the BPE trainer/encoder scaling path and acquiring an approved, broader corpus snapshot. Then compare candidate tokenizers under equal parameter and compute budgets. Do not start production training from this internal pilot.
 
 The second round supersedes the first round's single-pass throughput values for current throughput interpretation. It does not supersede the first round's identical compression counts, and it does not change the pilot's `INTERNAL_RESEARCH_PILOT_ONLY` / production `NOT_APPROVED` status.
+
+
+## Third cloud round — 64K / 128K capacity extension
+
+- Workflow run: [52942285257](https://github.com/hkm665/ADGI-1.0/actions/runs/52942285257), completed successfully.
+- Exact tested code HEAD: `8b0336bc696db4b8c5dee7ea04d08e36689b1023`.
+- Focused tests, pinned source artifact verification, corpus audit, 7-capacity benchmark, and artifact upload: all passed.
+- Artifact ID: `18320915603`; artifact SHA-256: `0a58d765532bba1dd97416ca1145e97a6c072a6320dc11862b8a128622a4dd2e`.
+- Same 3,000-document pilot and deterministic split: 2,700 train / 300 validation; tokenizer fit only on train.
+- Capacity order was seeded and randomized: 65,536; 1,024; 4,096; 131,072; 8,192; 16,384; 32,768.
+- One warmup and three full validation timing repeats; median throughput reported.
+- One 131,072-capacity merge table was fitted once; lower capacities are exact prefixes of that table.
+- Fit time: 41.3291 seconds; peak process RSS: 750,192 KiB (about 732.6 MiB); 130,812 merges; actual maximum vocabulary 131,072.
+
+| Vocabulary | Validation tokens/byte | Bytes/token | Median encode throughput |
+|---:|---:|---:|---:|
+| 1,024 | 0.4261 | 2.347 | 1.144 MB/s |
+| 4,096 | 0.2979 | 3.357 | 0.886 MB/s |
+| 8,192 | 0.2527 | 3.957 | 0.802 MB/s |
+| 16,384 | 0.2183 | 4.581 | 0.734 MB/s |
+| 32,768 | 0.1936 | 5.166 | 0.677 MB/s |
+| 65,536 | 0.1758 | 5.688 | 0.600 MB/s |
+| 131,072 | 0.1644 | 6.084 | 0.634 MB/s |
+
+The 128K capacity reduces validation token count by about 61.4% relative to 1K, and by about 15.1% relative to 32K. The compression gain beyond 32K is real in this pilot, but clearly smaller than the earlier 1K-to-32K gain. Throughput generally declines as merge depth grows; the 128K median is slightly above the 64K result, so this small timing difference should not be interpreted as a genuine speed improvement without additional timing repetitions and noise analysis.
+
+### Script-run diagnostic
+
+| Script bucket | 1K tokens/byte | 32K tokens/byte | 64K tokens/byte | 128K tokens/byte |
+|---|---:|---:|---:|---:|
+| Latin | 0.5061 | 0.2866 | 0.2723 | 0.2653 |
+| Han | 0.6847 | 0.2433 | 0.2197 | 0.2048 |
+
+The Han and Latin buckets continue to improve, but with smaller incremental gains beyond 32K. These are contiguous Unicode-script-run measurements, not language identification; they exclude cross-script merges and cannot establish Chinese/English quality parity.
+
+### Interpretation and limits
+
+1. The 128K tokenizer fit completed within this CI runner's available resources: 41.33 seconds and approximately 733 MiB peak RSS. This is a measured result for this 4.85MB training partition and this implementation, not a guarantee for a much larger corpus.
+2. Moving from 32K to 64K reduces validation tokens/byte from 0.1936 to 0.1758 (about 9.2% fewer tokens); moving from 64K to 128K reduces it from 0.1758 to 0.1644 (about 6.5% fewer). The incremental compression benefit is diminishing.
+3. Moving from 1K to 128K reduces validation tokens by about 61.4%, but this is tokenizer compression only. It does not prove better model learning or lower total training cost.
+4. The model-side cost of a larger vocabulary remains unmeasured: embedding and output projection parameters, optimizer states, logits computation, rare-token sample efficiency, and fixed-compute quality must be included before selecting a capacity.
+5. No model was trained; no production corpus was approved. The selected OASST1 pilot remains `INTERNAL_RESEARCH_PILOT_ONLY`, with production training `NOT_APPROVED`.
+
+Next step: preserve these results as the baseline, then evaluate vocabulary-dependent model costs and a broader approved corpus before running any equal-parameter/equal-compute language-model comparison. Do not infer an optimal vocabulary size from tokenizer compression alone.
