@@ -743,3 +743,13 @@ This is more useful than the earlier parallel matrix, but it is still one seed a
 ### Expanded streaming low-precision parity
 
 The equivalence workflow [run 52957683706](https://github.com/hkm665/ADGI-1.0/actions/runs/52957683706) passed on the branch with **31 tests**. The new streaming tests compare loss and both gradients against dense CE at vocabularies 4096 and 16384 for BF16 and FP16. The tested path remains no-autocast; this does not validate AMP or CUDA.
+
+
+### Three-seed serial replication queued
+
+To check whether the single-seed 16K result is reproducible, the serial workflow now runs the four matched paths across seeds 1729, 2718, and 31415, with varied configuration order, five warmups, and seven measured steps per process. The benchmark JSON now records SHA-256 fingerprints of hidden states, output weights, and targets, allowing exact input identity checks before aggregating results.
+
+- Serial replication: [run 52957894158](https://github.com/hkm665/ADGI-1.0/actions/runs/52957894158), currently queued/in progress.
+- Fingerprinted broader screening matrix: [run 52957894163](https://github.com/hkm665/ADGI-1.0/actions/runs/52957894163), currently in progress.
+
+No replicated performance conclusion is available yet. The 16K single-seed result remains a promising but unconfirmed signal.
