@@ -7,7 +7,7 @@ class CapacityBudgetAccountingTests(unittest.TestCase):
     def test_fixed_and_dynamic_compact_ffn_macs_match_at_exact_mean_budget(self):
         r, h, n = 128, 256, 10
         fixed = estimate_capacity_budget(
-            [r // 2] * n, valid_tokens=n, residual_width=64,
+            [r // 2] * n, valid_tokens=n, residual_width=r,
             representation_width=r, ffn_hidden_width=h, execution="compact",
         )
         dynamic = estimate_capacity_budget(
@@ -23,7 +23,7 @@ class CapacityBudgetAccountingTests(unittest.TestCase):
         n, r, h, d = 8, 128, 256, 64
         result = estimate_capacity_budget(
             [r // 4] * 4 + [3 * r // 4] * 4, valid_tokens=n,
-            residual_width=d, representation_width=r, ffn_hidden_width=h,
+            residual_width=r, representation_width=r, ffn_hidden_width=h,
             execution="compact", router_enabled=True, router_input_width=d,
         )
         self.assertEqual(result["router_linear_macs"], 3 * d * n)
