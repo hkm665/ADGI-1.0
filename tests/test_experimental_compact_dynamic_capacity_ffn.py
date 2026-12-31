@@ -121,6 +121,59 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         for actual, expected in zip(grouped_grads, dense_grads):
             torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
 
+    def test_low_hard_capacity_keeps_router_vjp_for_inactive_eligible_coordinates(self):
+        # The hard forward route activates only R/4 coordinates, but the
+        # soft three-level router still assigns probability to R/2 and 3R/4.
+        # Coordinates [R/4, 3R/4) must therefore contribute to dL/dp.
+        torch.manual_seed(731)
+        batch, sequence, width, hidden = 1, 2, 8, 12
+        residual = torch.randn(batch, sequence, width, dtype=torch.float64, requires_grad=True)
+        x = torch.randn_like(residual, requires_grad=True)
+        gate = (torch.randn(hidden, width, dtype=torch.float64) / 3).requires_grad_()
+        up = (torch.randn(hidden, width, dtype=torch.float64) / 3).requires_grad_()
+        down = (torch.randn(width, hidden, dtype=torch.float64) / 3).requires_grad_()
+        hard = torch.zeros_like(residual, dtype=torch.bool)
+        hard[..., : width // 4] = True
+        probabilities = torch.tensor(
+            [[[0.55, 0.30, 0.15], [0.60, 0.25, 0.15]]],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        coordinates = torch.arange(width)
+        capacities = torch.tensor([width // 4, width // 2, 3 * width // 4])
+        prefixes = coordinates.unsqueeze(0) < capacities.unsqueeze(1)
+        soft = torch.einsum("btl,lr->btr", probabilities, prefixes.to(torch.float64))
+        st = hard.to(torch.float64) - soft.detach() + soft
+        probe = torch.randn_like(residual)
+
+        direct = compact_router_st_swiglu_residual(
+            residual, x, gate, up, down, hard, probabilities
+        )
+        direct_prob_grad = torch.autograd.grad(
+            (direct * probe).sum(), probabilities, retain_graph=True
+        )[0]
+
+        dense = dense_st_swiglu_residual(residual, x, gate, up, down, st)
+        dense_prob_grad = torch.autograd.grad(
+            (dense * probe).sum(), probabilities
+        )[0]
+        torch.testing.assert_close(direct_prob_grad, dense_prob_grad, rtol=1e-10, atol=1e-10)
+
+        # Isolate the coordinate contribution from the hard-inactive but
+        # soft-eligible region. It must be nonzero for this deterministic case.
+        residual_ref = residual.detach().clone().requires_grad_()
+        x_ref = x.detach().clone().requires_grad_()
+        gate_ref = gate.detach().clone().requires_grad_()
+        up_ref = up.detach().clone().requires_grad_()
+        down_ref = down.detach().clone().requires_grad_()
+        st_ref = st.detach().clone().requires_grad_()
+        dense_ref = dense_st_swiglu_residual(
+            residual_ref, x_ref, gate_ref, up_ref, down_ref, st_ref
+        )
+        mask_grad = torch.autograd.grad((dense_ref * probe).sum(), st_ref)[0]
+        inactive_eligible = mask_grad[..., width // 4 : 3 * width // 4]
+        self.assertGreater(inactive_eligible.abs().sum().item(), 1e-10)
+
     def test_direct_probability_vjp_zero_capacity_is_identity(self):
         residual = torch.randn(1, 2, 8, dtype=torch.float64, requires_grad=True)
         x = torch.randn_like(residual, requires_grad=True)
