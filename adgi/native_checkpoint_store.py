@@ -35,6 +35,7 @@ from .native_training import (
     _restore_runtime_state,
     load_native_checkpoint,
     save_native_checkpoint,
+    _validate_capacity_growth_manifest_binding,
 )
 
 
@@ -397,7 +398,12 @@ def restore_native_checkpoint_candidate(
             outer_capacity_manifest = metadata.get("capacity_growth_manifest")
             outer_capacity_digest = metadata.get("capacity_growth_manifest_sha256")
             if outer_capacity_manifest is not None:
-                outer_capacity_manifest = validate_capacity_growth_manifest(outer_capacity_manifest)
+                outer_model_config = metadata.get("model_config")
+                if not isinstance(outer_model_config, Mapping):
+                    raise ValueError("durable capacity growth manifest has no model configuration")
+                outer_capacity_manifest = _validate_capacity_growth_manifest_binding(
+                    outer_capacity_manifest, outer_model_config
+                )
                 expected_digest = hashlib.sha256(canonical_json(outer_capacity_manifest)).hexdigest()
                 if outer_capacity_digest != expected_digest:
                     raise ValueError("durable capacity growth manifest digest mismatch")
