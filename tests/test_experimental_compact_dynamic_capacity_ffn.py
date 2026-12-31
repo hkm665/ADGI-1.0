@@ -57,6 +57,43 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         for actual, expected in zip(compact_grads, dense_grads):
             torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
 
+    def test_fixed_mask_uses_compact_backward_and_matches_dense_gradients(self):
+        torch.manual_seed(41)
+        residual = torch.randn(2, 3, 16, dtype=torch.float64, requires_grad=True)
+        x = torch.randn_like(residual, requires_grad=True)
+        gate = (torch.randn(24, 16, dtype=torch.float64) / 4).requires_grad_()
+        up = (torch.randn(24, 16, dtype=torch.float64) / 4).requires_grad_()
+        down = (torch.randn(16, 24, dtype=torch.float64) / 4).requires_grad_()
+        hard = torch.zeros_like(residual, dtype=torch.bool)
+        hard[..., :8] = True
+        fixed_st = hard.to(torch.float64)
+        probe = torch.randn_like(residual)
+
+        compact = compact_st_swiglu_residual(residual, x, gate, up, down, hard, fixed_st)
+        compact_grads = torch.autograd.grad(
+            (compact * probe).sum(), (residual, x, gate, up, down)
+        )
+
+        residual_ref = residual.detach().clone().requires_grad_()
+        x_ref = x.detach().clone().requires_grad_()
+        gate_ref = gate.detach().clone().requires_grad_()
+        up_ref = up.detach().clone().requires_grad_()
+        down_ref = down.detach().clone().requires_grad_()
+        dense = dense_st_swiglu_residual(
+            residual_ref, x_ref, gate_ref, up_ref, down_ref, fixed_st
+        )
+        dense_grads = torch.autograd.grad(
+            (dense * probe).sum(), (residual_ref, x_ref, gate_ref, up_ref, down_ref)
+        )
+        torch.testing.assert_close(compact, dense, rtol=1e-10, atol=1e-10)
+        for actual, expected in zip(compact_grads, dense_grads):
+            torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
+
+        self.assertTrue(torch.equal(compact_grads[1][..., 8:], torch.zeros_like(compact_grads[1][..., 8:])))
+        self.assertTrue(torch.equal(compact_grads[2][..., 8:], torch.zeros_like(compact_grads[2][..., 8:])))
+        self.assertTrue(torch.equal(compact_grads[3][..., 8:], torch.zeros_like(compact_grads[3][..., 8:])))
+        self.assertTrue(torch.equal(compact_grads[4][8:, :], torch.zeros_like(compact_grads[4][8:, :])))
+
     def test_empty_capacity_is_exact_identity_with_residual_gradient(self):
         residual = torch.randn(1, 2, 8, dtype=torch.float64, requires_grad=True)
         x = torch.randn_like(residual, requires_grad=True)
