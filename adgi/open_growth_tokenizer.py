@@ -335,14 +335,17 @@ def _mine_phrases(
 
     if parent_tokenizer is None:
         current_tokenizer = BoundaryAwarePhraseTokenizer()
+        result_parent_fingerprint = None
+        result_lineage_fingerprints = ()
     else:
-        current_tokenizer = type(parent_tokenizer)(
-            parent_tokenizer.phrases,
-            parent_fingerprint=parent_tokenizer.fingerprint,
-            lineage_fingerprints=(
-                *parent_tokenizer.lineage_fingerprints,
-                parent_tokenizer.fingerprint,
-            ),
+        # Compare the first extension candidate against the actual parent
+        # snapshot. The proposed child fingerprint/lineage is charged in the
+        # candidate metadata, not silently installed in the baseline.
+        current_tokenizer = parent_tokenizer
+        result_parent_fingerprint = parent_tokenizer.fingerprint
+        result_lineage_fingerprints = (
+            *parent_tokenizer.lineage_fingerprints,
+            parent_tokenizer.fingerprint,
         )
     current_metadata_size = _canonical_tokenizer_metadata_size(current_tokenizer)
     selected_set: set[bytes] = set(current_tokenizer.phrases)
@@ -380,8 +383,8 @@ def _mine_phrases(
                 continue
             candidate_tokenizer = type(current_tokenizer)(
                 (*current_tokenizer.phrases, phrase),
-                parent_fingerprint=current_tokenizer.parent_fingerprint,
-                lineage_fingerprints=current_tokenizer.lineage_fingerprints,
+                parent_fingerprint=result_parent_fingerprint,
+                lineage_fingerprints=result_lineage_fingerprints,
             )
             candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
             metadata_delta = candidate_metadata_size - current_metadata_size
