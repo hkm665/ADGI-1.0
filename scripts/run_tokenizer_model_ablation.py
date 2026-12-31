@@ -34,7 +34,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
 def _document_language_bucket(text: str) -> str:
-    cjk = sum(1 for char in text if "\\u3400" <= char <= "\\u9fff")
+    cjk = sum(1 for char in text if chr(0x3400) <= char <= chr(0x9fff))
     latin = sum(1 for char in text if char.isascii() and char.isalpha())
     if cjk == 0 and latin == 0:
         return "other"
