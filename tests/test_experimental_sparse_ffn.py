@@ -6,7 +6,10 @@ try:
 except ImportError:  # pragma: no cover
     torch = F = None
 
-from adgi.experimental_sparse_ffn import block_sparse_swiglu_residual
+from adgi.experimental_sparse_ffn import (
+    block_sparse_swiglu_residual,
+    block_sparse_swiglu_residual_grouped,
+)
 
 
 @unittest.skipIf(torch is None, "PyTorch is required")
@@ -57,6 +60,39 @@ class BlockSparseSwiGLUResidualTests(unittest.TestCase):
 
         values2 = self._fixture()
         expected = self._dense_reference(*values2[:-1], values2[-1], 2)
+        expected_grads = torch.autograd.grad((expected * coeff).sum(), values2[:-1])
+        torch.testing.assert_close(actual, expected, rtol=1e-10, atol=1e-10)
+        for actual_grad, expected_grad in zip(actual_grads, expected_grads):
+            torch.testing.assert_close(actual_grad, expected_grad, rtol=1e-9, atol=1e-9)
+
+    def test_grouped_kernel_matches_per_position_reference_for_repeated_masks(self):
+        values = self._fixture()
+        repeated = values[-1].clone()
+        repeated[0, 1] = repeated[0, 0]
+        repeated[1, 1] = repeated[0, 0]
+        residual, ffn_input, gate, up, down, _ = values
+        actual = block_sparse_swiglu_residual_grouped(
+            residual, ffn_input, gate, up, down, repeated, block_size=2
+        )
+        expected = block_sparse_swiglu_residual(
+            residual, ffn_input, gate, up, down, repeated, block_size=2
+        )
+        torch.testing.assert_close(actual, expected, rtol=1e-10, atol=1e-10)
+
+    def test_grouped_kernel_matches_reference_gradients_with_unique_masks(self):
+        values = self._fixture()
+        coeff = torch.randn_like(values[0])
+        residual, ffn_input, gate, up, down, blocks = values
+        actual = block_sparse_swiglu_residual_grouped(
+            residual, ffn_input, gate, up, down, blocks, block_size=2
+        )
+        actual_grads = torch.autograd.grad((actual * coeff).sum(), values[:-1])
+
+        values2 = self._fixture()
+        residual2, input2, gate2, up2, down2, blocks2 = values2
+        expected = block_sparse_swiglu_residual(
+            residual2, input2, gate2, up2, down2, blocks2, block_size=2
+        )
         expected_grads = torch.autograd.grad((expected * coeff).sum(), values2[:-1])
         torch.testing.assert_close(actual, expected, rtol=1e-10, atol=1e-10)
         for actual_grad, expected_grad in zip(actual_grads, expected_grads):
