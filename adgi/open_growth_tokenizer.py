@@ -487,8 +487,14 @@ def _mine_phrases(
                 sequences[doc_index][end_position - candidate_length + 1:end_position + 1]
             )
             phrase = b"".join(candidate)
-            if max_phrase_units is not None and candidate_length > max_phrase_units:
-                continue
+            if max_phrase_units is not None:
+                # Joining lexical spans can change boundary classification at
+                # the phrase edge (e.g. a leading space plus adjacent Han chars).
+                # Enforce the limit on the phrase's own reversible segmentation,
+                # not only on the source candidate span count.
+                phrase_text = phrase.decode("utf-8", errors="strict")
+                if len(_lexical_spans(phrase_text)) > max_phrase_units:
+                    continue
             if phrase in selected_set:
                 continue
             candidate_metadata_size = _metadata_size_after_appending_phrase(
