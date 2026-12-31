@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_width_token_id_stream_size, _mine_phrases
+from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_width_token_id_stream_size, _mine_phrases, _mine_phrases
 
 
 def make_documents(scenario: str, size: int) -> list[str]:
@@ -118,6 +118,7 @@ def main() -> int:
         "process_peak_rss_bytes": rss_bytes,
         "python": platform.python_version(),
         "platform": platform.platform(),
+        **profile_stats,
         "scope": "synthetic full BAPL train/mining only; no OASST1, no model forward/backward, no optimizer, no weight updates",
     }, sort_keys=True))
     return 0
