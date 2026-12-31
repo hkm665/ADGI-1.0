@@ -54,6 +54,7 @@ jobs:
         run: |
           python -m py_compile scripts/audit_oasst1_optimizer_exposure.py
           python scripts/audit_oasst1_optimizer_exposure.py --help
+          python -m unittest tests.test_oasst1_optimizer_exposure_audit -v
       - name: Run full Native-loader exposure audit when source is supplied
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.source_path != '' }}
         env:
