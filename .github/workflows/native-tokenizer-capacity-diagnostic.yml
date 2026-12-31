@@ -18,6 +18,7 @@ on:
       - "scripts/diagnose_tokenizer_capacity.py"
       - "tests/test_tokenizer_capacity_diagnostic.py"
       - ".github/workflows/native-tokenizer-capacity-diagnostic.yml"
+      - "adgi/induced_language_grounding.py"
 
 permissions:
   contents: read
