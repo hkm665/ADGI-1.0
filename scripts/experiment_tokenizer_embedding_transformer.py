@@ -56,10 +56,24 @@ def _batch(tokenizer, texts: Iterable[str], device):
     return ids, mask, labels
 
 
-def _loss(model, tokenizer, texts, device):
+def _evaluate(model, tokenizer, texts, device):
     ids, mask, labels = _batch(tokenizer, texts, device)
     with torch.no_grad():
-        return float(model(ids, attention_mask=mask, labels=labels)["loss"].item())
+        result = model(ids, attention_mask=mask, labels=labels)
+    token_count = int(result["loss_token_count"])
+    loss_sum = float(result["loss_sum"].item())
+    raw_bytes = sum(len(text.encode("utf-8")) for text in texts)
+    return {
+        "loss": float(result["loss"].item()),
+        "loss_sum": loss_sum,
+        "target_tokens": token_count,
+        "raw_utf8_bytes": raw_bytes,
+        "bits_per_byte": loss_sum / raw_bytes / 0.6931471805599453,
+    }
+
+
+def _loss(model, tokenizer, texts, device):
+    return _evaluate(model, tokenizer, texts, device)["loss"]
 
 
 def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device):
@@ -72,8 +86,8 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
     model = build_model(config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3)
     train_ids, train_mask, train_labels = _batch(tokenizer, train, device)
-    initial_train_loss = _loss(model, tokenizer, train, device)
-    initial_loss = _loss(model, tokenizer, validation, device)
+    initial_train_metrics = _evaluate(model, tokenizer, train, device)
+    initial_validation_metrics = _evaluate(model, tokenizer, validation, device)
     started = time.perf_counter()
     model.train()
     for _ in range(steps):
@@ -82,8 +96,8 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
         result["loss"].backward()
         optimizer.step()
     train_seconds = time.perf_counter() - started
-    trained_train_loss = _loss(model, tokenizer, train, device)
-    trained_validation_loss = _loss(model, tokenizer, validation, device)
+    trained_train_metrics = _evaluate(model, tokenizer, train, device)
+    trained_validation_metrics = _evaluate(model, tokenizer, validation, device)
 
     old_vocab = model.config.vocab_size
     old_rows = model.token_embedding.weight.detach().clone()
@@ -120,12 +134,12 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
         "added_tokens": new_vocab - old_vocab,
         "initial_tokenizer_fingerprint": old_fingerprint,
         "grown_tokenizer_fingerprint": grown.fingerprint,
-        "initial_training_loss": initial_train_loss,
-        "trained_training_loss": trained_train_loss,
-        "initial_validation_loss": initial_loss,
-        "trained_validation_loss": trained_validation_loss,
-        "train_token_targets": sum(len(tokenizer.encode(text, add_bos=True, add_eos=True)) - 1 for text in train),
-        "validation_token_targets": sum(len(tokenizer.encode(text, add_bos=True, add_eos=True)) - 1 for text in validation),
+        "initial_training_metrics": initial_train_metrics,
+        "trained_training_metrics": trained_train_metrics,
+        "initial_validation_metrics": initial_validation_metrics,
+        "trained_validation_metrics": trained_validation_metrics,
+        "train_token_targets": initial_train_metrics["target_tokens"],
+        "validation_token_targets": initial_validation_metrics["target_tokens"],
         "post_growth_training_loss": post_growth_loss,
         "training_steps": steps,
         "initial_training_seconds": round(train_seconds, 6),
@@ -137,11 +151,11 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
     }
 
 
-def run_experiment(*, seed=1729, steps=32, device="cpu"):
+def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8):
     if device != "cpu" and not (device.startswith("cuda") and torch.cuda.is_available()):
         raise ValueError("requested device is unavailable")
     train, validation, growth = _corpora(seed)
-    bapl = BoundaryAwarePhraseTokenizer.train(train, max_mining_work=250_000, max_new_tokens=8)
+    bapl = BoundaryAwarePhraseTokenizer.train(train, max_mining_work=250_000, max_new_tokens=bapl_max_new_tokens)
     bpe = ByteBPETokenizer.train(train, vocab_size=bapl.vocab_size, min_frequency=2)
     matched = bapl.vocab_size == bpe.vocab_size
     if not matched:
@@ -153,6 +167,7 @@ def run_experiment(*, seed=1729, steps=32, device="cpu"):
     return {
         "schema": "adgi-tokenizer-embedding-transformer-v1",
         "seed": seed,
+        "bapl_max_new_tokens": bapl_max_new_tokens,
         "device": device,
         "synthetic_only": True,
         "pretrained_weights_used": False,
@@ -176,11 +191,12 @@ def main():
     parser.add_argument("--seed", type=int, default=1729)
     parser.add_argument("--steps", type=int, default=32)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--bapl-max-new-tokens", type=int, default=8)
     parser.add_argument("--output")
     args = parser.parse_args()
-    if args.seed < 0 or args.steps < 1:
-        parser.error("seed must be non-negative and steps must be positive")
-    result = run_experiment(seed=args.seed, steps=args.steps, device=args.device)
+    if args.seed < 0 or args.steps < 1 or args.bapl_max_new_tokens < 1:
+        parser.error("seed must be non-negative; steps and BAPL max-new-tokens must be positive")
+    result = run_experiment(seed=args.seed, steps=args.steps, device=args.device, bapl_max_new_tokens=args.bapl_max_new_tokens)
     payload = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as handle:
