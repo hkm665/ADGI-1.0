@@ -18,7 +18,7 @@ import torch
 
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
-from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer
+from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _lexical_spans
 
 
 def _corpora(seed: int):
@@ -209,7 +209,7 @@ def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8, 
             {
                 "text": phrase.decode("utf-8", errors="replace"),
                 "utf8_bytes": len(phrase),
-                "lexical_units": len(__import__("adgi.open_growth_tokenizer", fromlist=["_lexical_spans"])._lexical_spans(phrase.decode("utf-8"))),
+                "lexical_units": len(_lexical_spans(phrase.decode("utf-8"))),
             }
             for phrase in bapl.phrases
         ],
