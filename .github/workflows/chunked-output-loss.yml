@@ -7,9 +7,11 @@ on:
       - chatgpt/open-language-encoding-spec-20261231
     paths:
       - "adgi/chunked_output_loss.py"
+      - "adgi/streaming_vocab_cross_entropy.py"
       - "adgi/streaming_vocab_loss.py"
       - "tests/test_chunked_output_loss.py"
-      - "tests/test_chunked_output_vocab_tiling.py"
+      - "tests/test_chunked_output_vocab_tiling.py tests/test_streaming_vocab_cross_entropy.py"
+      - "tests/test_streaming_vocab_cross_entropy.py"
       - "tests/test_streaming_vocab_loss.py"
       - "tests/test_chunked_output_model_parity.py"
       - "adgi/native_transformer.py"
