@@ -413,14 +413,20 @@ def _mine_phrases(
                 if stats is not None:
                     stats["branch_bound_pruned_candidates"] += 1
                 continue
-            affected_documents = tuple(
-                index
-                for index, document in enumerate(document_bytes)
-                if phrase in document
-            )
-            for index in range(len(document_bytes)):
-                consume_work(max(1, len(document_bytes[index])))
             by_doc = _candidate_occurrences(candidate, sequences, consume_work)
+            affected_documents = set(by_doc)
+            # A one-unit candidate may also match inside a longer lexical
+            # span (the byte encoder is not boundary-restricted). Multi-unit
+            # candidates already require their explicit span boundaries.
+            if len(candidate) == 1:
+                for doc_index, sequence in enumerate(sequences):
+                    if doc_index in affected_documents:
+                        continue
+                    for span in sequence:
+                        consume_work()
+                        if phrase in span:
+                            affected_documents.add(doc_index)
+                            break
             nonoverlap = 0
             for positions in by_doc.values():
                 last_end = -1
@@ -446,11 +452,11 @@ def _mine_phrases(
                     candidate_tokenizer,
                     consume_work=consume_work,
                 )
-                for index in affected_documents
+                for index in sorted(affected_documents)
             }
             stream_delta = sum(
                 candidate_document_stream_bytes[index] - current_document_stream_bytes[index]
-                for index in affected_documents
+                for index in sorted(affected_documents)
             )
             candidate_cost = current_cost + stream_delta + metadata_delta
             net_gain = current_cost - candidate_cost
