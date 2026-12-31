@@ -115,6 +115,180 @@ def _prior_turn_suffix_coverage(
     }
 
 
+
+def _prior_pair_selected_coverage(
+    previous_user_tokens: int, previous_assistant_tokens: int,
+    retained_user_tokens: int, retained_assistant_tokens: int,
+) -> dict:
+    """Describe independently selected suffixes from the two sides of a prior turn."""
+    values = (previous_user_tokens, previous_assistant_tokens,
+              retained_user_tokens, retained_assistant_tokens)
+    if any(isinstance(value, bool) or not isinstance(value, int) or value < 0
+           for value in values):
+        raise ValueError("prior-pair token counts must be non-negative integers")
+    if retained_user_tokens > previous_user_tokens or retained_assistant_tokens > previous_assistant_tokens:
+        raise ValueError("retained prior-pair tokens cannot exceed their source sides")
+
+    def side(total, retained):
+        return {
+            "total_tokens": total,
+            "retained_tokens": retained,
+            "retained_fraction": retained / total if total else 0.0,
+            "status": "absent" if retained == 0 else "complete" if retained == total else "partial",
+        }
+
+    user = side(previous_user_tokens, retained_user_tokens)
+    assistant = side(previous_assistant_tokens, retained_assistant_tokens)
+    return {
+        "previous_user": user,
+        "previous_assistant": assistant,
+        "both_sides_present": retained_user_tokens > 0 and retained_assistant_tokens > 0,
+        "complete_pair": user["status"] == "complete" and assistant["status"] == "complete",
+    }
+
+
+def _allocate_previous_pair_budget(
+    previous_user_tokens: int, previous_assistant_tokens: int,
+    budget: int, priority: str = "balanced",
+) -> tuple[int, int]:
+    """Allocate one fixed history budget to both sides, redistributing unused quota."""
+    if priority not in ("balanced", "user_priority", "assistant_priority"):
+        raise ValueError("priority must be balanced, user_priority, or assistant_priority")
+    if min(previous_user_tokens, previous_assistant_tokens, budget) < 0:
+        raise ValueError("prior-pair counts and budget must be non-negative")
+    if priority == "balanced":
+        user_quota = (budget + 1) // 2
+    elif priority == "user_priority":
+        user_quota = (2 * budget + 2) // 3
+    else:
+        user_quota = budget // 3
+    assistant_quota = budget - user_quota
+    user_kept = min(previous_user_tokens, user_quota)
+    assistant_kept = min(previous_assistant_tokens, assistant_quota)
+    remaining = budget - user_kept - assistant_kept
+    # Redistribute unused quota to the side with remaining source tokens.
+    order = ("user", "assistant") if priority == "user_priority" else (
+        ("assistant", "user") if priority == "assistant_priority" else ("user", "assistant")
+    )
+    for side_name in order:
+        if remaining <= 0:
+            break
+        if side_name == "user":
+            extra = min(remaining, previous_user_tokens - user_kept)
+            user_kept += extra
+        else:
+            extra = min(remaining, previous_assistant_tokens - assistant_kept)
+            assistant_kept += extra
+        remaining -= extra
+    return user_kept, assistant_kept
+
+
+def _prompt_replay_turn_with_pair_history(
+    question_count: int, header_count: int,
+    previous_user_tokens: int, previous_assistant_tokens: int,
+    answer_count: int, max_seq_len: int, history_cap: int,
+    pair_priority: str = "balanced", same_answer_history_cap: int = 32,
+    min_answer_targets: int = 32,
+) -> dict:
+    """Replay the current question plus independently selected prior Q/A tails.
+
+    The fixed history budget is split between the previous user and assistant
+    bodies, with unused quota redistributed. The current question remains first;
+    same-answer rolling context is last. Only new answer tokens are supervised.
+    """
+    if min(history_cap, same_answer_history_cap) < 0:
+        raise ValueError("history caps must be non-negative")
+    if min_answer_targets < 1:
+        raise ValueError("min_answer_targets must be positive")
+    if pair_priority not in ("balanced", "user_priority", "assistant_priority"):
+        raise ValueError("invalid pair_priority")
+    consumed = 0
+    chunks = 0
+    question_target_weighted = 0
+    pair_history_total = 0
+    same_answer_history_total = 0
+    input_positions = 0
+    chunk_target_tokens = []
+    pair_history_tokens_per_chunk = []
+    pair_coverage_per_chunk = []
+    while consumed < answer_count:
+        target_reserve = min(min_answer_targets, answer_count - consumed)
+        kept_question = min(question_count, max(0, max_seq_len - header_count - target_reserve))
+        remaining = max(0, max_seq_len - header_count - kept_question - target_reserve)
+        pair_budget = min(history_cap, previous_user_tokens + previous_assistant_tokens, remaining)
+        user_kept, assistant_kept = _allocate_previous_pair_budget(
+            previous_user_tokens, previous_assistant_tokens, pair_budget, pair_priority
+        )
+        pair_tokens = user_kept + assistant_kept
+        remaining -= pair_tokens
+        same_answer_history = min(same_answer_history_cap, consumed, remaining)
+        prefix_tokens = header_count + kept_question + pair_tokens + same_answer_history
+        answer_capacity = max_seq_len - prefix_tokens
+        if answer_capacity < 1:
+            raise ValueError("context leaves no room for an answer target")
+        take = min(answer_capacity, answer_count - consumed)
+        input_positions += prefix_tokens + take - 1
+        question_target_weighted += kept_question * take
+        pair_history_total += pair_tokens
+        same_answer_history_total += same_answer_history
+        pair_history_tokens_per_chunk.append(pair_tokens)
+        pair_coverage_per_chunk.append(_prior_pair_selected_coverage(
+            previous_user_tokens, previous_assistant_tokens, user_kept, assistant_kept
+        ))
+        chunk_target_tokens.append(take)
+        consumed += take
+        chunks += 1
+    return {
+        "answer_target_tokens": answer_count,
+        "answer_chunks": chunks,
+        "minimum_answer_targets_per_nonfinal_chunk": min_answer_targets,
+        "pair_priority": pair_priority,
+        "question_tokens_kept_weighted_fraction": (
+            question_target_weighted / (question_count * answer_count)
+            if question_count and answer_count else 0.0
+        ),
+        "prior_pair_history_tokens_per_chunk_total": pair_history_total,
+        "pair_history_tokens_per_chunk": pair_history_tokens_per_chunk,
+        "mean_prior_pair_history_tokens_per_chunk": pair_history_total / chunks if chunks else 0.0,
+        "same_answer_history_tokens_per_chunk_total": same_answer_history_total,
+        "mean_same_answer_history_tokens_per_chunk": same_answer_history_total / chunks if chunks else 0.0,
+        "chunk_target_tokens": chunk_target_tokens,
+        "prior_turn_pair_coverage_per_chunk": pair_coverage_per_chunk,
+        "total_model_input_tokens": input_positions,
+        "model_input_tokens_per_supervised_target_token": (
+            input_positions / answer_count if answer_count else 0.0
+        ),
+    }
+
+
+def _summarize_pair_history_records(records: list[dict]) -> dict:
+    target_total = sum(item["answer_target_tokens"] for item in records)
+    chunk_total = sum(item["answer_chunks"] for item in records)
+    return {
+        "assistant_turns": len(records),
+        "answer_target_tokens": target_total,
+        "answer_chunks": chunk_total,
+        "question_tokens_kept_weighted_fraction": (
+            sum(item["question_tokens_kept_weighted_fraction"] * item["answer_target_tokens"]
+                for item in records) / target_total if target_total else 0.0
+        ),
+        "mean_prior_pair_history_tokens_per_chunk": (
+            sum(item["prior_pair_history_tokens_per_chunk_total"] for item in records)
+            / chunk_total if chunk_total else 0.0
+        ),
+        "mean_same_answer_history_tokens_per_chunk": (
+            sum(item["same_answer_history_tokens_per_chunk_total"] for item in records)
+            / chunk_total if chunk_total else 0.0
+        ),
+        "total_model_input_tokens": sum(item["total_model_input_tokens"] for item in records),
+        "model_input_tokens_per_supervised_target_token": (
+            sum(item["total_model_input_tokens"] for item in records) / target_total
+            if target_total else 0.0
+        ),
+        "previous_turn_question_answer_pair_coverage": _summarize_prior_turn_pair_coverage(records),
+    }
+
+
 def _prompt_replay_turn(question_count: int, header_count: int, answer_count: int,
                         max_seq_len: int) -> dict:
     """Estimate prompt-preserving answer chunks with role headers retained."""
@@ -348,6 +522,10 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
     history_replay_question_first = {cap: [] for cap in (16, 32, 64, 128)}
     multiturn_replay = {cap: [] for cap in (32, 64, 128, 256)}
     multiturn_replay_min16 = {cap: [] for cap in (32, 64, 128, 256)}
+    pair_history_replay = {
+        priority: {cap: [] for cap in (32, 64, 128, 256)}
+        for priority in ("balanced", "user_priority", "assistant_priority")
+    }
     for document in train_docs:
         text = document.text
         offsets = list(document.assistant_turn_end_offsets)
@@ -440,6 +618,16 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     for retained in result["prior_history_tokens_per_chunk"]
                 ]
                 records.append(result)
+            previous_user_tokens = previous_user_range[1] - previous_user_range[0]
+            previous_assistant_tokens = previous_assistant_range[1] - previous_assistant_range[0]
+            for pair_priority, cap_records in pair_history_replay.items():
+                for history_cap, records in cap_records.items():
+                    records.append(_prompt_replay_turn_with_pair_history(
+                        question_count, header_count, previous_user_tokens,
+                        previous_assistant_tokens, answer_count, max_seq_len,
+                        history_cap, pair_priority=pair_priority,
+                        same_answer_history_cap=32, min_answer_targets=32,
+                    ))
             for history_cap, records in multiturn_replay_min16.items():
                 result = _prompt_replay_turn_with_multiturn_history(
                     question_count, header_count, prior_dialogue_count, answer_count,
@@ -595,6 +783,13 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             } for cap, records in multiturn_replay.items()
         },
 
+        "prompt_replay_with_explicit_previous_pair_selection": {
+            priority: {
+                str(cap): _summarize_pair_history_records(records)
+                for cap, records in cap_records.items()
+            }
+            for priority, cap_records in pair_history_replay.items()
+        },
         "prompt_replay_with_prior_multiturn_history_min16_targets": {
             str(cap): {
                 "minimum_answer_targets_per_nonfinal_chunk": 16,
