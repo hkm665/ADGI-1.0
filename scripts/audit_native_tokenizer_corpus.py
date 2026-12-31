@@ -87,8 +87,8 @@ def text_stats(texts):
         "script_codepoints": dict(sorted(scripts.items())),
         "script_utf8_bytes": dict(sorted(script_bytes.items())),
         "unicode_categories": dict(sorted(categories.items())),
-        "coarse_language_codepoints": dict(sorted(languages.items())),
-        "coarse_language_utf8_bytes": dict(sorted(language_bytes.items())),
+        "coarse_character_bucket_codepoints": dict(sorted(languages.items())),
+        "coarse_character_bucket_utf8_bytes": dict(sorted(language_bytes.items())),
     }
 
 
@@ -112,8 +112,8 @@ def audit_corpus(data, *, sample_bytes, seed, validation_fraction, diagnostic_vo
         train, include_context=False, max_bytes=sample_bytes, seed=seed
     )
     sample_stats = text_stats(samples)
-    train_shares = shares(train_stats["coarse_language_utf8_bytes"], train_stats["utf8_bytes"])
-    sample_shares = shares(sample_stats["coarse_language_utf8_bytes"], sample_stats["utf8_bytes"])
+    train_shares = shares(train_stats["coarse_character_bucket_utf8_bytes"], train_stats["utf8_bytes"])
+    sample_shares = shares(sample_stats["coarse_character_bucket_utf8_bytes"], sample_stats["utf8_bytes"])
     languages = sorted(set(train_shares) | set(sample_shares))
     deviations = {
         language: round(sample_shares.get(language, 0.0) - train_shares.get(language, 0.0), 6)
@@ -187,8 +187,8 @@ def audit_corpus(data, *, sample_bytes, seed, validation_fraction, diagnostic_vo
             if train_stats["utf8_bytes"] else 0.0,
             "sample_count": len(samples),
             "stats": sample_stats,
-            "coarse_language_byte_share_train": train_shares,
-            "coarse_language_byte_share_sample": sample_shares,
+            "coarse_character_bucket_byte_share_train": train_shares,
+            "coarse_character_bucket_byte_share_sample": sample_shares,
             "sample_minus_train_share": deviations,
         },
         "legacy_tokenizer_diagnostic": {
@@ -202,7 +202,7 @@ def audit_corpus(data, *, sample_bytes, seed, validation_fraction, diagnostic_vo
         "source_rights_manifest": source_manifest,
         "limitations": [
             "This describes only the supplied corpus; it does not establish production rights or model capability.",
-            "The zh/en/other classifier is a coarse CJK-versus-ASCII-Latin proxy, not multilingual language identification.",
+            "The character-bucket proxy labels CJK ideographs as zh, ASCII Latin letters as en, and all other characters—including punctuation, whitespace, digits, symbols and non-CJK scripts—as other; it is not language identification.",
             "Whitespace-delimited runs are not linguistic word counts, especially for Chinese and Japanese.",
             "The legacy BPE diagnostic does not compare alternative algorithms or larger vocabulary capacities.",
             "File extensions and dialogue markers do not establish broad genre coverage.",
@@ -239,8 +239,8 @@ def markdown_report(report):
         "",
         "- Requested / actual sample bytes: " + str(sample["requested_utf8_bytes"]) + " / " + str(sample["actual_utf8_bytes"]),
         "- Share of training bytes sampled: " + str(sample["share_of_training_bytes"]),
-        "- Train language byte share: " + json.dumps(sample["coarse_language_byte_share_train"], ensure_ascii=False),
-        "- Sample language byte share: " + json.dumps(sample["coarse_language_byte_share_sample"], ensure_ascii=False),
+        "- Train coarse character-bucket byte share: " + json.dumps(sample["coarse_character_bucket_byte_share_train"], ensure_ascii=False),
+        "- Sample coarse character-bucket byte share: " + json.dumps(sample["coarse_character_bucket_byte_share_sample"], ensure_ascii=False),
         "- Sample minus train share: " + json.dumps(sample["sample_minus_train_share"], ensure_ascii=False),
         "",
         "## Legacy BPE diagnostic (not a capability baseline)",
