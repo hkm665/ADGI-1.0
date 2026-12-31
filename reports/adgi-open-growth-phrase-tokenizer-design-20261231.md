@@ -496,3 +496,21 @@ The first end-to-end embedding experiment has now been added; it is deliberately
 **Acceptance is intentionally split:** (1) structural correctness of the embedding and optimizer migration; (2) whether short synthetic training reduces held-out loss; (3) comparative BAPL-vs-byte-BPE learning efficiency. Passing (1) does not imply (2) or (3). One seed and a tiny synthetic corpus cannot establish semantic representation quality or natural-language generalization.
 
 No OASST1 data, pretrained weights, production tokenizer, default training configuration, or existing model weights are touched. This is the first embedding integration experiment, not a production approval.
+
+
+**First cloud result:** [Run 52973813665](https://github.com/hkm665/ADGI-1.0/actions/runs/52973813665) completed successfully and uploaded artifact tokenizer-embedding-transformer-experiment (ID 18333089287). The structural checks passed for both tokenizers: old rows bitwise preserved, tied embedding/output-head identity preserved, AdamW row-shaped state expanded, and newly appended rows received finite nonzero gradients.
+
+| One-seed synthetic diagnostic | BAPL | Byte-BPE |
+|---|---:|---:|
+| Initial vocabulary | 263 | 263 |
+| Vocabulary after growth | 265 | 271 |
+| Added IDs | 2 | 8 |
+| Validation loss before training | 5.607 | 5.616 |
+| Validation loss after 32 updates | 6.251 | 3.727 |
+| New-row gradient norm | 6.553 | 1.906 |
+
+The BAPL validation loss worsened in this tiny run while byte-BPE improved. This is a negative signal that must be investigated, not averaged away. The four-example synthetic corpus and single seed are far too small to establish tokenizer quality; the initial run also did not yet report train/validation target-token exposure, so equal update count must not be mistaken for equal token supervision.
+
+A first attempt with 32 training examples exceeded the existing 2,000,000-work-unit mining cap before reaching the model. The experiment was redesigned around four short training examples and the existing 250,000-work-unit cap; the cap was not increased. A subsequent CI artifact serialization issue was fixed by redirecting the single JSON stdout stream to per-seed files.
+
+**Next controlled replication:** the dedicated workflow now runs five seeds (1729, 2718, 31415, 42424, 65537) and records train/validation target-token counts and train/validation losses, while keeping the same 32 optimizer updates. This is still a small integration diagnostic; its purpose is to test whether the initial BAPL learning regression repeats and to quantify the token-exposure mismatch. The workflow result is pending. Do not infer semantic quality or production readiness from this stage.
