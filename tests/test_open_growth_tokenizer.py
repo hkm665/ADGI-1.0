@@ -6,6 +6,8 @@ from adgi.open_growth_tokenizer import (
     _fixed_width_token_id_stream_size,
     _canonical_tokenizer_metadata_size,
     _serialized_corpus_cost,
+    _mine_phrases,
+    _candidate_cannot_pay_metadata,
 )
 
 
@@ -86,6 +88,39 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             ensure_ascii=True,
         ).encode("utf-8")
         self.assertEqual(expected, escaped)
+
+    def test_safe_candidate_pruning_matches_unpruned_greedy_oracle(self):
+        corpora = [
+            ["alpha beta alpha beta", "alpha beta gamma", "gamma alpha beta"] * 2,
+            ["重复短语，重复短语。", "重复短语，其他内容。"] * 3,
+            ["one two three one two three", "one two four one two four"] * 2,
+            ["abc! abc! abc?", "abc! abc! xyz"] * 2,
+        ]
+        for corpus in corpora:
+            pruned = _mine_phrases(
+                corpus,
+                max_mining_work=5_000_000,
+                max_new_tokens=4,
+                enable_pruning=True,
+            )
+            exhaustive = _mine_phrases(
+                corpus,
+                max_mining_work=5_000_000,
+                max_new_tokens=4,
+                enable_pruning=False,
+            )
+            self.assertEqual(pruned, exhaustive)
+
+    def test_safe_pruning_rejects_large_extension_with_small_possible_gain(self):
+        long_phrase = b"a" * 1000
+        current = BoundaryAwarePhraseTokenizer([long_phrase])
+        candidate = BoundaryAwarePhraseTokenizer([long_phrase, long_phrase + b"!"])
+        work = [0]
+        self.assertTrue(_candidate_cannot_pay_metadata(
+            long_phrase + b"!", 2, current, candidate,
+            consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
+        ))
+        self.assertGreater(work[0], 0)
 
     def test_phrase_discovery_reduces_repeated_english_and_chinese_text(self):
         corpus = [
