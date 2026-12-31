@@ -1,0 +1,77 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+
+from adgi.disk_generation_store import DiskTensorGenerationStore
+
+
+class DiskTensorGenerationStoreTests(unittest.TestCase):
+    def test_round_trip_and_parent_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=4)
+            first = {"moment_m": torch.arange(11, dtype=torch.float32).reshape(1, 11),
+                     "moment_v": torch.arange(6, dtype=torch.float64)}
+            self.assertEqual(store.publish(first, step=12, expected_parent=None), 0)
+            restored, manifest = store.load_current()
+            self.assertEqual(manifest["step"], 12)
+            for key in first:
+                self.assertTrue(torch.equal(restored[key], first[key]))
+            second = {"moment_m": first["moment_m"] + 1}
+            self.assertEqual(store.publish(second, step=13, expected_parent=0), 1)
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["parent_generation"], 0)
+            self.assertTrue(torch.equal(loaded["moment_m"], second["moment_m"]))
+
+    def test_rejects_stale_writer_without_changing_current(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=3)
+            store.publish({"m": torch.ones(5)}, step=1, expected_parent=None)
+            with self.assertRaisesRegex(RuntimeError, "generation conflict"):
+                store.publish({"m": torch.zeros(5)}, step=2, expected_parent=None)
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 0)
+            self.assertTrue(torch.equal(loaded["m"], torch.ones(5)))
+
+    def test_corrupt_shard_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=4)
+            store.publish({"m": torch.arange(9, dtype=torch.float32)}, step=3,
+                          expected_parent=None)
+            generation_dir = Path(directory) / "generations" / "gen-00000000000000000000"
+            manifest = json.loads((generation_dir / "manifest.json").read_text())
+            shard = generation_dir / manifest["tensors"]["m"]["shards"][0]["file"]
+            shard.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                store.load_current()
+
+    def test_unpublished_orphan_is_not_selected_and_identifier_not_reused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(3)}, step=1, expected_parent=None)
+            orphan = Path(directory) / "generations" / "gen-00000000000000000001"
+            orphan.mkdir()
+            (orphan / "partial").write_text("incomplete")
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 0)
+            self.assertEqual(store.publish({"m": torch.zeros(3)}, step=2,
+                                           expected_parent=0), 2)
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 2)
+            self.assertTrue(torch.equal(loaded["m"], torch.zeros(3)))
+
+    def test_rejects_invalid_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                DiskTensorGenerationStore(directory, tile_numel=0)
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            with self.assertRaises(ValueError):
+                store.publish({"../escape": torch.ones(2)}, step=0, expected_parent=None)
+            with self.assertRaises(ValueError):
+                store.publish({"m": torch.ones(2)}, step=True, expected_parent=None)
+
+
+if __name__ == "__main__":
+    unittest.main()
