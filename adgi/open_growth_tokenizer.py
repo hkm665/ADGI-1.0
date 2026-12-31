@@ -371,16 +371,6 @@ def _mine_phrases(
             phrase = b"".join(candidate)
             if phrase in selected_set:
                 continue
-            by_doc = _candidate_occurrences(candidate, sequences, consume_work)
-            nonoverlap = 0
-            for positions in by_doc.values():
-                last_end = -1
-                for start in positions:
-                    if start >= last_end:
-                        nonoverlap += 1
-                        last_end = start + len(candidate)
-            if not nonoverlap:
-                continue
             candidate_tokenizer = type(current_tokenizer)(
                 (*current_tokenizer.phrases, phrase),
                 parent_fingerprint=result_parent_fingerprint,
@@ -388,6 +378,9 @@ def _mine_phrases(
             )
             candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
             metadata_delta = candidate_metadata_size - current_metadata_size
+            # Apply the safe upper bound before KMP occurrence scans. This
+            # cannot change the selected greedy candidate; it only avoids
+            # exact-position work for candidates that cannot beat best_gain.
             upper_gain, affected_documents = _candidate_gain_upper_bound(
                 phrase,
                 document_bytes,
@@ -403,6 +396,16 @@ def _mine_phrases(
                     and phrase >= best[1]
                 )
             ):
+                continue
+            by_doc = _candidate_occurrences(candidate, sequences, consume_work)
+            nonoverlap = 0
+            for positions in by_doc.values():
+                last_end = -1
+                for start in positions:
+                    if start >= last_end:
+                        nonoverlap += 1
+                        last_end = start + len(candidate)
+            if not nonoverlap:
                 continue
             candidate_document_stream_bytes = {
                 index: _serialized_document_stream_size(
