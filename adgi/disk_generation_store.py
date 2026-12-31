@@ -190,7 +190,8 @@ class DiskTensorGenerationStore:
 
 
     def publish_tiles(self, records, *, step: int, expected_parent: int | None = None,
-                      stage_hook: Callable[[str], None] | None = None) -> int:
+                      stage_hook: Callable[[str], None] | None = None,
+                      generation_metadata: Mapping | None = None) -> int:
         """Publish a sorted tile stream without assembling complete tensors.
 
         Records use the InMemoryCPUShardStore.iter_tiles() schema. The stream
@@ -331,6 +332,25 @@ class DiskTensorGenerationStore:
             finally:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
+    def current_generation_metadata(self) -> tuple[dict, dict]:
+        """Return JSON metadata and manifest for CURRENT after digest validation."""
+        current = self._read_current()
+        if current is None:
+            raise FileNotFoundError("no committed generation")
+        generation, expected_digest = current
+        path = self.generations / f"gen-{generation:020d}" / "manifest.json"
+        if not path.is_file() or _sha256(path) != expected_digest:
+            raise RuntimeError("committed generation manifest is missing or corrupt")
+        try:
+            manifest = json.loads(path.read_text("utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError("generation manifest is unreadable") from exc
+        if (not isinstance(manifest, dict) or manifest.get("format_version") != _FORMAT_VERSION
+                or manifest.get("generation") != generation
+                or not isinstance(manifest.get("generation_metadata", {}), dict)):
+            raise RuntimeError("generation manifest metadata is invalid")
+        return manifest.get("generation_metadata", {}), manifest
+
     def iter_current_tiles(self):
         """Yield verified CPU tiles from CURRENT without concatenating tensors.
 
@@ -431,6 +451,11 @@ class DiskTensorGenerationStore:
 
         dtype_map = {"torch.float16": torch.float16, "torch.bfloat16": torch.bfloat16,
                      "torch.float32": torch.float32, "torch.float64": torch.float64}
+        if generation_metadata is not None:
+            try:
+                json.dumps(generation_metadata, sort_keys=True)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("generation_metadata must be JSON serializable") from exc
         metadata = {}
         for key, record in tensor_metadata.items():
             if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key) or not isinstance(record, Mapping):
@@ -509,7 +534,8 @@ class DiskTensorGenerationStore:
                 }
                 manifest = {"format_version": _FORMAT_VERSION, "generation": generation,
                             "parent_generation": parent, "step": step,
-                            "tile_numel": self.tile_numel, "tensors": tensor_records}
+                            "tile_numel": self.tile_numel, "tensors": tensor_records,
+                            "generation_metadata": generation_metadata or {}}
                 manifest_path = temp_dir / "manifest.json"
                 manifest_path.write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")), "utf-8")
                 with manifest_path.open("rb") as stream:
