@@ -259,6 +259,8 @@ Cloud validation:
 
 Checkpoint identity propagation is now covered in the native inference response/audit record, saved native multi-turn evaluation, native pretraining generation evaluation, native semantic holdout evaluation, and generic live NLP per-case/turn traces. This closes the currently identified persisted-evaluator manifest gaps; it is not a cryptographic attestation mechanism.
 
+A frozen pilot comparison protocol is now drafted at [reports/adgi-tokenizer-heldout-comparison-protocol-20261231.md](adgi-tokenizer-heldout-comparison-protocol-20261231.md). It separates the current reversible byte/BPE baselines from the not-yet-implemented phrase-first/word-next candidate, fixes the OASST1 tree-level train/validation boundary, and specifies fidelity, compression, latency, memory, storage, and append-only lineage gates. It is a protocol only; no tokenizer experiment was run.
+
 ## Current decision
 
 **NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should move from identity plumbing back to tokenizer research: define a frozen held-out multilingual comparison protocol for the open-growth tokenizer against standard byte-BPE, measuring compression, round-trip fidelity, and encode/decode cost before changing tokenization behavior. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
