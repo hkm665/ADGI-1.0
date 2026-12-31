@@ -54,6 +54,36 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         self.assertEqual(later[1]["input_ids"][-2:], [52, 53])
         self.assertEqual(later[1]["labels"][-2:], [-100, 53])
 
+
+    def test_long_user_question_reserves_configured_answer_capacity(self):
+        windows = build_pair_aware_answer_windows(
+            [{"user_ids": list(range(100, 200)),
+              "assistant_ids": list(range(300, 320))}],
+            bos_token_id=1,
+            eos_token_id=2,
+            user_header_ids=[60],
+            assistant_header_ids=[70],
+            max_seq_len=32,
+            history_cap=16,
+            continuation_context_cap=4,
+            min_answer_tokens_per_window=8,
+        )
+        self.assertEqual(len(windows), 3)
+        self.assertEqual(windows[0]["user_tokens_original"], [100])
+        self.assertEqual(windows[0]["user_tokens_retained"], [20])
+        for window in windows[:-1]:
+            supervised = sum(label != -100 for label in window["labels"][1:])
+            self.assertEqual(supervised, 8)
+        supervised_answer = [
+            token for window in windows for token, label in zip(window["input_ids"], window["labels"])
+            if label != -100 and token != 2
+        ]
+        self.assertEqual(supervised_answer, list(range(300, 320)))
+        self.assertEqual(sum(
+            token == 2 and label == 2
+            for window in windows for token, label in zip(window["input_ids"], window["labels"])
+        ), 1)
+
     def test_rejects_negative_continuation_context_cap(self):
         with self.assertRaisesRegex(ValueError, "continuation_context_cap"):
             build_pair_aware_answer_windows(
