@@ -133,7 +133,7 @@ The earlier CPU comparisons against `compact_coordinate_vjp` were confounded: th
 
 Exact-head Push run [52962475150](https://github.com/hkm665/ADGI-1.0/actions/runs/52962475150) passed on `182417272fde507a054bb271fdae47be605f6834`:
 - compile passed;
-- **82/82 focused tests passed** across ten suites;
+- **83/83 focused tests passed** across ten suites;
 - grouped-coordinate gradients matched direct-probability gradients and the dense ST reference for residual, input, all FFN weights, and router logits;
 - both benchmark sizes and the existing sparse-mask benchmark completed.
 
@@ -150,3 +150,21 @@ This corrects the earlier interpretation:
 - dense ST remains fastest in both cases.
 
 Therefore the direct probability path has **not** demonstrated a speed benefit over its matched grouped-coordinate control. Its only established advantage is the smaller returned router-gradient representation (three probability gradients instead of R coordinate gradients). Peak memory and target-GPU performance remain unmeasured. Keep the direct path experimental; next investigate whether a fused chunk-reduction kernel can preserve the smaller gradient interface without the observed CPU overhead.
+
+
+## 10. Saved-tensor footprint test and exact-head repeat (2026-12-31)
+
+A saved-tensor-hook test was added to compare tensors retained by autograd for the original coordinate-mask API and direct-probability API. On the float64 fixture, the initial measurement showed a 3,600-byte difference; the regression now asserts a conservative lower bound of **2,560 bytes fewer saved tensor bytes** for the direct path, rather than assuming the hook accounting equals only the obvious mask tensor. This is saved-tensor accounting for that fixture, not peak process/GPU memory.
+
+Exact-head commit `874624574d57bd38a88e9219d99281dd40dc6557` passed both Push [52962732715](https://github.com/hkm665/ADGI-1.0/actions/runs/52962732715) and PR [52962740181](https://github.com/hkm665/ADGI-1.0/actions/runs/52962740181) CI:
+- compile passed;
+- **83/83 focused tests passed** across ten suites (compact FFN suite: 12/12);
+- grouped coordinate/direct/dense gradient equivalence passed;
+- saved-tensor footprint regression passed;
+- both CPU benchmark shapes and the existing sparse-mask benchmark completed.
+
+Latest matched-control medians (Push run):
+- B=2,T=8,R=64,H=128: grouped coordinate 1.220 ms; grouped direct probability 1.463 ms; dense ST 0.636 ms.
+- B=2,T=32,R=128,H=256: grouped coordinate 2.174 ms; grouped direct probability 2.418 ms; dense ST 1.306 ms.
+
+The direct path remains about 19.9% slower and 11.2% slower than the grouped-coordinate control in these two cases, while reducing saved autograd tensor bytes in the test fixture. Thus the current tradeoff is memory representation versus some extra CPU runtime, not a speed improvement. A fused kernel and target-GPU peak-memory/profile run are still required.
