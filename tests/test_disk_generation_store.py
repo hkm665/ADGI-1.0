@@ -441,6 +441,44 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             self.assertEqual(manifest["generation"], 1)
             self.assertTrue(torch.equal(loaded["m"], torch.zeros(3)))
 
+    def test_collect_garbage_waits_for_streaming_reader_lease(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(4)}, step=1, expected_parent=None)
+            store.publish({"m": torch.full((4,), 2.0)}, step=2, expected_parent=0)
+            reader = store.iter_current_tiles()
+            self.assertEqual(next(reader)["start"], 0)
+
+            started = threading.Event()
+            finished = threading.Event()
+            errors = []
+
+            def collect():
+                try:
+                    started.set()
+                    store.collect_garbage(keep_latest=1)
+                except BaseException as exc:
+                    errors.append(exc)
+                finally:
+                    finished.set()
+
+            worker = threading.Thread(target=collect)
+            worker.start()
+            self.assertTrue(started.wait(1.0))
+            self.assertFalse(finished.wait(0.15))
+            reader.close()
+            worker.join(2.0)
+            self.assertFalse(worker.is_alive(), "collector blocked after reader closed")
+            self.assertTrue(finished.is_set())
+            self.assertEqual(errors, [])
+            self.assertFalse((Path(directory) / "generations" /
+                              "gen-00000000000000000000").exists())
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(loaded["m"], torch.full((4,), 2.0)))
+
     def test_collect_garbage_waits_for_shared_store_lock(self):
         import threading
         import time
