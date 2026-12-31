@@ -26,7 +26,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile dialogue window module and tests
-        run: python -m compileall -q adgi/native_data.py adgi/native_language_provider.py adgi/native_training.py adgi/native_pretrain.py adgi/dialogue_windows.py adgi/oasst1_message_spans.py adgi/dialogue_weight_audit.py scripts/evaluate_native_multiturn_dialogue.py scripts/evaluate_native_pretrain_generation.py scripts/evaluate_native_semantic_holdout.py scripts/evaluate_nlp_model.py tests/test_native_semantic_evaluation.py tests/test_nlp_model_benchmark.py tests/test_native_multiturn_evaluation.py tests/test_native_generation_evaluation_identity.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py tests/test_pair_aware_training_integration.py tests/test_dialogue_weight_audit.py tests/test_oasst1_message_spans.py tests/test_native_data.py tests/test_native_pretrain_cli.py tests/test_native_tokenizer.py tests/test_open_growth_tokenizer.py adgi/open_growth_tokenizer.py scripts/profile_bapl_mining_memory.py tests/test_native_provider_tokenizer_contract.py
+        run: python -m compileall -q adgi/native_data.py adgi/native_language_provider.py adgi/native_training.py adgi/native_pretrain.py adgi/dialogue_windows.py adgi/oasst1_message_spans.py adgi/dialogue_weight_audit.py scripts/evaluate_native_multiturn_dialogue.py scripts/evaluate_native_pretrain_generation.py scripts/evaluate_native_semantic_holdout.py scripts/evaluate_nlp_model.py tests/test_native_semantic_evaluation.py tests/test_nlp_model_benchmark.py tests/test_native_multiturn_evaluation.py tests/test_native_generation_evaluation_identity.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py tests/test_pair_aware_training_integration.py tests/test_dialogue_weight_audit.py tests/test_oasst1_message_spans.py tests/test_native_data.py tests/test_native_pretrain_cli.py tests/test_native_tokenizer.py tests/test_open_growth_tokenizer.py adgi/open_growth_tokenizer.py scripts/profile_bapl_mining_memory.py scripts/profile_bapl_full_mining.py tests/test_native_provider_tokenizer_contract.py
       - name: Profile BAPL synthetic adversarial candidate mining
         run: |
           set -euo pipefail
@@ -41,6 +41,21 @@ jobs:
         with:
           name: bapl-synthetic-memory-profile
           path: artifacts/bapl-memory/*.json
+          if-no-files-found: error
+      - name: Profile BAPL synthetic full mining and dictionary serialization
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bapl-full-mining
+          for scenario in repetitive high-cardinality periodic; do
+            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/profile_bapl_full_mining.py --scenario "$scenario" --tokens 256 --max-new-tokens 4 --max-mining-work 1000000 | tee "artifacts/bapl-full-mining/$scenario.json"
+            python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-full-mining-profile-v1"; assert d["input_lexical_items"] == 256; assert d["serialized_metadata_bytes"] > 0; assert d["tracemalloc_peak_bytes"] > 0; assert d["process_peak_rss_bytes"] > 0; assert d["bapl_encoded_token_count"] <= d["byte_fallback_token_count"]' "artifacts/bapl-full-mining/$scenario.json"
+          done
+          test "$(find artifacts/bapl-full-mining -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 3
+      - name: Upload BAPL full mining profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: bapl-synthetic-full-mining-profile
+          path: artifacts/bapl-full-mining/*.json
           if-no-files-found: error
       - name: Run pair-aware dialogue window tests
         run: python -m unittest tests.test_dialogue_windows tests.test_pair_aware_dialogue_windows tests.test_pair_aware_training_integration tests.test_dialogue_weight_audit tests.test_oasst1_message_spans tests.test_native_data tests.test_native_pretrain_cli tests.test_native_tokenizer tests.test_open_growth_tokenizer tests.test_native_provider_tokenizer_contract tests.test_native_multiturn_evaluation tests.test_native_generation_evaluation_identity tests.test_native_semantic_evaluation tests.test_nlp_model_benchmark -v
