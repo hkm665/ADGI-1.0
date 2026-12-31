@@ -59,6 +59,8 @@ class DiskTileStagingArea(MutableMapping):
             self._index = {"format_version": 1, "base_generation": base_generation, "tiles": {}}
             _atomic_json(self.index_path, self._index)
         self._remove_orphans()
+        if self.total_bytes > self.max_bytes:
+            raise OSError(f"disk staging quota exceeded: {self.total_bytes} > {self.max_bytes}")
 
     @property
     def base_generation(self) -> int:
@@ -97,6 +99,8 @@ class DiskTileStagingArea(MutableMapping):
         known = {record["file"] for record in self._index["tiles"].values()}
         for path in self.root.iterdir():
             if path.name.endswith(".tile") and path.name not in known:
+                path.unlink()
+            elif path.name.startswith(".tile.") and path.name.endswith(".tmp"):
                 path.unlink()
 
     def __len__(self) -> int:
@@ -187,6 +191,15 @@ class DiskTileStagingArea(MutableMapping):
         self._index = candidate
         for path in self.root.glob("*.tile"):
             path.unlink()
+
+    def rebase(self, base_generation: int) -> None:
+        if isinstance(base_generation, bool) or not isinstance(base_generation, int) or base_generation < 0:
+            raise ValueError("base_generation must be a non-negative integer")
+        if self._index["tiles"]:
+            raise RuntimeError("cannot rebase a non-empty staging area")
+        candidate = {**self._index, "base_generation": base_generation}
+        _atomic_json(self.index_path, candidate)
+        self._index = candidate
 
     def validate_all(self) -> None:
         for key in self:
