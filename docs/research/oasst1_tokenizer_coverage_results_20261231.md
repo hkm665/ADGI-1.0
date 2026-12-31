@@ -1,0 +1,116 @@
+# OASST1 Tokenizer Corpus Coverage — Measured Results
+
+Date: 2026-12-31  
+Scope: pinned OASST1 3,000-tree bilingual research-pilot extraction  
+Status: corpus audit passed; no model training performed; no vocabulary optimum established.
+
+## 1. Reproducible source inventory
+
+The cloud workflow downloaded the pinned OASST1 archive and verified its SHA-256. The preparation step found:
+
+| Measure | Result |
+|---|---:|
+| Source conversation trees | 10,364 |
+| Usable trees after filters | 4,034 |
+| Selected trees | 3,000 |
+| Selected dialogue documents | 3,000 |
+| Train / validation documents | 2,700 / 300 |
+| Total UTF-8 bytes | 5,382,657 |
+| Training UTF-8 bytes | 4,852,317 |
+| Unicode codepoints | 5,062,240 |
+| Unique codepoints | 3,608 |
+| Hapax codepoints | 731 (20.26% of unique codepoints) |
+| Dialogue-marker documents | 2,999 / 3,000 |
+
+The selected trees contain 10,809 English-labelled messages and 1,503 Chinese-labelled messages. There are 2,627 selected trees with English and 373 with Chinese. These counts describe this selected dialogue pilot, not a balanced or comprehensive multilingual corpus.
+
+The Unicode script inventory is strongly Latin-dominant: 3,784,183 Latin codepoints and 145,778 CJK codepoints. Small counts also occur in Cyrillic, Greek, Hebrew, Hiragana, Arabic and several other scripts. Their presence does not constitute adequate training coverage for those languages.
+
+## 2. Confirmed tokenizer-sample distortion and correction
+
+### Original sampler
+
+The first cloud audit measured the old equal-quota `zh/en/other` sampler:
+
+| Coarse character bucket | Training partition | Old 200KB sample |
+|---|---:|---:|
+| CJK codepoints (`zh` proxy) | 8.02% | 41.21% |
+| ASCII Latin letters (`en` proxy) | 70.08% | 40.45% |
+| Everything else (`other` proxy) | 21.89% | 18.34% |
+
+This was a sampler-induced distortion, not the source corpus distribution. The old implementation divided the tokenizer budget approximately equally among the active buckets.
+
+Important: `other` is **not a language label**. It includes punctuation, whitespace, digits, symbols, combining marks and non-CJK/non-ASCII-Latin scripts. The buckets are a coarse character-class proxy only.
+
+### Corrected sampler
+
+The branch now allocates sample bytes proportionally across all source text records and selects deterministic UTF-8-safe spans. It does not use fixed language buckets to decide tokenizer exposure.
+
+The corrected cloud audit reported:
+
+| Coarse character bucket | Training partition | Corrected 200KB sample | Difference |
+|---|---:|---:|---:|
+| ASCII Latin letters | 70.0827% | 70.4325% | +0.3498 pp |
+| Everything else | 21.8926% | 21.6980% | -0.1946 pp |
+| CJK ideographs | 8.0247% | 7.8696% | -0.1551 pp |
+
+- Requested sample budget: 200,000 bytes.
+- Actual complete-UTF-8 sample: 199,719 bytes.
+- Sample share of the training partition: 4.116%.
+- Sample fragments drawn from 2,699 of 2,700 training documents.
+- All sampled fragments decode as valid UTF-8.
+
+The coarse character-bucket distribution now tracks the training partition closely. This verifies the specific sampling correction; it does not prove that a 4.1% sample covers all rare phrases, genres, scripts, or source families.
+
+## 3. Legacy 512 BPE diagnostic
+
+The 512-vocabulary run is retained only to measure the old small-vocabulary configuration. It is not a recommended size, a ceiling, or a model capability baseline.
+
+The audit trained a 512-token Byte-BPE on the corrected 200KB sample. Token metrics were measured on deterministic hash-selected subsets of at most 32 documents per split:
+
+| Metric | Train subset | Validation subset |
+|---|---:|---:|
+| Documents sampled | 32 | 32 |
+| UTF-8 bytes sampled | 38,284 | 47,239 |
+| Tokens per UTF-8 byte | 0.575201 | 0.506636 |
+| Base byte-token share | 53.3445% | 37.8264% |
+
+These are tokenizer-only diagnostics on small document subsets. They are not full-corpus totals, do not compare larger vocabularies, and do not measure model learning or generation quality.
+
+## 4. Rights and research boundary
+
+The source manifest declares:
+- source revision: `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`;
+- archive SHA-256: `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`;
+- declared license: Apache-2.0;
+- training eligibility: `INTERNAL_RESEARCH_PILOT_ONLY`;
+- production training eligibility: `NOT_APPROVED`.
+
+No production training was started. The audit workflow uploaded aggregate reports and manifests only, not the raw dialogue corpus.
+
+## 5. Engineering conclusions
+
+1. The former equal language-bucket tokenizer sampler materially distorted the data distribution. The byte-proportional replacement corrected this measurable problem.
+2. The present OASST1 subset is a small, dialogue-dominated, English-heavy pilot. It is not a sufficient general-purpose pretraining corpus.
+3. The 200KB tokenizer sample is only 4.116% of training bytes. Its coarse byte proportions now match, but broader long-tail and genre coverage still need to be tested.
+4. The current BPE implementation repeatedly scans token sequences for each merge. A large vocabulary sweep should wait until this implementation is profiled and made computationally efficient.
+5. Vocabulary capacity must remain a measured variable. The next sweep must include candidates well beyond 512, but no fixed alternative size should be declared sufficient in advance.
+6. The 3-million-record MTC plan is a future task/capability-evaluation target, not an existing general-language pretraining corpus.
+
+## 6. Exact cloud evidence
+
+- Legacy equal-quota audit: run `52932950432`, commit `bcc351130942197e17c309b09911883aa5940763`, artifact `18315528546`.
+- Corrected byte-proportional audit: run `52933609804`, commit `399c343d5abd5d7bb65d95bb25921168009fba54`, artifact `18315449338`, conclusion `success`.
+- Workflow steps included compile/test contracts, pinned source download and SHA verification, corpus preparation, audit-only execution and artifact upload. No training job exists in this workflow.
+
+Artifact links:
+- [Original sampler audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52932950432/artifacts/18315528546)
+- [Corrected proportional-sampling audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52933609804/artifacts/18315449338)
+
+## 7. Next work
+
+1. Complete the updated report schema run that clarifies the `other` bucket is a character class, not a language.
+2. Expand the rights-cleared corpus inventory beyond dialogue; do not promote OASST1 to production use without separate approval.
+3. Profile and optimize BPE training/encoding before a large capacity sweep.
+4. Build a data-driven candidate sweep with exact corpus fingerprints, held-out text, script/genre breakdowns, bits-per-byte metrics, and model-cost accounting.
+5. Only after tokenizer-only comparisons are sound, run equal-compute model experiments and independent human-readable generation evaluation.
