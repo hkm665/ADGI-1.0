@@ -573,9 +573,12 @@ def train(
     codebook_release_manifest: Mapping[str, object] | None = None,
     activate_dictionary_codes: Sequence[int] = (),
     conditional_unicode: bool = True,
+    tie_embeddings: bool = False,
 ) -> dict:
     if not isinstance(conditional_unicode, bool):
         raise TypeError("conditional_unicode must be a bool")
+    if not isinstance(tie_embeddings, bool):
+        raise TypeError("tie_embeddings must be a bool")
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
@@ -617,6 +620,8 @@ def train(
         "causal": True,
         "conditional_unicode": conditional_unicode,
     }
+    if tie_embeddings:
+        config["tie_embeddings"] = True
     model = ADGINativeCodeLanguageModel(
         dictionary_codes=[entry.code for entry in codec.entries],
         **config,
@@ -882,6 +887,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),
         activate_dictionary_codes=args.activate_dictionary_code,
         conditional_unicode=args.conditional_unicode,
+        tie_embeddings=args.tie_embeddings,
         tie_embeddings=args.tie_embeddings,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
