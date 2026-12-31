@@ -42,16 +42,18 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         candidate = BoundaryAwarePhraseTokenizer([b"ab"])
         work = [0]
         documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
-        upper_gain = _candidate_gain_upper_bound(
+        metadata_delta = _canonical_tokenizer_metadata_size(candidate) - _canonical_tokenizer_metadata_size(current)
+        upper_gain, affected = _candidate_gain_upper_bound(
             b"ab",
             documents,
             current,
-            candidate,
+            metadata_delta,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
         )
         # Five occurrences could save at most 40 bytes; this candidate is
         # therefore not safely pruned by its metadata delta.
         self.assertGreater(upper_gain, 0)
+        self.assertEqual(affected, (0, 1))
         self.assertGreater(work[0], 0)
 
     def test_candidate_pruning_rejects_expensive_extension_of_existing_phrase(self):
@@ -59,14 +61,16 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         current = BoundaryAwarePhraseTokenizer([long_phrase])
         candidate = BoundaryAwarePhraseTokenizer([long_phrase, long_phrase + b"!"])
         documents = [long_phrase + b"! " + long_phrase + b"!"]
-        upper_gain = _candidate_gain_upper_bound(
+        metadata_delta = _canonical_tokenizer_metadata_size(candidate) - _canonical_tokenizer_metadata_size(current)
+        upper_gain, affected = _candidate_gain_upper_bound(
             long_phrase + b"!",
             documents,
             current,
-            candidate,
+            metadata_delta,
             consume_work=lambda amount=1: None,
         )
         self.assertLess(upper_gain, 0)
+        self.assertEqual(affected, (0,))
 
     def test_pruning_counts_candidate_matches_inside_longer_lexical_spans(self):
         prefix = b"a" * 999
@@ -84,14 +88,16 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertLess(proposed_cost, current_cost)
         # Only two occurrences are standalone lexical spans, but the encoder
         # also matches the phrase prefix inside 1,000 longer word spans.
-        upper_gain = _candidate_gain_upper_bound(
+        metadata_delta = _canonical_tokenizer_metadata_size(proposed) - _canonical_tokenizer_metadata_size(current)
+        upper_gain, affected = _candidate_gain_upper_bound(
             phrase,
             documents,
             current,
-            proposed,
+            metadata_delta,
             consume_work=lambda amount=1: None,
         )
         self.assertGreater(upper_gain, 0)
+        self.assertEqual(len(affected), len(documents))
 
     def test_exact_marginal_cost_rejects_long_existing_phrase_extension(self):
         import json
