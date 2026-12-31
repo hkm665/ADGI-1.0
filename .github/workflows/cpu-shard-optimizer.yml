@@ -17,6 +17,10 @@ on:
       - ".github/workflows/cpu-shard-optimizer.yml"
   workflow_dispatch:
 
+concurrency:
+  group: cpu-shard-optimizer-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
