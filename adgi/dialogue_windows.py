@@ -117,8 +117,9 @@ def build_pair_aware_answer_windows(
         normalized.append({"user_ids": user, "assistant_ids": assistant})
 
     # Scale the answer reservation with sequence length while allowing callers
-    # to configure larger/smaller budgets. At least one new target is always reserved.
-    answer_reserve = min(min_answer_tokens_per_window, max(1, max_seq_len // 4))
+    # to configure larger/smaller budgets. One eighth leaves room for role history
+    # on short test sequences while reserving 128 targets at seq_len=1024.
+    answer_reserve = min(min_answer_tokens_per_window, max(1, max_seq_len // 8))
     windows = []
     for turn_index, turn in enumerate(normalized):
         # Reserve answer capacity before allocating the current question or history.
