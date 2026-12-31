@@ -121,5 +121,57 @@ class TiledAdamWTests(unittest.TestCase):
             opt.step()
 
 
+    def test_state_dict_resume_matches_uninterrupted_adamw(self):
+        torch.manual_seed(20261230)
+        initial = torch.randn(5, 9)
+        standard_param = torch.nn.Parameter(initial.clone())
+        tiled_param = torch.nn.Parameter(initial.clone())
+        kwargs = dict(lr=1e-3, betas=(0.9, 0.98), eps=1e-8, weight_decay=0.02)
+        standard = torch.optim.AdamW([standard_param], **kwargs)
+        tiled_first = TiledAdamW([tiled_param], tile_size=7, **kwargs)
+
+        for _ in range(2):
+            grad = torch.randn_like(initial)
+            standard_param.grad = grad.clone()
+            tiled_param.grad = grad.clone()
+            standard.step()
+            tiled_first.step()
+            standard.zero_grad(set_to_none=True)
+            tiled_first.zero_grad(set_to_none=True)
+
+        resumed_param = torch.nn.Parameter(tiled_param.detach().clone())
+        resumed = TiledAdamW([resumed_param], tile_size=11, **kwargs)
+        resumed.load_state_dict(tiled_first.state_dict())
+
+        for _ in range(3):
+            grad = torch.randn_like(initial)
+            standard_param.grad = grad.clone()
+            resumed_param.grad = grad.clone()
+            standard.step()
+            resumed.step()
+            standard.zero_grad(set_to_none=True)
+            resumed.zero_grad(set_to_none=True)
+
+        self.assertTrue(torch.allclose(standard_param, resumed_param, atol=2e-6, rtol=2e-6))
+        standard_state = standard.state[standard_param]
+        resumed_state = resumed.state[resumed_param]
+        self.assertEqual(standard_state["step"].item(), resumed_state["step"])
+        self.assertTrue(torch.allclose(standard_state["exp_avg"], resumed_state["exp_avg"], atol=2e-6, rtol=2e-6))
+        self.assertTrue(torch.allclose(standard_state["exp_avg_sq"], resumed_state["exp_avg_sq"], atol=2e-6, rtol=2e-6))
+
+    def test_rejects_nonfinite_hyperparameters_and_boolean_tile_size(self):
+        p = torch.nn.Parameter(torch.ones(4))
+        for kwargs in (
+            {"lr": float("nan")},
+            {"eps": float("inf")},
+            {"weight_decay": float("nan")},
+            {"betas": (0.9, float("nan"))},
+            {"tile_size": True},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    TiledAdamW([p], **kwargs)
+
+
 if __name__ == "__main__":
     unittest.main()
