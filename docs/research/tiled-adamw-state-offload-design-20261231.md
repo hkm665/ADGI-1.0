@@ -630,3 +630,12 @@ Benchmark (two FP32 moments, 4,194,304 elements each; 32 MiB source state; 8 fil
 - RSS after restore: 408,468 KiB.
 
 The additional tests improve failure detection and generation ownership; they do not change the prototype's scope. It remains a CPU/POSIX experimental staging path with full in-memory restore, no total-RSS bound, no native trainer or CPUShardAdamW integration, and no CUDA offload evidence.
+
+
+### Multi-round cache/staging fault validation (2026-12-31)
+
+The expanded CPU workflow [52969893993](https://github.com/hkm665/ADGI-1.0/actions/runs/52969893993) passed all 12 steps. Its staging suite exercised (a) two update rounds over a one-tile resident cache, (b) eviction-writer failure with dirty resident data retained and retryable, and (c) pre-commit fault injection at `after_shard`, `after_manifest`, `after_generation_rename`, and `after_current_temp`. For each publication fault, the committed CURRENT remained on the base generation, staged data remained available, and retry produced the exact expected tensor values. The test run also revalidated the full CPU shard optimizer safety suite and synthetic checkpoint benchmark.
+
+A follow-on test now extends the same live cache through a second successful generation, checking that cache-resident clean values remain coherent after the first commit, that the staging owner rebases correctly, and that the second generation's tensor equals the cumulative expected update. This additional consecutive-generation test has not yet completed CI.
+
+**Interpretation:** these tests establish CPU correctness for the tested synthetic tile schedule and injected filesystem failure points. They do not establish power-loss behavior on arbitrary filesystems, concurrent multi-process staging safety, end-to-end optimizer-step atomicity, GPU offload performance, or training throughput.
