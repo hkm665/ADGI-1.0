@@ -56,7 +56,7 @@ jobs:
             --documents /tmp/oasst1-pilot/documents.jsonl \
             --manifest /tmp/oasst1-pilot/source-manifest.json \
             --output-dir build/oasst1-bpe-capacity \
-            --capacities 1024 4096 8192 16384 32768
+            --capacities 1024 4096 8192 16384 32768 65536 131072
       - name: Upload coverage and tokenizer benchmark reports
         uses: actions/upload-artifact@v4
         with:
