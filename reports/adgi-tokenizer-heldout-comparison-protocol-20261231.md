@@ -125,3 +125,14 @@ For tokenizer-only representation/storage comparisons, use one reproducible trai
 For greedy BAPL phrase selection, each proposed addition must be evaluated by the exact marginal reduction in the above total bytes, not by subtracting token counts from an unrelated approximate dictionary-byte constant. Re-encode the affected training documents under the current and proposed phrase dictionaries (or prove an equivalent exact incremental calculation), and compute the canonical metadata byte delta from the actual metadata serializer. This is especially important after earlier phrase selections, when a later candidate may contain an existing phrase token. A candidate is eligible only when the exact marginal total-byte change is strictly beneficial. Keep the scoring algorithm deterministic and work-budgeted.
 
 If the native data pipeline later changes its token-ID representation or checkpoint metadata serialization, version this convention and report both the frozen comparison and actual deployment representation; do not silently mix units.
+
+
+### Extension snapshots and parent-lineage accounting
+
+For `extend()`, the baseline is the actual parent snapshot: encode only the supplied extension documents with the parent tokenizer and include the parent's complete canonical metadata. A proposed child candidate must be constructed with the exact `parent_fingerprint`, appended `lineage_fingerprints`, all existing phrase entries, and the proposed new phrase. Compare the full candidate-child total against the actual parent total. Do not compare against a hypothetical child with lineage already installed, because that would hide the storage cost of creating the child snapshot.
+
+Mining sequences for extension must preserve existing phrase-token matches as atomic units; contiguous byte-fallback runs are reassembled and passed through the same reversible lexical-span segmentation before new candidates are mined. This allows later additions to contain existing phrases without changing their IDs or byte meanings.
+
+The extension objective covers the newly supplied extension documents plus the full parent/child tokenizer metadata. It does not include historical documents from earlier training rounds unless those documents are explicitly supplied again. Therefore it is an exact incremental-extension accounting rule for the supplied extension corpus, not a claim about cumulative compression over all prior training text.
+
+If no candidate has strictly positive total-byte gain against the actual parent snapshot, `extend()` returns the original parent object and does not create a lineage-only child.
