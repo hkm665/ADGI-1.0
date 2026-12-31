@@ -21,6 +21,10 @@ on:
       - "adgi/native_pretrain.py"
       - "adgi/native_transformer.py"
       - "tests/test_native_byte_tokenizer.py"
+      - "scripts/evaluate_native_pretrain_generation.py"
+      - "scripts/run_byte_bpe_baseline.py"
+      - "tests/test_native_pretrain_generation_byte.py"
+      - "tests/test_byte_bpe_baseline.py"
       - ".github/workflows/native-byte-pretraining-correctness.yml"
 
 permissions:
