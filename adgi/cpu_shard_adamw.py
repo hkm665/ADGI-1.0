@@ -218,8 +218,8 @@ class CPUShardAdamW(Optimizer):
             for key, entry in self.store._entries.items()
         }
         return disk_store.publish_tiles(
-            tensor_metadata,
             self.iter_shard_checkpoint_tiles(),
+            tensor_metadata=tensor_metadata,
             step=max(metadata["steps"], default=0),
             expected_parent=expected_parent,
             generation_metadata={"cpu_shard_adamw": metadata},
