@@ -271,6 +271,42 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             self.assertEqual(len(reopened), 0)
             self.assertEqual(list(root.glob("*.tile")), [])
 
+    def test_delete_reconciles_memory_after_index_directory_fsync_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            area[key] = torch.tensor([1.0, 2.0])
+            original_fsync = __import__("os").fsync
+            calls = 0
+
+            def fail_directory_fsync(fd):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("injected index directory fsync failure")
+                return original_fsync(fd)
+
+            with patch("adgi.disk_tile_staging.os.fsync", side_effect=fail_directory_fsync):
+                with self.assertRaisesRegex(OSError, "directory fsync"):
+                    del area[key]
+            self.assertNotIn(key, area)
+            reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            self.assertNotIn(key, reopened)
+
+    def test_validate_all_rejects_symlinked_payload(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as external:
+            area = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            area[key] = torch.tensor([1.0, 2.0])
+            record = area._index["tiles"][key]
+            payload = Path(directory) / record["file"]
+            outside = Path(external) / "payload.tile"
+            outside.write_bytes(payload.read_bytes())
+            payload.unlink()
+            payload.symlink_to(outside)
+            with self.assertRaisesRegex(RuntimeError, "size mismatch"):
+                area.validate_all()
+
     def test_delete_recovers_after_payload_unlink_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
