@@ -3,13 +3,13 @@
 Date: 2026-12-31  
 Branch: `chatgpt/open-language-encoding-spec-20261231`  
 Audited source revision: `a08e5e923ca6e7c9257fb7b28f2bcfbd297ab6a0`  
-Status: preliminary evidence audit; **not** a complete raw-corpus census, not a tokenizer benchmark, and not approval for production training.
+Status: preliminary evidence audit with two completed tokenizer capacity measurement rounds; **not** a complete raw-corpus census, not a model-quality benchmark, and not approval for production training.
 
 ## 1. Executive finding
 
-The current code exposes a CLI default of `--tokenizer-vocab-size 512` and a tokenizer sample default of 200,000 UTF-8 bytes. These are implementation defaults, not evidence-based capacity decisions. The tokenizer class itself supports larger vocabularies (subject to available training merges); the CLI default is the immediate source of the 512 setting.
+An earlier snapshot of the pretraining CLI exposed a `--tokenizer-vocab-size 512` default and a 200,000-byte tokenizer sample default. **That statement is stale for the current audited branch.** The current `adgi/native_pretrain.py` CLI requires explicit `--tokenizer-vocab-size` and `--tokenizer-sample-bytes` values for new training; zero tokenizer sample bytes means using the full training partition. The historical 512 value is neither a current default nor a system ceiling.
 
-**Decision:** remove 512 from the role of default formal experiment configuration. Do not replace it with another unexamined hard ceiling. Vocabulary capacity must be selected from measured corpus coverage and equal-compute model outcomes. The 512 run may remain only as a historical undersized diagnostic control.
+**Decision:** do not promote 512 as a formal vocabulary configuration. Do not replace it with another unexamined hard ceiling. Vocabulary capacity must be selected from measured corpus coverage and equal-compute model outcomes. The 512 value may remain only as a historical undersized diagnostic control.
 
 A further scaling issue is present: the current BPE trainer recomputes all adjacent-pair counts and rewrites every sequence for each merge. The encoder also replays the complete merge table over the token sequence. Scaling directly from hundreds of merges to tens of thousands without algorithmic work may make tokenizer construction and encoding unnecessarily expensive. This must be benchmarked and likely optimized before a large capacity sweep.
 
@@ -32,7 +32,8 @@ The audit inspected the following files at the source revision above:
 - Merge selection is adjacent-pair frequency, with deterministic tie-breaking.
 - Byte fallback means unseen Unicode text can still be represented losslessly at the byte level.
 - The tokenizer class has no intrinsic 512-token ceiling. `ByteBPETokenizer.train(..., vocab_size=...)` accepts a caller-supplied size at or above 260 and stops earlier if no pair meets `min_frequency`.
-- The CLI currently defaults to vocabulary size 512. The class-level training default is 2,048. The CLI also defaults to a 200,000-byte tokenizer sample.
+- The current new-training CLI requires explicit vocabulary capacity and tokenizer sample-byte arguments; zero sample bytes means the full training partition. Earlier 512 / 200,000-byte CLI defaults are stale and must not be used to describe the current branch.
+- The tokenizer class-level API may retain its own convenience default; that is separate from the new-training CLI contract.
 - Existing tests exercise small vocabularies (for example 300 and 400) to keep unit tests cheap. Those tests are correctness fixtures, not recommendations for real language training.
 
 ### 2.2 Scaling concern in current BPE implementation
@@ -240,3 +241,31 @@ The 32,768 fit used 4,852,317 training bytes, completed in 37.28 seconds, and re
 **Important correction to the earlier 512 note:** the current `adgi/native_pretrain.py` CLI now has no fixed vocabulary default. New training requires an explicit `--tokenizer-vocab-size`; it also requires an explicit `--tokenizer-sample-bytes` (zero means the full training partition). The historical 512 setting is not a default or ceiling in this branch. The capacity benchmark did not use 512.
 
 The first benchmark's throughput measurements were single-pass. A follow-up implementation now adds seeded randomized capacity order, warmups, repeated full-partition timing with median reporting, and a contiguous-Unicode-script diagnostic. Its exact-HEAD cloud run is being validated separately; do not mix its not-yet-verified outputs with the first completed result.
+
+
+## 10. BPE capacity experiment — second cloud round completed
+
+The repeated/warmed benchmark completed on the same pinned 3,000-document OASST1 pilot artifact:
+- Workflow: [52941417276](https://github.com/hkm665/ADGI-1.0/actions/runs/52941417276), success.
+- Exact tested code HEAD: `34bd2739316c030d8c05cf79ce6d9de027f79161`.
+- Focused tests, pinned source artifact verification, corpus coverage generation, BPE benchmark, and artifact upload: passed.
+- Artifact: `18320640870`; ZIP SHA-256: `f543d47213c04e680bcca3873feda4fa1362e981e6d5d2684aa9d8f810ce4204`.
+- Timing: seeded randomized capacity order, one warmup pass, three complete validation-partition repeats, median reported.
+- Maximum tokenizer fit: 41.10 seconds; peak RSS 666,132 KiB.
+- Validation token counts match the first round exactly; median throughput estimates are lower under the more robust repeated/warmed protocol.
+
+| Vocab | Validation tokens/byte | Validation bytes/token | Median encode throughput |
+|---:|---:|---:|---:|
+| 1,024 | 0.4261 | 2.347 | 0.789 MB/s |
+| 4,096 | 0.2979 | 3.357 | 0.632 MB/s |
+| 8,192 | 0.2527 | 3.957 | 0.574 MB/s |
+| 16,384 | 0.2183 | 4.581 | 0.528 MB/s |
+| 32,768 | 0.1936 | 5.166 | 0.489 MB/s |
+
+From 1K to 32K, validation token count falls by 54.6%, while repeated/warmed median encode throughput falls by about 38.0%. Use this second-round throughput instead of the first round's single-pass figures; do not average measurements from different timing protocols.
+
+The new contiguous-Unicode-script diagnostic shows the Han bucket falling from 0.6847 to 0.2433 tokens/byte between 1K and 32K, and Latin from 0.5061 to 0.2866. These are script-run diagnostics, not language identification: each contiguous script run is encoded independently, cross-script merges are excluded, and Han does not uniquely identify Chinese.
+
+**Conclusion:** the compression trend is reproducible, but neither 32K nor any other capacity is yet selected as optimal. No model was trained. No embedding/output-head parameter cost or equal-compute downstream quality was measured. The selected pilot remains `INTERNAL_RESEARCH_PILOT_ONLY`; production training remains `NOT_APPROVED`.
+
+Next research step: inspect and benchmark tokenizer algorithm scaling before expanding to 64K/128K, and acquire a broader approved corpus snapshot. Then run equal-parameter/equal-compute model comparisons with bits-per-byte/character and independent language-specific generation evaluation. Do not launch production training from this pilot.
