@@ -43,8 +43,8 @@ def _validate_levels(levels: Any, width: int) -> tuple[int, ...]:
     normalized = tuple(_positive_int(value, "capacity level") for value in levels)
     if tuple(sorted(set(normalized))) != normalized:
         raise ValueError("capacity_levels must be strictly increasing and unique")
-    if normalized[-1] > width:
-        raise ValueError("capacity level cannot exceed current_width")
+    if normalized[-1] != width:
+        raise ValueError("the largest capacity level must equal current_width")
     return normalized
 
 
@@ -88,14 +88,17 @@ def validate_capacity_growth_manifest(manifest: Mapping[str, Any]) -> dict[str, 
             raise ValueError("growth event has missing or unknown fields")
         if event["schema"] != EVENT_SCHEMA:
             raise ValueError("unsupported growth event schema")
-        if isinstance(event["sequence"], bool) or event["sequence"] != index:
-            raise ValueError("growth event sequence must be contiguous from zero")
+        if type(event["sequence"]) is not int or event["sequence"] != index:
+            raise ValueError("growth event sequence must be an integer contiguous from zero")
         from_width = _positive_int(event["from_width"], "from_width")
         to_width = _positive_int(event["to_width"], "to_width")
         if from_width != width or to_width <= from_width:
             raise ValueError("growth event widths must form a strictly increasing chain")
+        coordinates = event["added_coordinates"]
+        if not isinstance(coordinates, list) or any(type(item) is not int for item in coordinates):
+            raise ValueError("growth event coordinates must be a list of integer IDs")
         expected_coordinates = list(range(from_width, to_width))
-        if event["added_coordinates"] != expected_coordinates:
+        if coordinates != expected_coordinates:
             raise ValueError("growth event coordinates must be the exact append-only range")
         if event["ewc_policy"] != EWC_POLICY:
             raise ValueError("unsupported EWC growth policy")
