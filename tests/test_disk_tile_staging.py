@@ -83,6 +83,7 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
                                                staged_tiles=stage)
             self.assertEqual(generation, 1)
             self.assertEqual(len(stage), 0)
+            self.assertEqual(stage.base_generation, 1)
             tensors, _ = store.load_current()
             expected = initial.clone()
             expected[2:4] = torch.tensor([22.0, 23.0])
@@ -115,6 +116,35 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             )
             self.assertEqual(len(stage), 0)
 
+
+    def test_post_pointer_error_reconciles_staged_tiles_after_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            stage_root = Path(directory) / "stage"
+            stage = DiskTileStagingArea(stage_root, base_generation=0, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            value = torch.tensor([70.0, 71.0])
+            stage[key] = value
+            cache = type("CleanCache", (), {"flush_transaction": lambda self, callback: False})()
+
+            def fail_after_pointer(stage_name):
+                if stage_name == "after_current_replace":
+                    raise OSError("injected post-pointer failure")
+
+            with self.assertRaisesRegex(OSError, "post-pointer"):
+                publish_cached_tiles(cache, store, step=2, expected_parent=0,
+                                     staged_tiles=stage, stage_hook=fail_after_pointer)
+            self.assertEqual(store.current_generation_metadata()[1]["generation"], 1)
+            self.assertIn(key, stage)
+
+            reopened = DiskTileStagingArea(stage_root, base_generation=0, max_bytes=100_000)
+            generation = publish_cached_tiles(cache, store, step=2, expected_parent=1,
+                                               staged_tiles=reopened)
+            self.assertEqual(generation, 1)
+            self.assertEqual(len(reopened), 0)
+            self.assertEqual(reopened.base_generation, 1)
 
 if __name__ == "__main__":
     unittest.main()
