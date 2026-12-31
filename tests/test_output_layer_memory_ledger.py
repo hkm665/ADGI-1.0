@@ -10,12 +10,13 @@ class OutputLayerMemoryLedgerTests(unittest.TestCase):
             parameter_dtype="bf16", activation_dtype="bf16",
             gradient_dtype="bf16", accumulator_dtype="fp32",
             optimizer_state_dtype="bf16", include_adamw=True,
+            optimizer_tile_size=24,
         )
         parts = result["components_bytes"]
         self.assertEqual(parts["output_weight"], 16 * 8 * 2)
         self.assertEqual(parts["output_weight_gradient"], 16 * 8 * 2)
         self.assertEqual(parts["adamw_first_and_second_moments"], 2 * 16 * 8 * 2)
-        self.assertEqual(parts["tiled_adamw_denominator_temporary"], 3 * 8 * 2)
+        self.assertEqual(parts["tiled_adamw_denominator_temporary"], 24 * 2)
         self.assertEqual(result["output_parameter_gradient_adamw_bytes"], 16 * 8 * 8)
         self.assertEqual(parts["position_chunk_full_weight_grad_accumulator"], 16 * 8 * 4)
         self.assertEqual(parts["streaming_fp32_or_fp64_weight_grad_tile"], 3 * 8 * 4)
