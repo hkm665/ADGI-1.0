@@ -74,6 +74,9 @@ def publish_cached_tiles(
                     "tensor": tensor,
                     "sha256": _tensor_checksum_for_disk(tensor),
                 }
+            if consumed != set(dirty):
+                missing = sorted(set(dirty) - consumed)
+                raise ValueError(f"dirty cache tiles do not match current generation: {missing}")
 
         published_generation = store.publish_tiles(
             merged_tiles(),
@@ -83,9 +86,6 @@ def publish_cached_tiles(
             generation_metadata=dict(generation_meta if generation_metadata is None
                                      else generation_metadata),
         )
-        if consumed != set(dirty):
-            missing = sorted(set(dirty) - consumed)
-            raise ValueError(f"dirty cache tiles do not match current generation: {missing}")
 
     cache.flush_transaction(commit)
     if published_generation is None:
