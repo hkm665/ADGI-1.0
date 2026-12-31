@@ -668,3 +668,5 @@ The expanded correctness workflow and fingerprinted benchmark rerun are pending.
 ### Prototype consolidation
 
 The first independent FP32-only `streaming_vocab_loss.py` draft failed hidden-gradient parity because it initially did not zero ignored-target rows. Although that local defect was corrected, a separate, more complete `streaming_vocab_cross_entropy.py` implementation subsequently passed the expanded 29-test CPU equivalence workflow. To avoid leaving two competing APIs and confusing future integration, the superseded `streaming_vocab_loss.py` and its test file have been removed. The validated candidate to continue reviewing is `streaming_vocab_cross_entropy.py`; it remains isolated and is not integrated into the model or trainer.
+
+Follow-up benchmark expansion: the workflow matrix now adds 16K vocabulary / 512-position FP32 cases for dense, position-chunked, and streaming tiles 1024/4096, with three measured repetitions. This larger screen is intended to determine whether the small 8K RSS difference scales beyond the Python/PyTorch process baseline.
