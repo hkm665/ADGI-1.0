@@ -17,12 +17,9 @@ on:
     paths:
       - "scripts/run_tokenizer_model_ablation.py"
       - ".github/workflows/native-tokenizer-model-ablation.yml"
-  push:
-    branches:
-      - chatgpt/tokenizer-model-ablation-20261231
-    paths:
-      - "scripts/run_tokenizer_model_ablation.py"
-      - ".github/workflows/native-tokenizer-model-ablation.yml"
+concurrency:
+  group: native-tokenizer-model-ablation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
