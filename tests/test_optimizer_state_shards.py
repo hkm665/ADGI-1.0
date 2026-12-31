@@ -72,5 +72,47 @@ class InMemoryCPUShardStoreTests(unittest.TestCase):
             store.initialize("p", (0,), torch.float32)
 
 
+    def test_rejects_malformed_entry_records_without_mutating_live_store(self):
+        source = InMemoryCPUShardStore(tile_size=3)
+        source.initialize("p", (5,), torch.float32)
+        valid = source.state_dict()
+
+        target = InMemoryCPUShardStore(tile_size=2)
+        target.initialize("existing", (2,), torch.float32)
+        before = target.state_dict()
+
+        malformed_cases = []
+        case = source.state_dict()
+        case["entries"]["p"] = None
+        malformed_cases.append(case)
+        case = source.state_dict()
+        case["entries"]["p"]["numel"] = 99
+        malformed_cases.append(case)
+        case = source.state_dict()
+        case["entries"]["p"]["dtype"] = []
+        malformed_cases.append(case)
+        case = source.state_dict()
+        case["entries"]["p"]["shards"][0] = None
+        malformed_cases.append(case)
+        case = source.state_dict()
+        case["entries"]["p"]["shape"] = (5, True)
+        malformed_cases.append(case)
+
+        for malformed in malformed_cases:
+            with self.subTest(malformed=malformed["entries"]["p"]):
+                with self.assertRaises((TypeError, ValueError)):
+                    target.load_state_dict(malformed)
+                after = target.state_dict()
+                self.assertEqual(after["tile_size"], before["tile_size"])
+                self.assertEqual(after["entries"].keys(), before["entries"].keys())
+                self.assertTrue(torch.equal(
+                    after["entries"]["existing"]["shards"][0]["tensor"],
+                    before["entries"]["existing"]["shards"][0]["tensor"],
+                ))
+        target.load_state_dict(valid)
+        self.assertEqual(target.tile_size, 3)
+        self.assertEqual(set(target._entries), {"p"})
+
+
 if __name__ == "__main__":
     unittest.main()
