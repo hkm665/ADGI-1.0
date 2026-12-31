@@ -89,6 +89,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_experimental_capacity_growth.py' -v
       - name: Exact router VJP alternative CPU microbenchmark
         run: PYTHONPATH=. python scripts/benchmark_compact_router_vjp.py --min-run-time 0.05
+      - name: Larger-shape exact router VJP CPU microbenchmark
+        run: PYTHONPATH=. python scripts/benchmark_compact_router_vjp.py --batch 2 --sequence 32 --width 128 --ffn-width 256 --min-run-time 0.05
       - name: Preliminary CPU mask-diversity microbenchmark
         run: |
           for active_blocks in 1 2 4; do
