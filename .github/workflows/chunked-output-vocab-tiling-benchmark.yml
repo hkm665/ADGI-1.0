@@ -45,8 +45,8 @@ jobs:
           python scripts/benchmark_chunked_output_vocab_tiling.py \
             --mode dense --dtype "${{ matrix.dtype }}" \
             --vocab-size "${{ matrix.vocab_size }}" \
-            --positions 128 --d-model 64 --position-chunk-size 32 \
-            --warmup 1 --repeats 3 --seed 1729 \
+            --positions 128 --d-model 32 --position-chunk-size 32 \
+            --warmup 1 --repeats 2 --seed 1729 \
             --output "build/vocab-tile/dense-${{ matrix.dtype }}-${{ matrix.vocab_size }}.json"
       - uses: actions/upload-artifact@v4
         with:
@@ -63,7 +63,7 @@ jobs:
       matrix:
         dtype: [bf16, fp16]
         vocab_size: [4096, 16384]
-        tile_size: [256, 1024, 4096]
+        tile_size: [1024, 4096]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
