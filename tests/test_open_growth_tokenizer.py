@@ -45,6 +45,10 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         phrase = b"abc"
         candidate = BoundaryAwarePhraseTokenizer([b"abcdef", b"ab", phrase])
         documents = ["abc abcdef xabc", "abcc abc", "xabcdefabc"]
+        original_encodings = [
+            current.encode(document, add_bos=False, add_eos=False)
+            for document in documents
+        ]
         for document in documents:
             simulated = _serialized_document_stream_size_with_candidate_phrase(
                 document,
@@ -58,6 +62,10 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
                 consume_work=lambda amount=1: None,
             )
             self.assertEqual(simulated, actual)
+        self.assertEqual(
+            original_encodings,
+            [current.encode(document, add_bos=False, add_eos=False) for document in documents],
+        )
 
     def test_incremental_metadata_size_matches_canonical_child_snapshots(self):
         base = BoundaryAwarePhraseTokenizer()
