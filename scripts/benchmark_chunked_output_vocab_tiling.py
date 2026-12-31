@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import resource
 import statistics
@@ -51,6 +52,16 @@ def main() -> int:
     targets[::17] = -100
     valid_tokens = int((targets != -100).sum().item())
 
+    def tensor_sha256(tensor: torch.Tensor) -> str:
+        raw = tensor.detach().contiguous().view(torch.uint8).cpu().numpy().tobytes()
+        return hashlib.sha256(raw).hexdigest()
+
+    input_fingerprints = {
+        "hidden_sha256": tensor_sha256(hidden),
+        "weight_sha256": tensor_sha256(weight),
+        "targets_sha256": tensor_sha256(targets),
+    }
+
     def step() -> tuple[float, float]:
         hidden.grad = None
         weight.grad = None
@@ -95,6 +106,7 @@ def main() -> int:
         "peak_process_rss_mib": peak_rss_kib / 1024.0,
         "final_loss": samples[-1][1],
         "synthetic_inputs": True,
+        "input_fingerprints": input_fingerprints,
         "note": "Process RSS is not accelerator peak memory; compare isolated matched processes.",
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
