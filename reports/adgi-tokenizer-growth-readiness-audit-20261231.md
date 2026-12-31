@@ -124,6 +124,12 @@ That result rejects the measured HALC L2-L4 implementation as a BPE replacement 
 
 The append-only `ByteBPETokenizer.extend()` work should be interpreted as offline creation of a successor snapshot, not permission to mutate a live model's vocabulary during inference. A running checkpoint remains bound to its exact tokenizer snapshot. The model resize helper is an explicit migration/build-time primitive and does not alter this rule.
 
+### Deterministic tokenizer-sample identity
+
+The native pretraining CLI now records `sample_sha256` in `tokenizer_sampling`. The digest is computed over the exact ordered UTF-8 sample sequence using length-prefixed entries, so reordered samples and ambiguous concatenations produce different identities. This complements the existing corpus/split manifest: the checkpoint can now identify both the underlying training split and the exact tokenizer-fitting sample selected from it.
+
+A CLI regression test checks deterministic ordering, order sensitivity, unambiguous framing, and the saved checkpoint metadata field.
+
 ### Direct provider fail-closed validation
 
 A gap remained in `NativeTransformerLanguageProvider.__init__`: `from_checkpoint()` checked model/tokenizer vocabulary equality, but callers constructing a provider directly could pass an incompatible tokenizer or one with no declared vocabulary size.
@@ -137,8 +143,8 @@ The direct constructor now requires:
 A focused test module covers matching vocabularies, mismatched vocabularies, and tokenizers without a vocabulary-size contract. The pair-aware workflow now compiles the provider and runs this isolated contract suite.
 
 Cloud evidence:
-- Exact HEAD `12d85932b7dbc816638744c9e697da8f50eb0be6`.
-- Pair-aware workflow Run 52956693197: success; 87 tests passed.
+- Provider compatibility gate exact HEAD `12d85932b7dbc816638744c9e697da8f50eb0be6`; Pair-aware workflow Run 52956693197: success; 87 tests passed.
+- Tokenizer-sample fingerprint exact HEAD `7f850fdd026a40a48731aa5610ecbd1ffe644ad9`; Pair-aware workflow Run 52957104584: success; 88 tests passed.
 
 Scope note: an intermediate attempt to add the entire `tests/test_native_language_provider.py` suite exposed three failures in existing LCSI/provider fixtures (record-count expectation, LCSI channel budget, and a fake-generation response budget). The two new tokenizer-contract cases passed in that run. Since those failures are outside this tokenizer compatibility change and LCSI is not the current research track, the final workflow runs a dedicated tokenizer-contract test module rather than silently changing LCSI behavior. The broader provider-suite failures remain visible and are not being represented as passed.
 
