@@ -125,3 +125,28 @@ Repeat forward+backward medians:
 - `B=2,T=32,R=128,H=256`: coordinate VJP 9.917 ms; grouped probability VJP 1.732 ms; dense ST 1.006 ms.
 
 The ratios vary materially from the immediately preceding runner result, indicating runner load / CPU timing noise. Across both runs, grouped probability VJP is consistently faster than the Python per-position coordinate-VJP reference, while dense ST remains faster than both compact reference paths on CPU. Do not treat the observed ratios as stable performance factors. The structural mask-gradient buffer reduction is deterministic by shape, but peak memory is still unmeasured.
+
+
+## 9. Matched grouped-coordinate control: isolate representation from batching
+
+The earlier CPU comparisons against `compact_coordinate_vjp` were confounded: that baseline uses a Python loop over every position, while the direct-probability implementation groups positions by capacity. A new `compact_grouped_coordinate_vjp_swiglu_residual` control now uses the same grouped forward/backward matrix operations but materializes the full `[B,T,R]` coordinate-mask gradient and lets the ordinary router graph reduce it to three probabilities. This isolates the effect of the gradient representation much more cleanly.
+
+Exact-head Push run [52962475150](https://github.com/hkm665/ADGI-1.0/actions/runs/52962475150) passed on `182417272fde507a054bb271fdae47be605f6834`:
+- compile passed;
+- **82/82 focused tests passed** across ten suites;
+- grouped-coordinate gradients matched direct-probability gradients and the dense ST reference for residual, input, all FFN weights, and router logits;
+- both benchmark sizes and the existing sparse-mask benchmark completed.
+
+Matched CPU forward+backward medians from that run:
+
+| CPU case | Per-position coordinate VJP | Grouped coordinate VJP | Grouped direct probability VJP | Dense ST |
+|---|---:|---:|---:|---:|
+| B=2,T=8,R=64,H=128; 15 valid | 3.006 ms | 1.220 ms | 1.464 ms | 0.639 ms |
+| B=2,T=32,R=128,H=256; 63 valid | 14.902 ms | 2.165 ms | 2.413 ms | 1.306 ms |
+
+This corrects the earlier interpretation:
+- grouping alone reduces the per-position reference time substantially;
+- when grouping is held constant, direct probability VJP is about **20.0% slower** in the small case and **11.5% slower** in the larger case than grouped coordinate VJP;
+- dense ST remains fastest in both cases.
+
+Therefore the direct probability path has **not** demonstrated a speed benefit over its matched grouped-coordinate control. Its only established advantage is the smaller returned router-gradient representation (three probability gradients instead of R coordinate gradients). Peak memory and target-GPU performance remain unmeasured. Keep the direct path experimental; next investigate whether a fused chunk-reduction kernel can preserve the smaller gradient interface without the observed CPU overhead.
