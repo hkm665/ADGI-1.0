@@ -10,6 +10,11 @@ import statistics
 import time
 from collections import defaultdict
 from pathlib import Path
+import sys
+
+REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
+if REPOSITORY_ROOT not in sys.path:
+    sys.path.insert(0, REPOSITORY_ROOT)
 
 from adgi.native_data import corpus_fingerprint, load_text_documents, split_text_documents
 from adgi.native_pretrain import _build_tokenizer_corpus, _language_bucket
