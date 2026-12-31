@@ -49,7 +49,7 @@ def build_ledger(*, vocab: int, d_model: int, positions: int,
         "dense_full_logits_lower_bound": dense_logits_elements * DTYPE_BYTES[activation_dtype],
         "position_chunk_logits_upper_bound": position_logits_elements * DTYPE_BYTES[activation_dtype],
         "streaming_tile_logits_upper_bound": streaming_logits_elements * DTYPE_BYTES[activation_dtype],
-        "position_chunk_full_fp32_weight_grad_accumulator": (
+        "position_chunk_full_weight_grad_accumulator": (
             weight_elements * DTYPE_BYTES["fp32"]
             if accumulator_dtype == "fp32" else weight_elements * DTYPE_BYTES["fp64"]
         ),
