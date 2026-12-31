@@ -132,6 +132,7 @@ B2 有效且没有信息损失后，再引入动态边界。
 
 - `ByteTokenizer` 增加稳定身份 `utf8-byte-v1`、`kind=byte-utf8-v1` 和 `vocab_size=260` 元数据，以及 `from_metadata` 恢复接口。
 - `ByteTokenizer.decode` 增加 `errors="strict"|"replace"|"ignore"` 选择，默认仍为 replace 以避免改变旧调用行为；研究验收必须显式使用 strict。超出 0..259 的 ID 现在 fail closed。
+- 新增 `ByteTokenizer.audit_decode`：保留原始 bytes 的 hex 与长度，记录 special token IDs、严格 UTF-8 错误位置/原因，并区分内部非法序列和尾部不完整码点。
 - `adgi/native_pretrain.py` 新增 `--tokenizer-type byte`。新训练时不拟合 BPE merge 表，直接使用固定 260 类 UTF-8 byte tokenizer；默认仍为 `bpe`，不改变既有训练入口行为。
 - Resume 与 checkpoint-store 恢复路径能够根据 tokenizer metadata 重建 ByteTokenizer；旧有 `kind=byte-utf8-v1` 元数据兼容分支保留。
 - 新增 `tests/test_native_byte_tokenizer.py`，覆盖中英混合、emoji、组合字符、罕见字、代码、多文字系统的 strict round-trip、元数据往返、非法 UTF-8、非法 ID 和 CLI 默认行为。
@@ -144,6 +145,7 @@ B2 有效且没有信息损失后，再引入动态边界。
 - 专用纯字节 workflow 首次 smoke run `52935931692` 失败于测试脚本的 checkpoint 检查，而非训练本身：`--max-steps 2` 在 epoch 中间停止；trainer 只在 epoch 边界写 checkpoint，因此不会生成该文件。已修正为完成完整 epoch。
 - Fresh byte-mode smoke：run `52936200197` SUCCESS。完整 epoch，`global_step=4`；参数量 27,104；tokenizer 为 `utf8-byte-v1`，vocab_size 260；Checkpoint 存在且 metadata、corpus manifest 和 model vocab_size 断言通过。artifact ID：`18316928620`。
 - End-to-end resume smoke：run `52936415796` SUCCESS。先 fresh train 到 global_step 4，再从 checkpoint 恢复训练至 global_step 8；恢复后的 tokenizer identity 仍为 `utf8-byte-v1`、vocab_size 260。六项 byte tokenizer contract tests 全部通过；native data tests 也通过。
+- 进一步新增 raw-byte generation audit 方法、内部非法字节/尾部不完整 UTF-8 区分测试，并在专用 workflow 中从随机初始化 checkpoint 实际生成 24 个以内的新 Token，保存原始字节证据而不使用 replacement decode。当前验证 run `52936850856`（PR）及 `52936842240`（push）正在运行；尚不报告生成审计通过。
 - 这只是 tiny correctness smoke：2 层、d_model 32、27,104 参数、合成语料。它证明入口、编码、checkpoint 保存/恢复的工程链路可运行，不证明自然语言能力、效率或生产可用性。
 - PR #376 仍 Draft/Open/Unmerged；无生产默认值切换、无合并、无发布或部署。
 
@@ -152,7 +154,7 @@ B2 有效且没有信息损失后，再引入动态边界。
 1. 等待 run `52935771262`，检查新 byte contract test、完整 focused/full-suite 结果。
 2. 若测试通过，再确认 fresh byte-mode tiny training smoke 真实执行成功；若全套 CI 未覆盖训练执行，需在本研究分支将专用 workflow 放入可触发的基线或采用已存在的可触发 runner。
 3. 增加 ByteTokenizer checkpoint resume 的端到端回归（fresh → save → resume），不只验证 metadata 单元往返。
-4. 增加原始输出 bytes 与 strict UTF-8 生成审计。当前 CLI report 还未提供独立生成评估路径。
+4. 等待 run `52936850856` / `52936842240` 完成实际生成的 raw-byte UTF-8 审计，并检查 artifact。
 5. 在这些正确性门槛通过前，不开始 B2/B3，也不声称纯字节模型语言能力有效。
 
 ## 当前结论
