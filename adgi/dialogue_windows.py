@@ -75,6 +75,7 @@ def build_pair_aware_answer_windows(
     history_cap: int,
     allocation: str = "balanced",
     continuation_context_cap: int = 128,
+    min_answer_tokens_per_window: int = 128,
     dialogue_id: str = "dialogue",
 ) -> list[dict[str, list[int]]]:
     """Build answer-only windows with prior-turn and rolling answer context.
@@ -89,7 +90,8 @@ def build_pair_aware_answer_windows(
     if isinstance(max_seq_len, bool) or not isinstance(max_seq_len, int) or max_seq_len < 4:
         raise ValueError("max_seq_len must be an integer >= 4")
     for name, value in (("history_cap", history_cap),
-                        ("continuation_context_cap", continuation_context_cap)):
+                        ("continuation_context_cap", continuation_context_cap),
+                        ("min_answer_tokens_per_window", min_answer_tokens_per_window)):
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ValueError(f"{name} must be a non-negative integer")
     user_header = _ids(user_header_ids, "user_header_ids")
@@ -114,19 +116,22 @@ def build_pair_aware_answer_windows(
             raise ValueError(f"turn {index} assistant_ids must not be empty")
         normalized.append({"user_ids": user, "assistant_ids": assistant})
 
+    # Scale the answer reservation with sequence length while allowing callers
+    # to configure larger/smaller budgets. At least one new target is always reserved.
+    answer_reserve = min(min_answer_tokens_per_window, max(1, max_seq_len // 4))
     windows = []
     for turn_index, turn in enumerate(normalized):
-        # If the current user message alone exceeds the context budget,
-        # retain its most recent suffix. The truncation is explicit in metadata.
+        # Reserve answer capacity before allocating the current question or history.
+        # Long questions are suffix-truncated rather than consuming the answer budget.
         user_ids_original = turn["user_ids"]
-        max_user_tokens = max_seq_len - 1 - len(user_header) - len(assistant_header) - 2
+        max_user_tokens = max_seq_len - 2 - len(user_header) - len(assistant_header) - answer_reserve
         if max_user_tokens < 1:
             raise ValueError("max_seq_len is too small for role headers and one answer target")
         user_ids = user_ids_original[-max_user_tokens:]
         user_truncated = len(user_ids) != len(user_ids_original)
         # Bound prior-turn history by the room left after the retained question.
         fixed_prefix_tokens = 1 + len(user_header) + len(user_ids) + len(assistant_header)
-        available_prior_history = max(0, max_seq_len - fixed_prefix_tokens - 2)
+        available_prior_history = max(0, max_seq_len - fixed_prefix_tokens - answer_reserve - 1)
         history = _history_pair(
             normalized[turn_index - 1] if turn_index else None,
             user_header_ids=user_header,
@@ -142,7 +147,7 @@ def build_pair_aware_answer_windows(
         while consumed < len(answer):
             # Keep continuation context only when it fits alongside one new
             # target token and the reserved final-EOS position.
-            available_context = max(0, max_seq_len - len(prefix) - 2)
+            available_context = max(0, max_seq_len - len(prefix) - answer_reserve - 1)
             context_count = min(continuation_context_cap, consumed, available_context)
             continuation = answer[consumed - context_count:consumed]
             capacity = max_seq_len - len(prefix) - len(continuation) - 1
