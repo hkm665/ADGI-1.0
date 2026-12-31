@@ -626,3 +626,17 @@ The sparse/adversarial workflow was extended with 1,023- and 2,047-lexical-item 
 - 2,047 lexical items: 3.815 s, 5,000,030 work units, explicit budget exhausted.
 
 The sparse controls remain practical at larger aggregate size: 2,048 documents / 14,336 lexical items completed in 1.164 s for sparse-repetitive (1,446,746 work units) and 0.793 s for sparse-unique (792,597 work units). This separates the current bottleneck: dense within-document overlap/candidate enumeration and scoring are the problematic shape; document count alone is not. Work-unit guards were not raised. The overall Run 52975806255 was still running its matched-vocabulary comparison and unit-test stages when these scale measurements were added; do not mark that run green until those stages complete.
+
+
+### Phrase lexical-unit length constraint (2026-12-31; implementation under CI validation)
+
+The previous 20-case ablation showed that a phrase-count cap does not directly control phrase length or composition. A separate optional `max_phrase_units` constraint has therefore been added to `BoundaryAwarePhraseTokenizer.train/extend`. It bounds the number of reversible lexical units in the final joined phrase, rather than merely the number of source candidate spans. This distinction matters because joining adjacent spans can change segmentation at the phrase edge; a regression test caught the example `" 上下"`, whose standalone lexical segmentation has three units although it originated from a two-span candidate.
+
+- Implementation: `adgi/open_growth_tokenizer.py`
+- Regression test: `tests/test_open_growth_tokenizer.py::test_max_phrase_units_preserves_short_compositional_units`
+- Experiment script: `scripts/experiment_tokenizer_embedding_transformer.py` records each mined phrase, UTF-8 length and lexical-unit count.
+- CI: `.github/workflows/tokenizer-embedding-experiment.yml` now runs the tokenizer unit suite, then a 30-case sweep (5 seeds × phrase-unit limits 1, 2, 3, 4, 6, 8), fixed maximum phrase count 8, target-position-matched training and byte-normalized NLL/BPB.
+
+A first implementation filtered on source candidate span count; the regression test exposed an edge-boundary mismatch. The implementation was corrected to measure the final joined phrase with the same reversible lexical segmentation used by mining. The corrected cloud run is [Run 52976055644](https://github.com/hkm665/ADGI-1.0/actions/runs/52976055644), pending at the time of this report update. Earlier failing runs are retained as regression evidence, not presented as passes.
+
+No production tokenizer, default training configuration or model weights are changed. The new constraint is experimental and will only be considered further if the cloud regression suite and matched-budget learning ablation pass.
