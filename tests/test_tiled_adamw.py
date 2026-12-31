@@ -237,5 +237,39 @@ class TiledAdamWTests(unittest.TestCase):
 
 
 
+    def test_bf16_moment_state_dtype_survives_checkpoint_restore(self):
+        torch.manual_seed(20261233)
+        initial = torch.randn(23, dtype=torch.float32)
+        first_param = torch.nn.Parameter(initial.clone())
+        resumed_param = torch.nn.Parameter(initial.clone())
+        kwargs = dict(lr=1e-3, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01)
+        first = TiledAdamW([first_param], tile_size=7, state_dtype=torch.bfloat16, **kwargs)
+        for _ in range(3):
+            first_param.grad = torch.randn_like(initial)
+            first.step()
+            first.zero_grad(set_to_none=True)
+
+        resumed = TiledAdamW([resumed_param], tile_size=5, state_dtype=torch.bfloat16, **kwargs)
+        resumed_param.data.copy_(first_param.detach())
+        resumed.load_state_dict(first.state_dict())
+        for key in ("exp_avg", "exp_avg_sq"):
+            self.assertEqual(resumed.state[resumed_param][key].dtype, torch.bfloat16)
+
+        gradients = [torch.randn_like(initial) for _ in range(4)]
+        for grad in gradients:
+            first_param.grad = grad.clone()
+            resumed_param.grad = grad.clone()
+            first.step()
+            resumed.step()
+            first.zero_grad(set_to_none=True)
+            resumed.zero_grad(set_to_none=True)
+        self.assertTrue(torch.equal(first_param, resumed_param))
+        for key in ("exp_avg", "exp_avg_sq"):
+            self.assertTrue(torch.equal(
+                first.state[first_param][key], resumed.state[resumed_param][key]
+            ))
+
+
+
 if __name__ == "__main__":
     unittest.main()
