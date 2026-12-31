@@ -932,3 +932,10 @@ Important scope limits: this does not reduce the persistent `[V,D]` first/second
 The cloud equivalence workflow now includes `tests/test_tiled_adamw.py`, which compares five consecutive updates and both moment tensors against PyTorch AdamW for FP32 and direct BF16 across tile sizes that include single-element, partial-tail, and larger-than-parameter cases. These tests establish only CPU functional parity. No GPU memory or throughput claim is made until a CUDA benchmark is available.
 
 This distinction guides the next decision: if the target bottleneck is persistent AdamW state, tile-wise arithmetic alone cannot solve it. State offload, lower-precision state, or optimizer-state sharding would be separate research directions and each changes transfer costs, numerical behavior, or distributed requirements.
+
+
+### Ledger review correction: simultaneous backward tile buffers
+
+A source-level review of `adgi/streaming_vocab_cross_entropy.py` found that the earlier ledger listed the streaming logits tile but did not separately account for the probability tile that is live alongside it in backward. The backward path computes widened tile logits, exponentiates them into probabilities, then uses both for hidden- and weight-gradient products. The ledger now reports the combined FP32/FP64 logits-plus-probabilities footprint, and separately reports a possible low-precision projection tile during widening. Tests cover BF16 activation/FP32 accumulation and FP32 activation/accumulation.
+
+This is an accounting refinement, not a change to the loss implementation. It makes clear that the streaming tile's backward working set is larger than one `[position_chunk, vocab_tile]` tensor. The update and its four arithmetic/validation tests are running in [ledger workflow 52959550075](https://github.com/hkm665/ADGI-1.0/actions/runs/52959550075); do not treat it as passed until the run completes.
