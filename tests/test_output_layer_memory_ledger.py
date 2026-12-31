@@ -37,7 +37,7 @@ class OutputLayerMemoryLedgerTests(unittest.TestCase):
                          parts["output_weight_gradient"])
         self.assertEqual(result["output_parameter_gradient_adamw_bytes"], 10 * 4 * 16)
         self.assertEqual(parts["streaming_backward_logits_and_probabilities"], 2 * 2 * 4 * 4)
-        self.assertEqual(parts["streaming_backward_low_precision_projection_tile"], 0)
+        self.assertEqual(parts["streaming_backward_low_precision_projection_tile"], 2 * 4 * 2)
 
     def test_chunk_sizes_are_clamped_to_actual_dimensions(self):
         result = build_ledger(
