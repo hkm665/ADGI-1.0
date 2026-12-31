@@ -133,8 +133,8 @@ def audit(
             token_turns,
             bos_token_id=tokenizer.BOS,
             eos_token_id=tokenizer.EOS,
-            user_header_ids=tokenizer.encode("User:\\n", add_bos=False),
-            assistant_header_ids=tokenizer.encode("Assistant:\\n", add_bos=False),
+            user_header_ids=tokenizer.encode("User:\n", add_bos=False),
+            assistant_header_ids=tokenizer.encode("Assistant:\n", add_bos=False),
             max_seq_len=max_seq_len,
             history_cap=history_cap,
             allocation="balanced",
@@ -254,7 +254,7 @@ def main(argv=None) -> int:
         seed=args.seed,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
