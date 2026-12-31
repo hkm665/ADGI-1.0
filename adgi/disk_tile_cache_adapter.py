@@ -169,10 +169,21 @@ def publish_cached_tiles(
         "staged_tiles": staged_tiles,
         "stage_hook": stage_hook,
     }
-    if step_lock is None:
-        return _publish_cached_tiles_impl(cache, store, **args)
-    if (not callable(getattr(step_lock, "__enter__", None))
+    if step_lock is not None and (
+            not callable(getattr(step_lock, "__enter__", None))
             or not callable(getattr(step_lock, "__exit__", None))):
         raise TypeError("step_lock must be a context-manager lock")
+
+    # Hold the staging-directory lease for the entire snapshot, generation
+    # publication, clear, and rebase sequence. Individual mapping methods are
+    # reentrant under this transaction, while other threads/processes block.
+    if staged_tiles is not None and callable(getattr(staged_tiles, "transaction", None)):
+        with staged_tiles.transaction():
+            if step_lock is None:
+                return _publish_cached_tiles_impl(cache, store, **args)
+            with step_lock:
+                return _publish_cached_tiles_impl(cache, store, **args)
+    if step_lock is None:
+        return _publish_cached_tiles_impl(cache, store, **args)
     with step_lock:
         return _publish_cached_tiles_impl(cache, store, **args)
