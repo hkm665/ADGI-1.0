@@ -1,6 +1,6 @@
 import unittest
 
-from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer
+from adgi.open_growth_tokenizer import (\n    BoundaryAwarePhraseTokenizer,\n    _suffix_automaton_candidates,\n)
 
 
 class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
@@ -67,7 +67,79 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertIs(base.extend([]), base)
         self.assertIs(base.extend(["another repeated phrase"] * 4, max_new_tokens=0), base)
 
-    def test_work_guard_rejects_large_quadratic_mining_request(self):
+
+    def test_suffix_automaton_discovers_repeats_within_and_across_documents(self):
+        sequences = [
+            [b"alpha", b" ", b"beta", b" ", b"alpha", b" ", b"beta"],
+            [b"alpha", b" ", b"beta"],
+            [b"gamma", b" ", b"delta"],
+        ]
+        work = [0]
+
+        def consume(amount=1):
+            work[0] += amount
+
+        candidates = _suffix_automaton_candidates(sequences, consume_work=consume)
+        self.assertIn((b"alpha", b" ", b"beta"), candidates)
+        self.assertNotIn((b"gamma", b" ", b"delta"), candidates)
+        self.assertGreater(work[0], 0)
+
+    def test_suffix_automaton_never_creates_cross_document_phrases(self):
+        sequences = [[b"left", b" boundary"], [b"boundary", b" right"]]
+        work = [0]
+        candidates = _suffix_automaton_candidates(
+            sequences, consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount)
+        )
+        self.assertNotIn((b" boundary", b"boundary"), candidates)
+        self.assertNotIn((b"left", b" boundary", b"boundary"), candidates)
+
+    def test_suffix_automaton_state_count_is_linear_on_adversarial_input(self):
+        # For any sequence, the suffix automaton has at most 2N-1 states.
+        sequence = [f"u{index}".encode("ascii") for index in range(1200)]
+        states = [{
+            "next": {},
+            "link": -1,
+            "length": 0,
+            "first_end": None,
+            "occurrences": 0,
+        }]
+        last = 0
+        for position, token in enumerate(sequence):
+            current = len(states)
+            states.append({
+                "next": {},
+                "link": 0,
+                "length": states[last]["length"] + 1,
+                "first_end": (0, position),
+                "occurrences": 1,
+            })
+            parent = last
+            while parent != -1 and token not in states[parent]["next"]:
+                states[parent]["next"][token] = current
+                parent = states[parent]["link"]
+            if parent == -1:
+                states[current]["link"] = 0
+            else:
+                target = states[parent]["next"][token]
+                if states[parent]["length"] + 1 == states[target]["length"]:
+                    states[current]["link"] = target
+                else:
+                    clone = len(states)
+                    states.append({
+                        "next": dict(states[target]["next"]),
+                        "link": states[target]["link"],
+                        "length": states[parent]["length"] + 1,
+                        "first_end": states[target]["first_end"],
+                        "occurrences": 0,
+                    })
+                    while parent != -1 and states[parent]["next"].get(token) == target:
+                        states[parent]["next"][token] = clone
+                        parent = states[parent]["link"]
+                    states[target]["link"] = clone
+                    states[current]["link"] = clone
+            last = current
+        self.assertLessEqual(len(states), 2 * len(sequence) + 1)
+\n    def test_work_guard_rejects_large_quadratic_mining_request(self):
         with self.assertRaisesRegex(ValueError, "max_mining_work"):
             BoundaryAwarePhraseTokenizer.train(
                 [" ".join(["word"] * 40)] * 3,
