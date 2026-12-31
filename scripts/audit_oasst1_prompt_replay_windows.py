@@ -487,24 +487,51 @@ def _summarize_prior_turn_pair_coverage(records: list[dict]) -> dict:
     assistant_retained = 0.0
     both_present_targets = 0
     complete_pair_targets = 0
+    eligible_target_total = 0
+    eligible_both_present_targets = 0
+    eligible_complete_pair_targets = 0
+    complete_user_question_targets = 0
+    complete_assistant_answer_targets = 0
+    complete_user_with_assistant_present_targets = 0
     chunks = 0
     for record in records:
         for coverage, targets in zip(
             record.get("prior_turn_pair_coverage_per_chunk", []),
             record.get("chunk_target_tokens", []),
         ):
+            user = coverage["previous_user"]
+            assistant = coverage["previous_assistant"]
+            has_previous_pair = user["total_tokens"] > 0 and assistant["total_tokens"] > 0
             target_total += targets
-            user_retained += coverage["previous_user"]["retained_fraction"] * targets
-            assistant_retained += coverage["previous_assistant"]["retained_fraction"] * targets
+            user_retained += user["retained_fraction"] * targets
+            assistant_retained += assistant["retained_fraction"] * targets
             both_present_targets += targets * int(coverage["both_sides_present"])
             complete_pair_targets += targets * int(coverage["complete_pair"])
+            if has_previous_pair:
+                eligible_target_total += targets
+                eligible_both_present_targets += targets * int(coverage["both_sides_present"])
+                eligible_complete_pair_targets += targets * int(coverage["complete_pair"])
+                complete_user_question_targets += targets * int(user["status"] == "complete")
+                complete_assistant_answer_targets += targets * int(assistant["status"] == "complete")
+                complete_user_with_assistant_present_targets += targets * int(
+                    user["status"] == "complete" and assistant["retained_tokens"] > 0
+                )
             chunks += 1
     return {
         "chunks": chunks,
+        "answer_targets_with_previous_pair": eligible_target_total,
+        "answer_target_fraction_with_previous_pair": eligible_target_total / target_total if target_total else 0.0,
         "target_weighted_previous_user_content_retention": user_retained / target_total if target_total else 0.0,
         "target_weighted_previous_assistant_content_retention": assistant_retained / target_total if target_total else 0.0,
         "target_fraction_with_both_previous_turn_sides_present": both_present_targets / target_total if target_total else 0.0,
         "target_fraction_with_complete_previous_question_answer_pair": complete_pair_targets / target_total if target_total else 0.0,
+        "eligible_target_weighted_previous_user_content_retention": user_retained / eligible_target_total if eligible_target_total else 0.0,
+        "eligible_target_weighted_previous_assistant_content_retention": assistant_retained / eligible_target_total if eligible_target_total else 0.0,
+        "eligible_target_fraction_with_both_previous_turn_sides_present": eligible_both_present_targets / eligible_target_total if eligible_target_total else 0.0,
+        "eligible_target_fraction_with_complete_previous_question_answer_pair": eligible_complete_pair_targets / eligible_target_total if eligible_target_total else 0.0,
+        "eligible_target_fraction_with_complete_previous_user_question": complete_user_question_targets / eligible_target_total if eligible_target_total else 0.0,
+        "eligible_target_fraction_with_complete_previous_assistant_answer": complete_assistant_answer_targets / eligible_target_total if eligible_target_total else 0.0,
+        "eligible_target_fraction_with_complete_user_question_and_assistant_context": complete_user_with_assistant_present_targets / eligible_target_total if eligible_target_total else 0.0,
         "interpretation": (
             "Coverage is token-suffix inclusion only, weighted by new answer targets in each chunk; "
             "it does not measure semantic relevance or whether the prior turn is needed."
