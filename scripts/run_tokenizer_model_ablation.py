@@ -271,11 +271,19 @@ def main() -> int:
         results.append(json.loads(result_path.read_text(encoding="utf-8")))
 
     if results:
+        # Tokenizer-dependent fields (vocab_size, block counts, token counts)
+        # are expected to differ. Compare only corpus/split/loader invariants.
+        invariant_keys = (
+            "corpus_fingerprint", "document_count", "train_document_count",
+            "validation_document_count", "max_seq_len", "seed",
+            "validation_fraction", "language_sampling",
+            "cognitive_context_enabled", "max_context_tokens",
+        )
         reference_corpus = results[0]["corpus"]
         reference_sampling = results[0]["tokenizer_sampling"]
         for item in results[1:]:
-            if item["corpus"] != reference_corpus:
-                raise RuntimeError("corpus/split manifest changed between vocabulary runs")
+            if any(item["corpus"].get(key) != reference_corpus.get(key) for key in invariant_keys):
+                raise RuntimeError("corpus content or split invariants changed between vocabulary runs")
             if item["tokenizer_sampling"] != reference_sampling:
                 raise RuntimeError("tokenizer-fit sample changed between vocabulary runs")
     summary = {
