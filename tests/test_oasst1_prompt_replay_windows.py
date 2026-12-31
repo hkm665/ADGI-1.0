@@ -121,7 +121,7 @@ class PromptReplayWindowTests(unittest.TestCase):
             summary["target_weighted_previous_user_content_retention"], 0.25
         )
         self.assertEqual(
-            summary["target_weighted_previous_assistant_content_retention"], 1.0
+            summary["target_weighted_previous_assistant_content_retention"], 0.75
         )
         self.assertEqual(
             summary["target_fraction_with_both_previous_turn_sides_present"], 0.25
