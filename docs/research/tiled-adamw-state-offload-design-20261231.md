@@ -318,3 +318,14 @@ Tests cover uneven tile round-trip, parent progression, stale writer rejection, 
 **Validation status:** code and tests are committed, but no cloud workflow result is available yet for these new files. The CPU workflow was updated to compile and run this test module; the commit-triggered workflow lookup did not return a run. Do not report the prototype as tested until a run is observed and passes.
 
 **Scope and limits:** this prototype assumes a local POSIX filesystem with working `flock`, same-filesystem atomic rename, and file/directory fsync semantics. It is not validated for NFS, object stores, Windows, sudden power loss, or concurrent multi-host writers. It stores arbitrary named CPU tensors, not yet optimizer moments bound to a stable model parameter manifest. It also does not implement garbage collection or reader leases. Those remain separate work before production use.
+
+
+## Disk generation store fault-injection validation (2026-12-31)
+
+The first CI run for the initial store implementation failed: generation-directory matching used an incorrectly escaped digit expression, so a second publication selected generation 0 again and collided with the immutable directory. The expression was corrected, and orphan generation identifiers are now scanned without reusing an already-created generation directory.
+
+The corrected implementation added a stage hook for deterministic fault injection and tests for failures after shard writes, manifest write, generation rename, CURRENT temp write, and CURRENT replacement. The expected contract is explicit: failures before CURRENT replacement leave the prior generation authoritative; a failure after CURRENT replacement means the new generation is already visible/committed to readers, although directory fsync may not yet have completed. This is not a power-loss durability test.
+
+GitHub Actions run `52964015890` completed successfully on commit `6cb8c49289484f9ce4febee8f526fa2fda011025`: 8 disk-generation tests passed, along with the existing 7 shard-store tests and 6 CPUShardAdamW tests. This run included scalar-tensor round-trip and empty-tensor rejection. A subsequent manifest/shard-layout validation hardening commit (`29351f67838f1f07729c696a7e0534ab60357692`) has its own CI run pending; do not treat that latest hardening as validated until that run completes.
+
+The store remains experimental and standalone. No trainer integration, CUDA transfer test, multi-host concurrency test, filesystem crash test, or power-loss test has been performed.
