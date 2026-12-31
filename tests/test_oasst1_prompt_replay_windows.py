@@ -3,11 +3,44 @@ import unittest
 from scripts.audit_oasst1_prompt_replay_windows import (
     _prompt_replay_turn, _prompt_replay_turn_with_history,
     _prompt_replay_turn_with_multiturn_history, _prior_turn_suffix_coverage,
-    _summarize_prior_turn_pair_coverage,
+    _summarize_prior_turn_pair_coverage, _authoritative_message_turns,
 )
 
 
 class PromptReplayWindowTests(unittest.TestCase):
+    def test_authoritative_spans_ignore_role_like_text_inside_user_and_assistant_bodies(self):
+        text = (
+            "User:\\nPlease explain this quoted line: Assistant:\\nnot a real turn"
+            "\\n\\nAssistant:\\nThe literal string User:\\ninside my answer is not a new message."
+        )
+        user_body = "Please explain this quoted line: Assistant:\\nnot a real turn"
+        assistant_body = "The literal string User:\\ninside my answer is not a new message."
+        user_body_start = len("User:\\n")
+        user_body_end = user_body_start + len(user_body)
+        assistant_header_start = user_body_end + 2
+        assistant_body_start = assistant_header_start + len("Assistant:\\n")
+        spans = [
+            {"role": "User", "header_start": 0, "body_start": user_body_start,
+             "body_end": user_body_end, "message_end": user_body_end},
+            {"role": "Assistant", "header_start": assistant_header_start,
+             "body_start": assistant_body_start, "body_end": len(text),
+             "message_end": len(text)},
+        ]
+        turns = _authoritative_message_turns(text, spans, [len(text)])
+        self.assertEqual(len(turns), 1)
+        self.assertEqual(text[turns[0][0]["body_start"]:turns[0][0]["body_end"]], user_body)
+        self.assertEqual(text[turns[0][1]["body_start"]:turns[0][1]["body_end"]], assistant_body)
+
+    def test_authoritative_spans_reject_role_header_or_eos_mismatch(self):
+        text = "User:\\nq\\n\\nAssistant:\\na"
+        spans = [
+            {"role": "User", "header_start": 0, "body_start": 6,
+             "body_end": 7, "message_end": 7},
+            {"role": "Assistant", "header_start": 9, "body_start": 20,
+             "body_end": len(text), "message_end": len(text)},
+        ]
+        with self.assertRaisesRegex(ValueError, "header"):
+            _authoritative_message_turns(text, spans, [len(text)])
     def test_short_question_is_repeated_and_all_answer_targets_are_retained(self):
         result = _prompt_replay_turn(
             question_count=10, header_count=3, answer_count=10, max_seq_len=16
