@@ -56,16 +56,15 @@ def _checkpoint_identity_manifest(checkpoint_path, restored, tokenizer):
             identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
         tokenizer_fingerprint = hashlib.sha256(canonical).hexdigest()
+    checkpoint_digest = hashlib.sha256(Path(checkpoint_path).read_bytes()).hexdigest()
     training_state = restored.get("training_state", {})
     model_version = (
         training_state.get("model_version")
         if isinstance(training_state, dict) else None
-    )
+    ) or checkpoint_digest[:16]
     return {
         "schema": "adgi-native-inference-manifest-v1",
-        "checkpoint_sha256": hashlib.sha256(
-            Path(checkpoint_path).read_bytes()
-        ).hexdigest(),
+        "checkpoint_sha256": checkpoint_digest,
         "model_version": model_version,
         "tokenizer": tokenizer_id,
         "tokenizer_fingerprint": tokenizer_fingerprint,
