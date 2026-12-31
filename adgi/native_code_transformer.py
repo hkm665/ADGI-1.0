@@ -231,6 +231,7 @@ if torch is not None:
             dropout: float = 0.1,
             max_sequence_length: int = 2048,
             causal: bool = True,
+            conditional_unicode: bool = True,
         ):
             super().__init__()
             if not causal:
@@ -246,7 +247,9 @@ if torch is not None:
                 max_sequence_length=max_sequence_length,
                 causal=True,
             )
-            self.objective = ADGIJointCodeObjective(dictionary_codes, d_model)
+            self.objective = ADGIJointCodeObjective(
+                dictionary_codes, d_model, conditional_unicode=conditional_unicode
+            )
 
         def forward(self, input_codes, target_codes=None, *, valid_mask=None):
             hidden = self.encoder(input_codes, valid_mask=valid_mask)
