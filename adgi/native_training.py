@@ -1646,7 +1646,7 @@ def train_native_transformer(
             ((True, item) for item in replay_batches),
         ))
         def apply_optimizer_update(*, partial: bool) -> None:
-            nonlocal global_step, pending, pending_target_tokens
+            nonlocal global_step, pending, pending_target_tokens, pending_dialogue_target_tokens
             for parameter in model.parameters():
                 if parameter.grad is not None:
                     parameter.grad.div_(pending_target_tokens)
