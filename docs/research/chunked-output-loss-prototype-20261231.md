@@ -509,3 +509,22 @@ This design bounds the extra FP32 output-gradient accumulator from `[V,D]` to `[
 New test file: `tests/test_chunked_output_vocab_tiling.py`. It checks BF16/FP16 loss and gradient parity, partial final vocabulary tiles, ignored labels, rejects unsupported FP32-master use, and verifies tied Embedding receives both lookup and output gradients. Equivalence workflow [run 52955329274](https://github.com/hkm665/ADGI-1.0/actions/runs/52955329274), exact tested HEAD `0fc95ad1b7fe87c7af4453c7beb944c154a933c5`, completed successfully: compilation passed and all 25 tests passed. This establishes CPU correctness for the tested BF16/FP16 cases, not CUDA correctness, optimizer-update parity, memory savings, or acceptable runtime. The path remains experimental and is not connected to the production trainer.
 
 The experiment's decision gate is not merely whether gradients pass: after correctness, benchmark peak allocated/reserved memory and runtime across several vocabulary-tile sizes. If the extra FP32 accumulator is not a material share of measured peak memory, the repeated projection cost will likely make this path unattractive.
+
+
+
+### CPU benchmark after combined forward validation checks
+
+The six-job CPU benchmark [run 52954392083](https://github.com/hkm665/ADGI-1.0/actions/runs/52954392083) completed on the combined-validation implementation. Workload: synthetic FP32, batch 2, sequence 256, width 128, chunk size 64, one warmup and three measured steps.
+
+| Vocabulary | Path | Median step ms | Process RSS MiB |
+|---:|---|---:|---:|
+| 32K | Dense | 234.3 | 511.7 |
+| 32K | Chunked | 209.9 | 372.3 |
+| 64K | Dense | 315.1 | 703.2 |
+| 64K | Chunked | 400.6 | 450.6 |
+| 128K | Dense | 736.6 | 1,127.6 |
+| 128K | Chunked | 1,210.0 | 548.5 |
+
+The measured RSS reductions are approximately 27.2%, 35.9%, and 51.3%. Timing is mixed: the chunked path is about 10.4% faster at 32K in this short run, but about 27.1% slower at 64K and 64.2% slower at 128K. These are single-run CPU process-RSS measurements with only three repeats, so the 32K speed result is not a stable claim. The 18-configuration randomized sweep for the same implementation [run 52954392077](https://github.com/hkm665/ADGI-1.0/actions/runs/52954392077) passed loss parity. The three-seed replication [run 52954392080](https://github.com/hkm665/ADGI-1.0/actions/runs/52954392080) is still running at the time of this note.
+
+These results are for the original position-chunked path, not the new vocabulary-tiled low-precision path. They do not establish GPU peak-memory behavior.
