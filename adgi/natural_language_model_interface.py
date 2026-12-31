@@ -236,6 +236,7 @@ if torch is not None:
                 invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
                 invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
                 invalid_middle &= high.eq(0).unsqueeze(-1)
+                invalid_middle |= high.eq(16).unsqueeze(-1) & (torch.arange(256, device=middle_logits.device).unsqueeze(0) > 0x10)
                 middle_logits = middle_logits.masked_fill(invalid_middle, float("-inf"))
                 middle_context = self.unicode_mid_context(middle)
                 low_logits = self.unicode_low_head(raw_hidden + high_context + middle_context)
@@ -275,6 +276,7 @@ if torch is not None:
                 invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
                 invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
                 invalid_middle &= high.eq(0).unsqueeze(-1)
+                invalid_middle |= high.eq(16).unsqueeze(-1) & (torch.arange(256, device=middle_logits.device).unsqueeze(0) > 0x10)
                 middle = middle_logits.masked_fill(invalid_middle, float("-inf")).argmax(dim=-1)
                 middle_context = self.unicode_mid_context(middle)
                 low = self.unicode_low_head(unicode_hidden + high_context + middle_context).argmax(dim=-1)
