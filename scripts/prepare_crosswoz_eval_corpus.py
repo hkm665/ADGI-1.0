@@ -313,6 +313,7 @@ def main(argv=None) -> int:
         "pilot_overlap_minimum_contiguous_chars": args.min_overlap_chars,
         "pilot_overlap_index_documents": len(overlap_index["documents"]),
         "pilot_overlap_index_shingles": len(overlap_index["shingles"]),
+        "pilot_overlap_excluded_record_count": excluded.get("pilot_corpus_contiguous_overlap", 0),
         "near_duplicate_review": "REQUIRED_BEFORE_HUMAN_REVIEW",
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
