@@ -54,7 +54,7 @@ def _authoritative_message_turns(text: str, message_spans: list[dict],
             header_start, body_start, body_end, message_end = values
             if not (previous_end <= header_start <= body_start <= body_end <= message_end <= len(text)):
                 raise ValueError(f"invalid authoritative {role} message span bounds")
-            if text[header_start:body_start] != f"{role}:\\n":
+            if text[header_start:body_start] != f"{role}:\n":
                 raise ValueError(f"{role} message span header does not match serialization")
             if index == 0 and role == "User" and header_start != 0:
                 raise ValueError("first user message must start at document offset zero")
