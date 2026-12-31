@@ -277,28 +277,27 @@ def _candidate_gain_upper_bound(
     metadata_delta: int,
     *,
     consume_work,
-) -> tuple[int, tuple[int, ...]]:
-    """Return a safe net-gain upper bound and documents affected by this phrase.
+) -> int:
+    """Return a safe net-gain upper bound without scanning document contents.
 
-    Count raw-byte occurrences, including those inside a larger lexical span.
-    Isolated current-tokenizer encoding upper-bounds the token savings per
-    occurrence; context and longest-match interactions can only reduce it.
+    A document of N bytes can contain at most floor(N / phrase_bytes) disjoint
+    matches. Isolated current-tokenizer encoding upper-bounds the token savings
+    per occurrence; contextual longest-match interactions can only reduce it.
+    This deliberately loose bound is cheap and safe for pre-KMP pruning.
     """
     candidate_text = phrase.decode("utf-8", errors="strict")
     isolated_ids = current_tokenizer.encode(
         candidate_text, add_bos=False, add_eos=False
     )
     consume_work(max(1, len(phrase) + len(isolated_ids)))
-    occurrences = 0
-    affected_documents = []
-    for index, document in enumerate(document_bytes):
-        consume_work(max(1, len(document)))
-        count = document.count(phrase)
-        if count:
-            occurrences += count
-            affected_documents.append(index)
-    max_stream_savings = max(0, len(isolated_ids) - 1) * occurrences * 8
-    return max_stream_savings - metadata_delta, tuple(affected_documents)
+    if not phrase:
+        return -metadata_delta
+    max_occurrences = 0
+    for document in document_bytes:
+        consume_work(1)
+        max_occurrences += len(document) // len(phrase)
+    max_stream_savings = max(0, len(isolated_ids) - 1) * max_occurrences * 8
+    return max_stream_savings - metadata_delta
 
 
 def _mine_phrases(
@@ -394,7 +393,7 @@ def _mine_phrases(
             # Apply the safe upper bound before KMP occurrence scans. This
             # cannot change the selected greedy candidate; it only avoids
             # exact-position work for candidates that cannot beat best_gain.
-            upper_gain, affected_documents = _candidate_gain_upper_bound(
+            upper_gain = _candidate_gain_upper_bound(
                 phrase,
                 document_bytes,
                 current_tokenizer,
@@ -405,13 +404,19 @@ def _mine_phrases(
                 upper_gain < best_gain
                 or (
                     upper_gain == best_gain
-                    and best is not None
-                    and phrase >= best[1]
+                    and (best is None or phrase >= best[1])
                 )
             ):
                 if stats is not None:
                     stats["branch_bound_pruned_candidates"] += 1
                 continue
+            affected_documents = tuple(
+                index
+                for index, document in enumerate(document_bytes)
+                if phrase in document
+            )
+            for index in range(len(document_bytes)):
+                consume_work(max(1, len(document_bytes[index])))
             by_doc = _candidate_occurrences(candidate, sequences, consume_work)
             nonoverlap = 0
             for positions in by_doc.values():
