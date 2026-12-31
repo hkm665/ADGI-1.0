@@ -18,6 +18,7 @@ from adgi.open_growth_tokenizer import (
     _mine_phrases,
     _tokenizer_mining_sequence,
     _lexical_spans,
+    _lexical_span_count,
 )
 
 
@@ -88,6 +89,30 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
                 filtered, full,
                 msg=f"case={case_index}, candidate={candidate!r}",
             )
+
+    def test_early_lexical_span_count_matches_materialized_segmentation(self):
+        samples = [
+            "",
+            "ordinaryword",
+            "two words",
+            "中文字符",
+            "中 English 文",
+            "emoji🙂sequence",
+            "a\u0301 combining mark",
+            "symbols-_=+",
+            "\u20000 supplementary Han",
+            " \t\n ",
+        ]
+        for sample in samples:
+            expected = len(_lexical_spans(sample))
+            self.assertEqual(_lexical_span_count(sample), expected)
+            for limit in range(expected + 1):
+                actual = _lexical_span_count(sample, stop_after=limit)
+                if expected <= limit:
+                    self.assertEqual(actual, expected)
+                else:
+                    self.assertGreater(actual, limit)
+                    self.assertLessEqual(actual, expected)
 
     def test_fixed_width_token_id_stream_uses_eight_bytes_per_id(self):
         self.assertEqual(_fixed_width_token_id_stream_size([0, 127, 128, 16383, 16384]), 40)
