@@ -1,7 +1,7 @@
 # ADGI open-growth phrase/word tokenizer candidate: mechanism design
 
 Date: 2026-12-31
-Status: design proposal only; not implemented, fitted, or benchmarked.
+Status: experimental micro-corpus prototype implemented; synthetic unit tests pass. Not fitted on OASST1 and not benchmarked against Byte-BPE.
 
 ## 1. Candidate identity
 
@@ -70,17 +70,25 @@ Because longest-match behavior can change when new phrases are added, compatibil
 
 ## 6. Complexity and feasibility gates
 
-A naive enumeration of all substrings is quadratic or worse in document length and is not acceptable for the full OASST1 pilot without memory profiling.
+The first implementation now exists in `adgi/open_growth_tokenizer.py`. It uses exact exhaustive substring enumeration over lexical spans, with a cumulative `max_mining_work` guard (default 250,000 substring candidates across selection rounds). This is intentionally a micro-corpus prototype: its work grows quadratically per mining round and repeated selection can add further rounds. The guard rejects requests before the candidate dictionary can grow without bound; it does not make the algorithm suitable for full OASST1.
 
-Before full-corpus fitting, implement and test:
-- a bounded-memory candidate miner (e.g. suffix-array/LCP or suffix-automaton based, with document-boundary sentinels that cannot appear in text);
-- deterministic non-overlap selection;
-- streaming or chunked corpus ingestion;
-- deterministic candidate ordering independent of input iteration order;
-- explicit memory/time accounting;
-- exact byte round-trip for arbitrary unseen text.
+Implemented in this milestone:
+- deterministic lexical spans with versioned Unicode policy;
+- variable-length repeated substring discovery and deterministic non-overlap replacement;
+- net gain accounting that subtracts phrase bytes and a fixed metadata allowance;
+- deterministic candidate tie-breaking independent of document iteration order;
+- longest-match trie encoding with byte fallback;
+- append-only phrase IDs, snapshot fingerprints, parent identity, and metadata round-trip;
+- exact reconstruction tests for unseen mixed-script text.
 
-The first engineering milestone should be algorithmic unit tests and a synthetic micro-corpus fixture only. Do not run on OASST1 until the miner's asymptotic behavior, memory bound, and leakage-safe train-only input interface are reviewed.
+Still required before any full-corpus fitting:
+- replace exhaustive enumeration with a reviewed bounded-memory miner (e.g. suffix-array/LCP or suffix-automaton based, with document-boundary sentinels);
+- benchmark worst-case time and peak memory on adversarial synthetic documents;
+- audit dictionary-cost accounting against serialized snapshot bytes and matched-size Byte-BPE;
+- confirm streaming/chunked corpus ingestion and train-only interface;
+- measure encoding and decoding latency at realistic input lengths.
+
+The cloud workflow ran only the synthetic unit fixture. Do not run on OASST1 until the miner's asymptotic behavior, memory bound, and leakage-safe train-only input interface are reviewed.
 
 ## 7. Falsifiable hypotheses
 
@@ -96,7 +104,7 @@ A failure of any of H1-H4 means the candidate does not qualify for the next wind
 
 ## 8. Explicit non-claims and stop conditions
 
-- This design is not yet implemented and has no measured compression, runtime, or memory results.
+- The prototype is implemented and its synthetic correctness tests pass, but it has no OASST1 fit, held-out comparison, or realistic runtime/memory benchmark.
 - It does not claim improved language learning or model quality.
 - It does not authorize full OASST1 fitting, model training, sampler changes, or weight updates.
 - If variable-length phrase discovery collapses into an inefficient or near-equivalent BPE implementation, stop and document that result rather than relabeling it as a new mechanism.
