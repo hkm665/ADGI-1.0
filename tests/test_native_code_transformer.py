@@ -245,6 +245,14 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         hidden = torch.randn((1, 1, 16), requires_grad=True)
         target = torch.tensor([[RAW_UNICODE_BASE + 0x1F642]], dtype=torch.long)
         loss = model.objective(hidden, target)["loss"]
+        prediction = model.objective.greedy_decode(hidden.detach())
+        with torch.no_grad():
+            model.objective.high_context.weight.fill_(1000.0)
+            model.objective.middle_context.weight.fill_(-1000.0)
+        altered_loss = model.objective(hidden, target)["loss"]
+        altered_prediction = model.objective.greedy_decode(hidden.detach())
+        self.assertTrue(torch.equal(prediction, altered_prediction))
+        self.assertTrue(torch.allclose(loss, altered_loss))
         loss.backward()
         self.assertIsNone(model.objective.high_context.weight.grad)
         self.assertIsNone(model.objective.middle_context.weight.grad)
