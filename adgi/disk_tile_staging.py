@@ -2,15 +2,19 @@
 
 This is an experimental POSIX-local-filesystem primitive. The byte quota
 covers serialized tile files plus the JSON index, not filesystem metadata,
-temporary serialization buffers, or process RSS.
+temporary serialization buffers, or process RSS. A per-directory flock
+serializes independent instances and processes on supported local filesystems.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import re
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 from collections.abc import Iterator, MutableMapping
 
@@ -47,7 +51,12 @@ def _atomic_json(path: Path, value: dict) -> None:
 
 
 class DiskTileStagingArea(MutableMapping):
-    """Persistent dirty-tile map with an explicit base-generation owner."""
+    """Persistent dirty-tile map with an explicit base-generation owner.
+
+    Every public operation takes a per-directory exclusive advisory lock and
+    refreshes the index under that lock. This supports cooperating processes
+    using the same local POSIX filesystem; it is not a distributed lock.
+    """
 
     def __init__(self, root: str | os.PathLike[str], *, base_generation: int,
                  max_bytes: int):
@@ -58,28 +67,53 @@ class DiskTileStagingArea(MutableMapping):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.index_path = self.root / "STAGING.json"
+        self.lock_path = self.root / ".staging.lock"
         self.max_bytes = max_bytes
-        if self.index_path.exists():
-            self._index = self._read_index()
-            if self._index["base_generation"] != base_generation:
-                raise RuntimeError("staging area belongs to a different base generation")
-        else:
-            self._index = {"format_version": 1, "base_generation": base_generation, "tiles": {}}
-            if self._index_size() > self.max_bytes:
+        self._thread_lock = threading.RLock()
+        self._index = None
+        with self._locked(refresh=False):
+            if self.index_path.exists():
+                self._index = self._read_index()
+                if self._index["base_generation"] != base_generation:
+                    raise RuntimeError("staging area belongs to a different base generation")
+            else:
+                self._index = {
+                    "format_version": 1, "base_generation": base_generation, "tiles": {}
+                }
+                if self._index_size() > self.max_bytes:
+                    raise OSError(
+                        f"disk staging quota exceeded: {self._index_size()} > {self.max_bytes}"
+                    )
+                _atomic_json(self.index_path, self._index)
+            self._remove_orphans()
+            if self._total_bytes_unlocked() > self.max_bytes:
                 raise OSError(
-                    f"disk staging quota exceeded: {self._index_size()} > {self.max_bytes}"
+                    f"disk staging quota exceeded: {self._total_bytes_unlocked()} > {self.max_bytes}"
                 )
-            _atomic_json(self.index_path, self._index)
-        self._remove_orphans()
-        if self.total_bytes > self.max_bytes:
-            raise OSError(f"disk staging quota exceeded: {self.total_bytes} > {self.max_bytes}")
+
+    @contextmanager
+    def _locked(self, *, refresh: bool = True):
+        with self._thread_lock:
+            with self.lock_path.open("a+b") as lock:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                try:
+                    if refresh and self.index_path.exists():
+                        self._index = self._read_index()
+                    yield
+                finally:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
     @property
     def base_generation(self) -> int:
-        return self._index["base_generation"]
+        with self._locked():
+            return self._index["base_generation"]
 
     @property
     def total_bytes(self) -> int:
+        with self._locked():
+            return self._total_bytes_unlocked()
+
+    def _total_bytes_unlocked(self) -> int:
         return sum(item["bytes"] for item in self._index["tiles"].values()) + self._index_size()
 
     def _index_size(self) -> int:
@@ -93,6 +127,7 @@ class DiskTileStagingArea(MutableMapping):
         if (not isinstance(value, dict) or value.get("format_version") != 1
                 or isinstance(value.get("base_generation"), bool)
                 or not isinstance(value.get("base_generation"), int)
+                or value["base_generation"] < 0
                 or not isinstance(value.get("tiles"), dict)):
             raise RuntimeError("staging index metadata is invalid")
         for key, record in value["tiles"].items():
@@ -116,37 +151,42 @@ class DiskTileStagingArea(MutableMapping):
                 path.unlink()
 
     def __len__(self) -> int:
-        return len(self._index["tiles"])
+        with self._locked():
+            return len(self._index["tiles"])
 
     def __iter__(self) -> Iterator[str]:
-        return iter(sorted(self._index["tiles"]))
+        with self._locked():
+            return iter(sorted(self._index["tiles"]))
 
     def keys(self):
-        return self._index["tiles"].keys()
+        with self._locked():
+            return tuple(sorted(self._index["tiles"]))
 
     def __contains__(self, key: object) -> bool:
-        return key in self._index["tiles"]
+        with self._locked():
+            return key in self._index["tiles"]
 
     def __getitem__(self, key: str) -> torch.Tensor:
-        record = self._index["tiles"][key]
-        path = self.root / record["file"]
-        if not path.is_file() or path.stat().st_size != record["bytes"]:
-            raise RuntimeError(f"staged tile size mismatch: {key}")
-        digest = _sha256_file(path)
-        if digest != record["sha256"]:
-            raise RuntimeError(f"staged tile checksum mismatch: {key}")
-        try:
-            payload = torch.load(path, map_location="cpu", weights_only=True)
-        except Exception as exc:
-            raise RuntimeError(f"staged tile decode failed: {key}") from exc
-        if (not isinstance(payload, dict) or payload.get("key") != key
-                or payload.get("base_generation") != self.base_generation
-                or not isinstance(payload.get("tensor"), torch.Tensor)):
-            raise RuntimeError(f"staged tile metadata mismatch: {key}")
-        tensor = payload["tensor"]
-        if tensor.device.type != "cpu" or tensor.layout != torch.strided or not tensor.is_contiguous():
-            raise RuntimeError(f"staged tile tensor is invalid: {key}")
-        return tensor
+        with self._locked():
+            record = self._index["tiles"][key]
+            path = self.root / record["file"]
+            if not path.is_file() or path.stat().st_size != record["bytes"]:
+                raise RuntimeError(f"staged tile size mismatch: {key}")
+            if _sha256_file(path) != record["sha256"]:
+                raise RuntimeError(f"staged tile checksum mismatch: {key}")
+            try:
+                payload = torch.load(path, map_location="cpu", weights_only=True)
+            except Exception as exc:
+                raise RuntimeError(f"staged tile decode failed: {key}") from exc
+            if (not isinstance(payload, dict) or payload.get("key") != key
+                    or payload.get("base_generation") != self._index["base_generation"]
+                    or not isinstance(payload.get("tensor"), torch.Tensor)):
+                raise RuntimeError(f"staged tile metadata mismatch: {key}")
+            tensor = payload["tensor"]
+            if (tensor.device.type != "cpu" or tensor.layout != torch.strided
+                    or not tensor.is_contiguous()):
+                raise RuntimeError(f"staged tile tensor is invalid: {key}")
+            return tensor
 
     def __setitem__(self, key: str, tensor: torch.Tensor) -> None:
         if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key):
@@ -157,71 +197,88 @@ class DiskTileStagingArea(MutableMapping):
             raise ValueError("staged tiles must be non-empty contiguous dense CPU tensors")
         if tensor.dtype not in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
             raise TypeError("unsupported staged tile dtype")
-        fd, temp_name = tempfile.mkstemp(prefix=".tile.", suffix=".tmp", dir=self.root)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                torch.save({"key": key, "base_generation": self.base_generation,
-                            "tensor": tensor.detach().clone()}, stream)
-                stream.flush()
-                os.fsync(stream.fileno())
-            temp_path = Path(temp_name)
-            raw_digest = _sha256_file(temp_path)
-            filename = hashlib.sha256((key + raw_digest).encode("utf-8")).hexdigest() + ".tile"
-            target = self.root / filename
-            size = temp_path.stat().st_size
-            candidate = {**self._index, "tiles": dict(self._index["tiles"])}
-            old = candidate["tiles"].get(key)
-            candidate["tiles"][key] = {"file": filename, "bytes": size, "sha256": raw_digest}
-            total = sum(item["bytes"] for item in candidate["tiles"].values())
-            total += len(json.dumps(candidate, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-            if total > self.max_bytes:
-                raise OSError(f"disk staging quota exceeded: {total} > {self.max_bytes}")
-            target_created = not target.exists()
-            if target_created:
-                os.replace(temp_path, target)
+        with self._locked():
+            fd, temp_name = tempfile.mkstemp(prefix=".tile.", suffix=".tmp", dir=self.root)
             try:
-                _atomic_json(self.index_path, candidate)
-            except Exception:
-                # A data file published before its index is an orphan. Remove
-                # only a newly created file; never remove a content-addressed
-                # file that may already be referenced by the previous index.
-                if target_created and target.exists():
-                    target.unlink()
-                raise
-            self._index = candidate
-            if old and old["file"] != filename:
-                old_path = self.root / old["file"]
-                if old_path.exists():
-                    old_path.unlink()
-        finally:
-            if os.path.exists(temp_name):
-                os.unlink(temp_name)
+                with os.fdopen(fd, "wb") as stream:
+                    torch.save({"key": key, "base_generation": self._index["base_generation"],
+                                "tensor": tensor.detach().clone()}, stream)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                temp_path = Path(temp_name)
+                raw_digest = _sha256_file(temp_path)
+                filename = hashlib.sha256((key + raw_digest).encode("utf-8")).hexdigest() + ".tile"
+                target = self.root / filename
+                size = temp_path.stat().st_size
+                candidate = {**self._index, "tiles": dict(self._index["tiles"])}
+                old = candidate["tiles"].get(key)
+                candidate["tiles"][key] = {"file": filename, "bytes": size, "sha256": raw_digest}
+                total = sum(item["bytes"] for item in candidate["tiles"].values())
+                total += len(json.dumps(candidate, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+                if total > self.max_bytes:
+                    raise OSError(f"disk staging quota exceeded: {total} > {self.max_bytes}")
+                target_created = not target.exists()
+                if target_created:
+                    os.replace(temp_path, target)
+                try:
+                    _atomic_json(self.index_path, candidate)
+                except Exception:
+                    if target_created and target.exists():
+                        target.unlink()
+                    raise
+                self._index = candidate
+                if old and old["file"] != filename:
+                    old_path = self.root / old["file"]
+                    if old_path.exists():
+                        old_path.unlink()
+            finally:
+                if os.path.exists(temp_name):
+                    os.unlink(temp_name)
 
     def __delitem__(self, key: str) -> None:
-        candidate = {**self._index, "tiles": dict(self._index["tiles"])}
-        old = candidate["tiles"].pop(key)
-        _atomic_json(self.index_path, candidate)
-        self._index = candidate
-        old_path = self.root / old["file"]
-        if old_path.exists():
-            old_path.unlink()
+        with self._locked():
+            candidate = {**self._index, "tiles": dict(self._index["tiles"])}
+            old = candidate["tiles"].pop(key)
+            _atomic_json(self.index_path, candidate)
+            self._index = candidate
+            old_path = self.root / old["file"]
+            if old_path.exists():
+                old_path.unlink()
 
     def clear(self) -> None:
-        candidate = {**self._index, "tiles": {}}
-        _atomic_json(self.index_path, candidate)
-        self._index = candidate
-        for path in self.root.glob("*.tile"):
-            path.unlink()
+        with self._locked():
+            candidate = {**self._index, "tiles": {}}
+            _atomic_json(self.index_path, candidate)
+            self._index = candidate
+            for path in self.root.glob("*.tile"):
+                path.unlink()
 
     def rebase(self, base_generation: int) -> None:
         if isinstance(base_generation, bool) or not isinstance(base_generation, int) or base_generation < 0:
             raise ValueError("base_generation must be a non-negative integer")
-        if self._index["tiles"]:
-            raise RuntimeError("cannot rebase a non-empty staging area")
-        candidate = {**self._index, "base_generation": base_generation}
-        _atomic_json(self.index_path, candidate)
-        self._index = candidate
+        with self._locked():
+            if self._index["tiles"]:
+                raise RuntimeError("cannot rebase a non-empty staging area")
+            candidate = {**self._index, "base_generation": base_generation}
+            _atomic_json(self.index_path, candidate)
+            self._index = candidate
 
     def validate_all(self) -> None:
-        for key in self:
-            self[key]
+        with self._locked():
+            for key in sorted(self._index["tiles"]):
+                record = self._index["tiles"][key]
+                path = self.root / record["file"]
+                if not path.is_file() or path.stat().st_size != record["bytes"]:
+                    raise RuntimeError(f"staged tile size mismatch: {key}")
+                if _sha256_file(path) != record["sha256"]:
+                    raise RuntimeError(f"staged tile checksum mismatch: {key}")
+                try:
+                    payload = torch.load(path, map_location="cpu", weights_only=True)
+                except Exception as exc:
+                    raise RuntimeError(f"staged tile decode failed: {key}") from exc
+                tensor = payload.get("tensor") if isinstance(payload, dict) else None
+                if (not isinstance(payload, dict) or payload.get("key") != key
+                        or payload.get("base_generation") != self._index["base_generation"]
+                        or not isinstance(tensor, torch.Tensor) or tensor.device.type != "cpu"
+                        or tensor.layout != torch.strided or not tensor.is_contiguous()):
+                    raise RuntimeError(f"staged tile metadata mismatch: {key}")
