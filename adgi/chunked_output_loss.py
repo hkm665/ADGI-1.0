@@ -96,6 +96,11 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
         chunk_size = ctx.chunk_size
         ignore_index = ctx.ignore_index
         scale = grad_output.to(accumulation_dtype) / ctx.valid_count
+        # The forward projection uses one compute dtype for every chunk. Build
+        # its rounded FP32/FP64 backward operand once, not once per chunk.
+        # This preserves the exact accumulation path while avoiding repeated
+        # full [V,D] casts and allocator churn in the backward loop.
+        weight_compute = weight.to(ctx.compute_dtype).to(accumulation_dtype)
         with torch.autocast(
             device_type=ctx.autocast_device_type,
             dtype=ctx.autocast_dtype,
@@ -121,7 +126,6 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
                 probabilities[~valid] = 0
                 probabilities.mul_(scale)
                 hidden_compute = hidden.to(logits.dtype).to(accumulation_dtype)
-                weight_compute = weight.to(logits.dtype).to(accumulation_dtype)
                 grad_hidden_accum[start:end] = probabilities @ weight_compute
                 grad_weight_accum.add_(
                     probabilities.transpose(0, 1) @ hidden_compute
