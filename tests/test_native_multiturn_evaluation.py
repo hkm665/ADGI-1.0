@@ -12,6 +12,15 @@ class DeterministicProvider:
     provider_name = "test-provider"
     model_version = "fixture-v1"
     checkpoint_digest = "test-digest"
+    checkpoint_manifest = {
+        "schema": "adgi-native-inference-manifest-v1",
+        "checkpoint_sha256": "test-digest",
+        "model_version": "fixture-v1",
+        "tokenizer": "utf8-byte-v1",
+        "tokenizer_fingerprint": "a" * 64,
+        "vocab_size": 260,
+        "prompt_contract_version": "test-prompt",
+    }
     prompt_contract_version = "test-prompt"
 
     def generate_intent_draft(self, request):
@@ -104,6 +113,10 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         )
         self.assertEqual(report["summary"]["field_accuracy"]["entities"]["accuracy"], 1.0)
         self.assertEqual(report["provider"]["model_version"], "fixture-v1")
+        self.assertEqual(
+            report["provider"]["checkpoint_manifest"],
+            DeterministicProvider.checkpoint_manifest,
+        )
         self.assertEqual(len(report["phenomena_coverage"]), 10)
         self.assertIn("does not establish general language understanding", report["interpretation"])
 
