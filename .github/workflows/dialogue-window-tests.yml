@@ -26,7 +26,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile dialogue window module and tests
-        run: python -m compileall -q adgi/native_data.py adgi/native_language_provider.py adgi/native_training.py adgi/native_pretrain.py adgi/dialogue_windows.py adgi/oasst1_message_spans.py adgi/dialogue_weight_audit.py scripts/evaluate_native_multiturn_dialogue.py scripts/evaluate_native_pretrain_generation.py scripts/evaluate_native_semantic_holdout.py scripts/evaluate_nlp_model.py tests/test_native_semantic_evaluation.py tests/test_nlp_model_benchmark.py tests/test_native_multiturn_evaluation.py tests/test_native_generation_evaluation_identity.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py tests/test_pair_aware_training_integration.py tests/test_dialogue_weight_audit.py tests/test_oasst1_message_spans.py tests/test_native_data.py tests/test_native_pretrain_cli.py tests/test_native_tokenizer.py tests/test_open_growth_tokenizer.py adgi/open_growth_tokenizer.py scripts/profile_bapl_mining_memory.py scripts/profile_bapl_full_mining.py scripts/profile_bapl_extension_cost.py tests/test_native_provider_tokenizer_contract.py
+        run: python -m compileall -q adgi/native_data.py adgi/native_language_provider.py adgi/native_training.py adgi/native_pretrain.py adgi/dialogue_windows.py adgi/oasst1_message_spans.py adgi/dialogue_weight_audit.py scripts/evaluate_native_multiturn_dialogue.py scripts/evaluate_native_pretrain_generation.py scripts/evaluate_native_semantic_holdout.py scripts/evaluate_nlp_model.py tests/test_native_semantic_evaluation.py tests/test_nlp_model_benchmark.py tests/test_native_multiturn_evaluation.py tests/test_native_generation_evaluation_identity.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py tests/test_pair_aware_training_integration.py tests/test_dialogue_weight_audit.py tests/test_oasst1_message_spans.py tests/test_native_data.py tests/test_native_pretrain_cli.py tests/test_native_tokenizer.py tests/test_open_growth_tokenizer.py adgi/open_growth_tokenizer.py scripts/profile_bapl_mining_memory.py scripts/profile_bapl_full_mining.py scripts/profile_bapl_extension_cost.py scripts/compare_bapl_byte_bpe_matched_vocab.py tests/test_native_provider_tokenizer_contract.py
       - name: Profile BAPL synthetic adversarial candidate mining
         run: |
           set -euo pipefail
@@ -73,6 +73,21 @@ jobs:
         with:
           name: bapl-synthetic-extension-cost-profile
           path: artifacts/bapl-extension-cost/*.json
+          if-no-files-found: error
+      - name: Compare BAPL and byte-BPE at matched vocabulary on held-out synthetic data
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bapl-byte-bpe
+          for scenario in repetitive periodic high-cardinality mixed-multilingual; do
+            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/compare_bapl_byte_bpe_matched_vocab.py --scenario "$scenario" --tokens 256 --max-new-tokens 4 --max-mining-work 100000000 | tee "artifacts/bapl-byte-bpe/$scenario.json"
+            python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-byte-bpe-matched-vocab-v1"; assert d["matched_vocabulary"]; assert d["bapl_vocab_size"] == d["byte_bpe_vocab_size"]; assert d["bapl_training"]["total_serialized_bytes"] > 0; assert d["byte_bpe_training"]["total_serialized_bytes"] > 0; assert d["bapl_heldout"]["total_serialized_bytes"] > 0; assert d["byte_bpe_heldout"]["total_serialized_bytes"] > 0; assert d["heldout_total_cost_delta_bytes_bapl_minus_bpe"] is not None' "artifacts/bapl-byte-bpe/$scenario.json"
+          done
+          test "$(find artifacts/bapl-byte-bpe -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 4
+      - name: Upload matched-vocabulary BAPL and byte-BPE profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: bapl-byte-bpe-matched-vocabulary-profile
+          path: artifacts/bapl-byte-bpe/*.json
           if-no-files-found: error
       - name: Run pair-aware dialogue window tests
         run: python -m unittest tests.test_dialogue_windows tests.test_pair_aware_dialogue_windows tests.test_pair_aware_training_integration tests.test_dialogue_weight_audit tests.test_oasst1_message_spans tests.test_native_data tests.test_native_pretrain_cli tests.test_native_tokenizer tests.test_open_growth_tokenizer tests.test_native_provider_tokenizer_contract tests.test_native_multiturn_evaluation tests.test_native_generation_evaluation_identity tests.test_native_semantic_evaluation tests.test_nlp_model_benchmark -v
