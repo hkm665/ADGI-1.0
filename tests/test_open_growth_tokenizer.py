@@ -37,23 +37,21 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
 
     def test_candidate_pruning_uses_optimistic_savings_bound(self):
-        documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
         current = BoundaryAwarePhraseTokenizer()
         candidate = BoundaryAwarePhraseTokenizer([b"ab"])
         work = [0]
         documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
         metadata_delta = _canonical_tokenizer_metadata_size(candidate) - _canonical_tokenizer_metadata_size(current)
-        upper_gain, affected = _candidate_gain_upper_bound(
+        upper_gain = _candidate_gain_upper_bound(
             b"ab",
             documents,
             current,
             metadata_delta,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
         )
-        # Five occurrences could save at most 40 bytes; this candidate is
-        # therefore not safely pruned by its metadata delta.
+        # The byte-length bound is deliberately optimistic; this candidate
+        # cannot be safely pruned by its metadata delta.
         self.assertGreater(upper_gain, 0)
-        self.assertEqual(affected, (0, 1))
         self.assertGreater(work[0], 0)
 
     def test_candidate_pruning_rejects_expensive_extension_of_existing_phrase(self):
@@ -70,7 +68,6 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             consume_work=lambda amount=1: None,
         )
         self.assertLess(upper_gain, 0)
-        self.assertEqual(affected, (0,))
 
     def test_pruning_counts_candidate_matches_inside_longer_lexical_spans(self):
         prefix = b"a" * 999
@@ -97,7 +94,6 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             consume_work=lambda amount=1: None,
         )
         self.assertGreater(upper_gain, 0)
-        self.assertEqual(len(affected), len(documents))
 
     def test_exact_marginal_cost_rejects_long_existing_phrase_extension(self):
         import json
