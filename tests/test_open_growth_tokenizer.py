@@ -42,7 +42,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         work = [0]
         cannot_pay = _candidate_cannot_pay_metadata(
             b"ab",
-            5,
+            documents,
             current,
             candidate,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
@@ -56,11 +56,36 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         long_phrase = b"a" * 1000
         current = BoundaryAwarePhraseTokenizer([long_phrase])
         candidate = BoundaryAwarePhraseTokenizer([long_phrase, long_phrase + b"!"])
+        documents = [long_phrase + b"! " + long_phrase + b"!"]
         self.assertTrue(_candidate_cannot_pay_metadata(
             long_phrase + b"!",
-            2,
+            documents,
             current,
             candidate,
+            consume_work=lambda amount=1: None,
+        ))
+
+    def test_pruning_counts_candidate_matches_inside_longer_lexical_spans(self):
+        prefix = b"a" * 999
+        phrase = prefix + b"a"
+        current = BoundaryAwarePhraseTokenizer([prefix])
+        proposed = BoundaryAwarePhraseTokenizer([prefix, phrase])
+        documents = [phrase, phrase] + [phrase + b"z"] * 1000
+        texts = [document.decode("utf-8") for document in documents]
+        current_cost = _serialized_corpus_cost(
+            texts, current, consume_work=lambda amount=1: None
+        )
+        proposed_cost = _serialized_corpus_cost(
+            texts, proposed, consume_work=lambda amount=1: None
+        )
+        self.assertLess(proposed_cost, current_cost)
+        # Only two occurrences are standalone lexical spans, but the encoder
+        # also matches the phrase prefix inside 1,000 longer word spans.
+        self.assertFalse(_candidate_cannot_pay_metadata(
+            phrase,
+            documents,
+            current,
+            proposed,
             consume_work=lambda amount=1: None,
         ))
 
