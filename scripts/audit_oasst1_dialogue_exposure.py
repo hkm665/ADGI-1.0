@@ -145,6 +145,15 @@ def audit(
 
     exposure = audit_dialogue_window_exposure(all_windows)
     dialogue_rows = exposure["dialogues"]
+    unique_turns = {}
+    for window in all_windows:
+        key = (window["dialogue_id"][0], window["turn_index"][0])
+        unique_turns.setdefault(key, {
+            "original": window["user_tokens_original"][0],
+            "retained": window["user_tokens_retained"][0],
+            "truncated": window["user_truncated"][0],
+        })
+    truncated_turns = [item for item in unique_turns.values() if item["truncated"]]
     window_counts = [row["windows"] for row in dialogue_rows]
     target_counts = [row["target_tokens"] for row in dialogue_rows]
     total_windows = exposure["window_count"]
@@ -184,6 +193,14 @@ def audit(
             "assistant_answer_body_tokens_before_final_eos": source_answer_body_tokens,
             "windows": total_windows,
             "supervised_target_tokens_including_one_final_eos_per_answer": total_targets,
+            "user_question_truncation": {
+                "assistant_turns_with_user_question": len(unique_turns),
+                "truncated_user_questions": len(truncated_turns),
+                "truncated_user_question_fraction": len(truncated_turns) / len(unique_turns) if unique_turns else 0.0,
+                "original_user_tokens_in_truncated_questions": sum(item["original"] for item in truncated_turns),
+                "retained_user_tokens_in_truncated_questions": sum(item["retained"] for item in truncated_turns),
+                "truncation_policy": "keep most recent suffix; explicit per-window metadata retained",
+            },
         },
         "window_count_distribution_per_dialogue": _distribution(dialogue_rows, "windows"),
         "supervised_target_token_distribution_per_dialogue": _distribution(dialogue_rows, "target_tokens"),
