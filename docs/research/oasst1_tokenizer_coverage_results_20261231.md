@@ -130,7 +130,7 @@ Artifact links:
 
 ## 8. Next work
 
-1. Complete the updated report schema run that clarifies the `other` bucket is a character class, not a language.
+1. **Completed:** final report schema and regression workflow now explicitly label `other` as a character bucket, not a language; run `52934324583` passed.
 2. Expand the rights-cleared corpus inventory beyond dialogue; do not promote OASST1 to production use without separate approval.
 3. Profile and optimize BPE training/encoding before a large capacity sweep.
 4. Build a data-driven candidate sweep with exact corpus fingerprints, held-out text, script/genre breakdowns, bits-per-byte metrics, and model-cost accounting.
