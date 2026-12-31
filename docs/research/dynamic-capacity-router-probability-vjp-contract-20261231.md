@@ -1,6 +1,6 @@
 # Direct router-probability VJP contract for compact dynamic-capacity FFN
 
-**Status:** isolated correctness prototype; pending exact-head cloud CI. No speedup or quality claim.
+**Status:** isolated correctness prototype; exact-head cloud CI passed. No GPU speedup or model-quality claim.
 
 ## 1. Motivation
 
@@ -168,3 +168,23 @@ Latest matched-control medians (Push run):
 - B=2,T=32,R=128,H=256: grouped coordinate 2.174 ms; grouped direct probability 2.418 ms; dense ST 1.306 ms.
 
 The direct path remains about 19.9% slower and 11.2% slower than the grouped-coordinate control in these two cases, while reducing saved autograd tensor bytes in the test fixture. Thus the current tradeoff is memory representation versus some extra CPU runtime, not a speed improvement. A fused kernel and target-GPU peak-memory/profile run are still required.
+
+
+## 9. Saved-autograd-tensor accounting and exact-head validation
+
+A new test uses `torch.autograd.graph.saved_tensors_hooks` to count bytes of tensors retained through autograd's save-for-backward mechanism for the coordinate-mask and direct-probability custom Functions. This is a deterministic saved-tensor accounting test, not a peak allocator measurement.
+
+For the test fixture (`B=2,T=5,R=16`, float64), the measured saved-tensor byte difference was **3,600 bytes** in favor of direct-probability VJP. A lower-bound shape estimate from removing the residual and full ST-mask saves is 2,560 bytes; the hook accounting includes additional autograd-saved values, so the test asserts a net reduction at least as large as the lower bound rather than asserting an incorrect exact delta. This does not imply peak memory falls by the same amount: temporary backward tensors, returned input gradients, and allocator behavior are outside this counter.
+
+Exact-head commit `483e353d72d670721183cc30121f672e450483c8` passed both Push run [52962732715](https://github.com/hkm665/ADGI-1.0/actions/runs/52962732715) and PR run [52962740181](https://github.com/hkm665/ADGI-1.0/actions/runs/52962740181):
+- compile passed;
+- **83/83 focused tests passed** across ten suites;
+- all four benchmark variants completed, including compact per-position coordinate VJP, grouped coordinate VJP, grouped direct-probability VJP, and dense ST reference.
+
+Repeat cloud CPU forward+backward medians from the exact-head Push run:
+- `B=2,T=8,R=64,H=128`: per-position coordinate 2.960 ms; grouped coordinate 1.220 ms; direct probability 1.463 ms; dense ST 0.636 ms.
+- `B=2,T=32,R=128,H=256`: per-position coordinate 15.197 ms; grouped coordinate 2.174 ms; direct probability 2.418 ms; dense ST 1.306 ms.
+
+The grouped coordinate VJP is faster than the grouped direct-probability path in these two CPU cases, despite retaining a larger coordinate-gradient representation. This is an important result: reducing saved tensor bytes / gradient dimensionality does not guarantee faster execution. Dense ST remains fastest in both cases. These measurements remain small CPU microbenchmarks, not target-GPU or full-model evidence.
+
+**Updated decision:** retain both grouped implementations as research controls. Do not claim the direct-probability VJP is the fastest compact variant; its value is the measured reduction in saved autograd tensor bytes and smaller returned router-gradient representation. Next work should compare peak memory and target-GPU kernels before considering integration.
