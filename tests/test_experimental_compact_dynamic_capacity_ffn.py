@@ -10,6 +10,7 @@ from adgi.experimental_dynamic_capacity_ffn import dense_st_swiglu_residual
 from adgi.experimental_compact_dynamic_capacity_ffn import (
     compact_st_swiglu_residual,
     compact_router_st_swiglu_residual,
+    compact_grouped_coordinate_vjp_swiglu_residual,
 )
 from adgi.experimental_sparse_ffn import block_sparse_swiglu_residual
 
@@ -86,6 +87,38 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         )
         torch.testing.assert_close(compact, dense, rtol=1e-10, atol=1e-10)
         for actual, expected in zip(compact_grads, dense_grads):
+            torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
+
+    def test_grouped_coordinate_vjp_matches_dense_and_direct_probability_paths(self):
+        values = self._fixture()
+        residual, x, gate, up, down, logits, _, hard, st = values
+        probe = torch.randn_like(residual)
+        grouped = compact_grouped_coordinate_vjp_swiglu_residual(
+            residual, x, gate, up, down, hard, st
+        )
+        grouped_grads = torch.autograd.grad(
+            (grouped * probe).sum(), (residual, x, gate, up, down, logits)
+        )
+
+        values2 = self._fixture()
+        r2, x2, g2, u2, d2, logits2, valid2, hard2, st2 = values2
+        _, _, _, probs2 = route_capacity_levels(logits2, valid2, representation_width=16)
+        direct = compact_router_st_swiglu_residual(r2, x2, g2, u2, d2, hard2, probs2)
+        direct_grads = torch.autograd.grad(
+            (direct * probe).sum(), (r2, x2, g2, u2, d2, logits2)
+        )
+
+        values3 = self._fixture()
+        r3, x3, g3, u3, d3, logits3, _, _, st3 = values3
+        dense = dense_st_swiglu_residual(r3, x3, g3, u3, d3, st3)
+        dense_grads = torch.autograd.grad(
+            (dense * probe).sum(), (r3, x3, g3, u3, d3, logits3)
+        )
+        torch.testing.assert_close(grouped, direct, rtol=1e-10, atol=1e-10)
+        torch.testing.assert_close(grouped, dense, rtol=1e-10, atol=1e-10)
+        for actual, expected in zip(grouped_grads, direct_grads):
+            torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
+        for actual, expected in zip(grouped_grads, dense_grads):
             torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
 
     def test_direct_probability_vjp_zero_capacity_is_identity(self):
