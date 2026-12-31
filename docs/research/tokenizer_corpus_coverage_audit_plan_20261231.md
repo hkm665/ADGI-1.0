@@ -71,7 +71,8 @@ The workflow:
 2. prepares the same deterministic, tree-isolated 3,000-tree research-pilot corpus;
 3. verifies that production eligibility remains NOT_APPROVED;
 4. runs the corpus audit only—no model training;
-5. uploads source manifest and aggregate JSON/Markdown reports, not the raw corpus.
+5. uses a zero sample-byte budget to audit the entire training partition (the CLI now also supports positive byte-proportional samples); and
+6. uploads source manifest and aggregate JSON/Markdown reports, not the raw corpus.
 
 The report measures:
 - document count and source extension;
