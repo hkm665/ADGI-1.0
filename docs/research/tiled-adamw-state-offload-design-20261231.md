@@ -215,3 +215,10 @@ For FP32, the explicit candidate working set is now bounded by a small constant 
 **Failure contract is intentionally narrower:** failures during the complete preflight pass leave live parameters, moments, and step metadata unchanged. An unexpected failure during the second/commit pass can still leave a partially committed step. This is not whole-step transactional atomicity or crash consistency. The training/checkpoint owner must only publish checkpoints at completed-step boundaries; a future durable generation/rollback protocol is separate work.
 
 The existing injected mid-computation read failure test fails during preflight and continues to assert non-mutation. The dedicated workflow is triggered by the code change; its result is pending. Do not claim the new two-pass implementation is validated until that run completes.
+
+
+### Two-pass bounded-memory CPU validation result
+
+The two-pass CPU reference implementation completed its dedicated cloud workflow successfully in [run 52963234742](https://github.com/hkm665/ADGI-1.0/actions/runs/52963234742). The workflow compiled the changed optimizer/store modules and tests, then passed all 7 shard-store tests and all 6 CPUShardAdamW tests (13/13 total). The optimizer suite covered per-step parameter and both-moment parity against `torch.optim.AdamW` across uneven tile sizes, resume trajectory parity, no-gradient behavior, malformed-checkpoint non-mutation, and an injected read failure during preflight. The injected failure confirms that this tested preflight failure leaves parameters, moment shards, and step metadata unchanged.
+
+This result does **not** test arbitrary failures during the second/commit pass, process termination, durable checkpoint recovery, CUDA transfers, or GPU memory/throughput. The workflow installs `torch==2.6.0+cpu`; all results are CPU-only. The two-pass implementation remains an experimental reference and is not integrated into the native trainer.
