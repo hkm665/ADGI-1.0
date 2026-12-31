@@ -805,3 +805,10 @@ The fixed 10-case atomic-unit comparison (5 seeds × 2 synthetic scenarios) was 
 - Byte fallback remains about 0.0002 s. BAPL is still materially slower than byte-BPE, so this is a substantial reduction, not a scaling clearance.
 
 The full-mining profile still shows the shared-prefix adversarial case reaching the explicit 10,000,000 work-unit guard; that resource boundary is retained, not raised. These are synthetic measurements only. No OASST1 data access, OASST1 fitting, formal pretraining, sampler modification, production tokenizer replacement, or production weight update occurred. The OASST1 pilot remains manual opt-in and unauthorized without explicit user approval. Production eligibility remains `NOT_APPROVED`.
+
+
+### Rejected KMP-offset reuse and exactness-preserving rollback (2026-12-31)
+
+A follow-up attempt reused KMP offsets from the lexical mining sequence to avoid the raw-byte `bytes.find` scan in local candidate retokenization. It was rejected by the existing embedded-word regression: a candidate such as `abcx` can match at a byte-token boundary inside a longer lexical span such as `abcxunique000`, even though the lexical-span sequence represents that whole word as one unit and KMP does not report the embedded prefix. Using KMP offsets as the complete occurrence list therefore undercounts real longest-match opportunities and changes the selected phrase.
+
+Commits `20ab721` and `e1c07e6` reverted that shortcut. The exact raw-byte search plus token-boundary convergence path remains active; the previous measured speedups and selected tokenizer snapshots are preserved. The paired cloud workflow [Run 52981063003](https://github.com/hkm665/ADGI-1.0/actions/runs/52981063003) passed **184 tests** at HEAD `e1c07e64ce1160bce7d19a5032484a65d5b2d4c9`, including the embedded-longer-word regression. No OASST1 access or fitting was performed; its pilot remains manual opt-in and unauthorized without explicit user approval.
