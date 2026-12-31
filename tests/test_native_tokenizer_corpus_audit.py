@@ -16,7 +16,7 @@ class NativeTokenizerCorpusAuditTests(unittest.TestCase):
                 for index in range(8)
             ]
             corpus.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             report = audit_corpus(
