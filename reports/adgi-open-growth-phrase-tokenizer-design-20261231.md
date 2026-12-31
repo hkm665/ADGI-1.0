@@ -180,3 +180,22 @@ Required next work:
 4. Re-run synthetic correctness/resource gates and report both candidate discovery and complete multi-round mining cost.
 
 Until these pass, BAPL remains an algorithm prototype only. No OASST1 fitting, held-out comparison, model training, sampler change, or weight update is authorized; production eligibility remains `NOT_APPROVED`.
+
+
+## 10. Full-mining synthetic profile and exact-cost scoring refactor (2026-12-31)
+
+The first complete `train()` profiling pass ran on four-document, 256-lexical-item synthetic corpora with at most four phrases. Successful pre-refactor profile: [Run 52966292892](https://github.com/hkm665/ADGI-1.0/actions/runs/52966292892), artifact `bapl-synthetic-full-mining-profile` (ID `18330341796`). These numbers describe the previous heuristic scorer, not the exact-cost scorer now under test:
+
+| Scenario | Input bytes | Phrases | Encoded token IDs | Token reduction vs byte fallback | Metadata bytes | Phrase payload bytes | Time | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| high-cardinality | 3,836 | 0 | 3,836 | 0 | 297 | 0 | 0.009045 s | 299,208 B | 32,333,824 B |
+| periodic | 1,531 | 4 | 135 | 1,396 | 1,388 | 540 | 0.114968 s | 420,831 B | 32,792,576 B |
+| repetitive | 2,044 | 4 | 116 | 1,928 | 3,358 | 1,525 | 0.151357 s | 493,048 B | 32,677,888 B |
+
+The old scorer's apparent token-count reductions were misleading: periodic metadata alone was nearly as large as the input, while repetitive metadata exceeded the entire source payload. These are small synthetic corpora and do not establish any held-out compression result. They do show why token count alone is an invalid acceptance metric.
+
+The scorer is being refactored to the frozen protocol in `reports/adgi-bapl-serialized-cost-protocol-20261231.md`: full-document longest-match tokenization, unsigned-LEB128 token-ID stream bytes, plus exact canonical JSON metadata bytes. Each candidate is evaluated by the actual total-cost delta after appending its real token ID; this accounts for varint width, metadata/fingerprint changes, and interaction with already-selected phrases. The prior fixed `+8` heuristic is removed.
+
+A deterministic counterexample test was added where the old heuristic is positive but the exact corpus-plus-metadata objective must reject the phrase; additional tests cover LEB128 boundaries and multi-byte Unicode. The first exact-cost implementation exposed two fail-closed conditions during cloud runs: the initial patch referenced the work-budget callback before defining it (fixed in commit `c1f116882e383244fbb2046266429eafe2ca4ff4`), and the exact per-candidate rescans exceeded the initial 1,000,000-unit synthetic profile budget. The profiler budget was raised explicitly to 100,000,000 units for this bounded synthetic measurement; the production/default work guard has not been silently relaxed.
+
+The exact-cost scorer has not yet passed its complete cloud test/profile gate at the time of this report update. The extension path with pre-existing parent dictionary/lineage also requires separate accounting review before claiming this same objective for `extend()`. No OASST1 fitting or held-out comparison is authorized; no model training, sampler modification, or weight update occurred. Production eligibility remains `NOT_APPROVED`.
