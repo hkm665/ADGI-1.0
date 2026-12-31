@@ -874,3 +874,18 @@ This seed's streaming-1024 result is faster than both other paths, but streaming
 The completed 16-job screen [run 52958203554](https://github.com/hkm665/ADGI-1.0/actions/runs/52958203554) confirms matched input hashes within each comparable group and dense/streaming loss agreement at printed precision. At 4K FP32, dense took 3.60 ms / 314.65 MiB, position-chunked 7.22 ms / 295.11 MiB, and streaming-2048 9.96 ms / 293.73 MiB. At 8K FP32, dense took 11.51 ms / 340.14 MiB, position-chunked 12.50 ms / 302.84 MiB, and streaming-512/2048 took 21.78/23.45 ms with about 296.4 MiB RSS. These short per-case results show the expected RSS reduction, but not a stable speed benefit.
 
 At 4K BF16, matched-input dense took 9.11 ms / 310.11 MiB, position-chunked 5.28 ms / 307.57 MiB, and streaming-512/2048 took 20.37/12.71 ms with 299.86/315.41 MiB. Streaming is slower and does not consistently lower process RSS in this low-precision CPU workload. This is another reason not to promote the current Python-loop implementation as a universal path.
+
+### Completed expanded streaming benchmark matrix
+
+The expanded CPU benchmark [run 52958203554](https://github.com/hkm665/ADGI-1.0/actions/runs/52958203554) completed all 16 jobs. At the largest shared FP32 shape (16K vocab, 512 positions, width 64), the measured results were:
+
+| Path | Median step | Peak process RSS | Loss |
+|---|---:|---:|---:|
+| Dense | 91.21 ms | 386.3 MiB | 31.263813 |
+| Position-chunked | 73.25 ms | 317.1 MiB | 31.263817 |
+| Streaming tile 1024 | 128.68 ms | 314.3 MiB | 31.263817 |
+| Streaming tile 4096 | 72.31 ms | 314.1 MiB | 31.263819 |
+
+This parallel matrix again shows streaming RSS only about 3 MiB below position chunking at this shape, while the timing varies substantially by tile size and run. It does not justify replacing position chunking. Smaller-shape FP32 and BF16 rows also completed, but are synthetic CPU measurements and must not be interpreted as GPU AMP results or representative training throughput.
+
+The ledger now has four dedicated unit tests for direct-BF16 accounting, FP32-master accounting, tile-size clamping, and invalid inputs. The workflow runs these tests before publishing the JSON cases.
