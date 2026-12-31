@@ -28,13 +28,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/tokenizer-embedding
-          for seed in 1729 2718 31415 42424 65537; do
-            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --device cpu > "artifacts/tokenizer-embedding/seed-$seed.json"
+          for cap in 1 2 4 8; do
+            for seed in 1729 2718 31415 42424 65537; do
+              PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --bapl-max-new-tokens "$cap" --device cpu > "artifacts/tokenizer-embedding/seed-$seed-cap-$cap.json"
+            done
           done
           python - <<'PY'
           import glob, json
-          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*.json"))
-          assert len(paths) == 5
+          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*-cap-*.json"))
+          assert len(paths) == 20
           for path in paths:
               p = json.load(open(path, encoding="utf-8"))
               assert p["schema"] == "adgi-tokenizer-embedding-transformer-v1"
@@ -47,10 +49,12 @@ jobs:
                   assert item["optimizer_state_expanded"]
                   assert item["new_rows_trainable"]
                   assert item["new_embedding_gradient_norm"] > 0
+                  assert item["initial_validation_metrics"]["bits_per_byte"] > 0
+                  assert item["trained_validation_metrics"]["bits_per_byte"] > 0
           PY
       - name: Upload tokenizer embedding experiment result
         uses: actions/upload-artifact@v4
         with:
           name: tokenizer-embedding-transformer-experiment
-          path: artifacts/tokenizer-embedding/seed-*.json
+          path: artifacts/tokenizer-embedding/seed-*-cap-*.json
           if-no-files-found: error
