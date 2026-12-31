@@ -625,6 +625,10 @@ if torch is not None:
                     if float(item["en"]) > float(item["zh"])
                 ),
             }
+            self._replay_candidate_deltas = {
+                language: [delta for delta, _ in candidates]
+                for language, candidates in self._replay_candidates.items()
+            }
             self._indices_by_language = indices_by_language
             self._sampled_blocks = {}
             self._sampled_tokens = {}
@@ -654,8 +658,9 @@ if torch is not None:
                     minority = "zh" if sampled["zh"] < sampled["en"] else "en"
                     current_gap = abs(sampled["zh"] - sampled["en"])
                     candidates = self._replay_candidates[minority]
-                    candidate_deltas = [item[0] for item in candidates]
-                    position = bisect.bisect_left(candidate_deltas, current_gap)
+                    position = bisect.bisect_left(
+                        self._replay_candidate_deltas[minority], current_gap
+                    )
                     nearby = []
                     if position < len(candidates):
                         nearby.append(candidates[position])
