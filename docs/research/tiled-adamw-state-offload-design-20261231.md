@@ -598,3 +598,19 @@ Benchmark configuration remained two FP32 moment tensors with 4,194,304 elements
 - RSS after restore: 408,420 KiB.
 
 The lock is opt-in and only provides exclusion if all relevant update paths use the exact same lock. It is not wired into CPUShardAdamW or the native trainer. The run still does not establish lower total host memory or CUDA offload; it restores into a full in-memory candidate store. The latest follow-up commit also replaces whole-file byte copies in disk-stage checksum calculation; that newer checksum change has a separate workflow run pending and is not covered by the passing run cited above.
+
+### Disk-staging checksum memory refinement
+
+The disk staging checksum path now hashes serialized tile files in 1 MiB streaming blocks instead of reading each complete file into one bytes object. This removes an avoidable whole-file temporary allocation during stage writes and validation; it does not change the configured disk quota or make the staging area a process-RSS bound.
+
+The follow-up CPU workflow passed for commit 0b5127231c12acd3611fba01f4c9867fc9df91a2: https://github.com/hkm665/ADGI-1.0/actions/runs/52969216070. All compile, shard-state, AdamW, bounded-cache, disk-generation, cache-adapter, disk-staging, and benchmark steps passed. The adapter suite includes both shared step-lock concurrency tests; the staging suite includes post-CURRENT-replacement restart reconciliation.
+
+Benchmark (same 32 MiB source state, eight 4 MiB tile files):
+- publish: 0.244546 s;
+- streamed restore: 0.069182 s;
+- disk footprint: 33,565,519 bytes;
+- RSS before publish: 340,776 KiB;
+- RSS after publish: 365,380 KiB;
+- RSS after restore: 408,424 KiB.
+
+These are single-run CPU measurements. The checksum change is an allocation-path improvement only; it does not establish lower total RSS, bounded host memory, CUDA offload, or production readiness.
