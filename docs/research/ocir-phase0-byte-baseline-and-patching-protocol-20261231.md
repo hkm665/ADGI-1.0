@@ -124,6 +124,34 @@ B2 有效且没有信息损失后，再引入动态边界。
 - HashFormers (EMNLP 2022) 报告 vocabulary-independent embedding 的内存优势，但任务证据主要是 GLUE 等分类 fine-tuning；不能直接证明自回归开放域生成能力。https://aclanthology.org/2022.emnlp-main.536/
 - ByteFlow (ICLR 2026) 使用 latent coding rate 学习分段，并以 Top-K 维持静态计算图；其论文结果支持研究压缩驱动分段，但复现复杂度、规模与 ADGI 小模型条件不同。https://proceedings.iclr.cc/paper_files/paper/2026/hash/eaf5d2cdb582c058a078d4fdf52a20f9-Abstract-Conference.html
 
+## H. B1 实现状态（2026-12-31）
+
+本节记录代码落地，不代表云端测试已通过或模型能力已成立。
+
+### 已提交的代码变化
+
+- `ByteTokenizer` 增加稳定身份 `utf8-byte-v1`、`kind=byte-utf8-v1` 和 `vocab_size=260` 元数据，以及 `from_metadata` 恢复接口。
+- `ByteTokenizer.decode` 增加 `errors="strict"|"replace"|"ignore"` 选择，默认仍为 replace 以避免改变旧调用行为；研究验收必须显式使用 strict。超出 0..259 的 ID 现在 fail closed。
+- `adgi/native_pretrain.py` 新增 `--tokenizer-type byte`。新训练时不拟合 BPE merge 表，直接使用固定 260 类 UTF-8 byte tokenizer；默认仍为 `bpe`，不改变既有训练入口行为。
+- Resume 与 checkpoint-store 恢复路径能够根据 tokenizer metadata 重建 ByteTokenizer；旧有 `kind=byte-utf8-v1` 元数据兼容分支保留。
+- 新增 `tests/test_native_byte_tokenizer.py`，覆盖中英混合、emoji、组合字符、罕见字、代码、多文字系统的 strict round-trip、元数据往返、非法 UTF-8、非法 ID 和 CLI 默认行为。
+- 新增 `.github/workflows/native-byte-pretraining-correctness.yml`，设计为独立正确性 smoke：小型合成语料、2 层小模型、最多 2 optimizer steps，仅检查训练入口/Checkpoint 契约，不作为语言能力证据。
+- 将 byte tokenizer contract test 加入 `adgi-tests.yml` 的 focused job，并仅为本研究分支开启 push 触发，以便云端回归。
+
+### 当前云端验证状态
+
+- GitHub Actions run：`52935771262`（ADGI test suite，push，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`）。
+- 当前观察到的 job：`focused` 和 `full-suite` 均为 queued；尚无通过/失败结论。
+- 单独的 byte correctness workflow 文件已提交，但 GitHub 的 pull_request 工作流必须存在于目标 base 分支才会在该 PR 触发；本轮实际依赖已存在的 `adgi-tests.yml` push workflow 运行，不能把尚未运行的专用 workflow 说成已验证。
+
+### 尚未完成
+
+1. 等待 run `52935771262`，检查新 byte contract test、完整 focused/full-suite 结果。
+2. 若测试通过，再确认 fresh byte-mode tiny training smoke 真实执行成功；若全套 CI 未覆盖训练执行，需在本研究分支将专用 workflow 放入可触发的基线或采用已存在的可触发 runner。
+3. 增加 ByteTokenizer checkpoint resume 的端到端回归（fresh → save → resume），不只验证 metadata 单元往返。
+4. 增加原始输出 bytes 与 strict UTF-8 生成审计。当前 CLI report 还未提供独立生成评估路径。
+5. 在这些正确性门槛通过前，不开始 B2/B3，也不声称纯字节模型语言能力有效。
+
 ## 当前结论
 
 当前 ADGI 的首个可执行目标不是立刻做动态 patch，而是把纯 byte B1 变成真正可训练、可验证、可复现的云端基线。它能回答“去掉固定 BPE 后模型是否仍能学习、代价如何”；B2/B3 才回答“学习式组合能否补回 byte 级序列成本并进一步改善计算分配”。在 B1 之前实现 B3 会同时引入输入粒度、压缩、边界学习、解码多个混杂变量，结果失败也无法定位原因。
