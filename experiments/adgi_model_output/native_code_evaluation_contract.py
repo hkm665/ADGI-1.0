@@ -7,8 +7,8 @@ from pathlib import Path
 
 import torch
 
-EVALUATOR_VERSION = "native-code-test-evaluator-v2"
-EVIDENCE_SCHEMA = "adgi-native-code-test-evidence-v2"
+EVALUATOR_VERSION = "native-code-test-evaluator-v3"
+EVIDENCE_SCHEMA = "adgi-native-code-test-evidence-v3"
 SOURCE_IDENTITY_SCHEMA = "adgi-native-code-evaluator-source-v1"
 
 # These modules participate directly in reconstructing the evaluated model,
