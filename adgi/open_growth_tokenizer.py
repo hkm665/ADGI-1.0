@@ -346,6 +346,19 @@ def _mine_phrases(
                 "or raise the explicit work budget after review"
             )
 
+    # Exact, compact document candidate index. Any occurrence of a phrase
+    # contains both its first and last byte-pair, so intersecting these
+    # per-bigram document bitsets is a no-false-negative filter.
+    document_bigram_masks: dict[int, int] = {}
+    for doc_index, document in enumerate(document_bytes):
+        consume_work(max(1, len(document)))
+        bit = 1 << doc_index
+        for pair in {
+            (document[offset] << 8) | document[offset + 1]
+            for offset in range(max(0, len(document) - 1))
+        }:
+            document_bigram_masks[pair] = document_bigram_masks.get(pair, 0) | bit
+
     if parent_tokenizer is None:
         current_tokenizer = BoundaryAwarePhraseTokenizer()
         result_parent_fingerprint = None
@@ -414,14 +427,25 @@ def _mine_phrases(
                     stats["branch_bound_pruned_candidates"] += 1
                 continue
             by_doc = _candidate_occurrences(candidate, sequences, consume_work)
-            affected_documents = set(by_doc)
-            # A one-unit candidate may also match inside a longer lexical
-            # span (the byte encoder is not boundary-restricted). Multi-unit
-            # candidates already require their explicit span boundaries.
-            if len(candidate) == 1:
+            affected_documents: set[int] = set()
+            if len(phrase) >= 2:
+                first_pair = (phrase[0] << 8) | phrase[1]
+                last_pair = (phrase[-2] << 8) | phrase[-1]
+                candidate_doc_mask = (
+                    document_bigram_masks.get(first_pair, 0)
+                    & document_bigram_masks.get(last_pair, 0)
+                )
+                while candidate_doc_mask:
+                    lowest_bit = candidate_doc_mask & -candidate_doc_mask
+                    doc_index = lowest_bit.bit_length() - 1
+                    candidate_doc_mask ^= lowest_bit
+                    consume_work(max(1, len(document_bytes[doc_index])))
+                    if phrase in document_bytes[doc_index]:
+                        affected_documents.add(doc_index)
+            else:
+                # Single-byte phrases have no positive stream-saving upper
+                # bound, but retain exact behavior when pruning is disabled.
                 for doc_index, sequence in enumerate(sequences):
-                    if doc_index in affected_documents:
-                        continue
                     for span in sequence:
                         consume_work()
                         if phrase in span:
