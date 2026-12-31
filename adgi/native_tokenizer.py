@@ -105,7 +105,8 @@ class ByteBPETokenizer:
         return type(self)([*self.merges, *additions], parent_fingerprint=self.fingerprint)
 
     @classmethod
-    def train(        cls,
+    def train(
+        cls,
         texts: Iterable[str],
         *,
         vocab_size: int = 2048,
