@@ -301,5 +301,46 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
 
 
 
+
+    def test_streaming_reader_holds_shared_generation_lease_until_closed(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.arange(6, dtype=torch.float32)},
+                          step=1, expected_parent=None)
+            reader = store.iter_current_tiles()
+            first = next(reader)
+            self.assertEqual(first["start"], 0)
+
+            started = threading.Event()
+            finished = threading.Event()
+            errors = []
+
+            def publish_next():
+                try:
+                    started.set()
+                    store.publish({"m": torch.full((6,), 9.0)},
+                                  step=2, expected_parent=0)
+                except BaseException as exc:
+                    errors.append(exc)
+                finally:
+                    finished.set()
+
+            worker = threading.Thread(target=publish_next)
+            worker.start()
+            self.assertTrue(started.wait(1.0))
+            # The reader has not exhausted/closed its iterator, so the writer's
+            # exclusive flock must not pass the shared generation-lifetime lease.
+            self.assertFalse(finished.wait(0.15))
+            reader.close()
+            worker.join(2.0)
+            self.assertFalse(worker.is_alive())
+            self.assertTrue(finished.is_set())
+            self.assertEqual(errors, [])
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(loaded["m"], torch.full((6,), 9.0)))
+
 if __name__ == "__main__":
     unittest.main()
