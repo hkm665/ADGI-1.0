@@ -533,5 +533,119 @@ class TiledAdamWTests(unittest.TestCase):
         self.assertEqual(residual.dtype, torch.float16)
 
 
+    def test_integrated_error_feedback_optimizer_long_run(self):
+        torch.manual_seed(20261236)
+        initial = torch.randn(512, dtype=torch.float32) * 0.1
+        reference_param = torch.nn.Parameter(initial.clone())
+        plain_param = torch.nn.Parameter(initial.clone())
+        compensated_param = torch.nn.Parameter(initial.clone())
+        kwargs = dict(
+            lr=2e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01
+        )
+        reference = torch.optim.AdamW([reference_param], **kwargs)
+        plain = TiledAdamW(
+            [plain_param], tile_size=64, state_dtype=torch.bfloat16, **kwargs
+        )
+        compensated = TiledAdamW(
+            [compensated_param], tile_size=64, state_dtype=torch.bfloat16,
+            second_moment_error_feedback=True, **kwargs
+        )
+        scales = torch.pow(
+            torch.tensor(10.0), torch.linspace(-8.0, 0.0, initial.numel())
+        )
+        for step in range(5000):
+            grad = torch.randn_like(initial) * scales
+            if step % 4 != 0:
+                grad[step % 4::4] = 0
+            if step % 97 == 0:
+                grad.mul_(1e-2)
+            for parameter, optimizer in (
+                (reference_param, reference),
+                (plain_param, plain),
+                (compensated_param, compensated),
+            ):
+                parameter.grad = grad.clone()
+                optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+
+        ref_state = reference.state[reference_param]
+        plain_state = plain.state[plain_param]
+        comp_state = compensated.state[compensated_param]
+        for label, state in (("plain", plain_state), ("feedback", comp_state)):
+            actual = state["exp_avg_sq"].float()
+            if label == "feedback":
+                actual = actual + state["exp_avg_sq_residual"].float()
+            expected = ref_state["exp_avg_sq"]
+            relative_l2 = (actual - expected).norm() / expected.norm().clamp_min(1e-30)
+            cosine = torch.nn.functional.cosine_similarity(
+                actual.reshape(1, -1), expected.reshape(1, -1)
+            ).item()
+            print(
+                f"Integrated error-feedback {label} exp_avg_sq: "
+                f"relative_l2={relative_l2.item():.6g}, cosine={cosine:.8f}"
+            )
+            self.assertTrue(torch.isfinite(actual).all())
+        plain_actual = plain_state["exp_avg_sq"].float()
+        comp_actual = (
+            comp_state["exp_avg_sq"].float()
+            + comp_state["exp_avg_sq_residual"].float()
+        )
+        plain_error = (
+            (plain_actual - ref_state["exp_avg_sq"]).norm()
+            / ref_state["exp_avg_sq"].norm().clamp_min(1e-30)
+        )
+        comp_error = (
+            (comp_actual - ref_state["exp_avg_sq"]).norm()
+            / ref_state["exp_avg_sq"].norm().clamp_min(1e-30)
+        )
+        self.assertLess(comp_error.item(), plain_error.item() * 0.1)
+        self.assertTrue(torch.isfinite(compensated_param).all())
+        self.assertTrue(torch.isfinite(comp_state["exp_avg_sq_residual"]).all())
+        print(
+            "Integrated error-feedback parameter deviation: "
+            f"max_abs={(compensated_param-reference_param).abs().max().item():.6g}"
+        )
+
+    def test_error_feedback_state_dict_resume_preserves_residual(self):
+        torch.manual_seed(20261237)
+        initial = torch.randn(31, dtype=torch.float32)
+        first_param = torch.nn.Parameter(initial.clone())
+        resumed_param = torch.nn.Parameter(initial.clone())
+        kwargs = dict(
+            lr=5e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01
+        )
+        first = TiledAdamW(
+            [first_param], tile_size=7, state_dtype=torch.bfloat16,
+            second_moment_error_feedback=True, **kwargs
+        )
+        for _ in range(20):
+            first_param.grad = torch.randn_like(initial)
+            first.step()
+            first.zero_grad(set_to_none=True)
+        resumed_param.data.copy_(first_param.detach())
+        resumed = TiledAdamW(
+            [resumed_param], tile_size=5, state_dtype=torch.bfloat16,
+            second_moment_error_feedback=True, **kwargs
+        )
+        resumed.load_state_dict(first.state_dict())
+        self.assertEqual(
+            resumed.state[resumed_param]["exp_avg_sq_residual"].dtype,
+            torch.float16,
+        )
+        for _ in range(10):
+            grad = torch.randn_like(initial)
+            first_param.grad = grad.clone()
+            resumed_param.grad = grad.clone()
+            first.step()
+            resumed.step()
+            first.zero_grad(set_to_none=True)
+            resumed.zero_grad(set_to_none=True)
+        self.assertTrue(torch.equal(first_param, resumed_param))
+        for key in ("exp_avg", "exp_avg_sq", "exp_avg_sq_residual"):
+            self.assertTrue(torch.equal(
+                first.state[first_param][key], resumed.state[resumed_param][key]
+            ))
+
+
 if __name__ == "__main__":
     unittest.main()
