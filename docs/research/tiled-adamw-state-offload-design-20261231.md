@@ -507,9 +507,17 @@ The larger synthetic CPU checkpoint run exposed a restore-time bottleneck. Confi
 
 Per-shard progress showed publication completing quickly, while each restore shard took about 8.6 seconds. Source inspection found that `iter_current_tiles()` still calculated its yielded payload checksum with `bytes(tensor.view(torch.uint8).untyped_storage())`. This iterates storage bytes through Python rather than passing a native buffer to SHA-256. The two earlier checksum call sites had already been converted, but this restore-specific call site had been missed.
 
-The shard-store and disk-store checksum helpers now hash the contiguous CPU tensor through a `ctypes` buffer view and `hashlib.sha256`. This preserves checksums over the raw tensor bytes (rather than PyTorch's serialized archive representation), avoids a NumPy dependency, and removes the Python byte loop. The restore iterator now reuses that helper. A follow-up CPU workflow is running against this correction; post-fix timing is not yet established.
+The shard-store and disk-store checksum helpers now hash the contiguous CPU tensor through a `ctypes` buffer view and `hashlib.sha256`. This preserves checksums over the raw tensor bytes (rather than PyTorch's serialized archive representation), avoids a NumPy dependency, and removes the Python byte loop. The restore iterator reuses that helper.
 
-This diagnosis explains the measured slow restore path; it does not establish reduced total host RAM or GPU offload. The benchmark still restores all moment tiles into an in-memory candidate store.
+The follow-up CPU workflow passed in full: [run 52968073198](https://github.com/hkm665/ADGI-1.0/actions/runs/52968073198). Compilation, shard schema/restore atomicity, CPUShardAdamW parity/resume/failure behavior, bounded cache eviction/write failures, disk-generation publication/recovery, cache transaction adapter, and the synthetic benchmark all succeeded.
+
+Post-fix measurement on the same 32 MiB source state, 8 shards, 4 MiB tile payload configuration:
+- publish: 0.216242 s (previous run: 0.287301 s);
+- restore: 0.065069 s (previous run: 68.469438 s, approximately 1,052x faster);
+- disk footprint: 33,565,519 bytes;
+- RSS checkpoints: 340,676 KiB before publish, 365,280 KiB after publish, and 408,324 KiB after restore.
+
+The timing confirms the Python-level byte traversal was the restore bottleneck. RSS is essentially unchanged versus the previous run and still includes both source and restored candidate stores. This does not establish reduced total host RAM or GPU offload: the benchmark still restores all moment tiles into an in-memory candidate store.
 
 
 ### Disk-generation adapter for the bounded tile cache
