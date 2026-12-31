@@ -78,6 +78,93 @@ class InMemoryCPUShardStore:
         shard["tensor"] = value.detach().to(device="cpu").contiguous().clone()
         shard["sha256"] = _tensor_checksum(shard["tensor"])
 
+    def iter_tiles(self):
+        """Yield validated, bounded-size tile copies in stable key/offset order."""
+        for key in sorted(self._entries):
+            entry = self._entries[key]
+            for shard in entry["shards"]:
+                checked = self._find_shard(key, shard["start"], shard["end"])
+                yield {
+                    "key": key,
+                    "shape": tuple(entry["shape"]),
+                    "dtype": entry["dtype"],
+                    "numel": entry["numel"],
+                    "start": checked["start"],
+                    "end": checked["end"],
+                    "tensor": checked["tensor"].clone(),
+                    "sha256": checked["sha256"],
+                }
+
+    @classmethod
+    def from_tiles(cls, tile_size: int, records):
+        """Build an isolated candidate store from a tile stream.
+
+        The caller may install the returned store only after the iterator has
+        been fully consumed. Any malformed or missing tile raises without
+        mutating an existing live store.
+        """
+        if isinstance(tile_size, bool) or not isinstance(tile_size, int) or tile_size <= 0:
+            raise ValueError("tile_size must be a positive integer")
+        candidate = cls(tile_size)
+        current_key = None
+        current_entry = None
+        cursor = 0
+        completed = set()
+        for record in records:
+            if not isinstance(record, dict):
+                raise ValueError("tile record must be a mapping")
+            key = record.get("key")
+            shape = record.get("shape")
+            dtype = record.get("dtype")
+            numel = record.get("numel")
+            start, end = record.get("start"), record.get("end")
+            tensor, checksum = record.get("tensor"), record.get("sha256")
+            if not isinstance(key, str) or not key:
+                raise ValueError("tile key must be a non-empty string")
+            if current_key != key:
+                if current_key is not None:
+                    if cursor != current_entry["numel"]:
+                        raise ValueError("tile stream ended before tensor coverage was complete")
+                    completed.add(current_key)
+                if key in completed or (current_key is not None and key < current_key):
+                    raise ValueError("tile keys must be unique and sorted")
+                if (not isinstance(shape, (tuple, list)) or not shape
+                        or any(isinstance(d, bool) or not isinstance(d, int) or d <= 0 for d in shape)):
+                    raise ValueError("invalid tile tensor shape")
+                expected_numel = 1
+                for dim in shape:
+                    expected_numel *= dim
+                if isinstance(numel, bool) or not isinstance(numel, int) or numel != expected_numel:
+                    raise ValueError("tile tensor element count mismatch")
+                if dtype not in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+                    raise TypeError("unsupported tile tensor dtype")
+                candidate.initialize(key, tuple(shape), dtype)
+                current_key = key
+                current_entry = candidate._entries[key]
+                cursor = 0
+            if (tuple(shape) != tuple(current_entry["shape"]) or dtype != current_entry["dtype"]
+                    or numel != current_entry["numel"]):
+                raise ValueError("inconsistent tile tensor metadata")
+            if (isinstance(start, bool) or not isinstance(start, int) or start != cursor
+                    or isinstance(end, bool) or not isinstance(end, int)
+                    or end <= start or end > numel):
+                raise ValueError("tile intervals must be contiguous and ordered")
+            expected_end = min(start + tile_size, numel)
+            if end != expected_end:
+                raise ValueError("tile interval does not match configured tile size")
+            if (not isinstance(tensor, torch.Tensor) or tensor.device.type != "cpu"
+                    or tensor.dtype != dtype or tensor.ndim != 1 or tensor.numel() != end - start):
+                raise ValueError("tile payload metadata mismatch")
+            if not isinstance(checksum, str) or checksum != _tensor_checksum(tensor):
+                raise RuntimeError("tile payload checksum mismatch")
+            shard = candidate._find_shard(key, start, end)
+            shard["tensor"] = tensor.detach().clone().contiguous()
+            shard["sha256"] = checksum
+            cursor = end
+        if current_key is not None and cursor != current_entry["numel"]:
+            raise ValueError("tile stream ended before tensor coverage was complete")
+        return candidate
+
     def state_dict(self) -> dict:
         entries = {}
         for key, entry in self._entries.items():
