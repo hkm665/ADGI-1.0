@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
+import statistics
 from pathlib import Path
 
 import torch
@@ -180,6 +180,26 @@ def run_paired_experiment(
             "conditional_minus_independent": deltas,
         })
 
+    summary = {
+        "seed_count": len(paired_runs),
+        "arms": {},
+        "conditional_minus_independent": {},
+    }
+    for label in ("conditional", "independent"):
+        summary["arms"][label] = {}
+        for metric in METRICS:
+            values = [run["arms"][label]["test"][metric] for run in paired_runs]
+            summary["arms"][label][metric] = {
+                "mean": statistics.fmean(values),
+                "population_stddev": statistics.pstdev(values),
+            }
+    for metric in METRICS:
+        values = [run["conditional_minus_independent"][metric] for run in paired_runs]
+        summary["conditional_minus_independent"][metric] = {
+            "mean": statistics.fmean(values),
+            "population_stddev": statistics.pstdev(values),
+        }
+
     result = {
         "schema": "adgi-paired-unicode-conditioning-ablation-v1",
         "device": device,
@@ -204,6 +224,7 @@ def run_paired_experiment(
             "unicode_greedy_valid_rate": "decoder validity sanity check, not a model-quality metric",
         },
         "runs": paired_runs,
+        "summary_across_seeds": summary,
         "limitations": [
             "This experiment measures next-code prediction on held-out documents; it is not a free-running text-generation or dialogue evaluation.",
             "The high field has 17 classes, so unicode_nll_per_byte is a historical metric name for mean NLL per encoded field, not literal eight-bit byte storage.",
