@@ -76,6 +76,14 @@ class OptimizerExposureAuditTests(unittest.TestCase):
                 report["counts"]["train_windows"],
             )
             self.assertGreater(report["dialogue_window_exposure"]["max"], 0)
+            self.assertEqual(
+                report["dialogue_structure"]["assistant_turn_count_distribution"]["total"],
+                7,
+            )
+            self.assertTrue(all(
+                row["assistant_turn_count"] >= 1
+                for row in report["dialogue_structure"]["top_20_by_window_count"]
+            ))
             self.assertTrue(all(row["microbatch_count"] in (1, 2)
                                 for row in report["per_update"]))
 
