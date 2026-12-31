@@ -751,3 +751,20 @@ The above validates cooperating-process exclusion and these injected filesystem-
 The latest run's synthetic CPU benchmark observed full publish 0.245861 s, streamed restore 0.100314 s, one-tile incremental publish 0.134183 s (7 parent shards reused, 1 written), and half-update publish 0.186073 s (4 reused, 4 written). Source state was 33,554,432 bytes; initial generation files totaled 33,566,463 bytes. RSS was 340,952 KiB before publish, 365,560 KiB after publish, and 408,604 KiB after restore. Single-run synthetic CPU observations only; not stable performance claims, bounded total host-memory evidence, or CUDA offload evidence.
 
 **Still unsupported:** NFS, object storage, Windows, multi-host/distributed locks, arbitrary power-loss guarantees, and CUDA/GPU-memory savings. Custom `staged_tiles` mappings without a `transaction()` method do not receive the built-in whole-publication staging lease. The experimental path remains isolated from the native trainer.
+
+
+### Forced publisher-process termination and restart recovery (2026-12-31)
+
+The earlier statement that full adapter-level process-death behavior was untested is superseded for the tested local POSIX path by workflow [52974373846](https://github.com/hkm665/ADGI-1.0/actions/runs/52974373846), which passed all 12 workflow steps on commit `81f286140b6a9ecec8811acde44beb245ecfa3aa`.
+
+A spawned publisher was forcibly killed at four publication boundaries:
+- after writing a shard into the temporary generation directory;
+- after renaming the complete generation directory but before replacing `CURRENT`;
+- after writing and syncing the temporary `CURRENT` pointer but before replacing `CURRENT`;
+- immediately after replacing `CURRENT`, before the parent-directory fsync and before staging cleanup/rebase.
+
+On the next publication attempt, while holding the store's exclusive publication lock, recovery treats `CURRENT` as authoritative. It removes abandoned temporary generation directories, unreferenced final generation directories newer than `CURRENT`, and stale `.CURRENT.<pid>.tmp` files, syncing affected directories. If `CURRENT` already advanced, the adapter compares the retained staged tile values with the committed generation and reconciles the staging index/base generation without replaying the update.
+
+The test confirms that process termination releases both the OS-managed publication and staging `flock` leases; pre-commit termination leaves the old `CURRENT` and staged update recoverable; post-pointer-replacement termination preserves the complete new generation and safely reconciles stale staging; and a retry leaves only the expected committed generation directories and no abandoned publication artifacts.
+
+**Scope of this evidence:** this is a forced process-termination test on the GitHub Actions local POSIX runner. It is not a machine power-loss, kernel crash, storage-controller failure, or filesystem durability test. It does not establish guarantees for NFS, object storage, Windows, multi-host deployments, or non-cooperating writers. Recovery cleanup is performed on a subsequent publication attempt, not as a general startup scrubber. The experimental path remains isolated from the native trainer and does not establish CUDA offload or GPU-memory savings.
