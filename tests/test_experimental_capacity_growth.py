@@ -99,6 +99,19 @@ class CapacityGrowthOptimizerMigrationTests(unittest.TestCase):
         self.assertTrue(all(not torch.equal(before_update[name], getattr(model, name).detach()) for name in ("gate", "up", "down")))
         self.assertTrue(all(torch.isfinite(p).all().item() for p in model.parameters()))
 
+    def test_growth_is_rejected_while_ewc_is_active_without_mutation(self):
+        model, optimizer, _ = self._updated_model()
+        old_ids = {name: id(getattr(model, name)) for name in ("gate", "up", "down")}
+        old_groups = [[id(p) for p in group["params"]] for group in optimizer.param_groups]
+        old_state_ids = {id(p) for p in optimizer.state}
+        with self.assertRaisesRegex(ValueError, "EWC is active"):
+            grow_registered_parameters(
+                model, optimizer, self._candidates(model), ewc_active=True
+            )
+        self.assertEqual({name: id(getattr(model, name)) for name in old_ids}, old_ids)
+        self.assertEqual([[id(p) for p in group["params"]] for group in optimizer.param_groups], old_groups)
+        self.assertEqual({id(p) for p in optimizer.state}, old_state_ids)
+
     def test_unknown_optimizer_state_layout_rejects_all_replacements_atomically(self):
         model, optimizer, _ = self._updated_model()
         old_ids = {name: id(getattr(model, name)) for name in ("gate", "up", "down")}
