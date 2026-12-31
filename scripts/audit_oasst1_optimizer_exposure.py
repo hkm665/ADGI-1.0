@@ -103,6 +103,7 @@ def main():
 
     all_dialogue_tokens = Counter()
     dialogue_window_counts = Counter()
+    dialogue_turns = {}
     dialogue_update_presence = Counter()
     update_rows = []
     pending = Counter()
@@ -146,8 +147,12 @@ def main():
                 raise ValueError(f"batch {batch_count}: invalid dialogue_id")
             if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
                 raise ValueError(f"batch {batch_count}: invalid supervised_target_tokens")
+            turn_index = item.get("turn_index")
+            if isinstance(turn_index, bool) or not isinstance(turn_index, int) or turn_index < 0:
+                raise ValueError(f"batch {batch_count}: invalid turn_index")
             batch_sources[dialogue_id] += count
             dialogue_window_counts[dialogue_id] += 1
+            dialogue_turns.setdefault(dialogue_id, set()).add(turn_index)
         if sum(batch_sources.values()) != shifted_targets:
             raise ValueError(
                 f"batch {batch_count}: provenance={sum(batch_sources.values())} "
@@ -163,6 +168,23 @@ def main():
         close_update(True)
 
     validation_docs = len(validation_loader.dataset)
+    dialogue_structure_rows = [
+        {
+            "dialogue_id": dialogue_id,
+            "window_count": windows,
+            "assistant_turn_count": len(dialogue_turns.get(dialogue_id, set())),
+            "supervised_target_tokens": all_dialogue_tokens[dialogue_id],
+            "tokens_per_window": all_dialogue_tokens[dialogue_id] / windows,
+            "windows_per_assistant_turn": (
+                windows / len(dialogue_turns[dialogue_id])
+                if dialogue_turns.get(dialogue_id) else 0.0
+            ),
+        }
+        for dialogue_id, windows in dialogue_window_counts.items()
+    ]
+    dialogue_structure_rows.sort(
+        key=lambda row: (-row["window_count"], row["dialogue_id"])
+    )
     report = {
         "schema": "adgi-native-optimizer-exposure-audit-v1",
         "audit_type": "data_loader_and_accumulation_simulation_no_training",
@@ -192,6 +214,13 @@ def main():
         "dialogue_window_exposure": count_distribution(
             dialogue_window_counts, value_name="window_count"
         ),
+        "dialogue_structure": {
+            "assistant_turn_count_distribution": count_distribution(
+                {key: len(value) for key, value in dialogue_turns.items()},
+                value_name="assistant_turn_count",
+            ),
+            "top_20_by_window_count": dialogue_structure_rows[:20],
+        },
         "dialogue_update_presence": concentration(dialogue_update_presence),
         "per_update": update_rows,
         "limitations": [
