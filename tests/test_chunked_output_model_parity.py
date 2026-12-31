@@ -13,6 +13,72 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class ChunkedOutputModelParityTests(unittest.TestCase):
+
+    def test_native_transformer_low_precision_loss_and_gradients_match(self):
+        config = NativeTransformerConfig(
+            vocab_size=31,
+            d_model=16,
+            n_layers=1,
+            n_heads=2,
+            n_kv_heads=1,
+            d_ff=32,
+            max_seq_len=12,
+            dropout=0.0,
+            tie_embeddings=True,
+        )
+        input_ids = torch.tensor([[1, 4, 5, 6], [1, 7, 8, 9]], dtype=torch.long)
+        labels = input_ids.clone()
+        attention_mask = torch.tensor([[1, 1, 1, 0], [1, 1, 1, 1]], dtype=torch.long)
+
+        for dtype, atol, rtol in (
+            (torch.bfloat16, 2e-2, 2e-2),
+            (torch.float16, 5e-3, 5e-3),
+        ):
+            with self.subTest(dtype=dtype):
+                torch.manual_seed(271828)
+                dense_model = build_model(config).to(dtype=dtype).eval()
+                chunked_model = build_model(config).to(dtype=dtype).eval()
+                chunked_model.load_state_dict(dense_model.state_dict())
+
+                dense_output = dense_model(
+                    input_ids, labels=labels, attention_mask=attention_mask
+                )
+                dense_loss = dense_output["language_model_loss"]
+                dense_loss.backward()
+
+                hidden_output = chunked_model(
+                    input_ids,
+                    compute_logits=False,
+                    return_hidden_states=True,
+                    attention_mask=attention_mask,
+                )
+                hidden = hidden_output["hidden_states"]
+                shifted_targets = labels[:, 1:].contiguous().view(-1)
+                shifted_mask = attention_mask[:, 1:].contiguous().view(-1)
+                shifted_targets = shifted_targets.masked_fill(~shifted_mask.bool(), -100)
+                chunked_loss = chunked_linear_cross_entropy(
+                    hidden[:, :-1, :].reshape(-1, config.d_model),
+                    chunked_model.lm_head.weight,
+                    shifted_targets,
+                    chunk_size=3,
+                )
+                chunked_loss.backward()
+
+                self.assertTrue(torch.allclose(
+                    dense_loss.float(), chunked_loss.float(), atol=atol, rtol=rtol
+                ))
+                dense_parameters = dict(dense_model.named_parameters())
+                chunked_parameters = dict(chunked_model.named_parameters())
+                for name in dense_parameters:
+                    left = dense_parameters[name].grad
+                    right = chunked_parameters[name].grad
+                    with self.subTest(dtype=dtype, parameter=name):
+                        self.assertEqual(left is None, right is None)
+                        if left is not None:
+                            self.assertTrue(torch.allclose(
+                                left.float(), right.float(), atol=atol, rtol=rtol
+                            ), msg=f"{dtype}: gradient mismatch for {name}")
+
     def test_native_transformer_loss_and_all_parameter_gradients_match_with_prefix_and_masks(self):
         torch.manual_seed(31415)
         config = NativeTransformerConfig(
