@@ -201,6 +201,12 @@ class NativeCodeTrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evaluator source identity"):
                 replay_test_evaluation(report_path, device="cpu")
             report_path.write_text(json.dumps(report), encoding="utf-8")
+            unicode_tampered_report = json.loads(report_path.read_text(encoding="utf-8"))
+            unicode_tampered_report["test"]["unicode_nll_per_byte"] += 1.0
+            report_path.write_text(json.dumps(unicode_tampered_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "replayed test metric mismatch: unicode_nll_per_byte"):
+                replay_test_evaluation(report_path, device="cpu")
+            report_path.write_text(json.dumps(report), encoding="utf-8")
             tampered_report = json.loads(report_path.read_text(encoding="utf-8"))
             tampered_report["test"]["nll_per_code"] += 1.0
             report_path.write_text(json.dumps(tampered_report), encoding="utf-8")
