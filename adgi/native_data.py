@@ -782,7 +782,10 @@ if torch is not None:
             return {
                 "sampler": "token_balanced",
                 "sampling_mode": "full_coverage_with_realized_minority_token_replay" if self._coverage_mode else "fixed_size_weighted_with_replacement",
-                "language_label_granularity": "target_block_majority_with_document_fallback",
+                "language_label_granularity": (
+                "answer_target_majority_with_document_fallback"
+                if pair_aware_dialogue else "target_block_majority_with_document_fallback"
+            ),
                 "samples_drawn": sum(self._sampled_blocks.values()),
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
                 "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
@@ -1052,6 +1055,9 @@ if torch is not None:
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
         language_sampling: str = "none",
+        pair_aware_dialogue: bool = False,
+        dialogue_history_cap: int = 256,
+        dialogue_continuation_context_cap: int = 128,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -1061,6 +1067,14 @@ if torch is not None:
         max_context_tokens = _require_integer(max_context_tokens, "max_context_tokens", minimum=0)
         if not isinstance(include_cognitive_context, bool):
             raise TypeError("include_cognitive_context must be bool")
+        if not isinstance(pair_aware_dialogue, bool):
+            raise TypeError("pair_aware_dialogue must be bool")
+        dialogue_history_cap = _require_integer(dialogue_history_cap, "dialogue_history_cap", minimum=0)
+        dialogue_continuation_context_cap = _require_integer(
+            dialogue_continuation_context_cap, "dialogue_continuation_context_cap", minimum=0
+        )
+        if pair_aware_dialogue and include_cognitive_context:
+            raise ValueError("pair-aware dialogue windows cannot be combined with cognitive context")
         if (
             isinstance(validation_fraction, bool)
             or not isinstance(validation_fraction, (int, float))
@@ -1075,7 +1089,19 @@ if torch is not None:
             documents, validation_fraction=validation_fraction, seed=seed
         )
         tokenizer = tokenizer or ByteTokenizer()
-        if include_cognitive_context:
+        if pair_aware_dialogue:
+            train_dataset = PairAwareDialogueWindowDataset(
+                train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                history_cap=dialogue_history_cap,
+                continuation_context_cap=dialogue_continuation_context_cap,
+            )
+            validation_dataset = PairAwareDialogueWindowDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                history_cap=dialogue_history_cap,
+                continuation_context_cap=dialogue_continuation_context_cap,
+            )
+            collator = collate_pair_aware_dialogue_windows
+        elif include_cognitive_context:
             train_dataset = CognitiveTokenBlockDataset(
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
                 max_context_tokens=max_context_tokens,
@@ -1151,6 +1177,11 @@ if torch is not None:
             "validation_fraction": validation_fraction,
             "cognitive_context_enabled": include_cognitive_context,
             "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
+            "pair_aware_dialogue": pair_aware_dialogue,
+            "dialogue_history_cap": dialogue_history_cap if pair_aware_dialogue else 0,
+            "dialogue_continuation_context_cap": (
+                dialogue_continuation_context_cap if pair_aware_dialogue else 0
+            ),
             "context_document_count": sum(bool(doc.context) for doc in documents),
             "context_item_count": sum(len(doc.context) for doc in documents),
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
@@ -1190,6 +1221,9 @@ if torch is not None:
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
         language_sampling: str = "none",
+        pair_aware_dialogue: bool = False,
+        dialogue_history_cap: int = 256,
+        dialogue_continuation_context_cap: int = 128,
     ):
         """Build train/validation loaders with an epoch-boundary resumable train source."""
         _require_torch()
@@ -1202,6 +1236,9 @@ if torch is not None:
             "include_cognitive_context": include_cognitive_context,
             "max_context_tokens": max_context_tokens,
             "language_sampling": language_sampling,
+            "pair_aware_dialogue": pair_aware_dialogue,
+            "dialogue_history_cap": dialogue_history_cap,
+            "dialogue_continuation_context_cap": dialogue_continuation_context_cap,
         }
         train_loader, validation_loader, manifest = build_text_dataloaders(
             source, **options
