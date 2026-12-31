@@ -260,6 +260,13 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(result.model_version, "test-checkpoint-v1")
         self.assertEqual(result.intent_draft["arguments"]["employee_id"], "E-100")
         self.assertTrue(result.raw_response["output_validated"])
+        manifest = result.raw_response["checkpoint_manifest"]
+        self.assertEqual(manifest, provider.checkpoint_manifest)
+        self.assertEqual(manifest["schema"], "adgi-native-inference-manifest-v1")
+        self.assertEqual(manifest["checkpoint_sha256"], "in-memory")
+        self.assertEqual(manifest["tokenizer"], "utf8-byte-v1")
+        self.assertEqual(manifest["vocab_size"], provider.tokenizer.vocab_size)
+        self.assertEqual(len(manifest["tokenizer_fingerprint"]), 64)
 
     def test_short_context_checkpoint_reserves_dynamic_output_budget(self):
         model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=256)
