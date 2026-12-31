@@ -257,39 +257,66 @@ def _serialized_document_stream_size(
     return 8 * len(token_ids)
 
 
-def _serialized_document_stream_size_with_candidate_units(
-    baseline_stream_bytes: int,
-    sequence: Sequence[bytes],
+def _token_stream_boundary_index(
+    data: bytes,
     tokenizer: "BoundaryAwarePhraseTokenizer",
-    candidate_length: int,
-    positions: Sequence[int],
+    *,
+    consume_work,
+) -> dict[int, int]:
+    """Map every greedy-token boundary to its token index."""
+    boundaries = {0: 0}
+    index = 0
+    token_index = 0
+    while index < len(data):
+        node = tokenizer._trie
+        cursor = index
+        best_end = index
+        while cursor < len(data) and data[cursor] in node:
+            node = node[data[cursor]]
+            cursor += 1
+            if node.get(None) is not None:
+                best_end = cursor
+        index = best_end if best_end > index else index + 1
+        token_index += 1
+        boundaries[index] = token_index
+    consume_work(max(1, len(data) + token_index))
+    return boundaries
+
+
+def _serialized_document_stream_size_with_candidate_boundaries(
+    baseline_stream_bytes: int,
+    data: bytes,
+    boundary_index: dict[int, int],
+    phrase: bytes,
     *,
     consume_work,
 ) -> int:
-    """Compute exact candidate stream size from token-aligned mining units.
+    """Exact candidate cost using raw matches aligned to baseline token boundaries.
 
-    Mining sequences preserve existing phrase IDs as atomic units and group
-    only contiguous byte-fallback IDs into reversible lexical spans. Every
-    candidate occurrence is therefore aligned to both a baseline token-stream
-    boundary and a sequence-unit boundary. Replacing non-overlapping runs does
-    not shift the byte cursor after the phrase, so the unchanged suffix needs
-    no re-encoding.
+    A greedy token replacement can only start and end at baseline token
+    boundaries. Since the replacement consumes exactly the same bytes and ends
+    on a baseline boundary, the untouched suffix remains byte-for-byte aligned
+    and needs no re-encoding. bytes.find performs the occurrence search in C.
     """
-    phrase_ids = set(tokenizer.phrases)
-    last_end = -1
+    if not phrase:
+        raise ValueError("candidate phrase cannot be empty")
     saved_tokens = 0
-    for start in positions:
-        if start < last_end:
-            continue
-        original_tokens = sum(
-            1 if unit in phrase_ids else len(unit)
-            for unit in sequence[start:start + candidate_length]
-        )
-        saved_tokens += original_tokens - 1
-        last_end = start + candidate_length
-        consume_work(max(1, candidate_length))
-    if saved_tokens < 0:
-        raise AssertionError("candidate cannot increase token count")
+    last_end = -1
+    search_from = 0
+    while True:
+        start = data.find(phrase, search_from)
+        if start < 0:
+            break
+        end = start + len(phrase)
+        if (
+            start >= last_end
+            and start in boundary_index
+            and end in boundary_index
+        ):
+            saved_tokens += boundary_index[end] - boundary_index[start] - 1
+            last_end = end
+        search_from = start + 1
+    consume_work(max(1, len(data) + saved_tokens))
     return baseline_stream_bytes - 8 * saved_tokens
 
 
