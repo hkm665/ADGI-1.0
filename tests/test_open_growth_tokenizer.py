@@ -6,6 +6,9 @@ from adgi.open_growth_tokenizer import (
     _fixed_width_token_id_stream_size,
     _canonical_tokenizer_metadata_size,
     _serialized_corpus_cost,
+    _serialized_document_stream_size,
+    _serialized_document_stream_size_with_candidate_phrase,
+    _metadata_size_after_appending_phrase,
     _candidate_gain_upper_bound,
     _mine_phrases,
     _tokenizer_mining_sequence,
@@ -36,6 +39,68 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         actual = _serialized_corpus_cost(corpus, tokenizer, consume_work=lambda amount=1: None)
         self.assertEqual(actual, expected_stream + expected_metadata)
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
+
+    def test_candidate_phrase_stream_simulation_matches_real_longest_match(self):
+        current = BoundaryAwarePhraseTokenizer([b"abcdef", b"ab"])
+        phrase = b"abc"
+        candidate = BoundaryAwarePhraseTokenizer([b"abcdef", b"ab", phrase])
+        documents = ["abc abcdef xabc", "abcc abc", "xabcdefabc"]
+        for document in documents:
+            simulated = _serialized_document_stream_size_with_candidate_phrase(
+                document,
+                current,
+                phrase,
+                consume_work=lambda amount=1: None,
+            )
+            actual = _serialized_document_stream_size(
+                document,
+                candidate,
+                consume_work=lambda amount=1: None,
+            )
+            self.assertEqual(simulated, actual)
+
+    def test_incremental_metadata_size_matches_canonical_child_snapshots(self):
+        base = BoundaryAwarePhraseTokenizer()
+        base_size = _canonical_tokenizer_metadata_size(base)
+        for phrase in (b"abc", "中文短语".encode("utf-8"), b"a" * 100):
+            predicted = _metadata_size_after_appending_phrase(base, phrase, base_size)
+            actual = _canonical_tokenizer_metadata_size(
+                BoundaryAwarePhraseTokenizer([phrase])
+            )
+            self.assertEqual(predicted, actual)
+
+        parent = BoundaryAwarePhraseTokenizer([b"existing"])
+        child_base = BoundaryAwarePhraseTokenizer(
+            parent.phrases,
+            parent_fingerprint=parent.fingerprint,
+            lineage_fingerprints=(parent.fingerprint,),
+        )
+        child_base_size = _canonical_tokenizer_metadata_size(child_base)
+        phrase = b"new-entry"
+        predicted = _metadata_size_after_appending_phrase(
+            child_base, phrase, child_base_size
+        )
+        actual = _canonical_tokenizer_metadata_size(
+            BoundaryAwarePhraseTokenizer(
+                (*parent.phrases, phrase),
+                parent_fingerprint=parent.fingerprint,
+                lineage_fingerprints=(parent.fingerprint,),
+            )
+        )
+        self.assertEqual(predicted, actual)
+
+        many_phrases = tuple(f"entry{index:04d}".encode() for index in range(740))
+        boundary_base = BoundaryAwarePhraseTokenizer(many_phrases)
+        self.assertEqual(boundary_base.vocab_size, 1000)
+        boundary_size = _canonical_tokenizer_metadata_size(boundary_base)
+        boundary_phrase = b"vocab-boundary"
+        predicted = _metadata_size_after_appending_phrase(
+            boundary_base, boundary_phrase, boundary_size
+        )
+        actual = _canonical_tokenizer_metadata_size(
+            BoundaryAwarePhraseTokenizer((*many_phrases, boundary_phrase))
+        )
+        self.assertEqual(predicted, actual)
 
     def test_candidate_pruning_uses_optimistic_savings_bound(self):
         current = BoundaryAwarePhraseTokenizer()
