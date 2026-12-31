@@ -17,7 +17,12 @@ except ImportError:  # pragma: no cover
     nn = None
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
-from adgi.native_training import load_native_checkpoint, save_native_checkpoint
+from adgi.native_training import (
+    _validate_capacity_growth_manifest_binding,
+    load_native_checkpoint,
+    save_native_checkpoint,
+)
+from adgi.experimental_capacity_manifest import create_capacity_growth_manifest
 
 
 @dataclass(frozen=True)
@@ -25,7 +30,7 @@ class CapacityNativeConfig(NativeTransformerConfig):
     dynamic_capacity_enabled: bool = True
     dynamic_capacity_schema: str = "router-basis-v1"
     dynamic_capacity_width: int = 32
-    dynamic_capacity_levels: tuple = (8, 16, 24)
+    dynamic_capacity_levels: tuple = (8, 16, 24, 32)
     dynamic_capacity_temperature: float = 1.0
     dynamic_capacity_gradient_estimator: str = "straight_through_v1"
 
@@ -141,6 +146,24 @@ class NativeDynamicCapacityCheckpointContractTests(unittest.TestCase):
                 load_native_checkpoint(path, target, optimizer=target_optimizer)
             for name, value in before.items():
                 torch.testing.assert_close(value, target.state_dict()[name], rtol=0, atol=0)
+
+    def test_manifest_binding_rejects_boolean_and_float_config_dimensions(self):
+        manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
+        valid = {"dynamic_capacity_width": 32, "dynamic_capacity_levels": [8, 16, 24, 32]}
+        self.assertEqual(
+            _validate_capacity_growth_manifest_binding(manifest, valid),
+            manifest,
+        )
+        invalid_configs = [
+            {"dynamic_capacity_width": True, "dynamic_capacity_levels": [8, 16, 24, 32]},
+            {"dynamic_capacity_width": 32.0, "dynamic_capacity_levels": [8, 16, 24, 32]},
+            {"dynamic_capacity_width": 32, "dynamic_capacity_levels": [8, 16, 24, True]},
+            {"dynamic_capacity_width": 32, "dynamic_capacity_levels": [8, 16, 24, 32.0]},
+        ]
+        for config in invalid_configs:
+            with self.subTest(config=config):
+                with self.assertRaisesRegex(ValueError, "model configuration"):
+                    _validate_capacity_growth_manifest_binding(manifest, config)
 
     def test_router_and_basis_are_registered_before_optimizer_creation(self):
         model = self.build(707)
