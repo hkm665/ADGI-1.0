@@ -260,6 +260,48 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
             torch.testing.assert_close(value, target.state_dict()[name], rtol=0, atol=0)
 
 
+
+    def test_store_restore_rejects_tampered_outer_manifest_digest_without_live_mutation(self):
+        source = self.build(88)
+        optimizer = torch.optim.AdamW(source.parameters(), lr=1e-3)
+        manifest = create_capacity_growth_manifest(32, [8, 16, 24])
+        committed = save_native_checkpoint_to_store(
+            self.store, "dynamic-capacity-store-session",
+            self.lease["owner"], self.lease["fencing_token"],
+            expected_generation=0, expected_parent_digest=None,
+            idempotency_key="manifest-digest-1", model=source,
+            optimizer=optimizer, training_state={"completed_epochs": 1, "global_step": 1},
+            tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "capacity-test-v1"},
+            capacity_growth_manifest=manifest,
+        )
+        head = self.store.get_head("dynamic-capacity-store-session")
+        tampered_metadata = dict(head["manifest"]["metadata"])
+        tampered_metadata["capacity_growth_manifest_sha256"] = "0" * 64
+        self.store.commit_checkpoint(
+            "dynamic-capacity-store-session",
+            self.lease["owner"],
+            self.lease["fencing_token"],
+            expected_generation=1,
+            expected_parent_digest=committed["object_digest"],
+            idempotency_key="tampered-manifest-digest",
+            payload=head["payload"],
+            metadata=tampered_metadata,
+        )
+
+        target = self.build(89)
+        target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+        before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+        rng_before = torch.random.get_rng_state().clone()
+        with self.assertRaisesRegex(ValueError, "durable capacity growth manifest digest mismatch"):
+            restore_native_checkpoint_candidate(
+                self.store, "dynamic-capacity-store-session", target,
+                optimizer=target_optimizer, require_rng_state=True,
+            )
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
+        for name, value in before.items():
+            torch.testing.assert_close(value, target.state_dict()[name], rtol=0, atol=0)
+
+
     def test_store_idempotency_rejects_changed_router_state(self):
         model = self.build(22)
         optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
