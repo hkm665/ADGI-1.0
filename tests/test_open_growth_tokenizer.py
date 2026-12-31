@@ -6,6 +6,7 @@ from adgi.open_growth_tokenizer import (
     _fixed_width_token_id_stream_size,
     _canonical_tokenizer_metadata_size,
     _serialized_corpus_cost,
+    _candidate_stream_saving_upper_bound,
     _mine_phrases,
     _candidate_cannot_pay_metadata,
 )
@@ -35,6 +36,15 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         actual = _serialized_corpus_cost(corpus, tokenizer, consume_work=lambda amount=1: None)
         self.assertEqual(actual, expected_stream + expected_metadata)
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
+
+    def test_candidate_stream_saving_upper_bound_is_safe_for_utf8_documents(self):
+        documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
+        upper_bound = _candidate_stream_saving_upper_bound(
+            documents, b"ab", consume_work=lambda amount=1: None
+        )
+        # Three occurrences in the first document and two in the second;
+        # each two-byte phrase can save at most one uint64 token.
+        self.assertEqual(upper_bound, 5 * 8)
 
     def test_exact_marginal_cost_rejects_long_existing_phrase_extension(self):
         import json
