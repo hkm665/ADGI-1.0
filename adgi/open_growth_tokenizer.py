@@ -254,6 +254,61 @@ def _serialized_document_stream_size(
     return _fixed_width_token_id_stream_size(token_ids)
 
 
+def _serialized_document_stream_size_with_candidate_phrase(
+    document: str,
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    phrase: bytes,
+    *,
+    consume_work,
+) -> int:
+    """Measure exact longest-match stream size without rebuilding a candidate trie."""
+    data = document.encode("utf-8")
+    if not phrase:
+        raise ValueError("candidate phrase cannot be empty")
+    index = 0
+    token_count = 0
+    while index < len(data):
+        node = tokenizer._trie
+        cursor = index
+        best_end = index
+        while cursor < len(data) and data[cursor] in node:
+            node = node[data[cursor]]
+            cursor += 1
+            if node.get(None) is not None:
+                best_end = cursor
+        candidate_end = index + len(phrase)
+        if (
+            candidate_end <= len(data)
+            and candidate_end > best_end
+            and data.startswith(phrase, index)
+        ):
+            best_end = candidate_end
+        index = best_end if best_end > index else index + 1
+        token_count += 1
+    consume_work(max(1, len(data) + token_count))
+    return _fixed_width_token_id_stream_size([0] * token_count)
+
+
+def _metadata_size_after_appending_phrase(
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    phrase: bytes,
+    base_metadata_size: int,
+) -> int:
+    """Exact canonical metadata byte size for appending one phrase.
+
+    The snapshot schema is fixed-width apart from vocab_size and phrases_hex.
+    Fingerprints always serialize to 64 ASCII hex characters, so their content
+    changes do not change metadata length.
+    """
+    phrase_entry_bytes = 2 * len(phrase) + 2  # JSON quotes around phrase.hex()
+    if tokenizer.phrases:
+        phrase_entry_bytes += 1  # comma in the phrases_hex array
+    vocab_size_delta = (
+        len(str(tokenizer.vocab_size + 1)) - len(str(tokenizer.vocab_size))
+    )
+    return base_metadata_size + phrase_entry_bytes + vocab_size_delta
+
+
 def _serialized_corpus_cost(
     documents: Sequence[str],
     tokenizer: "BoundaryAwarePhraseTokenizer",
@@ -376,6 +431,14 @@ def _mine_phrases(
             parent_tokenizer.fingerprint,
         )
     current_metadata_size = _canonical_tokenizer_metadata_size(current_tokenizer)
+    candidate_base_tokenizer = type(current_tokenizer)(
+        current_tokenizer.phrases,
+        parent_fingerprint=result_parent_fingerprint,
+        lineage_fingerprints=result_lineage_fingerprints,
+    )
+    candidate_base_metadata_size = _canonical_tokenizer_metadata_size(
+        candidate_base_tokenizer
+    )
     selected_set: set[bytes] = set(current_tokenizer.phrases)
     current_document_stream_bytes = [
         _serialized_document_stream_size(
@@ -401,12 +464,11 @@ def _mine_phrases(
             phrase = b"".join(candidate)
             if phrase in selected_set:
                 continue
-            candidate_tokenizer = type(current_tokenizer)(
-                (*current_tokenizer.phrases, phrase),
-                parent_fingerprint=result_parent_fingerprint,
-                lineage_fingerprints=result_lineage_fingerprints,
+            candidate_metadata_size = _metadata_size_after_appending_phrase(
+                current_tokenizer,
+                phrase,
+                candidate_base_metadata_size,
             )
-            candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
             metadata_delta = candidate_metadata_size - current_metadata_size
             # Apply the safe upper bound before KMP occurrence scans. This
             # cannot change the selected greedy candidate; it only avoids
@@ -473,9 +535,10 @@ def _mine_phrases(
                     len(affected_documents),
                 )
             candidate_document_stream_bytes = {
-                index: _serialized_document_stream_size(
+                index: _serialized_document_stream_size_with_candidate_phrase(
                     documents_text[index],
-                    candidate_tokenizer,
+                    current_tokenizer,
+                    phrase,
                     consume_work=consume_work,
                 )
                 for index in sorted(affected_documents)
@@ -490,17 +553,22 @@ def _mine_phrases(
                 rank = (-net_gain, phrase)
                 if best is None or rank < best[0]:
                     best = (
-                        rank, phrase, candidate, by_doc, candidate_cost,
-                        candidate_metadata_size, candidate_tokenizer,
+                        rank, phrase, candidate_cost, candidate_metadata_size,
                         candidate_document_stream_bytes,
                     )
                     best_gain = net_gain
         if best is None:
             break
         (
-            _, phrase, candidate, by_doc, current_cost, current_metadata_size,
-            current_tokenizer, selected_document_stream_bytes,
+            _, phrase, current_cost, current_metadata_size,
+            selected_document_stream_bytes,
         ) = best
+        current_tokenizer = type(current_tokenizer)(
+            (*current_tokenizer.phrases, phrase),
+            parent_fingerprint=result_parent_fingerprint,
+            lineage_fingerprints=result_lineage_fingerprints,
+        )
+        candidate_base_metadata_size = current_metadata_size
         for index, stream_size in selected_document_stream_bytes.items():
             current_document_stream_bytes[index] = stream_size
         selected.append(phrase)
