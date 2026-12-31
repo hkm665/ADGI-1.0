@@ -1308,7 +1308,11 @@ def evaluate_native_transformer(
     try:
         with torch.no_grad():
             for batch in batches:
-                prepared = _prepare_batch(batch, device)
+                evaluation_batch = (
+                    {key: value for key, value in batch.items() if key != "data_provenance"}
+                    if isinstance(batch, Mapping) and "data_provenance" in batch else batch
+                )
+                prepared = _prepare_batch(evaluation_batch, device)
                 has_state = any(key in prepared for key in (
                     "cognitive_state_vectors", "cognitive_state_input_ids",
                 ))
