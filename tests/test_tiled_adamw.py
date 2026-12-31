@@ -612,13 +612,22 @@ class TiledAdamWTests(unittest.TestCase):
             first_actual.reshape(1, -1), first_expected.reshape(1, -1)
         ).item()
         reference_update = reference_param.detach() - initial
+        plain_update = plain_param.detach() - initial
         compensated_update = compensated_param.detach() - initial
+        plain_update_cosine = torch.nn.functional.cosine_similarity(
+            plain_update.reshape(1, -1), reference_update.reshape(1, -1)
+        ).item()
         update_cosine = torch.nn.functional.cosine_similarity(
             compensated_update.reshape(1, -1), reference_update.reshape(1, -1)
         ).item()
         print(
             "Integrated error-feedback first moment: "
             f"relative_l2={first_relative_l2.item():.6g}, cosine={first_cosine:.8f}"
+        )
+        print(
+            "Integrated BF16 parameter trajectory: "
+            f"max_abs={(plain_param-reference_param).abs().max().item():.6g}, "
+            f"update_cosine={plain_update_cosine:.8f}"
         )
         print(
             "Integrated error-feedback parameter trajectory: "
