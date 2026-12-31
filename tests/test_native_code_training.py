@@ -30,6 +30,15 @@ from experiments.adgi_model_output.train_native_code_lm import (
 
 
 class NativeCodeTrainingTests(unittest.TestCase):
+    def test_natural_language_training_defaults_to_twelve_layers(self):
+        from experiments.adgi_model_output.train_native_code_lm import (
+            DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS,
+            train,
+        )
+        self.assertEqual(DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS, 12)
+        self.assertEqual(train.__kwdefaults__["n_layers"], 12)
+
+
     def setUp(self):
         self.code_bank = DICTIONARY_CODE_BASE + 401
         self.code_river = DICTIONARY_CODE_BASE + 402
