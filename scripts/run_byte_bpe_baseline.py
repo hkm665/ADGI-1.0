@@ -56,6 +56,15 @@ def content_bytes_in_block(tokenizer, block):
     return total
 
 
+def target_content_bytes(tokenizer, block):
+    """Count only UTF-8 content bytes represented by next-token targets.
+
+    Position zero is the conditioning token and EOS/PAD/BOS/UNK are control
+    tokens, so neither contributes to the bits-per-byte denominator.
+    """
+    return content_bytes_in_block(tokenizer, block[1:])
+
+
 def _context_coverage(dataset, tokenizer):
     values = [
         content_bytes_in_block(tokenizer, block)
@@ -123,7 +132,7 @@ def evaluate_bits_per_byte(checkpoint: Path, data_path: str, *,
                         labels[row, len(block) - 1] = -100
                     # Next-token loss predicts block[1:], not block[0].
                     # Count only target-side UTF-8 bytes; EOS is a control token.
-                    byte_count += content_bytes_in_block(tokenizer, block[1:])
+                    byte_count += target_content_bytes(tokenizer, block)
                 output = model(
                     input_ids=ids,
                     labels=labels,
