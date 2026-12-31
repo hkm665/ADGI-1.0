@@ -186,3 +186,20 @@ Repeat forward+backward medians on that run:
 - `B=2,T=32,R=128,H=256`: coordinate 23.906 ms; grouped coordinate 3.256 ms; direct probability 3.698 ms; dense ST 1.667 ms.
 
 Timing levels vary substantially across runner snapshots, but the ordering was unchanged: grouped coordinate was the fastest compact reference, direct probability was slower than grouped coordinate, and dense ST remained fastest. The saved-tensor accounting test passed. No peak-memory or GPU claim is added.
+
+
+## 11. Fused-support projection refinement
+
+The direct-probability backward was further refined: instead of launching three separate projection pairs for the three R/4 chunks, it now computes the support-wide `delta_support` and `vjp_support` once, forms the coordinate contribution tensor, reshapes it into three chunks, and reduces each chunk to a scalar. Active FFN-input gradients reuse the same `vjp_support`. This preserves the exact probability VJP and reduces projection-launch count.
+
+Exact-head Push run [52963422386](https://github.com/hkm665/ADGI-1.0/actions/runs/52963422386) passed on `b2a3a5813a30ed6c9b3674a09f8fbc65480a6dc0`:
+- compile passed;
+- **83/83 focused tests passed** across ten suites;
+- exact gradient comparisons and saved-tensor regression passed;
+- both CPU benchmark shapes completed.
+
+Matched CPU forward+backward medians from that run:
+- B=2,T=8,R=64,H=128: grouped coordinate 1.234 ms; fused-support direct probability 1.331 ms; dense ST 0.644 ms.
+- B=2,T=32,R=128,H=256: grouped coordinate 2.168 ms; fused-support direct probability 2.240 ms; dense ST 1.305 ms.
+
+The fused-support direct path is within about 7.9% (small) and 3.3% (large) of grouped coordinate VJP in this run, but remains slightly slower. These differences are small enough that repeated runner variation matters; do not infer a stable ranking from one CPU run. Dense ST remains faster. The refinement reduces repeated projection launches, but it still has not established a speed or peak-memory advantage on target hardware. PR CI for this exact head is still being checked; Push CI is green.
