@@ -46,7 +46,7 @@ class ByteBPETokenizer:
         cls,
         texts: Iterable[str],
         *,
-        vocab_size: int = 2048,
+        vocab_size: int,
         min_frequency: int = 2,
     ) -> "ByteBPETokenizer":
         vocab_size = _require_integer(vocab_size, "vocab_size")
