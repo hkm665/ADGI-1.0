@@ -204,7 +204,7 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         predicted = head.predict_codes(torch.zeros((1, 1, 8)))
         self.assertLessEqual(int(predicted.item()), RAW_UNICODE_BASE + 0x10FFFF)
 
-    def test_output_head_masks_middle_bytes_above_unicode_maximum(self):
+    def test_output_head_allows_maximum_unicode_middle_byte(self):
         head = FixedWidthCodeOutputHead(self.codes, d_model=8)
         with torch.no_grad():
             head.kind_head.weight.zero_(); head.kind_head.bias[:] = torch.tensor([-100., -100., 100.])
@@ -213,7 +213,7 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
             head.unicode_high_context.weight.zero_()
             head.unicode_mid_context.weight.zero_()
             head.unicode_mid_head.weight.zero_(); head.unicode_mid_head.bias.fill_(-100.)
-            head.unicode_mid_head.bias[255] = 100.
+            head.unicode_mid_head.bias[255] = 110.
             head.unicode_mid_head.bias[0x10] = 100.
             head.unicode_mid_head.bias[0x0F] = 90.
             head.unicode_low_head.weight.zero_(); head.unicode_low_head.bias.fill_(-100.)
@@ -228,7 +228,7 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         losses = head.loss(hidden, target)
         losses["loss"].backward()
         self.assertTrue(torch.isfinite(losses["loss"]))
-        self.assertGreater(abs(float(head.unicode_mid_head.bias.grad[0x0F])), 0.0)
+        self.assertGreater(abs(float(head.unicode_mid_head.bias.grad[0xFF])), 0.0)
 
     def test_padding_is_ignored_and_invalid_targets_are_rejected(self):
         head = FixedWidthCodeOutputHead(self.codes, d_model=8)
