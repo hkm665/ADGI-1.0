@@ -227,13 +227,6 @@ def _mine_phrases(
     selected: list[bytes] = []
     selected_set: set[bytes] = set()
     work = 0
-    baseline_tokenizer = BoundaryAwarePhraseTokenizer()
-    current_cost = _serialized_corpus_cost(
-        [b"".join(sequence).decode("utf-8") for sequence in sequences],
-        baseline_tokenizer,
-        consume_work=consume_work,
-    )
-
     def consume_work(amount: int = 1) -> None:
         nonlocal work
         work += amount
@@ -242,6 +235,13 @@ def _mine_phrases(
                 "phrase miner exceeded max_mining_work; reduce the synthetic corpus "
                 "or raise the explicit work budget after review"
             )
+
+    baseline_tokenizer = BoundaryAwarePhraseTokenizer()
+    current_cost = _serialized_corpus_cost(
+        [b"".join(sequence).decode("utf-8") for sequence in sequences],
+        baseline_tokenizer,
+        consume_work=consume_work,
+    )
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
         candidates = _suffix_automaton_candidates(sequences, consume_work=consume_work)
