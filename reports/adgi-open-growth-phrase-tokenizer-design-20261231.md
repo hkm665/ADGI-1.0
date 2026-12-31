@@ -478,3 +478,21 @@ For repetitive data, 1,667 of 2,751 candidate descriptors were branch-bound prun
 - `lineage-overhead-blocks-growth`: parent total 417 B; proposed child total 465 B; no phrase appended; `extend()` returned the original parent snapshot. This confirms the first extension must pay the full parent-to-child lineage metadata cost.
 
 These remain synthetic-only microprofiles. No OASST1 fit, held-out evaluation on real dialogue data, model training, sampler change, or weight update occurred. Production eligibility remains `NOT_APPROVED`.
+
+
+### Tokenizer-to-Embedding-to-Transformer integration gate (2026-12-31)
+
+The first end-to-end embedding experiment has now been added; it is deliberately separate from the tokenizer-only compression profiles.
+
+- Script: `scripts/experiment_tokenizer_embedding_transformer.py`
+- Dedicated cloud workflow: `.github/workflows/tokenizer-embedding-experiment.yml`
+- Cloud run: [Run 52973465181](https://github.com/hkm665/ADGI-1.0/actions/runs/52973465181), queued/in progress at the time this note was written.
+- Comparison: BAPL and the repository's actual byte-BPE tokenizer are trained on the same synthetic training corpus and required to reach the same initial vocabulary size.
+- Model: initialized from scratch with the native ADGI Transformer (2 layers, width 64, 4 attention heads); this is an integration diagnostic, not the 12–16-layer language baseline.
+- Learning path: token IDs -> shared token embedding -> native Transformer -> next-token loss -> backward -> AdamW update.
+- Vocabulary growth: each tokenizer is extended using separate growth examples; `resize_token_embeddings(..., optimizer=...)` must preserve every old embedding row, preserve tied embedding/output-head identity, expand optimizer state, and allow the new rows to receive finite nonzero gradients.
+- The script records validation loss before/after initial training, growth-set loss, training time, tokenizer fingerprints, and embedding/optimizer invariants.
+
+**Acceptance is intentionally split:** (1) structural correctness of the embedding and optimizer migration; (2) whether short synthetic training reduces held-out loss; (3) comparative BAPL-vs-byte-BPE learning efficiency. Passing (1) does not imply (2) or (3). One seed and a tiny synthetic corpus cannot establish semantic representation quality or natural-language generalization.
+
+No OASST1 data, pretrained weights, production tokenizer, default training configuration, or existing model weights are touched. This is the first embedding integration experiment, not a production approval.
