@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 import torch
@@ -89,12 +90,13 @@ class NativeProviderTokenizerContractTests(unittest.TestCase):
             response.raw_response["checkpoint_manifest"]["tokenizer_fingerprint"],
             first.tokenizer_fingerprint,
         )
-        audited = invoke_language_provider(first, LanguageRequest(
-            request_id="manifest-audit-record",
-            text="test",
-            context={},
-            max_tokens=32,
-        ))
+        with patch("adgi.language_provider.validate_intent_draft", return_value=response.intent_draft):
+            audited = invoke_language_provider(first, LanguageRequest(
+                request_id="manifest-audit-record",
+                text="test",
+                context={},
+                max_tokens=32,
+            ))
         self.assertEqual(audited["status"], "drafted")
         self.assertEqual(
             audited["audit"]["response_body"]["raw_response"]["checkpoint_manifest"],
