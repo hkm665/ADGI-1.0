@@ -12,7 +12,7 @@ import hashlib
 import json
 import operator
 import unicodedata
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Iterator, Mapping, Sequence
 
 
 def _integer(value, field: str) -> int:
@@ -75,7 +75,8 @@ def _suffix_automaton_candidates(
     sequences: Sequence[Sequence[bytes]],
     *,
     consume_work,
-) -> tuple[tuple[bytes, ...], ...]:
+    include_all_lengths: bool = False,
+) -> tuple[tuple[int, int, int], ...] | Iterator[tuple[int, int, int]]:
     """Return repeated variable-length substrings using O(total spans) states."""
     states = [{
         "next": {},
@@ -136,8 +137,25 @@ def _suffix_automaton_candidates(
         if parent >= 0:
             states[parent]["occurrences"] += states[state_index]["occurrences"]
 
-    # Keep only O(number of states) descriptors. Materializing every candidate
-    # phrase here could itself consume quadratic memory on repetitive inputs.
+    # A suffix-automaton state represents every substring length in
+    # (link.length, state.length]. Returning only the longest representative
+    # is sufficient for occurrence discovery, but not for exact greedy
+    # description-length ranking: a shorter suffix can be much cheaper when
+    # the longer representative contains an already-selected phrase token.
+    # Keep the legacy O(states) profile mode, and lazily enumerate the full
+    # interval for the exact miner so memory remains O(states).
+    if include_all_lengths:
+        def iter_all_lengths():
+            for state in states[1:]:
+                if state["occurrences"] < 2:
+                    continue
+                doc_index, end_position = state["first_end"]
+                parent_length = states[state["link"]]["length"] if state["link"] >= 0 else 0
+                for length in range(parent_length + 1, state["length"] + 1):
+                    consume_work()
+                    yield (doc_index, end_position, length)
+        return iter_all_lengths()
+
     candidates = []
     for state in states[1:]:
         consume_work()
@@ -274,7 +292,7 @@ def _mine_phrases(
     current_metadata_size = _canonical_tokenizer_metadata_size(current_tokenizer)
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
-        candidates = _suffix_automaton_candidates(sequences, consume_work=consume_work)
+        candidates = _suffix_automaton_candidates(\n            sequences, consume_work=consume_work, include_all_lengths=True\n        )
         best = None
         for doc_index, end_position, candidate_length in candidates:
             consume_work(candidate_length)
