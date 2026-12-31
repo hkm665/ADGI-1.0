@@ -54,6 +54,8 @@ def block_sparse_swiglu_residual(
     batch, sequence, width = x.shape
     if width <= 0 or width % block_size:
         raise ValueError("width must be positive and divisible by block_size")
+    if not isinstance(active_blocks, torch.Tensor):
+        raise TypeError("active_blocks must be a tensor")
     if active_blocks.shape != (batch, sequence, width // block_size):
         raise ValueError("active_blocks must have shape [batch, sequence, width // block_size]")
     if active_blocks.dtype != torch.bool:
