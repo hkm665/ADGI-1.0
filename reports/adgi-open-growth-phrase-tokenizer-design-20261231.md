@@ -765,3 +765,21 @@ Each run passed the tokenizer regression gate, downloaded and SHA-256-verified t
 For completeness, two other push-triggered runs, [52978013595](https://github.com/hkm665/ADGI-1.0/actions/runs/52978013595) and [52978077596](https://github.com/hkm665/ADGI-1.0/actions/runs/52978077596), stopped at the tokenizer regression step before downloading OASST1. All five pilot runs failed; all three runs that reached the data stage have empty artifact lists. No pilot result artifact was uploaded, and no generated subset was committed to the repository. The downloaded archive and subset were held only in each temporary GitHub Actions runner workspace.
 
 The push trigger has since been removed in commit `e4baeb41286d70348a10095eabebe8a833212bb9`. The workflow is now manual-dispatch only and requires `run_oasst1_pilot=true`; it has not been dispatched under that gate. Do not raise the mining budget or retry. No further OASST1 access, tokenizer fitting, model training, or weight updates are authorized without explicit user approval. This correction supersedes the narrower preceding notes.
+
+### Atomic lexical-unit tokenizer-only comparison against byte fallback (2026-12-31)
+
+Cloud run [52978491743](https://github.com/hkm665/ADGI-1.0/actions/runs/52978491743) completed successfully at the experiment branch revision containing the atomic-unit comparison; artifact `bapl-atomic-unit-byte-fallback-profile` ID `18335154435` contains 10 cases (5 seeds × 2 independent synthetic scenarios). The paired workflow completed with **179 tests passed**. The comparison is tokenizer-only: BAPL is constrained to one decoded lexical unit per added phrase, byte-BPE is matched to BAPL vocabulary size, and a pure byte-fallback baseline uses the 260-entry base byte vocabulary with zero merges. All three tokenizers are checked for exact round-trip reconstruction. No Transformer, optimizer or model weights are involved.
+
+| Synthetic held-out scenario | BAPL total serialized bytes | Matched byte-BPE | Pure byte fallback | BAPL cost reduction vs matched BPE | BAPL cost reduction vs byte fallback |
+|---|---:|---:|---:|---:|---:|
+| independent-mixed | 12,466 | 14,667 | 16,147 | 15.0% | 22.8% |
+| mixed-multilingual | 15,222 | 20,945 | 23,918 | 27.3% | 36.4% |
+
+The total includes fixed-width uint64 token streams plus serialized tokenizer metadata. Mean held-out token counts were 1,501 vs 1,806 vs 2,001 (independent-mixed), and 1,852 vs 2,591 vs 2,972 (mixed-multilingual), for BAPL / matched byte-BPE / byte fallback respectively. Representative mined single units include English words such as `representation`, `Transformer`, `generalization`, `capacity`, and individual Han characters such as `上`, `下`, `习`, `可`, `因`, `型`. The selection follows the lossless lexical segmentation; it does not impose language-specific semantic ID partitions.
+
+The cost reduction comes with a serious fitting-time tradeoff:
+- independent-mixed: BAPL mean fit time 0.604 s, matched byte-BPE 0.052 s, byte fallback 0.0002 s; BAPL tracemalloc peak about 0.63 MB.
+- mixed-multilingual: BAPL mean fit time 16.949 s, matched byte-BPE 0.082 s, byte fallback 0.0003 s; BAPL tracemalloc peak about 0.84 MB.
+- The repeated mixed-multilingual pattern therefore takes roughly 208× the byte-BPE fitting time despite only 256 lexical items. This is a synthetic dense-overlap stress signal, not a production throughput measurement, but it confirms candidate mining—not encoding/decoding—is the next major engineering constraint.
+
+Interpretation: one-unit BAPL has a promising serialized-cost signal on these two synthetic distributions and beats both matched byte-BPE and pure byte fallback. It is not evidence of natural-language generalization or a default-tokenizer decision. Its very high mining cost on repetitive mixed text blocks scaling to a larger real corpus until the candidate-occurrence/scoring algorithm is made substantially more efficient and revalidated. No OASST1 data was accessed by this comparison; no model was trained. The OASST1 pilot remains manual opt-in and unauthorized without explicit user approval. Production eligibility remains `NOT_APPROVED`.
