@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left, bisect_right
 import json
 import os
 import random
@@ -64,7 +65,14 @@ def build_parser() -> argparse.ArgumentParser:
 def _build_tokenizer_corpus(
     documents, *, include_context: bool, max_bytes: int, seed: int = 17
 ):
-    """Build a deterministic, language-stratified byte-budgeted tokenizer sample."""
+    """Build a deterministic byte-proportional sample across all source documents.
+
+    No fixed language/domain buckets determine tokenizer exposure. Each source
+    text receives a byte quota proportional to its share of the training
+    partition; a deterministic contiguous UTF-8-safe span is selected from it.
+    This preserves the source corpus byte distribution in expectation and
+    avoids the former equal zh/en/other quotas that distorted exposure.
+    """
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
         raise TypeError("tokenizer-sample-bytes must be an integer")
     if max_bytes <= 0:
@@ -75,79 +83,78 @@ def _build_tokenizer_corpus(
         raise ValueError("tokenizer sample seed must be non-negative")
     if not isinstance(include_context, bool):
         raise TypeError("include_context must be bool")
-    import random
 
-    buckets = {"zh": [], "en": [], "other": []}
+    candidates = []
     for document in documents:
-        candidates = [document.text]
+        texts = [document.text]
         if include_context:
-            candidates.extend(item.text for item in document.context)
-        for candidate in candidates:
+            texts.extend(item.text for item in document.context)
+        for candidate_index, candidate in enumerate(texts):
             if candidate:
-                buckets[_language_bucket(candidate)].append(candidate)
+                raw = candidate.encode("utf-8")
+                if raw:
+                    candidates.append((document.document_id, candidate_index, candidate, raw))
+    if not candidates:
+        raise ValueError("training partition contains no tokenizer training text")
+
+    total_bytes = sum(len(item[3]) for item in candidates)
+    if total_bytes <= max_bytes:
+        return [item[2] for item in candidates]
+
+    allocations = []
+    allocated_bytes = 0
+    for document_id, candidate_index, candidate, raw in candidates:
+        quota, remainder = divmod(max_bytes * len(raw), total_bytes)
+        allocations.append([
+            document_id, candidate_index, candidate, raw, quota, remainder
+        ])
+        allocated_bytes += quota
+
+    # Largest-remainder allocation makes the requested byte budget exact
+    # before UTF-8 boundary adjustment. Stable identity breaks equal remainders.
+    extra_bytes = max_bytes - allocated_bytes
+    remainder_order = sorted(
+        range(len(allocations)),
+        key=lambda index: (
+            -allocations[index][5],
+            allocations[index][0],
+            allocations[index][1],
+        ),
+    )
+    for index in remainder_order[:extra_bytes]:
+        allocations[index][4] += 1
+
     rng = random.Random(seed)
-    for values in buckets.values():
-        rng.shuffle(values)
-    active = [key for key in ("zh", "en", "other") if buckets[key]]
-    if not active:
-        raise ValueError("training partition contains no tokenizer training text")
-    # Reserve equal byte quotas for Chinese and English when both exist; any
-    # unused quota is redistributed deterministically to remaining buckets.
-    quotas = {key: max_bytes // len(active) for key in active}
-    quotas[active[-1]] += max_bytes - sum(quotas.values())
-    # Track a byte cursor for every candidate. The fill pass must continue
-    # from the unconsumed suffix; restarting at byte zero silently duplicates
-    # tokenizer evidence and changes BPE frequency statistics.
-    offsets = {key: [0] * len(buckets[key]) for key in active}
     selected = []
-    used = 0
+    for _document_id, _candidate_index, candidate, raw, quota, _remainder in allocations:
+        if quota <= 0:
+            continue
+        if quota >= len(raw):
+            selected.append(candidate)
+            continue
 
-    def take_valid_utf8(candidate: str, offset: int, budget: int):
-        raw = candidate.encode("utf-8")
-        end = min(len(raw), offset + budget)
-        while end > offset:
-            chunk = raw[offset:end]
-            try:
-                sample = chunk.decode("utf-8", errors="strict")
-                return sample, len(chunk)
-            except UnicodeDecodeError:
-                end -= 1
-        return "", 0
+        # Map byte positions to Unicode codepoint boundaries. A selected span
+        # may be a few bytes shorter than its quota, but can never contain a
+        # partial UTF-8 sequence.
+        boundaries = [0]
+        for char in candidate:
+            boundaries.append(boundaries[-1] + len(char.encode("utf-8")))
+        start_limit = len(raw) - quota
+        requested_start = rng.randint(0, start_limit)
+        start_index = bisect_left(boundaries, requested_start)
+        start = boundaries[start_index]
+        requested_end = start + quota
+        end_index = bisect_right(boundaries, requested_end) - 1
+        if end_index <= start_index:
+            continue
+        end = boundaries[end_index]
+        sample = raw[start:end].decode("utf-8", errors="strict")
+        if sample:
+            selected.append(sample)
 
-    for key in active:
-        budget = quotas[key]
-        for index, candidate in enumerate(buckets[key]):
-            if budget <= 0:
-                break
-            sample, consumed = take_valid_utf8(candidate, offsets[key][index], budget)
-            if consumed:
-                selected.append(sample)
-                offsets[key][index] += consumed
-                used += consumed
-                budget -= consumed
-
-    # Redistribute unused quota without ever revisiting consumed bytes.
-    if used < max_bytes:
-        for key in active:
-            for index, candidate in enumerate(buckets[key]):
-                if used >= max_bytes:
-                    break
-                remaining = len(candidate.encode("utf-8")) - offsets[key][index]
-                if remaining <= 0:
-                    continue
-                sample, consumed = take_valid_utf8(
-                    candidate, offsets[key][index], max_bytes - used
-                )
-                if consumed:
-                    selected.append(sample)
-                    offsets[key][index] += consumed
-                    used += consumed
-            if used >= max_bytes:
-                break
     if not selected:
-        raise ValueError("training partition contains no tokenizer training text")
+        raise ValueError("tokenizer sampling produced no complete UTF-8 text")
     return selected
-
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
