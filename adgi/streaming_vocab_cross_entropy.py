@@ -18,6 +18,8 @@ class _StreamingVocabCrossEntropy(torch.autograd.Function):
             raise ValueError("expected hidden [N,D], weight [V,D], targets [N]")
         if hidden.shape[0] != targets.numel() or hidden.shape[1] != weight.shape[1]:
             raise ValueError("incompatible hidden, weight, and target shapes")
+        if torch.is_autocast_enabled(hidden.device.type):
+            raise TypeError("autocast is not supported by this research prototype")
         if hidden.device != weight.device or targets.device != hidden.device:
             raise ValueError("hidden, weight, and targets must share a device")
         if not hidden.is_floating_point() or hidden.dtype != weight.dtype:
