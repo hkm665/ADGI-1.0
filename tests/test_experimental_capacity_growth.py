@@ -80,12 +80,21 @@ class CapacityGrowthOptimizerMigrationTests(unittest.TestCase):
                 self.assertEqual(torch.count_nonzero(migrated[tuple(new_slices)]).item(), 0)
             self.assertEqual(state["step"].item(), old_state[name]["step"].item())
 
+        # Use nonzero newly introduced input coordinates and a target that
+        # exercises the expanded output coordinates; zero-padding alone cannot
+        # produce a learning signal for an initially zero output slice.
+        learning_x = torch.cat([x, torch.ones(*x.shape[:-1], 2)], dim=-1)
+        target = torch.randn_like(model(learning_x))
         before_update = {name: getattr(model, name).detach().clone() for name in ("gate", "up", "down")}
         optimizer.zero_grad(set_to_none=True)
-        model(padded_x).square().mean().backward()
-        self.assertTrue(torch.isfinite(model.down.grad).all().item())
+        (model(learning_x) - target).square().mean().backward()
+        self.assertTrue(all(torch.isfinite(getattr(model, name).grad).all().item() for name in ("gate", "up", "down")))
+        self.assertGreater(torch.count_nonzero(model.gate.grad[:, 4:]).item(), 0)
+        self.assertGreater(torch.count_nonzero(model.up.grad[:, 4:]).item(), 0)
         self.assertGreater(torch.count_nonzero(model.down.grad[4:]).item(), 0)
         optimizer.step()
+        self.assertGreater(torch.count_nonzero(model.gate.detach()[:, 4:]).item(), 0)
+        self.assertGreater(torch.count_nonzero(model.up.detach()[:, 4:]).item(), 0)
         self.assertGreater(torch.count_nonzero(model.down.detach()[4:]).item(), 0)
         self.assertTrue(all(not torch.equal(before_update[name], getattr(model, name).detach()) for name in ("gate", "up", "down")))
         self.assertTrue(all(torch.isfinite(p).all().item() for p in model.parameters()))
