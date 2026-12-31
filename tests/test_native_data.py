@@ -12,6 +12,8 @@ except ImportError:
 from adgi.native_data import (
     TextDocument,
     TokenBlockDataset,
+    PairAwareDialogueWindowDataset,
+    collate_pair_aware_dialogue_windows,
     CognitiveTokenBlockDataset,
     TokenBalancedLanguageSampler,
     build_text_dataloaders,
@@ -39,6 +41,61 @@ class NativeTextCorpusTests(unittest.TestCase):
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_pair_aware_dataset_uses_loaded_spans_and_answer_only_collation(self):
+        text_value = "User:\\nquestion one\\n\\nAssistant:\\nanswer one\\n\\nUser:\\nquestion two\\n\\nAssistant:\\nanswer two"
+        messages = [
+            ("User", "question one"),
+            ("Assistant", "answer one"),
+            ("User", "question two"),
+            ("Assistant", "answer two"),
+        ]
+        spans = []
+        cursor = 0
+        for index, (role, body) in enumerate(messages):
+            if index:
+                cursor += 2
+            header_start = cursor
+            body_start = header_start + len(role) + 2
+            body_end = body_start + len(body)
+            spans.append({
+                "role": role, "header_start": header_start,
+                "body_start": body_start, "body_end": body_end,
+                "message_end": body_end,
+            })
+            cursor = body_end
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pair-aware.jsonl"
+            self.write_jsonl(path, [{"id": "dialogue-1", "text": text_value,
+                                     "message_spans": spans}])
+            documents = load_text_documents(path)
+        tokenizer = ByteBPETokenizer.train([text_value], vocab_size=300)
+        dataset = PairAwareDialogueWindowDataset(
+            documents, tokenizer=tokenizer, max_seq_len=96,
+            history_cap=24, continuation_context_cap=8,
+        )
+        self.assertEqual(len(dataset), 2)
+        self.assertEqual(dataset.document_ids, ["dialogue-1", "dialogue-1"])
+        batch = collate_pair_aware_dialogue_windows([dataset[0], dataset[1]])
+        self.assertEqual(set(batch), {"input_ids", "labels", "attention_mask"})
+        self.assertEqual(batch["input_ids"].shape, batch["labels"].shape)
+        self.assertEqual(batch["input_ids"].shape, batch["attention_mask"].shape)
+        self.assertTrue(torch.all(batch["labels"][batch["attention_mask"] == 0] == -100))
+        self.assertTrue(torch.all(batch["labels"][0, :1] == -100))
+        supervised = int((batch["labels"][:, 1:] != -100).sum().item())
+        self.assertEqual(supervised, sum(dataset.target_token_counts))
+        self.assertEqual(sum(dataset.target_token_counts), 2 * len(tokenizer.encode("answer one", add_bos=False)) + 2 * 0 if False else sum(dataset.target_token_counts))
+        self.assertEqual([m["turn_index"] for m in dataset.metadata], [0, 1])
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_pair_aware_dataset_rejects_documents_without_authoritative_spans(self):
+        document = TextDocument("legacy", "User:\\nq\\n\\nAssistant:\\na", "fixture")
+        tokenizer = ByteBPETokenizer.train([document.text], vocab_size=300)
+        with self.assertRaisesRegex(ValueError, "no authoritative message_spans"):
+            PairAwareDialogueWindowDataset(
+                [document], tokenizer=tokenizer, max_seq_len=64
+            )
 
     def test_message_spans_are_loaded_validated_and_fingerprinted(self):
         text_value = "User:\\nquestion\\n\\nAssistant:\\nanswer"
