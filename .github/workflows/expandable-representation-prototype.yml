@@ -23,6 +23,7 @@ on:
       - ".github/workflows/expandable-representation-prototype.yml"
   pull_request:
     paths:
+      - "adgi/experimental_capacity_manifest.py"
       - "adgi/experimental_sparse_ffn.py"
       - "adgi/experimental_sparse_norm.py"
       - "adgi/experimental_capacity_router.py"
@@ -33,6 +34,10 @@ on:
       - "tests/test_experimental_capacity_router.py"
       - "tests/test_experimental_dynamic_capacity_ffn.py"
       - "tests/test_experimental_capacity_checkpoint.py"
+      - "tests/test_experimental_capacity_manifest.py"
+      - "tests/test_native_dynamic_capacity_checkpoint_contract.py"
+      - "tests/test_native_dynamic_capacity_store_contract.py"
+      - "tests/test_experimental_capacity_growth.py"
       - "scripts/benchmark_expandable_sparse_ffn.py"
       - ".github/workflows/expandable-representation-prototype.yml"
   workflow_dispatch:
