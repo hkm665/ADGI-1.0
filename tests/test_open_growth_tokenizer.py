@@ -409,6 +409,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(first_stats, second_stats)
         self.assertGreater(first_stats["candidate_descriptors"], 0)
         self.assertGreater(first_stats["exact_candidate_evaluations"], 0)
+        self.assertGreater(first_stats["duplicate_candidate_phrases_skipped"], 0)
         self.assertGreaterEqual(
             first_stats["candidate_descriptors"],
             first_stats["branch_bound_pruned_candidates"],
