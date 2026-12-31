@@ -712,6 +712,7 @@ class TiledAdamWTests(unittest.TestCase):
     def test_error_feedback_parameter_trajectory_multiseed_screen(self):
         cosine_results = {"plain": [], "first": [], "second": []}
         deviation_results = {"plain": [], "first": [], "second": []}
+        update_norm_relative_errors = {"plain": [], "first": [], "second": []}
         kwargs = dict(
             lr=2e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01
         )
@@ -762,8 +763,13 @@ class TiledAdamWTests(unittest.TestCase):
                 deviation = (
                     parameters[name].detach() - parameters["reference"].detach()
                 ).abs().max().item()
+                reference_norm = reference_update.norm().clamp_min(1e-30)
+                norm_relative_error = (
+                    (update.norm() - reference_norm).abs() / reference_norm
+                ).item()
                 cosine_results[name].append(cosine)
                 deviation_results[name].append(deviation)
+                update_norm_relative_errors[name].append(norm_relative_error)
                 self.assertTrue(torch.isfinite(parameters[name]).all())
             print(
                 f"Error-feedback multiseed seed={seed}: "
@@ -776,11 +782,14 @@ class TiledAdamWTests(unittest.TestCase):
         for name in ("plain", "first", "second"):
             values = torch.tensor(cosine_results[name])
             deviations = torch.tensor(deviation_results[name])
+            norm_errors = torch.tensor(update_norm_relative_errors[name])
             print(
                 f"Error-feedback multiseed summary {name}: "
                 f"mean_cos={values.mean().item():.8f}, "
                 f"min_cos={values.min().item():.8f}, "
-                f"mean_max_abs={deviations.mean().item():.6g}"
+                f"mean_max_abs={deviations.mean().item():.6g}, "
+                f"mean_update_norm_rel_error={norm_errors.mean().item():.6g}, "
+                f"max_update_norm_rel_error={norm_errors.max().item():.6g}"
             )
 
 
