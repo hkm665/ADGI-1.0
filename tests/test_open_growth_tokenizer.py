@@ -66,7 +66,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             corpus[0],
         )
 
-    def test_metadata_json_uses_unescaped_utf8_bytes(self):
+    def test_metadata_json_uses_canonical_compact_utf8_serialization(self):
         import json
 
         tokenizer = BoundaryAwarePhraseTokenizer(["员工🙂".encode("utf-8")])
@@ -76,14 +76,16 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             separators=(",", ":"),
             ensure_ascii=False,
         ).encode("utf-8")
+        self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), len(expected))
+        # Phrase payloads are represented as hex, so current metadata fields
+        # are ASCII-only; ensure_ascii=False remains explicit and deterministic.
         escaped = json.dumps(
             tokenizer.to_metadata(),
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=True,
         ).encode("utf-8")
-        self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), len(expected))
-        self.assertLess(len(expected), len(escaped))
+        self.assertEqual(expected, escaped)
 
     def test_phrase_discovery_reduces_repeated_english_and_chinese_text(self):
         corpus = [
