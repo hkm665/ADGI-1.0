@@ -65,6 +65,8 @@ def _publish_cached_tiles_impl(
         raise TypeError("staged_tiles must be a mutable mapping or DiskTileStagingArea")
     if staged_tiles is not None and hasattr(staged_tiles, "base_generation"):
         if staged_tiles.base_generation != parent:
+            if manifest.get("parent_generation") != staged_tiles.base_generation:
+                raise RuntimeError("disk staging area is not owned by the immediately preceding generation")
             staged_keys = set(staged_tiles.keys())
             matched = set()
             for record in store.iter_current_tiles():
