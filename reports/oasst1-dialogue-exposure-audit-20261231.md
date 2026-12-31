@@ -91,3 +91,21 @@ Prompt replay 审计与先前 exact-context-length audit 使用完全相同的 t
 
 - Dialogue exposure audit artifact：ID `18318529168`（SHA-256 zip: `0463301a761e280843b4dbe6464122a64bd002376f2bed366942f650a2cc5483`）
 - Prompt replay audit artifact：ID `18317699882`（SHA-256 zip: `abc800f78187e92a7431b48e62ab15b8d257a8b02a3e47e003e87877e58b72ba`）
+
+
+## 关键集成限制：审计构造器尚未接入 Native 预训练入口
+
+后续追踪 `adgi/native_pretrain.py` 与 `adgi/native_data.py` 后发现：
+- 当前 Native 预训练 CLI 调用 `build_stateful_text_dataloaders()`。
+- 该函数构造的是 `TokenBlockDataset`，按 `max_seq_len-1` 的固定步长切分序列，再交给标准 DataLoader 组批。
+- `TokenBlockDataset` 使用 `encode_text_document()` 和 `assistant_turn_end_offsets` 保留文档级因果序列及 assistant EOS 边界，但没有调用 `build_pair_aware_answer_windows()`。
+- OASST1 准备脚本确实输出了 `message_spans`，但当前 `TextDocument` / `load_text_documents()` 只读取 `assistant_turn_end_offsets`，没有保留或消费 `message_spans`。
+
+因此，本报告前述 pair-aware 窗口、对话暴露、问题截断和历史保留统计，描述的是被独立审计的 pair-aware 构造策略；**它们不是当前 Native 预训练 DataLoader 实际生成的窗口统计**。当前预训练入口仍使用普通固定步长 token blocks。不能声称 pair-aware 窗口修复已经进入正式训练链路。
+
+这构成下一阶段的 P0 集成工作：
+1. 在数据层保留并验证 JSONL 的 authoritative `message_spans`，不可仅凭字符串猜测角色边界。
+2. 为 pair-aware windows 建立独立 Dataset / collator，保留每个窗口的 `input_ids`、`labels`、attention mask 与 source metadata。
+3. 将 stateful loader 的 fingerprint、sampler state、epoch cursor 与该 Dataset 正确绑定，确保 checkpoint resume 可复现。
+4. 在 OASST1 真实样本上做集成测试，证明 Native pretrain CLI 产生的窗口确实保留当前 user turn、监督 answer/EOS 恰好一次。
+5. 在上述集成测试通过前，不把 pair-aware exposure 审计当作 Native 预训练实际暴露审计，也不启动正式训练。
