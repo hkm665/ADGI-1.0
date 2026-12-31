@@ -292,7 +292,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
     def test_store_restore_rejects_tampered_outer_manifest_digest_without_live_mutation(self):
         source = self.build(88)
         optimizer = torch.optim.AdamW(source.parameters(), lr=1e-3)
-        manifest = create_capacity_growth_manifest(32, [8, 16, 24])
+        manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
         committed = save_native_checkpoint_to_store(
             self.store, "dynamic-capacity-store-session",
             self.lease["owner"], self.lease["fencing_token"],
