@@ -316,3 +316,12 @@ A source review identified an API limitation: the utility required hidden states
 Added tests compare the mixed-dtype chunked path against dense `F.linear + cross_entropy` under CPU BF16 autocast, with backward executed after leaving the autocast context. The test verifies loss parity, hidden gradient dtype (BF16), master-weight gradient dtype (FP32), and relative gradient error below 1%. A separate test verifies mixed dtypes are rejected outside autocast.
 
 Cloud equivalence workflow [52951371971](https://github.com/hkm665/ADGI-1.0/actions/runs/52951371971), exact HEAD `cdae7a3b810ab11a3c170528305f6560cccf3d13`, completed successfully: compile passed and all 15 tests passed. This is CPU BF16 autocast validation only; it does not establish CUDA behavior, FP16 GradScaler compatibility, or GPU performance.
+
+
+## FP16 autocast + GradScaler multi-step validation
+
+Added a native-Transformer model-level test using FP32 master parameters, CPU FP16 autocast, and independent `torch.amp.GradScaler("cpu")` instances for the dense reference and chunked path. Across three AdamW updates, the test compares forward losses, unscaled parameter gradients, scaler values, and final model parameters. It also exercises the custom autograd backward after the forward autocast scope has exited, so the saved autocast mode must be replayed correctly.
+
+Cloud equivalence workflow [52951644313](https://github.com/hkm665/ADGI-1.0/actions/runs/52951644313), exact HEAD `145f47d8b681edfae900251b9aaff29f0d089a7a`, completed successfully: compile passed and all 16 tests passed, including the new FP16 + GradScaler test.
+
+Scope limitation: this establishes CPU FP16 autocast/GradScaler parity for the tested small native Transformer and three optimizer steps. It does **not** establish CUDA FP16 behavior, GPU GradScaler behavior, long-run stability, or GPU memory/throughput benefits. The production trainer remains unchanged and the prototype remains isolated.
