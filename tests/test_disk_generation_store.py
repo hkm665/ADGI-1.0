@@ -342,5 +342,105 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             self.assertEqual(manifest["generation"], 1)
             self.assertTrue(torch.equal(loaded["m"], torch.full((6,), 9.0)))
 
+    def test_collect_garbage_keeps_current_and_hardlinked_payloads(self):
+        from adgi.disk_generation_store import _tensor_checksum_for_disk
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            metadata = {"m": {"shape": (4,), "dtype": torch.float32, "numel": 4}}
+
+            def records(value):
+                for start in (0, 2):
+                    tile = value[start:start + 2].contiguous()
+                    yield {
+                        "key": "m", "shape": (4,), "dtype": torch.float32,
+                        "numel": 4, "start": start, "end": start + 2,
+                        "tensor": tile, "sha256": _tensor_checksum_for_disk(tile),
+                    }
+
+            original = torch.arange(4, dtype=torch.float32)
+            store.publish_tiles(records(original), tensor_metadata=metadata,
+                                step=1, expected_parent=None)
+            changed = original.clone()
+            changed[2:] += 10
+            store.publish_tiles(records(changed), tensor_metadata=metadata,
+                                step=2, expected_parent=0)
+            third = changed.clone()
+            third[:2] += 20
+            store.publish_tiles(records(third), tensor_metadata=metadata,
+                                step=3, expected_parent=1)
+
+            removed = store.collect_garbage(keep_latest=1)
+            self.assertEqual(removed, (0, 1))
+            root = Path(directory) / "generations"
+            self.assertFalse((root / "gen-00000000000000000000").exists())
+            self.assertFalse((root / "gen-00000000000000000001").exists())
+            self.assertTrue((root / "gen-00000000000000000002").is_dir())
+            restored, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 2)
+            self.assertTrue(torch.equal(restored["m"], third))
+
+    def test_collect_garbage_preserves_current_even_when_not_latest_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(3)}, step=1, expected_parent=None)
+            store.publish({"m": torch.zeros(3)}, step=2, expected_parent=0)
+            # Simulate a newer orphan directory; it must not displace CURRENT.
+            orphan = Path(directory) / "generations" / "gen-00000000000000000002"
+            orphan.mkdir()
+            self.assertEqual(store.collect_garbage(keep_latest=1), (0,))
+            self.assertTrue((Path(directory) / "generations" /
+                             "gen-00000000000000000001").is_dir())
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(loaded["m"], torch.zeros(3)))
+
+    def test_collect_garbage_waits_for_shared_store_lock(self):
+        import threading
+        import time
+        import fcntl
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(3)}, step=1, expected_parent=None)
+            store.publish({"m": torch.zeros(3)}, step=2, expected_parent=0)
+            lock_path = Path(directory) / ".publish.lock"
+            started = threading.Event()
+            finished = threading.Event()
+            errors = []
+
+            def collect():
+                try:
+                    started.set()
+                    store.collect_garbage(keep_latest=1)
+                except BaseException as exc:
+                    errors.append(exc)
+                finally:
+                    finished.set()
+
+            with lock_path.open("a+b") as reader_lock:
+                fcntl.flock(reader_lock.fileno(), fcntl.LOCK_SH)
+                worker = threading.Thread(target=collect)
+                worker.start()
+                self.assertTrue(started.wait(1.0))
+                self.assertFalse(finished.wait(0.15))
+                fcntl.flock(reader_lock.fileno(), fcntl.LOCK_UN)
+                worker.join(2.0)
+            self.assertFalse(worker.is_alive())
+            self.assertTrue(finished.is_set())
+            self.assertEqual(errors, [])
+            self.assertFalse((Path(directory) / "generations" /
+                              "gen-00000000000000000000").exists())
+
+    def test_collect_garbage_rejects_invalid_retention_without_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(3)}, step=1, expected_parent=None)
+            for invalid in (0, -1, True, 1.5):
+                with self.subTest(value=invalid), self.assertRaises(ValueError):
+                    store.collect_garbage(keep_latest=invalid)
+            self.assertTrue((Path(directory) / "generations" /
+                             "gen-00000000000000000000").is_dir())
+
 if __name__ == "__main__":
     unittest.main()
