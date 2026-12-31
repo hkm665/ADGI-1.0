@@ -70,6 +70,7 @@ class DiskTileStagingArea(MutableMapping):
         self.lock_path = self.root / ".staging.lock"
         self.max_bytes = max_bytes
         self._thread_lock = threading.RLock()
+        self._lock_state = threading.local()
         self._index = None
         with self._locked(refresh=False):
             if self.index_path.exists():
@@ -94,14 +95,35 @@ class DiskTileStagingArea(MutableMapping):
     @contextmanager
     def _locked(self, *, refresh: bool = True):
         with self._thread_lock:
+            depth = getattr(self._lock_state, "depth", 0)
+            if depth:
+                self._lock_state.depth = depth + 1
+                try:
+                    yield
+                finally:
+                    self._lock_state.depth -= 1
+                return
             with self.lock_path.open("a+b") as lock:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                self._lock_state.depth = 1
                 try:
                     if refresh and self.index_path.exists():
                         self._index = self._read_index()
                     yield
                 finally:
+                    self._lock_state.depth = 0
                     fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+    @contextmanager
+    def transaction(self):
+        """Hold the staging lock across a multi-operation caller transaction.
+
+        Nested public methods on this instance reuse the same thread-owned
+        lock, so the transaction also excludes other instances and processes
+        until the context exits.
+        """
+        with self._locked():
+            yield self
 
     @property
     def base_generation(self) -> int:
