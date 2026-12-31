@@ -363,18 +363,36 @@ def _serialized_document_stream_size_with_candidate_boundaries(
     *,
     consume_work,
     scan_stats: dict | None = None,
+    occurrence_starts: Sequence[int] | None = None,
 ) -> int:
-    """Compute exact stream cost by rescanning only changed tokenization regions."""
+    """Compute exact stream cost by rescanning only changed tokenization regions.
+
+    When occurrence_starts is supplied, starts are exact baseline token-boundary
+    byte offsets obtained from the KMP token-sequence scan. This avoids a second
+    full raw-byte substring search for every candidate. The legacy raw-byte path
+    remains available as a differential oracle.
+    """
     if not phrase:
         raise ValueError("candidate phrase cannot be empty")
     result_bytes = baseline_stream_bytes
     search_from = 0
     data_length = len(data)
     retokenized_bytes = 0
+    if occurrence_starts is None:
+        starts = None
+    else:
+        starts = iter(occurrence_starts)
     while True:
-        start = data.find(phrase, search_from)
-        if start < 0:
-            break
+        if starts is None:
+            start = data.find(phrase, search_from)
+            if start < 0:
+                break
+        else:
+            start = next(starts, None)
+            if start is None:
+                break
+            if start < search_from:
+                continue
         if start not in boundary_index:
             search_from = start + 1
             continue
@@ -600,6 +618,14 @@ def _mine_phrases(
         _token_stream_boundary_index(data, current_tokenizer, consume_work=consume_work)
         for data in document_bytes
     ]
+    # Byte offsets corresponding to each lexical token position. These are
+    # computed once and let exact KMP occurrences drive candidate retokenization.
+    document_token_byte_offsets = []
+    for sequence in sequences:
+        offsets = [0]
+        for token in sequence:
+            offsets.append(offsets[-1] + len(token))
+        document_token_byte_offsets.append(offsets)
     current_cost = sum(current_document_stream_bytes) + current_metadata_size
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
@@ -729,6 +755,10 @@ def _mine_phrases(
                     phrase,
                     consume_work=consume_work,
                     scan_stats=stats,
+                    occurrence_starts=(
+                        document_token_byte_offsets[index][position]
+                        for position in by_doc[index]
+                    ),
                 )
                 for index in sorted(affected_documents)
             }
