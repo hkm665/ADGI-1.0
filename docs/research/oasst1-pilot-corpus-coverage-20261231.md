@@ -58,11 +58,13 @@
 
 ## Cloud execution provenance
 
-- Workflow run: [52939488362](https://github.com/hkm665/ADGI-1.0/actions/runs/52939488362)
-- Exact workflow HEAD: `db6194ecedea3c7bcf3dbeb2a3f69f95b32e94b1`
-- Focused audit tests: passed (3 tests)
+- Initial workflow run: [52939488362](https://github.com/hkm665/ADGI-1.0/actions/runs/52939488362)
+- Corrected exact-HEAD workflow run: [52939891271](https://github.com/hkm665/ADGI-1.0/actions/runs/52939891271)
+- Final exact workflow HEAD: `1781047310c188c5b5592a4a549b50ee82d43ede`
+- Focused audit tests on final HEAD: passed (4 tests)
 - Pinned source artifact: run `52123905021`, artifact `17985001010`
 - Artifact ZIP SHA-256: `d7eeed577bafedc05ad5bdb7724be1f041847994fd509e93ddc0df9ee8ed7890`
-- Report artifact: `18317824010`
+- Initial report artifact: `18317824010`
+- Final corrected report artifact: `18319527510`
 
 This is a corpus inventory, not a tokenizer-capacity benchmark, not a model-training result, and not production corpus approval.
