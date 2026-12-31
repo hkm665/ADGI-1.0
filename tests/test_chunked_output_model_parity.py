@@ -66,6 +66,7 @@ class ChunkedOutputModelParityTests(unittest.TestCase):
             return_hidden_states=True,
             attention_mask=attention_mask,
             context_input_ids=context_input_ids,
+            context_type_ids=context_type_ids,
             context_attention_mask=context_attention_mask,
         )
         hidden = hidden_output["hidden_states"]
