@@ -326,6 +326,41 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             extended.fingerprint,
         )
 
+    def test_extension_must_pay_parent_lineage_overhead_from_actual_base_snapshot(self):
+        base = BoundaryAwarePhraseTokenizer()
+        corpus = ["abc abc abc abc"]
+
+        child_without_new_phrase = BoundaryAwarePhraseTokenizer(
+            base.phrases,
+            parent_fingerprint=base.fingerprint,
+            lineage_fingerprints=(base.fingerprint,),
+        )
+        child_with_phrase = BoundaryAwarePhraseTokenizer(
+            [b"abc abc"],
+            parent_fingerprint=base.fingerprint,
+            lineage_fingerprints=(base.fingerprint,),
+        )
+        base_cost = _serialized_corpus_cost(
+            corpus, base, consume_work=lambda amount=1: None
+        )
+        empty_child_cost = _serialized_corpus_cost(
+            corpus, child_without_new_phrase, consume_work=lambda amount=1: None
+        )
+        phrase_child_cost = _serialized_corpus_cost(
+            corpus, child_with_phrase, consume_work=lambda amount=1: None
+        )
+        self.assertGreater(empty_child_cost, base_cost)
+        self.assertGreater(phrase_child_cost, base_cost)
+
+        # The phrase alone looks profitable relative to an already-created
+        # child snapshot, but it cannot pay for the child lineage plus phrase
+        # metadata when compared with the actual parent snapshot.
+        self.assertLess(phrase_child_cost, empty_child_cost)
+        extended = base.extend(
+            corpus, max_new_tokens=1, max_mining_work=5_000_000
+        )
+        self.assertIs(extended, base)
+
     def test_extension_scoring_includes_parent_dictionary_and_full_lineage(self):
         base = BoundaryAwarePhraseTokenizer(
             [b"alpha beta"],
