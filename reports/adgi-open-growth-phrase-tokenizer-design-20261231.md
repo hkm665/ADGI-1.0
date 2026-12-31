@@ -510,3 +510,27 @@ This 2-layer model is an integration diagnostic only, not the required 12–16-l
 The path-copy trie experiment above is historical, not the current implementation. Its cProfile-instrumented cumulative times looked better, but a separate end-to-end full-mining profile did not reproduce that benefit: path-copy measured 1.733 s periodic / 6.354 s repetitive, while the prior no-copy candidate-phrase simulation measured 1.257 s / 4.468 s on its cloud run. The path-copy implementation was therefore reverted in commit `26a25737e36cd5281f2e0c1f7f3eddf06f37bac3`. Current tested code keeps the exact metadata-size formula and uses the existing trie plus a candidate-phrase longest-match check; it does not clone a candidate trie per candidate. Do not cite the cProfile path-copy reduction as an end-to-end speedup.
 
 The no-copy implementation passed [Run 52973386363](https://github.com/hkm665/ADGI-1.0/actions/runs/52973386363), exact HEAD `841216597855e4da758d57953f0d4d80b8632729`, with 176 tests passed. A separate fast path for counting isolated candidate tokens without allocating token-ID lists was added afterward (commits `8e2217cacd26c30cba437644394e97b82e5144e8` and `5f5b0b1e50c84d15bbe90b1973bdfe4d3b14fbcf`) and remains pending cloud verification.
+
+
+### Five-seed embedding replication: token-exposure imbalance (2026-12-31)
+
+The five-seed cloud run [Run 52974048404](https://github.com/hkm665/ADGI-1.0/actions/runs/52974048404) completed successfully; all structural embedding-growth assertions passed in all five seeds. Its artifact contains five matched-initial-vocabulary comparisons.
+
+However, the results exposed a major confound in the initial training comparison:
+
+| Metric (same four raw training examples, 32 updates) | BAPL | Byte-BPE |
+|---|---:|---:|
+| Training target-token count per full-batch update | 12 | 128 |
+| Validation target-token count | 135 | 157 |
+| Mean validation loss before training | 5.599 | 5.601 |
+| Mean validation loss after training | 6.137 | 3.538 |
+| Seeds with lower validation loss after training | 0/5 | 5/5 |
+| New token rows with valid nonzero gradients | 5/5 | 5/5 |
+
+BAPL's training batch contains only 12 next-token targets versus 128 for byte-BPE, a 10.7x difference in supervised token positions per optimizer update. The BAPL validation loss increased in all five seeds; byte-BPE validation loss decreased in all five. This is a real warning about the current phrase segmentation on this tiny corpus, but it is **not a fair equal-token-budget comparison** and cannot establish that BAPL embeddings are intrinsically worse. The repeated training examples allow the miner to collapse much of each sentence into a few atomic phrase IDs, leaving too few positions for compositional next-token learning.
+
+The next experiment therefore separates two questions:
+1. Does BAPL's phrase-count/segmentation setting create excessively short token sequences and too few prediction targets?
+2. When comparing different token granularities, what is the validation negative log-likelihood per raw UTF-8 byte (bits per byte), alongside raw target-token counts and optimizer steps?
+
+The dedicated workflow has been expanded to 20 cases: five seeds × four BAPL phrase-count caps (1, 2, 4, 8), each paired with byte-BPE at the same initial vocabulary size. The script now records train/validation token counts and byte-normalized loss. The run is pending. This remains synthetic diagnostic evidence only; no default tokenizer or production model is changed.
