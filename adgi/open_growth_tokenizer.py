@@ -327,6 +327,8 @@ def _mine_phrases(
             "candidate_document_reencodes": 0,
             "candidate_document_bytes_reencoded": 0,
             "max_affected_documents_per_candidate": 0,
+            "selected_document_retokenizations": 0,
+            "selected_document_bytes_retokenized": 0,
         })
     if not entries:
         return ()
@@ -504,25 +506,17 @@ def _mine_phrases(
         selected.append(phrase)
         selected_set.add(phrase)
 
-        updated: list[list[bytes]] = []
-        for doc_index, sequence in enumerate(sequences):
-            starts = set()
-            last_end = -1
-            for start in by_doc.get(doc_index, ()):
-                if start >= last_end:
-                    starts.add(start)
-                    last_end = start + len(candidate)
-            merged: list[bytes] = []
-            index = 0
-            while index < len(sequence):
-                if index in starts:
-                    merged.append(phrase)
-                    index += len(candidate)
-                else:
-                    merged.append(sequence[index])
-                    index += 1
-            updated.append(merged)
-        sequences = updated
+        # Re-tokenize every document where the new byte phrase can match.
+        # This also captures occurrences inside longer lexical spans, which
+        # cannot be represented by KMP positions over the old span sequence.
+        for doc_index in sorted(selected_document_stream_bytes):
+            consume_work(max(1, len(document_bytes[doc_index])))
+            sequences[doc_index] = list(
+                _tokenizer_mining_sequence(documents_text[doc_index], current_tokenizer)
+            )
+            if stats is not None:
+                stats["selected_document_retokenizations"] += 1
+                stats["selected_document_bytes_retokenized"] += len(document_bytes[doc_index])
     return tuple(selected)
 
 class BoundaryAwarePhraseTokenizer:
