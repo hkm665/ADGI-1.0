@@ -136,7 +136,7 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             tensors, manifest = store.load_current()
             self.assertEqual(manifest["parent_generation"], 0)
             self.assertTrue(torch.equal(tensors["moment_m"], initial + 3.0))
-        def test_failed_generation_keeps_disk_stage_for_retry(self):
+    def test_failed_generation_keeps_disk_stage_for_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
             initial = torch.arange(5, dtype=torch.float32)
