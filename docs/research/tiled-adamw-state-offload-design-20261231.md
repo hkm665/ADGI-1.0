@@ -614,3 +614,19 @@ Benchmark (same 32 MiB source state, eight 4 MiB tile files):
 - RSS after restore: 408,424 KiB.
 
 These are single-run CPU measurements. The checksum change is an allocation-path improvement only; it does not establish lower total RSS, bounded host memory, CUDA offload, or production readiness.
+
+### Staging index-failure and generation-ownership boundary validation
+
+Added fault injection for an index replacement failure during a staged-tile update. The prior indexed value remains readable after reopening, and the unreferenced newly written tile is treated as an orphan. Added a second ownership boundary: a staged tile from generation N may only be reconciled against the immediate child generation N+1, not an arbitrary later generation that happens to contain the same tile bytes. This prevents a stale stage from being silently rebased across unrelated checkpoint generations.
+
+The complete CPU workflow passed for commit 161748eb331ac2d454b8e5f5acac81b0110e6f7a: https://github.com/hkm665/ADGI-1.0/actions/runs/52969343270. The staging suite ran 10 tests, including index-failure preservation and immediate-child reconciliation; the adapter suite ran 9 tests, including shared optimizer-step/checkpoint lock coverage. All other CPU correctness suites and the benchmark passed.
+
+Benchmark (two FP32 moments, 4,194,304 elements each; 32 MiB source state; 8 files; 4 MiB tile payloads):
+- publish: 0.267840 s;
+- streamed restore: 0.102694 s;
+- disk footprint: 33,565,519 bytes;
+- RSS before publish: 340,820 KiB;
+- RSS after publish: 365,424 KiB;
+- RSS after restore: 408,468 KiB.
+
+The additional tests improve failure detection and generation ownership; they do not change the prototype's scope. It remains a CPU/POSIX experimental staging path with full in-memory restore, no total-RSS bound, no native trainer or CPUShardAdamW integration, and no CUDA offload evidence.
