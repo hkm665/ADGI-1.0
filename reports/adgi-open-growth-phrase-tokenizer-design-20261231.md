@@ -557,3 +557,16 @@ Mean validation bits-per-byte (lower is better):
 - This is a small synthetic fixture with four training examples and 32 updates. BPB is a more appropriate cross-tokenizer metric than raw per-token loss, but these results are not a natural-language benchmark and do not prove generalization.
 
 **Current research decision:** do not use phrase-count caps 4/8 for language-model training on this fixture. Keep cap 1 as the least-bad BAPL candidate for the next diagnostic, not as an approved default. The next required work is a more diverse but mining-budget-bounded corpus and a controlled phrase-length/granularity study; only then should we consider a larger model or OASST1. No default tokenizer, sampler, production training, or model weights were changed.
+
+### Isolated-token upper-bound allocation removal (2026-12-31; profile steps complete)
+
+The branch-and-bound helper now counts the candidate phrase's isolated tokenization directly from the current trie instead of calling `encode()` and allocating a temporary token-ID list. The bound remains exact in its isolated token count; only the optimistic corpus-occurrence bound is intentionally conservative. Regression tests compare the count against `len(encode(...))` across ASCII, Unicode, existing phrases, and empty input.
+
+Cloud profile evidence from [Run 52974525262](https://github.com/hkm665/ADGI-1.0/actions/runs/52974525262), tested code ancestor `5f5b0b1e50c84d15bbe90b1973bdfe4d3b14fbcf`:
+- repetitive full mining: 4.315 s (previous no-allocation-removal profile 5.727 s);
+- periodic full mining: 1.181 s (previous 1.627 s);
+- high-cardinality: 0.036 s;
+- sparse 1,024-document case: 0.386 s;
+- 4,096-item shared-prefix adversarial case still hits the 10,000,000 work-unit guard (11.97 s in this run).
+
+The cProfile hotspot for `_candidate_gain_upper_bound` fell from about 0.553 s to 0.251 s in repetitive, and from 0.270 s to 0.123 s in periodic; `_token_count_with_tokenizer_bytes` accounts for the remaining portion without list allocation. The workflow's profile steps passed and uploaded artifacts, but the matched-vocabulary comparison and final unit-test step are still running at the time of this report update. Do not mark the overall workflow green until it completes.
