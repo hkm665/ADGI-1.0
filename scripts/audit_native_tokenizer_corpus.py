@@ -182,6 +182,7 @@ def audit_corpus(data, *, sample_bytes, seed, validation_fraction, diagnostic_vo
             "strategy": "native_pretrain._build_tokenizer_corpus",
             "seed": seed,
             "requested_utf8_bytes": sample_bytes,
+            "sampling_mode": "full_training_partition" if sample_bytes == 0 else "byte_proportional_sample",
             "actual_utf8_bytes": sample_stats["utf8_bytes"],
             "share_of_training_bytes": round(sample_stats["utf8_bytes"] / train_stats["utf8_bytes"], 6)
             if train_stats["utf8_bytes"] else 0.0,
@@ -237,7 +238,8 @@ def markdown_report(report):
         "",
         "## Tokenizer sample",
         "",
-        "- Requested / actual sample bytes: " + str(sample["requested_utf8_bytes"]) + " / " + str(sample["actual_utf8_bytes"]),
+        "- Sampling mode: " + sample["sampling_mode"],
+        "- Requested / actual sample bytes (0 means full training partition): " + str(sample["requested_utf8_bytes"]) + " / " + str(sample["actual_utf8_bytes"]),
         "- Share of training bytes sampled: " + str(sample["share_of_training_bytes"]),
         "- Train coarse character-bucket byte share: " + json.dumps(sample["coarse_character_bucket_byte_share_train"], ensure_ascii=False),
         "- Sample coarse character-bucket byte share: " + json.dumps(sample["coarse_character_bucket_byte_share_sample"], ensure_ascii=False),
@@ -268,8 +270,8 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--source-manifest")
     args = parser.parse_args(argv)
-    if args.tokenizer_sample_bytes < 1:
-        parser.error("--tokenizer-sample-bytes must be positive")
+    if args.tokenizer_sample_bytes < 0:
+        parser.error("--tokenizer-sample-bytes must be non-negative; zero means use the full training partition")
     if args.legacy_diagnostic_vocab_size < ByteBPETokenizer.BASE_VOCAB_SIZE:
         parser.error("--legacy-diagnostic-vocab-size must be at least 260")
     report = audit_corpus(
