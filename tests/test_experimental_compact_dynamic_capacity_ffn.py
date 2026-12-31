@@ -88,6 +88,37 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         for actual, expected in zip(compact_grads, dense_grads):
             torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
 
+    def test_direct_probability_vjp_zero_capacity_is_identity(self):
+        residual = torch.randn(1, 2, 8, dtype=torch.float64, requires_grad=True)
+        x = torch.randn_like(residual, requires_grad=True)
+        gate = torch.randn(4, 8, dtype=torch.float64, requires_grad=True)
+        up = torch.randn_like(gate, requires_grad=True)
+        down = torch.randn(8, 4, dtype=torch.float64, requires_grad=True)
+        hard = torch.zeros_like(residual, dtype=torch.bool)
+        logits = torch.randn(1, 2, 3, dtype=torch.float64, requires_grad=True)
+        probabilities = torch.softmax(logits, dim=-1)
+        output = compact_router_st_swiglu_residual(
+            residual, x, gate, up, down, hard, probabilities
+        )
+        self.assertTrue(torch.equal(output, residual))
+        grads = torch.autograd.grad(output.sum(), (residual, x, gate, up, down, logits))
+        torch.testing.assert_close(grads[0], torch.ones_like(residual), rtol=0, atol=0)
+        for grad in grads[1:]:
+            self.assertTrue(torch.equal(grad, torch.zeros_like(grad)))
+
+    def test_direct_probability_vjp_rejects_unnormalized_probabilities(self):
+        residual = torch.randn(1, 2, 8, dtype=torch.float64)
+        x = torch.randn_like(residual)
+        gate = torch.randn(4, 8, dtype=torch.float64)
+        up = torch.randn_like(gate)
+        down = torch.randn(8, 4, dtype=torch.float64)
+        hard = torch.zeros_like(residual, dtype=torch.bool)
+        probabilities = torch.full((1, 2, 3), 0.2, dtype=torch.float64, requires_grad=True)
+        with self.assertRaisesRegex(ValueError, "sum to one"):
+            compact_router_st_swiglu_residual(
+                residual, x, gate, up, down, hard, probabilities
+            )
+
     def test_direct_probability_vjp_rejects_non_prefix_capacity(self):
         residual = torch.randn(1, 2, 8, dtype=torch.float64)
         x = torch.randn_like(residual)
