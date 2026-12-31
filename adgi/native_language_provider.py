@@ -59,8 +59,23 @@ class NativeTransformerLanguageProvider:
             raise RuntimeError("PyTorch is required for the native language provider") from _TORCH_IMPORT_ERROR
         if not callable(getattr(model, "generate", None)) or not hasattr(model, "config"):
             raise TypeError("model must expose config and generate()")
+        if not callable(getattr(tokenizer, "encode", None)) if tokenizer is not None else False:
+            raise TypeError("tokenizer must expose encode() and decode()")
+        resolved_tokenizer = tokenizer if tokenizer is not None else ByteTokenizer()
+        if not callable(getattr(resolved_tokenizer, "encode", None)) or not callable(getattr(resolved_tokenizer, "decode", None)):
+            raise TypeError("tokenizer must expose encode() and decode()")
+        tokenizer_vocab_size = getattr(resolved_tokenizer, "vocab_size", None)
+        model_vocab_size = getattr(model.config, "vocab_size", None)
+        if isinstance(tokenizer_vocab_size, bool) or not isinstance(tokenizer_vocab_size, int):
+            raise NativeLanguageProviderError("tokenizer must declare an integer vocab_size")
+        if isinstance(model_vocab_size, bool) or not isinstance(model_vocab_size, int):
+            raise NativeLanguageProviderError("model config must declare an integer vocab_size")
+        if tokenizer_vocab_size != model_vocab_size:
+            raise NativeLanguageProviderError(
+                f"model vocabulary ({model_vocab_size}) does not match tokenizer vocabulary ({tokenizer_vocab_size})"
+            )
         self.model = model
-        self.tokenizer = tokenizer or ByteTokenizer()
+        self.tokenizer = resolved_tokenizer
         self.device = torch.device(device)
         self.model.to(self.device)
         self.model.eval()
