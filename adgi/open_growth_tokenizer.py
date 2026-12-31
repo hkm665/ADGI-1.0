@@ -177,21 +177,19 @@ def _candidate_occurrences(candidate, sequences, consume_work):
     return by_doc
 
 
-def _unsigned_varint_size(value: int) -> int:
-    """Return the byte length of unsigned LEB128 for a non-negative token ID."""
-    if value < 0:
-        raise ValueError("token IDs must be non-negative")
-    size = 1
-    while value >= 0x80:
-        value >>= 7
-        size += 1
-    return size
+def _fixed_width_token_id_stream_size(token_ids: Sequence[int]) -> int:
+    """Return the frozen comparison size: eight bytes per unsigned 64-bit ID."""
+    for token_id in token_ids:
+        token_id = _integer(token_id, "token ID")
+        if token_id < 0 or token_id >= 1 << 64:
+            raise ValueError("token IDs must fit unsigned 64-bit serialization")
+    return 8 * len(token_ids)
 
 
 def _canonical_tokenizer_metadata_size(tokenizer: "BoundaryAwarePhraseTokenizer") -> int:
     """Canonical compact JSON byte count, matching the documented comparison format."""
     encoded = json.dumps(
-        tokenizer.to_metadata(), sort_keys=True, separators=(",", ":")
+        tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     return len(encoded)
 
@@ -202,12 +200,12 @@ def _serialized_corpus_cost(
     *,
     consume_work,
 ) -> int:
-    """Exact comparison cost: unsigned-LEB128 token IDs plus canonical metadata bytes."""
+    """Exact comparison cost: fixed-width uint64 token IDs plus canonical metadata bytes."""
     stream_bytes = 0
     for document in documents:
         token_ids = tokenizer.encode(document, add_bos=False, add_eos=False)
         consume_work(max(1, len(document.encode("utf-8")) + len(token_ids)))
-        stream_bytes += sum(_unsigned_varint_size(token_id) for token_id in token_ids)
+        stream_bytes += _fixed_width_token_id_stream_size(token_ids)
     return stream_bytes + _canonical_tokenizer_metadata_size(tokenizer)
 
 
