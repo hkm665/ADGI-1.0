@@ -199,7 +199,9 @@ def _validate_best_checkpoint_file(best_source, model, codec, config, history, b
     if missing:
         raise ValueError(f"best checkpoint is missing required fields: {', '.join(missing)}")
     expected_epoch = min(range(1, len(history) + 1), key=lambda index: history[index - 1]["validation_nll_per_code"])
-    if best["schema"] != "adgi-native-code-lm-best-v1" or best["model_config"] != config:
+    saved_best_config = dict(best["model_config"]) if isinstance(best["model_config"], Mapping) else best["model_config"]
+    if isinstance(saved_best_config, dict): saved_best_config.setdefault("conditional_unicode", True)
+    if best["schema"] != "adgi-native-code-lm-best-v1" or saved_best_config != config:
         raise ValueError("best checkpoint schema/model configuration mismatch")
     if best["codebook_metadata"] != codec.to_metadata() or best["codebook_sha256"] != codec.codebook_sha256:
         raise ValueError("best checkpoint codebook mismatch")
@@ -390,6 +392,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         saved_training_config = dict(saved_training_config)
         # Pre-registry streaming checkpoints omitted this optional key.
         saved_training_config.setdefault("codebook_release_binding", None)
+        saved_training_config.setdefault("conditional_unicode", True)
         saved_config_without_release = {
             key: value for key, value in saved_training_config.items()
             if key != "codebook_release_binding"
