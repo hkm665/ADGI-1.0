@@ -719,6 +719,10 @@ def train(
             "train_nll_per_code": train_nll,
             "validation_nll_per_code": validation["nll_per_code"],
             "validation_perplexity": validation["perplexity"],
+            "validation_unicode_nll_per_byte": validation["unicode_nll_per_byte"],
+            "validation_unicode_byte_accuracy": validation["unicode_byte_accuracy"],
+            "validation_unicode_codepoint_accuracy": validation["unicode_codepoint_accuracy"],
+            "validation_unicode_greedy_valid_rate": validation["unicode_greedy_valid_rate"],
             "learning_rate": optimizer.param_groups[0]["lr"],
             "learning_rate_used": epoch_learning_rate,
         })
