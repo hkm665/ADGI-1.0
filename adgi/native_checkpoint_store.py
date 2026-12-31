@@ -238,6 +238,7 @@ class NativeCheckpointStoreWriter:
         continual_learning_state: Mapping[str, Any] | None = None,
         replay_buffer_state: Mapping[str, Any] | None = None,
         data_source_state: Mapping[str, Any] | None = None,
+        capacity_growth_manifest: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         if self._closed:
             raise RuntimeError("checkpoint store writer is closed")
@@ -285,6 +286,7 @@ class NativeCheckpointStoreWriter:
             optimizer=optimizer,
             training_state=training_state,
             tokenizer_metadata=tokenizer_metadata,
+            capacity_growth_manifest=capacity_growth_manifest,
             continual_learning_state=continual_learning_state,
             replay_buffer_state=replay_buffer_state,
             data_source_state=data_source_state,
