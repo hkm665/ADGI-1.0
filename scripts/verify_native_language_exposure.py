@@ -85,7 +85,7 @@ def verify_language_exposure_report(
 
         dataset_blocks = exposure.get("dataset_block_count_by_language")
         unique_blocks = exposure.get("sampled_unique_block_count_by_language")
-        sampled_tokens = exposure.get("sampled_target_tokens_by_language")
+        sampled_tokens = exposure.get("sampled_target_tokens_by_block_label_proxy")
         if not all(isinstance(value, Mapping) for value in (dataset_blocks, unique_blocks, sampled_tokens)):
             raise ValueError(f"epoch {expected_epoch} is missing block/token exposure counts")
         for language in ("zh", "en"):
@@ -105,7 +105,7 @@ def verify_language_exposure_report(
             "samples_drawn": exposure.get("samples_drawn"),
             "dataset_block_count_by_language": dict(dataset_blocks),
             "sampled_unique_block_count_by_language": dict(unique_blocks),
-            "sampled_target_tokens_by_language": dict(sampled_tokens),
+            "sampled_target_tokens_by_block_label_proxy": dict(sampled_tokens),
         })
 
     return {
