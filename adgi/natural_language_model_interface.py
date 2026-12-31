@@ -123,7 +123,9 @@ if torch is not None:
                 persistent=True,
             )
             self.unicode_high_head = nn.Linear(d_model, UNICODE_HIGH_SIZE)
+            self.unicode_high_context = nn.Embedding(UNICODE_HIGH_SIZE, d_model)
             self.unicode_mid_head = nn.Linear(d_model, UNICODE_MID_SIZE)
+            self.unicode_mid_context = nn.Embedding(UNICODE_MID_SIZE, d_model)
             self.unicode_low_head = nn.Linear(d_model, UNICODE_LOW_SIZE)
 
         def set_active_dictionary_codes(self, active_codes):
@@ -209,15 +211,20 @@ if torch is not None:
                 high = torch.bitwise_right_shift(scalar, 16)
                 middle = torch.bitwise_and(torch.bitwise_right_shift(scalar, 8), 0xFF)
                 low = torch.bitwise_and(scalar, 0xFF)
-                middle_logits = outputs["unicode_mid_logits"][raw].clone()
+                raw_hidden = hidden[raw]
+                high_logits = self.unicode_high_head(raw_hidden)
+                high_context = self.unicode_high_context(high)
+                middle_logits = self.unicode_mid_head(raw_hidden + high_context).clone()
                 invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
                 invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
                 invalid_middle &= high.eq(0).unsqueeze(-1)
                 middle_logits = middle_logits.masked_fill(invalid_middle, float("-inf"))
+                middle_context = self.unicode_mid_context(middle)
+                low_logits = self.unicode_low_head(raw_hidden + high_context + middle_context)
                 unicode_loss = (
-                    F.cross_entropy(outputs["unicode_high_logits"][raw], high)
+                    F.cross_entropy(high_logits, high)
                     + F.cross_entropy(middle_logits, middle)
-                    + F.cross_entropy(outputs["unicode_low_logits"][raw], low)
+                    + F.cross_entropy(low_logits, low)
                 )
             else:
                 unicode_loss = zero
@@ -243,14 +250,16 @@ if torch is not None:
                 indices = outputs["dictionary_logits"][dictionary_mask, :self.dictionary_size].argmax(dim=-1)
                 result[dictionary_mask] = self.dictionary_codes[indices]
             if unicode_mask.any():
-                high = outputs["unicode_high_logits"][unicode_mask].argmax(dim=-1)
-                middle_logits = outputs["unicode_mid_logits"][unicode_mask].clone()
+                unicode_hidden = hidden_states[unicode_mask]
+                high = self.unicode_high_head(unicode_hidden).argmax(dim=-1)
+                high_context = self.unicode_high_context(high)
+                middle_logits = self.unicode_mid_head(unicode_hidden + high_context).clone()
                 invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
                 invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
                 invalid_middle &= high.eq(0).unsqueeze(-1)
-                middle_logits = middle_logits.masked_fill(invalid_middle, float("-inf"))
-                middle = middle_logits.argmax(dim=-1)
-                low = outputs["unicode_low_logits"][unicode_mask].argmax(dim=-1)
+                middle = middle_logits.masked_fill(invalid_middle, float("-inf")).argmax(dim=-1)
+                middle_context = self.unicode_mid_context(middle)
+                low = self.unicode_low_head(unicode_hidden + high_context + middle_context).argmax(dim=-1)
                 result[unicode_mask] = RAW_UNICODE_BASE + (high << 16) + (middle << 8) + low
             return result
 
