@@ -27,7 +27,7 @@ class ADGIJointCodeObjective(nn.Module):
     """
     SPECIAL, DICTIONARY, UNICODE = 0, 1, 2
 
-    def __init__(self, dictionary_codes, d_model):
+    def __init__(self, dictionary_codes, d_model, *, conditional_unicode=True):
         super().__init__()
         raw_codes = list(dictionary_codes)
         if any(isinstance(x, bool) or not isinstance(x, int) for x in raw_codes):
@@ -49,6 +49,10 @@ class ADGIJointCodeObjective(nn.Module):
         self.middle_context = nn.Embedding(256, d_model)
         self.low = nn.Linear(d_model, 256)
         self.dictionary_size = len(codes)
+        self.conditional_unicode = bool(conditional_unicode)
+        if not self.conditional_unicode:
+            self.high_context.weight.requires_grad_(False)
+            self.middle_context.weight.requires_grad_(False)
         self.register_buffer("active_dictionary_mask", torch.ones(len(codes), dtype=torch.bool))
 
     def set_active_dictionary_codes(self, active_codes):
@@ -157,13 +161,13 @@ class ADGIJointCodeObjective(nn.Module):
         if unicode_rows.any():
             hu = h[unicode_rows]
             high = self.high(hu).argmax(dim=-1)
-            high_context = self.high_context(high)
+            high_context = self.high_context(high) if self.conditional_unicode else 0.0
             mid_logits = self.middle(hu + high_context).clone()
             invalid_mid = torch.zeros_like(mid_logits, dtype=torch.bool)
             invalid_mid[:, 0xD8:0xE0] = True
             invalid_mid &= high.eq(0).unsqueeze(-1)
             mid = mid_logits.masked_fill(invalid_mid, float("-inf")).argmax(dim=-1)
-            low_context = self.middle_context(mid)
+            low_context = self.middle_context(mid) if self.conditional_unicode else 0.0
             low = self.low(hu + high_context + low_context).argmax(dim=-1)
             scalar = (high << 16) | (mid << 8) | low
             output[unicode_rows] = RAW_UNICODE_BASE + scalar
@@ -204,13 +208,13 @@ class ADGIJointCodeObjective(nn.Module):
             high, mid, low = scalar >> 16, (scalar >> 8) & 255, scalar & 255
             hu = h[unicode]
             high_lp = F.log_softmax(self.high(hu), -1)
-            high_context = self.high_context(high)
+            high_context = self.high_context(high) if self.conditional_unicode else 0.0
             mid_logits = self.middle(hu + high_context).clone()
             invalid_mid = torch.zeros_like(mid_logits, dtype=torch.bool)
             invalid_mid[:, 0xD8:0xE0] = True
             invalid_mid &= high.eq(0).unsqueeze(-1)
             mid_lp = F.log_softmax(mid_logits.masked_fill(invalid_mid, float("-inf")), -1)
-            low_context = self.middle_context(mid)
+            low_context = self.middle_context(mid) if self.conditional_unicode else 0.0
             low_lp = F.log_softmax(self.low(hu + high_context + low_context), -1)
             joint[unicode] += high_lp.gather(1, high[:, None]).squeeze(1)
             joint[unicode] += mid_lp.gather(1, mid[:, None]).squeeze(1)
