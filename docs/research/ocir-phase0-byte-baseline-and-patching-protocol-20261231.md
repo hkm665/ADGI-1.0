@@ -140,9 +140,11 @@ B2 有效且没有信息损失后，再引入动态边界。
 
 ### 当前云端验证状态
 
-- GitHub Actions run：`52935771262`（ADGI test suite，push，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`）。
-- 当前观察到的 job：`focused` 和 `full-suite` 均为 queued；尚无通过/失败结论。
-- 单独的 byte correctness workflow 文件已提交，但 GitHub 的 pull_request 工作流必须存在于目标 base 分支才会在该 PR 触发；本轮实际依赖已存在的 `adgi-tests.yml` push workflow 运行，不能把尚未运行的专用 workflow 说成已验证。
+- ADGI test suite run：`52935771262`，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`。focused job 已 SUCCESS；其中新增 pure-byte tokenizer/CLI contract test、native Transformer 和 native training/checkpoint lifecycle 均 SUCCESS。full-suite job 当时仍在运行，不能将其标记为全套通过。
+- 专用纯字节 workflow 的首次 smoke run `52935931692` 失败于 workflow 的 checkpoint 文件检查，而不是训练本身：训练 CLI 使用 `--max-steps 2` 中断在 epoch 中间；当前 trainer 明确只在 epoch 边界写 checkpoint，因此该路径不会生成最终 checkpoint。该失败揭示的是 smoke 设计错误，也验证了训练中断时 checkpoint 不会冒充完整 epoch。
+- 修正后 fresh byte-mode smoke：run `52936200197` SUCCESS。完成一个完整 epoch，`global_step=4`；模型参数量 27,104；tokenizer identity 为 `utf8-byte-v1`、vocab_size 260；Checkpoint 存在且其 tokenizer metadata、corpus manifest 与 model vocab_size 通过断言。artifact ID：`18316928620`。
+- 为验证真正恢复而不是只验证 metadata，新增 fresh → save → resume 的端到端 smoke。当前 run：`52936415796`，正在执行；它会要求恢复后的 global_step 大于初始训练，并核对 tokenizer identity 和 vocab_size。
+- 最新 PR 仍为 Draft/Open/Unmerged；无生产默认值切换、无合并、无发布或部署。
 
 ### 尚未完成
 
