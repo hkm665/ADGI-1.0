@@ -46,6 +46,11 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
         ctx.chunk_size = chunk_size
         ctx.ignore_index = int(ignore_index)
         ctx.valid_count = count
+        # Replay the forward autocast mode when recomputing logits in backward.
+        # Without this, AMP forward can be followed by unintended FP32 recompute.
+        ctx.autocast_device_type = hidden_states.device.type
+        ctx.autocast_enabled = torch.is_autocast_enabled(hidden_states.device.type)
+        ctx.autocast_dtype = torch.get_autocast_dtype(hidden_states.device.type)
         return loss_sum / count
 
     @staticmethod
@@ -56,20 +61,25 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
         chunk_size = ctx.chunk_size
         ignore_index = ctx.ignore_index
         scale = grad_output / ctx.valid_count
-        for start in range(0, targets.numel(), chunk_size):
-            end = min(start + chunk_size, targets.numel())
-            hidden = hidden_states[start:end]
-            target = targets[start:end]
-            logits = F.linear(hidden, weight)
-            probabilities = torch.softmax(logits, dim=-1)
-            valid = target != ignore_index
-            if valid.any():
-                rows = torch.arange(end - start, device=target.device)[valid]
-                probabilities[rows, target[valid]] -= 1
-            probabilities[~valid] = 0
-            probabilities.mul_(scale)
-            grad_hidden[start:end] = probabilities @ weight
-            grad_weight.add_(probabilities.transpose(0, 1) @ hidden)
+        with torch.autocast(
+            device_type=ctx.autocast_device_type,
+            dtype=ctx.autocast_dtype,
+            enabled=ctx.autocast_enabled,
+        ):
+            for start in range(0, targets.numel(), chunk_size):
+                end = min(start + chunk_size, targets.numel())
+                hidden = hidden_states[start:end]
+                target = targets[start:end]
+                logits = F.linear(hidden, weight)
+                probabilities = torch.softmax(logits, dim=-1)
+                valid = target != ignore_index
+                if valid.any():
+                    rows = torch.arange(end - start, device=target.device)[valid]
+                    probabilities[rows, target[valid]] -= 1
+                probabilities[~valid] = 0
+                probabilities.mul_(scale)
+                grad_hidden[start:end] = probabilities @ weight
+                grad_weight.add_(probabilities.transpose(0, 1) @ hidden)
         return grad_hidden, grad_weight, None, None, None
 
 
