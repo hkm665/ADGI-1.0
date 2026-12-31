@@ -65,6 +65,43 @@ class ByteBPETokenizerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             ByteBPETokenizer.from_metadata(metadata)
 
+    def test_append_only_extension_preserves_all_existing_ids_and_meanings(self):
+        base = ByteBPETokenizer.train(["alpha beta alpha", "alpha beta gamma"] * 3, vocab_size=275)
+        old_fingerprint = base.fingerprint
+        old_pieces = [base.decode([token_id]) for token_id in range(base.vocab_size)]
+        extended = base.extend(["novel phrase novel phrase", "novel phrase grows"] * 5, max_new_tokens=12)
+        self.assertGreaterEqual(extended.vocab_size, base.vocab_size)
+        self.assertEqual(extended.parent_fingerprint, old_fingerprint)
+        for token_id, old_piece in enumerate(old_pieces):
+            self.assertEqual(extended.decode([token_id]), old_piece)
+        self.assertEqual(base.vocab_size, len(old_pieces))
+        if extended.vocab_size > base.vocab_size:
+            self.assertEqual(extended.merges[:len(base.merges)], base.merges)
+        restored = ByteBPETokenizer.from_metadata(extended.to_metadata())
+        self.assertEqual(restored.fingerprint, extended.fingerprint)
+        self.assertEqual(restored.parent_fingerprint, old_fingerprint)
+        self.assertEqual(restored.decode(restored.encode("novel phrase grows")), "novel phrase grows")
+
+    def test_extension_is_deterministic_and_rejects_invalid_growth_limits(self):
+        base = ByteBPETokenizer()
+        corpus = ["扩展词表测试", "扩展词表测试", "新的表达"]
+        first = base.extend(corpus, max_new_tokens=20)
+        second = base.extend(corpus, max_new_tokens=20)
+        self.assertEqual(first.to_metadata(), second.to_metadata())
+        self.assertIs(base.extend(corpus, max_new_tokens=0), base)
+        with self.assertRaises(ValueError):
+            base.extend(corpus, max_new_tokens=-1)
+        with self.assertRaises(TypeError):
+            base.extend(corpus, max_new_tokens=True)
+        with self.assertRaises(TypeError):
+            base.extend("not a document iterable")
+
+    def test_metadata_fingerprint_detects_merge_tampering(self):
+        tokenizer = ByteBPETokenizer.train(["repeat repeat"] * 4, vocab_size=270)
+        metadata = tokenizer.to_metadata()
+        metadata["merges"][0] = [4, 6]
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            ByteBPETokenizer.from_metadata(metadata)
     def test_checkpoint_loader_restores_matching_bpe_tokenizer(self):
         tokenizer = ByteBPETokenizer.train(
             ["查询员工部门", "查询员工历史部门"] * 4,
