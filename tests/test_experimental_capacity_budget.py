@@ -33,7 +33,7 @@ class CapacityBudgetAccountingTests(unittest.TestCase):
     def test_dense_masked_execution_does_not_claim_mask_savings(self):
         r, h, n = 128, 256, 6
         masked = estimate_capacity_budget(
-            [r // 4] * n, valid_tokens=n, residual_width=64,
+            [r // 4] * n, valid_tokens=n, residual_width=r,
             representation_width=r, ffn_hidden_width=h, execution="dense_masked",
         )
         full = estimate_capacity_budget(
