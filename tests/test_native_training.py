@@ -2414,6 +2414,25 @@ class NativeTrainingTests(unittest.TestCase):
             )
         self.assertTrue(all(parameter.grad is None for parameter in model.parameters()))
 
+    def test_provenance_mismatch_clears_prior_microbatch_gradients(self):
+        model = build_model(self.config())
+        batches = self.batches()
+        batches[0]["data_provenance"] = [{
+            "dialogue_id": "dialogue-A", "supervised_target_tokens": 4,
+        }]
+        batches[1]["data_provenance"] = [{
+            "dialogue_id": "dialogue-B", "supervised_target_tokens": 3,
+        }]
+        with self.assertRaisesRegex(ValueError, "does not match model loss_token_count"):
+            train_native_transformer(
+                model, batches,
+                config=NativeTrainingConfig(
+                    epochs=1, gradient_accumulation_steps=2,
+                    track_update_telemetry=True, seed=317,
+                ),
+            )
+        self.assertTrue(all(parameter.grad is None for parameter in model.parameters()))
+
     def test_update_telemetry_is_opt_in(self):
         model = build_model(self.config())
         result = train_native_transformer(
