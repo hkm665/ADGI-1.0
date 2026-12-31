@@ -150,8 +150,23 @@ Scope note: an intermediate attempt to add the entire `tests/test_native_languag
 
 No model pretraining, sampler change, or trained-weight update was performed. OASST1 production eligibility remains `NOT_APPROVED`.
 
+## Immutable tokenizer snapshot and generation lineage (2026-12-31)
+
+The tokenizer snapshot surface has been hardened:
+- Merge tables and byte-piece tables are stored as tuples; public `merges`, `vocab_size`, `parent_fingerprint`, and `lineage_fingerprints` are read-only properties. Slots prevent accidental addition of mutable public attributes.
+- A newly extended snapshot records the full ordered ancestor fingerprint chain, oldest first. Its own fingerprint includes that chain, not just the immediate parent.
+- `verify_lineage(ancestors)` checks ancestor count, contiguous generation order, and every exact ancestor fingerprint. This requires the caller to provide the actual earlier snapshots; hashes alone do not prove availability of ancestor contents.
+- Metadata loading verifies the chain's structure and the snapshot fingerprint. It still permits pre-lineage legacy snapshots that contain only an immediate parent fingerprint, preserving backward loading. Such a legacy snapshot is explicitly rejected by `verify_lineage()` as not containing a verifiable full chain. Its first newly extended successor starts a verifiable chain from that legacy snapshot, but cannot reconstruct unknown older ancestors.
+- Existing base-tokenizer fingerprints remain unchanged when there is no lineage, avoiding unnecessary invalidation of existing base snapshots.
+
+Regression coverage includes public-boundary immutability, three-generation chain verification, tampered lineage rejection, wrong/missing ancestor rejection, legacy parent-only load compatibility, and extension from a legacy snapshot.
+
+Cloud validation:
+- An initial run on HEAD `456b3c335513e7a897a2bbe71e92ace300a64e08` found one test assertion expecting the wrong error message for a deliberately non-contiguous ancestor chain. The implementation rejected the chain as intended; the assertion was corrected to match the explicit contiguity error.
+- Final exact HEAD `938c09d55aaa9f36beda576d27a753bbebb16f3b`; Pair-aware workflow [Run 52957777886](https://github.com/hkm665/ADGI-1.0/actions/runs/52957777886): success; 92 tests passed.
+
 ## Current decision
 
-**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should harden the immutable generation snapshot / manifest contract and test compatibility across old and successor checkpoints. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should bind the immutable tokenizer snapshot fingerprint into the inference/checkpoint manifest and test that mismatched tokenizer metadata cannot be substituted independently of the model checkpoint. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
 
 No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
