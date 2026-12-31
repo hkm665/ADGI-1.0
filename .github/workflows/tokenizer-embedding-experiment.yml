@@ -28,15 +28,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/tokenizer-embedding
-          for cap in 1 2 4 8; do
+          for phrase_units in 1 2 3 4 6 8; do
             for seed in 1729 2718 31415 42424 65537; do
-              PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --bapl-max-new-tokens "$cap" --budget-mode target-matched --device cpu > "artifacts/tokenizer-embedding/seed-$seed-cap-$cap-budget-matched.json"
+              PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --bapl-max-new-tokens 8 --bapl-max-phrase-units "$phrase_units" --budget-mode target-matched --device cpu > "artifacts/tokenizer-embedding/seed-$seed-units-$phrase_units-budget-matched.json"
             done
           done
           python - <<'PY'
           import glob, json
-          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*-cap-*-budget-matched.json"))
-          assert len(paths) == 20
+          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*-units-*-budget-matched.json"))
+          assert len(paths) == 30
           for path in paths:
               p = json.load(open(path, encoding="utf-8"))
               assert p["schema"] == "adgi-tokenizer-embedding-transformer-v1"
@@ -44,6 +44,7 @@ jobs:
               assert p["initial_vocab_matched"]
               assert p["budget_mode"] == "target-matched"
               assert len(p["results"]) == 2
+              assert all(x["lexical_units"] <= p["bapl_max_phrase_units"] for x in p["initial_bapl_phrases"])
               by_name = {item["tokenizer"]: item for item in p["results"]}
               bapl, bpe = by_name["BAPL"], by_name["byte-BPE"]
               assert bpe["training_steps"] == p["base_training_steps"] == 32
@@ -65,5 +66,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tokenizer-embedding-transformer-experiment
-          path: artifacts/tokenizer-embedding/seed-*-cap-*-budget-matched.json
+          path: artifacts/tokenizer-embedding/seed-*-units-*-budget-matched.json
           if-no-files-found: error
