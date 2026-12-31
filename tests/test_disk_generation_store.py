@@ -188,5 +188,48 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
 
 
 
+    def test_large_tile_stream_never_uses_full_tensor_concatenation(self):
+        from unittest.mock import patch
+        from adgi.optimizer_state_shards import InMemoryCPUShardStore
+
+        tile_size = 128
+        source = InMemoryCPUShardStore(tile_size=tile_size)
+        source.initialize("moment_m", (4096,), torch.float32)
+        source.initialize("moment_v", (4096,), torch.float32)
+        for key in sorted(source._entries):
+            entry = source._entries[key]
+            for shard in entry["shards"]:
+                start, end = shard["start"], shard["end"]
+                source.write_tile(key, start, end,
+                                  torch.arange(start, end, dtype=torch.float32))
+
+        metadata = {
+            key: {"shape": entry["shape"], "dtype": entry["dtype"], "numel": entry["numel"]}
+            for key, entry in source._entries.items()
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            disk = DiskTensorGenerationStore(directory, tile_numel=tile_size)
+            # Both publication and candidate restore must operate on bounded
+            # tile payloads; neither path may concatenate whole moment tensors.
+            with patch("torch.cat", side_effect=AssertionError("full tensor concatenation forbidden")):
+                disk.publish_tiles(source.iter_tiles(), tensor_metadata=metadata,
+                                   step=11, expected_parent=None)
+                restored = InMemoryCPUShardStore.from_tiles(tile_size, disk.iter_current_tiles())
+
+            self.assertEqual(set(restored._entries), set(source._entries))
+            manifest = json.loads((Path(directory) / "generations" /
+                                   "gen-00000000000000000000" / "manifest.json").read_text())
+            for key in metadata:
+                shards = manifest["tensors"][key]["shards"]
+                self.assertEqual(len(shards), 32)
+                self.assertTrue(all(shard["end"] - shard["start"] <= tile_size
+                                    for shard in shards))
+                self.assertTrue(torch.equal(
+                    restored.read_tile(key, 0, tile_size),
+                    source.read_tile(key, 0, tile_size),
+                ))
+
+
+
 if __name__ == "__main__":
     unittest.main()
