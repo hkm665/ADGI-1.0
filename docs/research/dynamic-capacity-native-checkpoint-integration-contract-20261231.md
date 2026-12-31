@@ -66,3 +66,17 @@ The native tests prove strict native checkpoint round-trip includes router/basis
 The CPU benchmark continues to show no robust case for claiming the current dynamic sparse implementation is generally faster: at 12.5% active width, fixed compact dense forward was about 0.040 ms, while grouped sparse ranged about 0.096 ms for one mask pattern and became substantially slower as pattern diversity rose. At 25% and 50%, fixed compact dense remained generally competitive or faster; per-position sparse was much slower. These are CPU microbenchmarks, not GPU or end-to-end Transformer performance evidence.
 
 This completes only the native model checkpoint contract pilot. The next gate is a separate durable `NativeCheckpointStore` commit/restore test with the registered router/basis modules, including metadata/digest and candidate isolation. No production router integration, full model training, or quality claim is authorized by this result.
+
+
+## 8. Durable NativeCheckpointStore contract pilot (2026-12-31)
+
+Added `tests/test_native_dynamic_capacity_store_contract.py` and verified it in cloud run `52949616991` on commit `b40e3e511bf22efd8e607eeb4b0d8ed74466d883`.
+
+Results: compile passed; all 41 focused tests passed across sparse FFN/RMSNorm (19), capacity router (7), dynamic FFN (4), pilot checkpoint/resume (4), native registered-submodule checkpoint (4), and durable NativeCheckpointStore (3). The CPU benchmark step also completed.
+
+The three durable-store tests establish:
+- A committed checkpoint preserves capacity schema/levels and state digest metadata; isolated candidate restore reconstructs router/basis tensors and optimizer state while leaving the live model and RNG unchanged.
+- Reusing an idempotency key after changing router weights is rejected and does not advance the store generation.
+- A different capacity manifest is rejected before live model or RNG mutation.
+
+This closes the current checkpoint/store safety gate for registered router and shared-basis submodules. It does not establish a production dynamic-capacity forward path, dynamic architecture growth migration, GPU sparse-kernel speed, end-to-end training efficiency, or language-model quality. Production NativeTransformer forward remains unchanged; no formal training was started.
