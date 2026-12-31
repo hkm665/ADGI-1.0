@@ -336,10 +336,15 @@ def _restore_data_source_state(data_stateful: Any, saved_state: Mapping[str, Any
 
 def _validate_capacity_growth_manifest_binding(manifest: Mapping[str, Any], model_config: Mapping[str, Any]) -> dict[str, Any]:
     normalized = validate_capacity_growth_manifest(manifest)
-    if model_config.get("dynamic_capacity_width") != normalized["current_width"]:
+    configured_width = model_config.get("dynamic_capacity_width")
+    if type(configured_width) is not int or configured_width != normalized["current_width"]:
         raise ValueError("capacity growth manifest width does not match model configuration")
     configured_levels = model_config.get("dynamic_capacity_levels")
-    if not isinstance(configured_levels, (list, tuple)) or list(configured_levels) != normalized["capacity_levels"]:
+    if (
+        not isinstance(configured_levels, (list, tuple))
+        or any(type(level) is not int for level in configured_levels)
+        or list(configured_levels) != normalized["capacity_levels"]
+    ):
         raise ValueError("capacity growth manifest levels do not match model configuration")
     return normalized
 
