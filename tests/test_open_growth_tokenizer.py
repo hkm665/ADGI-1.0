@@ -218,6 +218,25 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(stats["max_affected_documents_per_candidate"], 2)
         self.assertLess(stats["candidate_document_reencodes"], stats["exact_candidate_evaluations"] * len(documents))
 
+    def test_incremental_scoring_finds_substring_inside_existing_phrase_id(self):
+        existing = b"a" * 200
+        repeated = "a" * 100
+        documents = [(repeated + " ") * 20, existing.decode("utf-8")]
+        parent = BoundaryAwarePhraseTokenizer([existing])
+        stats = {}
+        phrases = _mine_phrases(
+            documents,
+            max_mining_work=5_000_000,
+            max_new_tokens=1,
+            parent_tokenizer=parent,
+            stats=stats,
+        )
+        self.assertTrue(phrases)
+        self.assertIn(b"a" * 100, phrases)
+        # The candidate is a lexical span in the first document and a byte
+        # substring inside an atomic existing phrase ID in the second.
+        self.assertEqual(stats["max_affected_documents_per_candidate"], 2)
+
     def test_greedy_selection_matches_bruteforce_suffix_oracle(self):
         from adgi.open_growth_tokenizer import _candidate_occurrences, _lexical_spans
 
