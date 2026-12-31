@@ -314,6 +314,94 @@ class ChunkedOutputModelParityTests(unittest.TestCase):
                                 left.float(), right.float(), atol=atol, rtol=rtol
                             ), msg=f"{dtype}: gradient mismatch for {name}")
 
+    def test_native_transformer_bf16_autocast_with_context_prefix_and_masks(self):
+        torch.manual_seed(424242)
+        config = NativeTransformerConfig(
+            vocab_size=41,
+            d_model=16,
+            n_layers=1,
+            n_heads=2,
+            n_kv_heads=1,
+            d_ff=32,
+            max_seq_len=16,
+            dropout=0.0,
+            tie_embeddings=True,
+        )
+        dense_model = build_model(config).eval()
+        chunked_model = build_model(config).eval()
+        chunked_model.load_state_dict(dense_model.state_dict())
+
+        input_ids = torch.tensor([
+            [1, 10, 11, 12, 13],
+            [1, 14, 15, 16, 17],
+        ], dtype=torch.long)
+        labels = input_ids.clone()
+        attention_mask = torch.tensor([
+            [1, 1, 1, 1, 0],
+            [1, 1, 1, 0, 0],
+        ], dtype=torch.long)
+        context_input_ids = torch.tensor([[18, 19], [20, 21]], dtype=torch.long)
+        context_type_ids = torch.zeros_like(context_input_ids)
+        context_attention_mask = torch.tensor([[1, 1], [1, 0]], dtype=torch.long)
+
+        with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+            dense_output = dense_model(
+                input_ids,
+                labels=labels,
+                attention_mask=attention_mask,
+                context_input_ids=context_input_ids,
+                context_type_ids=context_type_ids,
+                context_attention_mask=context_attention_mask,
+            )
+            dense_loss = dense_output["language_model_loss"]
+        dense_loss.backward()
+
+        with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+            hidden_output = chunked_model(
+                input_ids,
+                compute_logits=False,
+                return_hidden_states=True,
+                attention_mask=attention_mask,
+                context_input_ids=context_input_ids,
+                context_type_ids=context_type_ids,
+                context_attention_mask=context_attention_mask,
+            )
+            hidden = hidden_output["hidden_states"]
+            combined_labels = torch.cat((
+                torch.full_like(context_input_ids, -100), labels,
+            ), dim=1)
+            combined_mask = torch.cat((
+                context_attention_mask, attention_mask,
+            ), dim=1)
+            combined_labels = combined_labels.masked_fill(
+                ~combined_mask.bool(), -100
+            )
+            shifted_targets = combined_labels[:, 1:].contiguous().view(-1)
+            chunked_loss = chunked_linear_cross_entropy(
+                hidden[:, :-1, :].reshape(-1, config.d_model),
+                chunked_model.lm_head.weight,
+                shifted_targets,
+                chunk_size=3,
+            )
+        chunked_loss.backward()
+
+        self.assertTrue(torch.allclose(
+            dense_loss.float(), chunked_loss.float(), atol=2e-2, rtol=2e-2
+        ))
+        dense_parameters = dict(dense_model.named_parameters())
+        chunked_parameters = dict(chunked_model.named_parameters())
+        self.assertEqual(dense_parameters.keys(), chunked_parameters.keys())
+        for name in dense_parameters:
+            dense_grad = dense_parameters[name].grad
+            chunked_grad = chunked_parameters[name].grad
+            with self.subTest(parameter=name):
+                self.assertEqual(dense_grad is None, chunked_grad is None)
+                if dense_grad is not None:
+                    self.assertTrue(torch.allclose(
+                        dense_grad.float(), chunked_grad.float(),
+                        atol=3e-2, rtol=3e-2,
+                    ), msg=f"BF16 autocast gradient mismatch for {name}")
+
     def test_native_transformer_loss_and_all_parameter_gradients_match_with_prefix_and_masks(self):
         torch.manual_seed(31415)
         config = NativeTransformerConfig(
