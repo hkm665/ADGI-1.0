@@ -1,9 +1,6 @@
 import unittest
-
 from adgi.native_transformer import ByteTokenizer
 from adgi.native_pretrain import build_parser
-
-
 class ByteTokenizerContractTests(unittest.TestCase):
     def test_utf8_round_trip_for_multilingual_and_extended_text(self):
         tokenizer = ByteTokenizer()
@@ -19,8 +16,6 @@ class ByteTokenizerContractTests(unittest.TestCase):
             with self.subTest(sample=sample):
                 ids = tokenizer.encode(sample)
                 self.assertEqual(tokenizer.decode(ids, errors="strict"), sample)
-                self.assertEqual(tokenizer.decode(ids, errors="strict"), sample)
-
     def test_metadata_round_trip_is_stable(self):
         tokenizer = ByteTokenizer()
         metadata = tokenizer.to_metadata()
@@ -31,7 +26,6 @@ class ByteTokenizerContractTests(unittest.TestCase):
         })
         restored = ByteTokenizer.from_metadata(metadata)
         self.assertEqual(restored.to_metadata(), metadata)
-
     def test_metadata_rejects_wrong_vocab_or_kind(self):
         tokenizer = ByteTokenizer()
         for metadata in (
@@ -41,13 +35,11 @@ class ByteTokenizerContractTests(unittest.TestCase):
             with self.subTest(metadata=metadata):
                 with self.assertRaises(ValueError):
                     ByteTokenizer.from_metadata(metadata)
-
     def test_strict_decode_rejects_invalid_utf8(self):
         tokenizer = ByteTokenizer()
         with self.assertRaises(UnicodeDecodeError):
             tokenizer.decode([0xFF + 4], errors="strict")
         self.assertIn("\ufffd", tokenizer.decode([0xFF + 4], errors="replace"))
-
     def test_pretraining_cli_keeps_bpe_default_and_exposes_byte_mode(self):
         parser = build_parser()
         defaults = parser.parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
@@ -57,14 +49,11 @@ class ByteTokenizerContractTests(unittest.TestCase):
         ])
         self.assertEqual(defaults.tokenizer_type, "bpe")
         self.assertEqual(byte_mode.tokenizer_type, "byte")
-
     def test_decode_rejects_out_of_range_ids(self):
         tokenizer = ByteTokenizer()
         for token_id in (-1, 260, 999):
             with self.subTest(token_id=token_id):
                 with self.assertRaisesRegex(ValueError, "outside"):
                     tokenizer.decode([token_id])
-
-
 if __name__ == "__main__":
     unittest.main()
