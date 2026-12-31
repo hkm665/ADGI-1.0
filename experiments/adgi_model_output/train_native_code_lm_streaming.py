@@ -348,13 +348,14 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
 def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir, *,
                     d_model=128, n_heads=4, n_layers=12, ff_dim=None, dropout=0.1,
                     max_sequence_length=256, batch_size=16, epochs=20, learning_rate=3e-4,
-                    weight_decay=0.01, patience=4, seed=20261220, shuffle_buffer_size=2048, device=None, resume_from=None, codebook_release_manifest=None, conditional_unicode=True):
+                    weight_decay=0.01, patience=4, seed=20261220, shuffle_buffer_size=2048, device=None, resume_from=None, codebook_release_manifest=None, conditional_unicode=True, tie_embeddings=False):
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0: raise ValueError(f"{name} must be a positive integer")
     if isinstance(shuffle_buffer_size, bool) or not isinstance(shuffle_buffer_size, int) or shuffle_buffer_size < 0: raise ValueError("shuffle_buffer_size must be non-negative")
     if not math.isfinite(learning_rate) or learning_rate <= 0: raise ValueError("learning_rate must be finite and positive")
     if not math.isfinite(weight_decay) or weight_decay < 0: raise ValueError("weight_decay must be finite and non-negative")
     if not isinstance(conditional_unicode, bool): raise TypeError("conditional_unicode must be a bool")
+    if not isinstance(tie_embeddings, bool): raise TypeError("tie_embeddings must be a bool")
     if ff_dim is None: ff_dim = 4 * d_model
     shard_root = _resolve_shard_dir(shard_dir); manifest = _load_manifest(shard_root)
     shard_hashes = dict(manifest["shard_sha256"])
@@ -362,6 +363,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     if torch.cuda.is_available(): torch.cuda.manual_seed_all(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     config = {"d_model": d_model, "n_heads": n_heads, "n_layers": n_layers, "ff_dim": ff_dim, "dropout": dropout, "max_sequence_length": max_sequence_length, "causal": True, "conditional_unicode": conditional_unicode}
+    if tie_embeddings: config["tie_embeddings"] = True
     codebook_binding = checkpoint_release_binding(codec, codebook_release_manifest)
     training_config = {"batch_size": batch_size, "learning_rate": learning_rate, "weight_decay": weight_decay, "patience": patience, "seed": seed, "shuffle_buffer_size": shuffle_buffer_size, "conditional_unicode": conditional_unicode, "shard_sha256": shard_hashes, "codebook_release_binding": codebook_binding}
     model = ADGINativeCodeLanguageModel(dictionary_codes=[entry.code for entry in codec.entries], **config).to(device)
@@ -526,8 +528,8 @@ def train_streaming(shard_dir, codec, output_dir, **kwargs):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument("--shard-dir",required=True); parser.add_argument("--codebook",required=True); parser.add_argument("--codebook-release-manifest",default=None); parser.add_argument("--output-dir",required=True)
-    parser.add_argument("--conditional-unicode",action=argparse.BooleanOptionalAction,default=True,help="Condition Unicode middle/low byte predictions on preceding bytes"); parser.add_argument("--epochs",type=int,default=20); parser.add_argument("--batch-size",type=int,default=16); parser.add_argument("--d-model",type=int,default=128); parser.add_argument("--n-heads",type=int,default=4); parser.add_argument("--n-layers",type=int,default=12); parser.add_argument("--max-sequence-length",type=int,default=256); parser.add_argument("--learning-rate",type=float,default=3e-4); parser.add_argument("--patience",type=int,default=4); parser.add_argument("--shuffle-buffer-size",type=int,default=2048); parser.add_argument("--seed",type=int,default=20261220); parser.add_argument("--device",default=None); parser.add_argument("--resume-from",default=None)
+    parser.add_argument("--conditional-unicode",action=argparse.BooleanOptionalAction,default=True,help="Condition Unicode middle/low byte predictions on preceding bytes"); parser.add_argument("--tie-embeddings",action=argparse.BooleanOptionalAction,default=False,help="Share input code-component embeddings with output classifier weights"); parser.add_argument("--epochs",type=int,default=20); parser.add_argument("--batch-size",type=int,default=16); parser.add_argument("--d-model",type=int,default=128); parser.add_argument("--n-heads",type=int,default=4); parser.add_argument("--n-layers",type=int,default=12); parser.add_argument("--max-sequence-length",type=int,default=256); parser.add_argument("--learning-rate",type=float,default=3e-4); parser.add_argument("--patience",type=int,default=4); parser.add_argument("--shuffle-buffer-size",type=int,default=2048); parser.add_argument("--seed",type=int,default=20261220); parser.add_argument("--device",default=None); parser.add_argument("--resume-from",default=None)
     args=parser.parse_args(argv); codec=FixedWidthNaturalLanguageCodec.from_metadata(json.loads(Path(args.codebook).read_text(encoding="utf-8")))
-    report=train_streaming(args.shard_dir,codec,args.output_dir,epochs=args.epochs,batch_size=args.batch_size,d_model=args.d_model,n_heads=args.n_heads,n_layers=args.n_layers,max_sequence_length=args.max_sequence_length,learning_rate=args.learning_rate,patience=args.patience,shuffle_buffer_size=args.shuffle_buffer_size,seed=args.seed,device=args.device,resume_from=args.resume_from,codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),conditional_unicode=args.conditional_unicode)
+    report=train_streaming(args.shard_dir,codec,args.output_dir,epochs=args.epochs,batch_size=args.batch_size,d_model=args.d_model,n_heads=args.n_heads,n_layers=args.n_layers,max_sequence_length=args.max_sequence_length,learning_rate=args.learning_rate,patience=args.patience,shuffle_buffer_size=args.shuffle_buffer_size,seed=args.seed,device=args.device,resume_from=args.resume_from,codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),conditional_unicode=args.conditional_unicode,tie_embeddings=args.tie_embeddings)
     print(json.dumps(report,ensure_ascii=False,indent=2)); return 0
 if __name__ == "__main__": raise SystemExit(main())
