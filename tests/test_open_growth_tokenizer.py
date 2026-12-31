@@ -89,9 +89,9 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         )
         self.assertEqual(predicted, actual)
 
-        many_phrases = tuple(f"entry{index:04d}".encode() for index in range(740))
+        many_phrases = tuple(f"entry{index:04d}".encode() for index in range(739))
         boundary_base = BoundaryAwarePhraseTokenizer(many_phrases)
-        self.assertEqual(boundary_base.vocab_size, 1000)
+        self.assertEqual(boundary_base.vocab_size, 999)
         boundary_size = _canonical_tokenizer_metadata_size(boundary_base)
         boundary_phrase = b"vocab-boundary"
         predicted = _metadata_size_after_appending_phrase(
