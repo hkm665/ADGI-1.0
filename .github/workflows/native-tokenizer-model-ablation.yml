@@ -1,0 +1,107 @@
+name: Native tokenizer model vocabulary ablation
+
+on:
+  workflow_dispatch:
+    inputs:
+      vocab_sizes:
+        description: "Vocabulary sizes to train from scratch"
+        required: true
+        default: "1024,2048,4096"
+      epochs:
+        description: "Full training epochs per vocabulary"
+        required: true
+        default: "1"
+  push:
+    branches:
+      - chatgpt/tokenizer-model-ablation-20261231
+    paths:
+      - "scripts/run_tokenizer_model_ablation.py"
+      - ".github/workflows/native-tokenizer-model-ablation.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  train-and-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile ablation runner and native modules
+        run: |
+          python -m compileall -q adgi scripts tests
+          python scripts/run_tokenizer_model_ablation.py --help
+      - name: Download exact OASST1 pilot corpus artifact
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          gh api repos/hkm665/ADGI-1.0/actions/artifacts/17852282624/zip > /tmp/oasst1-pilot.zip
+          mkdir -p /tmp/oasst1-pilot
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("/tmp/oasst1-pilot.zip") as archive:
+              matches = [name for name in archive.namelist() if name.endswith("documents.jsonl")]
+              if len(matches) != 1:
+                  raise SystemExit(f"expected one documents.jsonl, got {matches}")
+              archive.extract(matches[0], "/tmp/oasst1-pilot")
+          PY
+          find /tmp/oasst1-pilot -name documents.jsonl -print -quit > /tmp/corpus-path.txt
+          test -s "$(cat /tmp/corpus-path.txt)"
+      - name: Train 12-layer models from scratch and measure byte-normalized loss
+        env:
+          VOCAB_SIZES: \${{ inputs.vocab_sizes || '1024,2048,4096' }}
+          EPOCHS: \${{ inputs.epochs || '1' }}
+        run: |
+          python scripts/run_tokenizer_model_ablation.py \
+            --data "$(cat /tmp/corpus-path.txt)" \
+            --output-dir build/tokenizer-model-ablation \
+            --vocab-sizes "$VOCAB_SIZES" \
+            --epochs "$EPOCHS" \
+            --batch-size 4 --max-seq-len 256 \
+            --validation-fraction 0.1 --seed 17 \
+            --learning-rate 3e-4 --warmup-steps 100 \
+            --sample-bytes 200000
+      - name: Download pinned independent Chinese CrossWOZ test split
+        run: |
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/thu-coai/CrossWOZ/df82c9fdff91b9b130f2d6b89110d3870ba6260e/data/crosswoz/test.json.zip \
+            --output build-crosswoz-test.zip
+          echo "e57703894995211bba8638f130dc7df81e8992b71f3c05c10022ad23d6ca5310  build-crosswoz-test.zip" | sha256sum --check
+      - name: Prepare independent Chinese dialogue holdout
+        run: |
+          python scripts/prepare_crosswoz_eval_corpus.py \
+            --archive build-crosswoz-test.zip \
+            --output build/crosswoz-eval/records.jsonl \
+            --exclude-documents "$(cat /tmp/corpus-path.txt)" \
+            --minimum-pairs 50
+      - name: Generate blind continuations for each from-scratch model
+        run: |
+          for vocab in \${{ inputs.vocab_sizes || '1024,2048,4096' }}; do
+            python scripts/evaluate_native_dialogue_holdout.py \
+              --checkpoint "build/tokenizer-model-ablation/native-12l-vocab-\${vocab}.pt" \
+              --records build/crosswoz-eval/records.jsonl \
+              --output "build/crosswoz-eval/vocab-\${vocab}-internal-evidence.jsonl" \
+              --samples 50 --minimum-review-samples 50 \
+              --max-prompt-tokens 128 --min-reference-tokens 16 \
+              --max-new-tokens 80 --seed 1729
+          done
+      - name: Upload model ablation reports and checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-tokenizer-model-ablation
+          path: |
+            build/tokenizer-model-ablation/
+            build/crosswoz-eval/*-internal-evidence.jsonl.blind.jsonl
+            build/crosswoz-eval/*-internal-evidence.jsonl.sealed.jsonl
+            build/crosswoz-eval/*-internal-evidence.jsonl
+          if-no-files-found: warn
+          retention-days: 30
