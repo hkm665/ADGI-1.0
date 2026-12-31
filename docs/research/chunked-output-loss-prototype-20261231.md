@@ -1159,3 +1159,22 @@ Cloud run `52963550779` passed compilation and all 66 tests. Five seeds (1729, 2
 First-moment residual feedback improved the mean cosine by only 0.00000215 and mean maximum parameter deviation by about 0.00000616 (roughly 0.30%) in this screen. The direction-cosine gain was not uniform across seeds. Second-moment feedback did not improve the aggregate parameter trajectory despite dramatically reducing second-moment state error. These are small synthetic-screen differences, not evidence of a meaningful training-quality gain.
 
 Decision: keep FP32 moments as the reference/default; keep error-feedback modes opt-in research toggles only. Do not integrate them into native training or recommend them for pretraining yet. The next useful evidence would need to come from a representative Transformer training workload with real gradient distributions, validation loss/quality, and memory/throughput measurements on target hardware. Current CPU synthetic tests cannot answer those questions. Also note that enabling both residual buffers uses 8 bytes/parameter for two BF16 moments plus two FP16 residuals, equal to the 8 bytes of two FP32 moments, so it removes the moment-state memory advantage.
+
+
+### Five-seed cumulative displacement magnitude diagnostic
+
+The follow-up run `52963988793` passed compilation and all 66 tests. It extends the five-seed, 2,000-step screen with the **relative error in the norm of the cumulative parameter displacement** (final parameters minus initialization), measured against stock FP32 AdamW. This is not a per-step update-norm metric.
+
+| Variant | Mean cumulative displacement cosine | Mean relative displacement-norm error | Maximum relative displacement-norm error |
+|---|---:|---:|---:|
+| Plain BF16 moments | 0.99904048 | 5.73837% | 6.05727% |
+| First-moment BF16 + FP16 residual | 0.99904263 | 5.74118% | 6.06350% |
+| Second-moment BF16 + FP16 residual | 0.99895823 | 4.02453% | 4.52823% |
+
+Interpretation:
+- All variants preserve a high cumulative displacement direction cosine, but their cumulative displacement magnitudes differ from FP32 by several percent.
+- First-moment feedback does not improve the magnitude metric in this screen; its mean error is slightly higher than plain BF16.
+- Second-moment feedback reduces cumulative displacement-norm error by about 1.71 percentage points versus plain BF16, while its mean direction cosine is lower. This is a magnitude/direction trade-off, not an unqualified improvement.
+- These metrics describe the final 2,000-step displacement, not individual optimizer-step updates. Per-step update norm and direction diagnostics remain a separate possible experiment.
+
+Decision remains unchanged: FP32 moments are the reference/default; low-precision and residual-feedback variants remain opt-in research only. This CPU synthetic workload does not establish validation-loss, language-quality, GPU-memory, or throughput behavior on a real Transformer training workload.
