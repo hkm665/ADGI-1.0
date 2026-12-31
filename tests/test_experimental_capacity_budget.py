@@ -12,7 +12,7 @@ class CapacityBudgetAccountingTests(unittest.TestCase):
         )
         dynamic = estimate_capacity_budget(
             [r // 4] * 5 + [3 * r // 4] * 5, valid_tokens=n,
-            residual_width=64, representation_width=r, ffn_hidden_width=h,
+            residual_width=r, representation_width=r, ffn_hidden_width=h,
             execution="compact",
         )
         self.assertEqual(dynamic["active_coordinates_total"], fixed["active_coordinates_total"])
