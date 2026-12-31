@@ -126,7 +126,7 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         up = torch.randn_like(gate)
         down = torch.randn(8, 4, dtype=torch.float64)
         hard = torch.zeros_like(residual, dtype=torch.bool)
-        hard[..., 0] = True
+        hard[..., 1:3] = True  # valid capacity count, but not a prefix
         probabilities = torch.full((1, 2, 3), 1 / 3, dtype=torch.float64, requires_grad=True)
         with self.assertRaisesRegex(ValueError, "nested prefixes"):
             compact_router_st_swiglu_residual(
