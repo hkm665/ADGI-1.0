@@ -532,5 +532,46 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             self.assertEqual(store.collect_garbage(keep_latest=2), ())
 
 
+    def test_collect_garbage_partial_delete_failure_preserves_current_and_is_retryable(self):
+        from unittest.mock import patch
+        import adgi.disk_generation_store as generation_module
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.arange(4, dtype=torch.float32)},
+                          step=1, expected_parent=None)
+            store.publish({"m": torch.full((4,), 5.0)},
+                          step=2, expected_parent=0)
+
+            real_rmtree = generation_module.shutil.rmtree
+            calls = []
+
+            def fail_after_partial_removal(path, *args, **kwargs):
+                calls.append(Path(path))
+                victim = next((Path(path).glob("*.pt")), None)
+                if victim is not None:
+                    victim.unlink()
+                raise OSError("injected partial generation deletion failure")
+
+            with patch("adgi.disk_generation_store.shutil.rmtree",
+                       side_effect=fail_after_partial_removal):
+                with self.assertRaisesRegex(OSError, "injected partial"):
+                    store.collect_garbage(keep_latest=1)
+
+            # A partially removed obsolete generation may remain, but CURRENT
+            # and its payload must remain authoritative and fully readable.
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(loaded["m"], torch.full((4,), 5.0)))
+
+            # A later collection retries the leftover directory. The current
+            # generation remains untouched and the operation is idempotent.
+            self.assertEqual(store.collect_garbage(keep_latest=1), (0,))
+            self.assertEqual(store.collect_garbage(keep_latest=1), ())
+            loaded_again, manifest_again = store.load_current()
+            self.assertEqual(manifest_again["generation"], 1)
+            self.assertTrue(torch.equal(loaded_again["m"], torch.full((4,), 5.0)))
+
+
 if __name__ == "__main__":
     unittest.main()
