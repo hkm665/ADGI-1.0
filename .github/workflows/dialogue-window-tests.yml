@@ -29,6 +29,7 @@ jobs:
         run: python -m compileall -q adgi/native_data.py adgi/native_language_provider.py adgi/native_training.py adgi/native_pretrain.py adgi/dialogue_windows.py adgi/oasst1_message_spans.py adgi/dialogue_weight_audit.py scripts/evaluate_native_multiturn_dialogue.py scripts/evaluate_native_pretrain_generation.py scripts/evaluate_native_semantic_holdout.py scripts/evaluate_nlp_model.py tests/test_native_semantic_evaluation.py tests/test_nlp_model_benchmark.py tests/test_native_multiturn_evaluation.py tests/test_native_generation_evaluation_identity.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py tests/test_pair_aware_training_integration.py tests/test_dialogue_weight_audit.py tests/test_oasst1_message_spans.py tests/test_native_data.py tests/test_native_pretrain_cli.py tests/test_native_tokenizer.py tests/test_open_growth_tokenizer.py adgi/open_growth_tokenizer.py scripts/profile_bapl_mining_memory.py tests/test_native_provider_tokenizer_contract.py
       - name: Profile BAPL synthetic adversarial candidate mining
         run: |
+          set -o pipefail
           mkdir -p artifacts/bapl-memory
           for scenario in repetitive high-cardinality periodic; do
             python scripts/profile_bapl_mining_memory.py --scenario "$scenario" --tokens 6000 | tee "artifacts/bapl-memory/$scenario.json"
