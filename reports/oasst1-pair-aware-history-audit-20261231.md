@@ -6,9 +6,9 @@ Date: 2026-12-31
 
 - Repository: `hkm665/ADGI-1.0`
 - Branch: `research/oasst1-pair-aware-history-20261231`
-- Audited commit: `2a0466b51b95448eb0733285189fadef8b608c31`
-- GitHub Actions run: [52916354575](https://github.com/hkm665/ADGI-1.0/actions/runs/52916354575) — success
-- Artifact: `18309458779`
+- Final code-audited commit: `bd8dc2adf142f27d74db4061ca624ae7add94529`
+- GitHub Actions run: [52917243505](https://github.com/hkm665/ADGI-1.0/actions/runs/52917243505) — success
+- Artifact: `18310073453`
 - Context lengths: 128, 256, 512, 1024
 - Source documents: 3,000; train: 2,700; validation: 300
 - Assistant target tokens: 1,920,141 across 5,074 assistant turns
@@ -27,28 +27,26 @@ Fixed-stride windows expose the current question unevenly, especially at short c
 | 512 | 56.95% | 99.52% |
 | 1024 | 82.22% | 99.90% |
 
-This is a conditioning-coverage estimate, not a measured dialogue-quality improvement. Replaying prompts also increases input-token cost substantially; at context 1024 it costs 4.575 input tokens per supervised answer target.
+This is a conditioning-coverage estimate, not a measured dialogue-quality improvement. Replaying prompts also increases input-token cost substantially; at context 1024 it costs 4.575 input tokens per supervised answer-body target.
 
 ## Prior-turn history comparison
 
-The prior-turn suffix baseline allocates a fixed history budget to the end of the serialized preceding dialogue. The pair-aware alternatives allocate the same cap to the immediately preceding user and assistant bodies, while reserving their role headers and message delimiter as indivisible structural overhead. If the structural overhead cannot fit, the pair is omitted rather than emitting role-less body fragments.
+The prior-turn suffix baseline allocates a fixed history budget to the end of the serialized preceding dialogue. The pair-aware alternatives allocate the same cap to the immediately preceding user and assistant bodies, while reserving their role headers, inter-message delimiter, and the prior assistant EOS as indivisible structural overhead. EOS is a zero-width special token in the byte-span map; the audit now explicitly includes prior EOS positions in history counts and checks that the tokenized EOS count matches authoritative assistant-turn metadata. If the structural overhead cannot fit, the pair is omitted rather than emitting role-less body fragments.
 
-Three allocations were audited: balanced, user-priority, and assistant-priority. All preserve the current question first and retain the latest same-answer history only after the prior-pair allocation. Each new answer target remains supervised once.
-
-The table below compares the balanced allocation with suffix-only history at matched history caps. The chosen cap is 128 for contexts 128/256 and 256 for contexts 512/1024.
+Three allocations were audited: balanced, user-priority, and assistant-priority. All preserve the current question first and retain the latest same-answer history only after the prior-pair allocation. Each new answer-body target remains supervised once. The following compares balanced allocation with suffix-only history at matched caps. The chosen cap is 128 for contexts 128/256 and 256 for contexts 512/1024.
 
 | Context | History cap | Strategy | Complete prior Q/A pair, eligible targets | Complete prior user question, eligible targets | Both sides present, eligible targets | User-body retention, all targets | Assistant-body retention, all targets | Input tokens / supervised target |
 |---:|---:|---|---:|---:|---:|---:|---:|---:|
-| 128 | 128 | Suffix-only | 5.08% | 5.08% | 8.70% | 2.89% | 10.72% | 3.365 |
-| 128 | 128 | Pair-aware balanced | 5.12% | 31.39% | 87.57% | 24.60% | 7.53% | 3.362 |
-| 256 | 128 | Suffix-only | 14.21% | 14.21% | 20.69% | 7.75% | 19.72% | 3.392 |
-| 256 | 128 | Pair-aware balanced | 14.38% | 69.30% | 97.49% | 37.51% | 16.01% | 3.372 |
-| 512 | 256 | Suffix-only | 30.78% | 30.78% | 36.86% | 14.55% | 28.65% | 2.396 |
-| 512 | 256 | Pair-aware balanced | 31.00% | 89.30% | 99.29% | 41.62% | 25.62% | 2.378 |
-| 1024 | 256 | Suffix-only | 31.03% | 31.03% | 37.09% | 14.66% | 28.81% | 1.709 |
-| 1024 | 256 | Pair-aware balanced | 31.25% | 90.16% | 99.68% | 41.95% | 25.77% | 1.695 |
+| 128 | 128 | Suffix-only | 5.08% | 5.08% | 8.70% | 2.89% | 10.81% | 3.365 |
+| 128 | 128 | Pair-aware balanced | 5.08% | 30.57% | 87.16% | 24.31% | 7.41% | 3.363 |
+| 256 | 128 | Suffix-only | 14.21% | 14.21% | 20.69% | 7.75% | 19.77% | 3.392 |
+| 256 | 128 | Pair-aware balanced | 14.21% | 69.15% | 97.47% | 37.49% | 15.90% | 3.374 |
+| 512 | 256 | Suffix-only | 30.78% | 30.78% | 36.85% | 14.55% | 28.67% | 2.396 |
+| 512 | 256 | Pair-aware balanced | 30.78% | 89.30% | 99.28% | 41.62% | 25.56% | 2.379 |
+| 1024 | 256 | Suffix-only | 31.03% | 31.03% | 37.06% | 14.66% | 28.84% | 1.710 |
+| 1024 | 256 | Pair-aware balanced | 31.03% | 90.16% | 99.66% | 41.95% | 25.71% | 1.696 |
 
-“Eligible targets” means answer targets whose turn has a preceding user/assistant pair. Such targets account for 43.79% of all answer targets in this fixed split. “Both sides present” means at least one token from each side is retained; it does not mean the prior turn is semantically sufficient. “Complete prior Q/A pair” requires both prior message bodies to be fully retained.
+“Eligible targets” means answer targets whose turn has a preceding user/assistant pair. Such targets account for 43.79% of all answer-body targets in this fixed split. “Both sides present” means at least one body token from each side is retained; it does not mean the prior turn is semantically sufficient. “Complete prior Q/A pair” requires both prior message bodies to be fully retained. The prior assistant EOS is counted as structural overhead, not as part of its body-completeness denominator.
 
 ## Allocation trade-offs
 
@@ -56,17 +54,17 @@ At context 1024 with history cap 256:
 
 | Allocation | Complete prior user question, eligible targets | Complete prior assistant answer, eligible targets | Complete prior Q/A pair, eligible targets |
 |---|---:|---:|---:|
-| User-priority | 93.72% | 31.72% | 31.25% |
-| Balanced | 90.16% | 32.03% | 31.25% |
-| Assistant-priority | 81.82% | 32.46% | 31.25% |
+| User-priority | 93.72% | 31.50% | 31.03% |
+| Balanced | 90.16% | 31.81% | 31.03% |
+| Assistant-priority | 81.73% | 32.31% | 31.03% |
 
-The user-priority allocation modestly increases full-question retention. Assistant-priority modestly increases full-answer retention. None materially increases the fraction of complete prior Q/A pairs; that fraction is constrained by long prior assistant answers and the fixed history budget.
+The user-priority allocation increases full-question retention. Assistant-priority modestly increases full-answer retention. None materially increases complete prior Q/A pair coverage; that fraction remains limited by long prior assistant answers and the fixed history budget.
 
 ## Findings and decision
 
-1. **Pair-aware selection materially improves preservation of the preceding user question.** At context 1024/cap 256, full previous-question retention among eligible targets rises from 31.03% to 90.16% under balanced allocation, while almost always retaining at least one token from the preceding assistant side.
-2. **It does not solve complete-pair preservation.** Complete prior Q/A pair coverage rises only from 31.03% to 31.25% among eligible targets at context 1024/cap 256. Do not claim that this window policy solves multi-turn memory or follow-up understanding.
-3. **The token overhead is not higher in these estimates.** Pair-aware balanced selection is slightly cheaper than suffix-only at matched caps because it selects the immediately preceding pair rather than spending the same budget on an arbitrary tail of older dialogue.
+1. **Pair-aware selection materially improves preservation of the preceding user question.** At context 1024/cap 256, full previous-question retention among eligible targets rises from 31.03% to 90.16% under balanced allocation, while retaining at least one token from each prior-turn body for 99.66% of eligible targets.
+2. **It does not improve complete-pair coverage.** After correcting EOS accounting, complete prior Q/A pair coverage is 31.03% among eligible targets for both balanced pair-aware selection and suffix-only history at context 1024/cap 256. Do not claim that this window policy solves multi-turn memory or follow-up understanding.
+3. **The estimated token overhead is slightly lower, not higher.** Pair-aware balanced selection costs 1.696 input tokens per supervised answer-body target versus 1.710 for suffix-only at context 1024/cap 256. It selects the immediately preceding pair rather than spending the same budget on an arbitrary tail of older dialogue.
 4. **Balanced is the current compromise for a later controlled test.** User-priority is a viable alternative if full previous-question retention is the primary objective. No strategy is promoted into the training pipeline based on this audit alone.
 
 ## Limitations and next gate
@@ -76,4 +74,4 @@ The user-priority allocation modestly increases full-question retention. Assista
 - The report is restricted to the pinned 3,000-tree research sample and its fixed split.
 - The corpus manifest remains `INTERNAL_RESEARCH_PILOT_ONLY`; production training eligibility remains `NOT_APPROVED`. This work does not authorize formal pretraining.
 
-Next technical gate: build a small, separately versioned dataset-window prototype for the balanced and user-priority policies, verify exact serialization and target masks, and prepare a held-out multi-turn follow-up evaluation set. Do not start a new training run until the data-use gate and explicit training authorization are satisfied.
+Next technical gate: build a small, separately versioned dataset-window prototype for balanced and user-priority policies, verify exact serialization and target masks, and prepare a held-out multi-turn follow-up evaluation set. Do not start a new training run until the data-use gate and explicit training authorization are satisfied.
