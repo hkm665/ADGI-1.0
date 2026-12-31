@@ -10,7 +10,7 @@
 
 ## 1. 统一数学记号
 
-令第 l 层某个子层输入为：
+令第 l 层某个子层的残差流与 FFN 输入分别为：
 
 - (x_i^{(l)} \in \mathbb{R}^{W})：位置 i 的完整共享状态；
 - (m_i^{(l)} \in \{0,1\}^{W})：该子层对位置 i 的活动掩码；
@@ -53,18 +53,20 @@ x_i^{(l)} + m_i^{(l)}\odot F^{(l)}(m_i^{(l)}\odot x_i^{(l)})
 
 ## 3. 梯度路径
 
-在掩码 m 固定、与 x 独立的条件下，C 的单层梯度为：
+若把 FFN 输入 u 视为独立输入张量、掩码 m 固定，则对残差 r 的直接导数是 I；对 FFN 输入 u 的导数包含稀疏分支。若进一步令 u=N(r)（真实 Pre-Norm 路径），则总导数为：
 
 [
 \frac{\partial x^{(l+1)}}{\partial x^{(l)}} =
-I + D_m J_F D_m
+I + D_m J_F D_m J_N
 ]
 
 其中 (D_m=\mathrm{diag}(m))，(J_F) 是 F 的 Jacobian。
 
 因此：
-- inactive 坐标仍有恒等残差梯度，不会因为当前层不活动而被切断；
-- inactive 坐标不会通过当前 F 分支获得该层变换梯度；
+- inactive 残差坐标的直接残差路径仍提供恒等梯度；
+- 但在真实 Pre-Norm 中，RMSNorm 的均方统计会耦合各坐标，因此 inactive 残差坐标仍可能经由归一化尺度影响 active FFN 输入，收到间接 FFN 梯度；
+- 只有当 FFN 输入被视为独立张量，或归一化统计/梯度耦合另有明确定义时，才能断言 inactive 残差坐标总梯度严格等于恒等残差梯度；
+- inactive 的归一化输入坐标本身不会通过当前 F 分支获得梯度，因为它们被输入掩码排除。
 - active 坐标通过残差和 F 分支传播梯度；
 - 若掩码由可学习门控产生，梯度还取决于门控离散化方法。
 
@@ -78,8 +80,9 @@ I + D_m J_F D_m
 
 先人为给定活动块，不训练门控。验证：
 - inactive 坐标输出与输入逐位相同（按所选 dtype/算子容差定义）；
-- inactive 坐标存在恒等残差梯度；
-- inactive 坐标不从 F 分支接收梯度；
+- inactive 残差坐标的直接残差路径保留；
+- inactive FFN 输入坐标不从 F 分支接收梯度；
+- 单独测试 Pre-Norm/RMSNorm 是否引入跨坐标梯度耦合，不能把独立输入测试结论直接外推到完整 Pre-Norm block；
 - active 坐标前向与反向均正常；
 - 改变下一层掩码后，先前 inactive 的坐标可重新参与计算。
 
@@ -145,3 +148,12 @@ I + D_m J_F D_m
 - 以上是数学定义与实验契约，尚无代码实现、训练结果或性能数据。
 - 推荐优先验证 C，但不预先宣称它是最终架构。
 - 第一版先固定掩码、验证前向/反向；之后才引入可学习门控。
+
+
+## Pre-Norm 修正说明
+
+原型现在显式区分 `residual` 与 `ffn_input`，对应 NativeTransformer 中的 `normalized = self.ffn_norm(x)`、`ffn_output = self.feed_forward(normalized)`、`x = x + ffn_output`。这也揭示一个不能忽略的梯度细节：RMSNorm 的均方统计跨越完整隐藏宽度，因此即使某个坐标没有被选入 FFN 投影，它仍可能通过归一化尺度影响其他活动坐标的 FFN 输出。不能简单声称完整 Pre-Norm Transformer 中 inactive 坐标的总梯度严格等于 1。
+
+后续必须把两种契约分开报告：
+1. **隔离算子契约**：`ffn_input` 是独立输入，inactive residual 坐标只有恒等残差路径；当前单元测试验证的是这一层。
+2. **Pre-Norm 集成契约**：`ffn_input = RMSNorm(residual)`，存在跨坐标梯度耦合；需要单独测量，并决定沿用全宽 RMSNorm 还是研究活动子空间归一化。两者是不同模型语义，不能暗中互换。
