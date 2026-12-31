@@ -41,4 +41,5 @@ jobs:
             tests.test_native_data.NativeTextCorpusTests.test_token_language_contributions_attribute_utf8_bytes_across_tokens \
             tests.test_native_data.NativeTextCorpusTests.test_bpe_token_contributions_split_merged_tokens_by_utf8_language_bytes \
             tests.test_native_data.NativeTextCorpusTests.test_block_language_contributions_sum_to_causal_target_count \
+            tests.test_native_data.NativeTextCorpusTests.test_cognitive_blocks_expose_actual_language_token_contributions \
             tests.test_native_data.NativeTextCorpusTests.test_token_balanced_sampler_reproducibly_equalizes_zh_en_target_tokens -v
