@@ -250,6 +250,13 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         self.assertIsNone(model.objective.middle_context.weight.grad)
         self.assertTrue(torch.isfinite(loss))
 
+    def test_unicode_ablation_flag_requires_boolean(self):
+        with self.assertRaisesRegex(TypeError, "conditional_unicode must be a bool"):
+            ADGINativeCodeLanguageModel(
+                [self.code], d_model=8, n_heads=2, n_layers=1,
+                conditional_unicode="false",
+            )
+
     def test_unicode_fallback_learns_conditional_byte_dependencies(self):
         torch.manual_seed(20261231)
         model = ADGINativeCodeLanguageModel(
