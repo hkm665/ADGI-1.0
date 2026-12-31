@@ -65,7 +65,20 @@ def _publish_cached_tiles_impl(
         raise TypeError("staged_tiles must be a mutable mapping or DiskTileStagingArea")
     if staged_tiles is not None and hasattr(staged_tiles, "base_generation"):
         if staged_tiles.base_generation != parent:
-            raise RuntimeError("disk staging area belongs to a stale base generation")
+            staged_keys = set(staged_tiles.keys())
+            matched = set()
+            for record in store.iter_current_tiles():
+                key = cache_tile_key(record["key"], record["start"])
+                if key in staged_keys:
+                    if not torch.equal(staged_tiles[key], record["tensor"]):
+                        raise RuntimeError("disk staging area belongs to a stale base generation")
+                    matched.add(key)
+            if matched != staged_keys:
+                raise RuntimeError("disk staging area belongs to a stale base generation")
+            # A prior publish may have replaced CURRENT and then raised. If
+            # every staged value is already present, reconcile without replay.
+            staged_tiles.clear()
+            staged_tiles.rebase(parent)
         staged_tiles.validate_all()
     published_generation = None
 
@@ -121,6 +134,8 @@ def _publish_cached_tiles_impl(
         return parent
     if staged_tiles is not None:
         staged_tiles.clear()
+        if hasattr(staged_tiles, "rebase"):
+            staged_tiles.rebase(published_generation)
     return published_generation
 
 
