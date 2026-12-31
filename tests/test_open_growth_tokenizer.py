@@ -8,6 +8,8 @@ from adgi.open_growth_tokenizer import (
     _serialized_corpus_cost,
     _serialized_document_stream_size,
     _serialized_document_stream_size_with_candidate_phrase,
+    _serialized_document_stream_size_with_candidate_boundaries,
+    _token_stream_boundary_index,
     _metadata_size_after_appending_phrase,
     _token_count_with_tokenizer_bytes,
     _candidate_gain_upper_bound,
@@ -291,6 +293,43 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         )
         self.assertEqual(stats["selected_document_retokenizations"], len(corpus))
         self.assertGreater(stats["selected_document_bytes_retokenized"], 0)
+
+    def test_local_boundary_scoring_matches_full_greedy_reencoding(self):
+        tokenizer = BoundaryAwarePhraseTokenizer([
+            b"abcdef", b"xy", "模型".encode("utf-8"), b"hello world",
+        ])
+        documents = [
+            "abcdefabcdef",
+            "abcdeZabcdef",
+            "xyxyzxy",
+            "模型根据模型",
+            "hello world! hello world",
+            "prefix-suffix-prefix",
+        ]
+        candidates = [
+            b"abcdefg", b"abc", b"abcdeZ", b"xyz", "模型根".encode("utf-8"),
+            b"hello", b"hello world!", b"prefix-suffix",
+        ]
+        for document in documents:
+            data = document.encode("utf-8")
+            boundaries = _token_stream_boundary_index(
+                data, tokenizer, consume_work=lambda _: None
+            )
+            baseline = _serialized_document_stream_size(
+                document, tokenizer, consume_work=lambda _: None
+            )
+            for phrase in candidates:
+                optimized = _serialized_document_stream_size_with_candidate_boundaries(
+                    baseline, data, boundaries, tokenizer, phrase,
+                    consume_work=lambda _: None,
+                )
+                exact = _serialized_document_stream_size_with_candidate_phrase(
+                    document, tokenizer, phrase, consume_work=lambda _: None
+                )
+                self.assertEqual(
+                    optimized, exact,
+                    msg=f"document={document!r}, phrase={phrase!r}",
+                )
 
     def test_candidate_scoring_work_stats_are_deterministic(self):
         corpus = ["alpha beta gamma alpha beta gamma"] * 4
