@@ -584,8 +584,8 @@ if torch is not None:
             self.windows = []
             self.document_ids = []
             self.metadata = []
-            user_header_ids = tokenizer.encode("User:\\n", add_bos=False, add_eos=False)
-            assistant_header_ids = tokenizer.encode("Assistant:\\n", add_bos=False, add_eos=False)
+            user_header_ids = tokenizer.encode("User:\n", add_bos=False, add_eos=False)
+            assistant_header_ids = tokenizer.encode("Assistant:\n", add_bos=False, add_eos=False)
             for document in documents:
                 if not document.message_spans:
                     raise ValueError(
