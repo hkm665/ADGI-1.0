@@ -1,19 +1,34 @@
+import json
 import unittest
 from types import SimpleNamespace
+
+import torch
 
 from adgi.native_language_provider import (
     NativeLanguageProviderError,
     NativeTransformerLanguageProvider,
 )
+from adgi.language_provider import LanguageRequest
 from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.native_transformer import ByteTokenizer
 
 
 class MinimalModel:
     def __init__(self, vocab_size=260):
         self.config = SimpleNamespace(vocab_size=vocab_size, enable_lcsi=False)
 
-    def generate(self, *args, **kwargs):
-        raise NotImplementedError
+    def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+        target = json.dumps(
+            {"operation_hint": "test", "arguments": {}},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        suffix = torch.tensor(
+            [ByteTokenizer().encode(target, add_bos=False) + [eos_token_id]],
+            dtype=torch.long,
+            device=input_ids.device,
+        )
+        return torch.cat((input_ids, suffix), dim=1)
 
     def to(self, device):
         return self
@@ -54,6 +69,26 @@ class NativeProviderTokenizerContractTests(unittest.TestCase):
             MinimalModel(vocab_size=tokenizer.vocab_size), tokenizer=tokenizer
         )
         self.assertIs(provider.tokenizer, tokenizer)
+
+    def test_byte_tokenizer_fingerprint_is_stable_and_manifest_is_in_inference_record(self):
+        first = NativeTransformerLanguageProvider(MinimalModel())
+        second = NativeTransformerLanguageProvider(MinimalModel())
+        self.assertEqual(first.tokenizer_fingerprint, second.tokenizer_fingerprint)
+        self.assertEqual(len(first.tokenizer_fingerprint), 64)
+        response = first.generate_intent_draft(LanguageRequest(
+            request_id="manifest-record",
+            text="test",
+            context={},
+            max_tokens=32,
+        ))
+        self.assertEqual(
+            response.raw_response["checkpoint_manifest"],
+            first.checkpoint_manifest,
+        )
+        self.assertEqual(
+            response.raw_response["checkpoint_manifest"]["tokenizer_fingerprint"],
+            first.tokenizer_fingerprint,
+        )
 
 
 if __name__ == "__main__":
