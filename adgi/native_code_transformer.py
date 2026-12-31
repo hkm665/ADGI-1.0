@@ -268,6 +268,11 @@ if torch is not None:
             return result
 
         @torch.no_grad()
+        def predict_next_code(self, hidden_states):
+            """Greedily decode one next ADGI code from each contextual state."""
+            return self.objective.greedy_decode(hidden_states)
+
+        @torch.no_grad()
         def encode_texts(self, codec: FixedWidthNaturalLanguageCodec, texts: Sequence[str], *, device=None):
             return self.encoder.encode_texts(codec, texts, device=device)
 
