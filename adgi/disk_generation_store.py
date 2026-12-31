@@ -185,10 +185,20 @@ class DiskTensorGenerationStore:
         except (OSError, json.JSONDecodeError) as exc:
             raise RuntimeError("generation manifest is unreadable") from exc
         if (not isinstance(manifest, dict) or manifest.get("format_version") != _FORMAT_VERSION
+                or isinstance(manifest.get("generation"), bool)
                 or manifest.get("generation") != generation
+                or isinstance(manifest.get("step"), bool)
+                or not isinstance(manifest.get("step"), int) or manifest["step"] < 0
+                or isinstance(manifest.get("tile_numel"), bool)
+                or not isinstance(manifest.get("tile_numel"), int) or manifest["tile_numel"] <= 0
                 or not isinstance(manifest.get("tensors"), dict)
                 or not manifest["tensors"]):
             raise RuntimeError("generation manifest metadata is invalid")
+        parent_generation = manifest.get("parent_generation")
+        if (parent_generation is not None and
+                (isinstance(parent_generation, bool) or not isinstance(parent_generation, int)
+                 or parent_generation < 0 or parent_generation >= generation)):
+            raise RuntimeError("generation parent metadata is invalid")
 
         dtype_map = {"torch.float16": torch.float16, "torch.bfloat16": torch.bfloat16,
                      "torch.float32": torch.float32, "torch.float64": torch.float64}
@@ -210,18 +220,26 @@ class DiskTensorGenerationStore:
             if not isinstance(shards, list) or not shards:
                 raise RuntimeError("missing tensor shards")
             pieces, cursor = [], 0
-            for shard in shards:
+            seen_files = set()
+            for shard_index, shard in enumerate(shards):
                 if not isinstance(shard, dict) or shard.get("start") != cursor:
                     raise RuntimeError("shard intervals are not contiguous")
                 end, filename = shard.get("end"), shard.get("file")
                 if isinstance(end, bool) or not isinstance(end, int) or end <= cursor or end > numel:
                     raise RuntimeError("invalid shard interval")
-                if (not isinstance(filename, str) or Path(filename).name != filename
-                        or not filename.startswith(key + ".")):
-                    raise RuntimeError("invalid shard filename")
+                if (not isinstance(filename, str) or filename != f"{key}.{shard_index:08d}.pt"
+                        or filename in seen_files):
+                    raise RuntimeError("invalid or duplicate shard filename")
+                seen_files.add(filename)
+                byte_length, checksum = shard.get("bytes"), shard.get("sha256")
+                if (isinstance(byte_length, bool) or not isinstance(byte_length, int) or byte_length <= 0
+                        or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum)
+                        or end - cursor > manifest["tile_numel"]
+                        or (end < numel and end - cursor != manifest["tile_numel"])):
+                    raise RuntimeError("invalid shard integrity metadata")
                 path = directory / filename
-                if (not path.is_file() or path.stat().st_size != shard.get("bytes")
-                        or _sha256(path) != shard.get("sha256")):
+                if (not path.is_file() or path.stat().st_size != byte_length
+                        or _sha256(path) != checksum):
                     raise RuntimeError("tensor shard missing or checksum mismatch")
                 try:
                     piece = torch.load(path, map_location="cpu", weights_only=True)
