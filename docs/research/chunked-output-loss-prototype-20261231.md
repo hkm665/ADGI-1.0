@@ -554,3 +554,5 @@ The benchmark workflow's initial attempt also failed because the script import p
 #### Corrected BF16 optimizer test result
 
 The corrected equivalence workflow [run 52955797206](https://github.com/hkm665/ADGI-1.0/actions/runs/52955797206) completed successfully on commit `8fa799af606e8d889fbb81346793fba8e9160c3f`: compilation passed and all 26 tests passed. The new three-step BF16 direct-parameter AdamW test passed with matched optimizer hyperparameters and finite-parameter assertions. This is a narrow CPU test; it does not validate FP16 optimizer updates, FP32-master AMP, CUDA behavior, or large-model optimizer state.
+
+Benchmark scope adjustment: the first queued matrix included tile size 256 at vocabulary 16K, which forces 64 complete projection/softmax recomputations per backward step and risks making the exploratory CPU job excessively long. The initial matrix was narrowed to tile sizes 1024/4096, d_model=32, 128 positions, and two measured repetitions after one warmup. This is a bounded screening benchmark, not a final throughput claim; if it reveals a useful memory/compute tradeoff, later replicated runs can expand the grid.
