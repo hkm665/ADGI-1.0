@@ -49,7 +49,7 @@ def _grown_state(old_state, old_parameter, new_parameter, axis):
     return migrated
 
 
-def grow_registered_parameters(module, optimizer, replacements):
+def grow_registered_parameters(module, optimizer, replacements, *, ewc_active=False):
     """Atomically replace multiple module Parameters and migrate optimizer state.
 
     replacements maps dotted parameter names to (candidate_parameter, growth_axis).
@@ -61,6 +61,10 @@ def grow_registered_parameters(module, optimizer, replacements):
         raise RuntimeError("PyTorch is required") from _TORCH_IMPORT_ERROR
     if not isinstance(module, nn.Module) or not isinstance(optimizer, torch.optim.Optimizer):
         raise TypeError("module and optimizer must be PyTorch module/optimizer instances")
+    if not isinstance(ewc_active, bool):
+        raise TypeError("ewc_active must be a boolean")
+    if ewc_active:
+        raise ValueError("capacity growth is disabled while EWC is active in this pilot")
     if not isinstance(replacements, Mapping) or not replacements:
         raise ValueError("replacements must be a non-empty mapping")
 
