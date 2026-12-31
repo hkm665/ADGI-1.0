@@ -30,28 +30,35 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/tokenizer-embedding
-          for phrase_units in 1 2 3 4 6 8; do
-            for seed in 1729 2718 31415 42424 65537; do
-              PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --bapl-max-new-tokens 8 --bapl-max-phrase-units "$phrase_units" --budget-mode target-matched --device cpu > "artifacts/tokenizer-embedding/seed-$seed-units-$phrase_units-budget-matched.json"
+          for budget_mode in fixed target-matched; do
+            for phrase_units in 1 2 3 4 6 8; do
+              for seed in 1729 2718 31415 42424 65537; do
+                output="artifacts/tokenizer-embedding/seed-$seed-units-$phrase_units-budget-$budget_mode.json"
+                PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --bapl-max-new-tokens 8 --bapl-max-phrase-units "$phrase_units" --budget-mode "$budget_mode" --device cpu > "$output"
+              done
             done
           done
           python - <<'PY'
           import glob, json
-          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*-units-*-budget-matched.json"))
-          assert len(paths) == 30
+          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*-units-*-budget-*.json"))
+          assert len(paths) == 60
           for path in paths:
               p = json.load(open(path, encoding="utf-8"))
               assert p["schema"] == "adgi-tokenizer-embedding-transformer-v1"
               assert p["synthetic_only"] and not p["pretrained_weights_used"]
               assert p["initial_vocab_matched"]
-              assert p["budget_mode"] == "target-matched"
+              assert p["budget_mode"] in ("fixed", "target-matched")
               assert len(p["results"]) == 2
               assert all(x["lexical_units"] <= p["bapl_max_phrase_units"] for x in p["initial_bapl_phrases"])
               by_name = {item["tokenizer"]: item for item in p["results"]}
               bapl, bpe = by_name["BAPL"], by_name["byte-BPE"]
               assert bpe["training_steps"] == p["base_training_steps"] == 32
-              assert bapl["total_training_target_positions"] >= bpe["total_training_target_positions"]
-              assert bapl["total_training_target_positions"] < bpe["total_training_target_positions"] + bapl["train_token_targets"]
+              if p["budget_mode"] == "target-matched":
+                  assert bapl["total_training_target_positions"] >= bpe["total_training_target_positions"]
+                  assert bapl["total_training_target_positions"] < bpe["total_training_target_positions"] + bapl["train_token_targets"]
+              else:
+                  assert bapl["training_steps"] == bpe["training_steps"] == 32
+                  assert bapl["total_training_utf8_bytes"] == bpe["total_training_utf8_bytes"]
               for item in p["results"]:
                   assert item["training_objective"] == "summed_next_token_nll_per_source_utf8_byte"
                   assert item["training_utf8_bytes_per_step"] > 0
@@ -68,5 +75,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tokenizer-embedding-transformer-experiment
-          path: artifacts/tokenizer-embedding/seed-*-units-*-budget-matched.json
+          path: artifacts/tokenizer-embedding/seed-*-units-*-budget-*.json
           if-no-files-found: error
