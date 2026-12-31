@@ -7,6 +7,38 @@ from scripts.audit_native_tokenizer_corpus import audit_corpus
 
 
 class NativeTokenizerCorpusAuditTests(unittest.TestCase):
+    def test_zero_sample_budget_audits_the_full_training_partition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{index}", "text": f"English and 中文 corpus record {index}"}
+                for index in range(8)
+            ]
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            report = audit_corpus(
+                str(corpus),
+                sample_bytes=0,
+                seed=17,
+                validation_fraction=0.25,
+                diagnostic_vocab_size=270,
+            )
+        self.assertEqual(
+            report["tokenizer_sample"]["sampling_mode"],
+            "full_training_partition",
+        )
+        self.assertEqual(
+            report["tokenizer_sample"]["actual_utf8_bytes"],
+            report["source_inventory"]["train"]["utf8_bytes"],
+        )
+        self.assertEqual(
+            report["tokenizer_sample"]["share_of_training_bytes"],
+            1.0,
+        )
+
     def test_reports_split_script_long_tail_and_sample_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
