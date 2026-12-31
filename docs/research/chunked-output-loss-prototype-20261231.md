@@ -270,3 +270,25 @@ Added a stricter CPU BF16-autocast regression test with ignored labels and non-d
 - Compilation passed; all 13 tests passed, including the new autocast regression, existing BF16 autocast + FP32-master multi-step optimizer test, native Transformer loss/gradient parity with masks and context prefix, and FP16/BF16 utility/model parity.
 
 This closes the identified CPU autocast-context mismatch for the tested BF16 case. It does **not** establish CUDA autocast behavior, CUDA FP16/GradScaler behavior, GPU kernel compatibility, or accelerator memory/performance. Those remain explicit validation gates.
+
+
+## Post-autocast-fix CPU benchmark rerun
+
+Completed the six-job dense/chunked matrix in [workflow run 52950458376](https://github.com/hkm665/ADGI-1.0/actions/runs/52950458376), on exact HEAD `0d38a24194eb7b9613e1da1fbee9cdec1623d4ad`. All six jobs completed successfully and uploaded individual JSON artifacts. The rerun uses the same synthetic CPU FP32 workload shape as the earlier small benchmark (batch 2, sequence 256, d_model 128, 510 positions, 483 valid targets, chunk size 64), with one warmup and three measured steps.
+
+| Vocabulary | Path | Median step seconds | Valid target tokens/s | Peak process RSS | Final loss |
+|---:|---|---:|---:|---:|---:|
+| 32,768 | Dense | 0.15550 | 3,106.2 | 521.7 MiB | 46.70988 |
+| 32,768 | Chunked (64) | 0.19775 | 2,442.5 | 372.4 MiB | 46.70988 |
+| 65,536 | Dense | 0.39524 | 1,222.1 | 703.2 MiB | 48.84821 |
+| 65,536 | Chunked (64) | 0.38792 | 1,245.1 | 452.6 MiB | 48.84821 |
+| 131,072 | Dense | 0.64649 | 747.1 | 1,117.7 MiB | 50.67349 |
+| 131,072 | Chunked (64) | 1.21794 | 396.6 | 548.7 MiB | 50.67350 |
+
+Within this rerun, chunked process RSS was lower by approximately 28.6%, 35.6%, and 50.9% at 32K, 64K, and 128K respectively. Relative step-time changes were approximately +27.2% (slower) at 32K, -1.9% (slightly faster) at 64K, and +88.5% (slower) at 128K. The 128K final-loss difference was about 7.6e-6; the 32K and 64K printed losses matched.
+
+### Interpretation
+
+The rerun is consistent with the earlier multi-seed finding that position chunking lowers CPU process RSS, with larger savings at larger vocabularies. It does not show a stable throughput advantage: the 64K timing is effectively close in this small run, while 32K and 128K are slower. Because this rerun has only one warmup and three timed steps per configuration, its timing ratios are descriptive and should not override the stronger three-seed randomized sweep. The CPU process RSS includes runtime overhead and is not GPU peak allocation. The workflow uses CPU PyTorch and synthetic inputs; it is not an accelerator or end-to-end training benchmark.
+
+**Decision unchanged:** keep the prototype isolated. No production trainer, formal vocabulary default, or training configuration was changed. CUDA/autocast/GradScaler and GPU peak-memory/full-step throughput remain unvalidated.
