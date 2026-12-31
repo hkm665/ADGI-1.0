@@ -183,8 +183,23 @@ Cloud validation:
 - Exact HEAD `57e314684f52cd3cab4e819eaab25c7a31a2a5bd`.
 - Pair-aware workflow [Run 52958007838](https://github.com/hkm665/ADGI-1.0/actions/runs/52958007838): success; 92 tests passed.
 
+### Checkpoint-level tokenizer snapshot binding
+
+A second checkpoint-level manifest now redundantly binds the exact BPE tokenizer metadata:
+- `save_native_checkpoint()` writes `tokenizer_snapshot_manifest` with schema, tokenizer ID, vocabulary size, tokenizer fingerprint, and SHA-256 of the canonical complete tokenizer metadata.
+- `load_native_checkpoint()` recomputes this manifest and rejects a checkpoint when its tokenizer metadata no longer matches the saved snapshot manifest.
+- Legacy checkpoints without this additional manifest remain loadable; the strict redundant check applies to checkpoints created with the new manifest.
+- This detects accidental or partial replacement of tokenizer metadata, including substitution of another valid tokenizer with the same vocabulary size. It is an integrity consistency check, not a cryptographic signature: an actor able to rewrite the entire checkpoint and all duplicated fields can also recompute them. The durable checkpoint store's own immutable object digest/manifest remains the stronger storage identity boundary.
+
+Regression tests cover both changed merge metadata and substitution by a different valid tokenizer with the same vocabulary size; both are rejected during provider checkpoint loading.
+
+Cloud validation:
+- Exact code/workflow HEAD `df11c73586109b8d673577eeeef116464f25128b`.
+- Pair-aware workflow [Run 52958359618](https://github.com/hkm665/ADGI-1.0/actions/runs/52958359618): success; 94 tests passed.
+- The workflow compile step now explicitly includes `adgi/native_training.py`.
+
 ## Current decision
 
-**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should add explicit checkpoint-load rejection tests for tampered tokenizer metadata and ensure the manifest is carried into inference/evaluation records, while preserving legacy byte-tokenizer checkpoint compatibility. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should ensure this checkpoint manifest is carried into inference and evaluation records, and audit the durable checkpoint-store restore path for the same tokenizer-manifest validation. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
 
 No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
