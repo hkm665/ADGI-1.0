@@ -304,6 +304,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
         prefix = _byte_prefix(text)
         markers = list(ROLE_RE.finditer(text))
         previous_end = 0
+        last_turn_user = None
+        last_turn_assistant = None
         for turn_end in offsets:
             candidates = [m for m in markers if previous_end <= m.start() < turn_end]
             users = [m for m in candidates if m.group(1) == "User"]
@@ -336,6 +338,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             p_ids = [i for i in p_ids if i > 0]
             a_ids = [i for i in a_ids if i > 0]
             if not a_ids:
+                last_turn_user = user
+                last_turn_assistant = assistant
                 previous_end = turn_end
                 continue
             q_set = set(q_ids)
@@ -348,33 +352,26 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 baseline["visible_question_fraction_sum"] += visible / len(q_ids) if q_ids else 0.0
             prior_ids = sorted(i for i in set(_overlapping_indices(spans, 0, p_start)) if i > 0)
             prior_dialogue_count = len(prior_ids)
-            # Identify the immediately preceding User/Assistant pair and map
-            # its body tokens into the compact prior-history token sequence.
-            prior_users = [m for m in markers if m.group(1) == "User" and m.start() < user.start()]
+            # Use the preceding pair already resolved within its authoritative
+            # assistant-turn offset segment. Never rediscover historical roles
+            # with a document-wide regex: quoted role-like lines in message
+            # bodies are ordinary text, not serialized turn boundaries.
             previous_user_range = (0, 0)
             previous_assistant_range = (0, 0)
-            if prior_users:
-                previous_user = prior_users[-1]
-                previous_assistant = next(
-                    (m for m in markers
-                     if m.group(1) == "Assistant"
-                     and previous_user.start() < m.start() < user.start()),
-                    None,
-                )
-                if previous_assistant is not None:
-                    ordinal = {token_id: index for index, token_id in enumerate(prior_ids)}
-                    previous_user_ids = set(_overlapping_indices(
-                        spans, prefix[previous_user.end()], prefix[previous_assistant.start()]
-                    ))
-                    previous_assistant_ids = set(_overlapping_indices(
-                        spans, prefix[previous_assistant.end()], p_start
-                    ))
-                    previous_user_positions = [ordinal[i] for i in previous_user_ids if i in ordinal]
-                    previous_assistant_positions = [ordinal[i] for i in previous_assistant_ids if i in ordinal]
-                    if previous_user_positions:
-                        previous_user_range = (min(previous_user_positions), max(previous_user_positions) + 1)
-                    if previous_assistant_positions:
-                        previous_assistant_range = (min(previous_assistant_positions), max(previous_assistant_positions) + 1)
+            if last_turn_user is not None and last_turn_assistant is not None:
+                ordinal = {token_id: index for index, token_id in enumerate(prior_ids)}
+                previous_user_ids = set(_overlapping_indices(
+                    spans, prefix[last_turn_user.end()], prefix[last_turn_assistant.start()]
+                ))
+                previous_assistant_ids = set(_overlapping_indices(
+                    spans, prefix[last_turn_assistant.end()], p_start
+                ))
+                previous_user_positions = [ordinal[i] for i in previous_user_ids if i in ordinal]
+                previous_assistant_positions = [ordinal[i] for i in previous_assistant_ids if i in ordinal]
+                if previous_user_positions:
+                    previous_user_range = (min(previous_user_positions), max(previous_user_positions) + 1)
+                if previous_assistant_positions:
+                    previous_assistant_range = (min(previous_assistant_positions), max(previous_assistant_positions) + 1)
             prompt_count = len(set(p_ids))
             question_count = len(set(q_ids))
             header_count = len(set(p_ids) - set(q_ids))
@@ -424,6 +421,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 "prompt_tokens": prompt_count,
                 "answer_tokens": answer_count,
             })
+            last_turn_user = user
+            last_turn_assistant = assistant
             previous_end = turn_end
 
     def summarize(items):
