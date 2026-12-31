@@ -56,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--kv-heads", type=int, default=2)
     parser.add_argument("--d-ff", type=int, default=352)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=None, help="required for new training; choose after corpus coverage analysis")
-    parser.add_argument("--tokenizer-sample-bytes", type=int, default=None, help="required for new training; choose from corpus coverage analysis")
+    parser.add_argument("--tokenizer-sample-bytes", type=int, default=None, help="required for new training; 0 uses the full training partition, positive values request a byte-proportional sample")
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
     return parser
