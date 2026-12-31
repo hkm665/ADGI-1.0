@@ -187,6 +187,7 @@ def _prompt_replay_turn_with_pair_history(
     question_count: int, header_count: int,
     previous_user_tokens: int, previous_assistant_tokens: int,
     answer_count: int, max_seq_len: int, history_cap: int,
+    previous_pair_structure_tokens: int = 0,
     pair_priority: str = "balanced", same_answer_history_cap: int = 32,
     min_answer_targets: int = 32,
 ) -> dict:
@@ -196,8 +197,8 @@ def _prompt_replay_turn_with_pair_history(
     bodies, with unused quota redistributed. The current question remains first;
     same-answer rolling context is last. Only new answer tokens are supervised.
     """
-    if min(history_cap, same_answer_history_cap) < 0:
-        raise ValueError("history caps must be non-negative")
+    if min(history_cap, same_answer_history_cap, previous_pair_structure_tokens) < 0:
+        raise ValueError("history caps and pair structure tokens must be non-negative")
     if min_answer_targets < 1:
         raise ValueError("min_answer_targets must be positive")
     if pair_priority not in ("balanced", "user_priority", "assistant_priority"):
@@ -206,6 +207,7 @@ def _prompt_replay_turn_with_pair_history(
     chunks = 0
     question_target_weighted = 0
     pair_history_total = 0
+    pair_structure_total = 0
     same_answer_history_total = 0
     input_positions = 0
     chunk_target_tokens = []
@@ -215,11 +217,19 @@ def _prompt_replay_turn_with_pair_history(
         target_reserve = min(min_answer_targets, answer_count - consumed)
         kept_question = min(question_count, max(0, max_seq_len - header_count - target_reserve))
         remaining = max(0, max_seq_len - header_count - kept_question - target_reserve)
-        pair_budget = min(history_cap, previous_user_tokens + previous_assistant_tokens, remaining)
-        user_kept, assistant_kept = _allocate_previous_pair_budget(
-            previous_user_tokens, previous_assistant_tokens, pair_budget, pair_priority
+        pair_source_tokens = (
+            previous_pair_structure_tokens + previous_user_tokens + previous_assistant_tokens
         )
-        pair_tokens = user_kept + assistant_kept
+        pair_budget = min(history_cap, pair_source_tokens, remaining)
+        # Keep the prior User/Assistant headers and inter-message delimiter as
+        # an indivisible structure. Never expose selected body fragments without
+        # the role markers that tell the model which side each fragment belongs to.
+        structure_kept = previous_pair_structure_tokens if pair_budget >= previous_pair_structure_tokens else 0
+        body_budget = pair_budget - structure_kept
+        user_kept, assistant_kept = _allocate_previous_pair_budget(
+            previous_user_tokens, previous_assistant_tokens, body_budget, pair_priority
+        )
+        pair_tokens = structure_kept + user_kept + assistant_kept
         remaining -= pair_tokens
         same_answer_history = min(same_answer_history_cap, consumed, remaining)
         prefix_tokens = header_count + kept_question + pair_tokens + same_answer_history
@@ -230,6 +240,7 @@ def _prompt_replay_turn_with_pair_history(
         input_positions += prefix_tokens + take - 1
         question_target_weighted += kept_question * take
         pair_history_total += pair_tokens
+        pair_structure_total += structure_kept
         same_answer_history_total += same_answer_history
         pair_history_tokens_per_chunk.append(pair_tokens)
         pair_coverage_per_chunk.append(_prior_pair_selected_coverage(
@@ -248,8 +259,10 @@ def _prompt_replay_turn_with_pair_history(
             if question_count and answer_count else 0.0
         ),
         "prior_pair_history_tokens_per_chunk_total": pair_history_total,
+        "previous_pair_structure_tokens_per_chunk_total": pair_structure_total,
         "pair_history_tokens_per_chunk": pair_history_tokens_per_chunk,
         "mean_prior_pair_history_tokens_per_chunk": pair_history_total / chunks if chunks else 0.0,
+        "mean_previous_pair_structure_tokens_per_chunk": pair_structure_total / chunks if chunks else 0.0,
         "same_answer_history_tokens_per_chunk_total": same_answer_history_total,
         "mean_same_answer_history_tokens_per_chunk": same_answer_history_total / chunks if chunks else 0.0,
         "chunk_target_tokens": chunk_target_tokens,
@@ -274,6 +287,10 @@ def _summarize_pair_history_records(records: list[dict]) -> dict:
         ),
         "mean_prior_pair_history_tokens_per_chunk": (
             sum(item["prior_pair_history_tokens_per_chunk_total"] for item in records)
+            / chunk_total if chunk_total else 0.0
+        ),
+        "mean_previous_pair_structure_tokens_per_chunk": (
+            sum(item["previous_pair_structure_tokens_per_chunk_total"] for item in records)
             / chunk_total if chunk_total else 0.0
         ),
         "mean_same_answer_history_tokens_per_chunk": (
@@ -620,13 +637,28 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 records.append(result)
             previous_user_tokens = previous_user_range[1] - previous_user_range[0]
             previous_assistant_tokens = previous_assistant_range[1] - previous_assistant_range[0]
+            previous_pair_structure_tokens = 0
+            if last_turn_user is not None and last_turn_assistant is not None:
+                structure_token_ids = set()
+                for left_char, right_char in (
+                    (last_turn_user["header_start"], last_turn_user["body_start"]),
+                    (last_turn_user["body_end"], last_turn_assistant["header_start"]),
+                    (last_turn_assistant["header_start"], last_turn_assistant["body_start"]),
+                ):
+                    structure_token_ids.update(_overlapping_indices(
+                        spans, prefix[left_char], prefix[right_char]
+                    ))
+                previous_pair_structure_tokens = len(
+                    [token_id for token_id in structure_token_ids if token_id > 0]
+                )
             for pair_priority, cap_records in pair_history_replay.items():
                 for history_cap, records in cap_records.items():
                     records.append(_prompt_replay_turn_with_pair_history(
                         question_count, header_count, previous_user_tokens,
                         previous_assistant_tokens, answer_count, max_seq_len,
-                        history_cap, pair_priority=pair_priority,
-                        same_answer_history_cap=32, min_answer_targets=32,
+                        history_cap, previous_pair_structure_tokens=previous_pair_structure_tokens,
+                        pair_priority=pair_priority, same_answer_history_cap=32,
+                        min_answer_targets=32,
                     ))
             for history_cap, records in multiturn_replay_min16.items():
                 result = _prompt_replay_turn_with_multiturn_history(
