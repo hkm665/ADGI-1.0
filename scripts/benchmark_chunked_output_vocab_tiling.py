@@ -53,7 +53,7 @@ def main() -> int:
     valid_tokens = int((targets != -100).sum().item())
 
     def tensor_sha256(tensor: torch.Tensor) -> str:
-        raw = tensor.detach().contiguous().view(torch.uint8).cpu().numpy().tobytes()
+        raw = bytes(tensor.detach().contiguous().view(torch.uint8).cpu().reshape(-1).tolist())
         return hashlib.sha256(raw).hexdigest()
 
     input_fingerprints = {
