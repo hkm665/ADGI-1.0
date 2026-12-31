@@ -284,8 +284,8 @@ class _CompactProbabilitySwiGLU(torch.autograd.Function):
                     start = chunk_index * chunk_width
                     end = start + chunk_width
                     delta_chunk = F.linear(hidden, down_weight[start:end, :])
-                    vjp_chunk = F.linear(grad_gate, gate_weight[:, start:end])
-                    vjp_chunk = vjp_chunk + F.linear(grad_up, up_weight[:, start:end])
+                    vjp_chunk = F.linear(grad_gate, gate_weight[:, start:end].transpose(0, 1))
+                    vjp_chunk = vjp_chunk + F.linear(grad_up, up_weight[:, start:end].transpose(0, 1))
                     contribution = (
                         grad_full[:, start:end] * delta_chunk
                         + x_full[:, start:end] * vjp_chunk
@@ -298,8 +298,8 @@ class _CompactProbabilitySwiGLU(torch.autograd.Function):
                 flat_grad_probabilities[rows, 1] = c0 + c1
                 flat_grad_probabilities[rows, 2] = c0 + c1 + c2
             elif flat_grad_input is not None:
-                vjp_active = F.linear(grad_gate, gate_active_weight)
-                vjp_active = vjp_active + F.linear(grad_up, up_active_weight)
+                vjp_active = F.linear(grad_gate, gate_active_weight.transpose(0, 1))
+                vjp_active = vjp_active + F.linear(grad_up, up_active_weight.transpose(0, 1))
                 flat_grad_input[rows, :active_width] = vjp_active
 
         return (
