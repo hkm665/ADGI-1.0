@@ -666,6 +666,18 @@ class NativeCodeTrainingTests(unittest.TestCase):
 
     
 class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
+    def setUp(self):
+        self.code_bank = DICTIONARY_CODE_BASE + 401
+        self.code_river = DICTIONARY_CODE_BASE + 402
+        self.codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("bank", self.code_bank, language="en", kind="word"),
+            InformationUnit("river", self.code_river, language="en", kind="word"),
+        ])
+        self.corpus = [
+            {"document_id": f"doc-{i}", "text": f"context {i} " + (("river bank ") if i % 2 else ("bank river ")) * 2}
+            for i in range(8)
+        ]
+
     def test_verifies_ordinary_and_streaming_artifact_manifests(self):
         from experiments.adgi_model_output.verify_native_code_training_report import verify_training_report
 
