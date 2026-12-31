@@ -28,6 +28,25 @@ def _byte_prefix(text: str) -> list[int]:
     return prefix
 
 
+def _prior_dialogue_token_indices(
+    spans, prior_text_byte_end: int, eos_token_indices: list[int],
+    prior_assistant_turn_count: int,
+) -> list[int]:
+    """Include zero-width EOS tokens when counting prior serialized dialogue."""
+    if isinstance(prior_assistant_turn_count, bool) or not isinstance(prior_assistant_turn_count, int):
+        raise ValueError("prior_assistant_turn_count must be an integer")
+    if not 0 <= prior_assistant_turn_count <= len(eos_token_indices):
+        raise ValueError("prior_assistant_turn_count is outside EOS metadata")
+    ordinary = {
+        index for index in _overlapping_indices(spans, 0, prior_text_byte_end)
+        if index > 0
+    }
+    prior_eos = set(eos_token_indices[:prior_assistant_turn_count])
+    if any(isinstance(index, bool) or not isinstance(index, int) or index <= 0 for index in prior_eos):
+        raise ValueError("EOS token indices must be positive integers")
+    return sorted(ordinary | prior_eos)
+
+
 def _overlapping_indices(spans, start: int, end: int) -> list[int]:
     return [
         i for i, (left, right) in enumerate(spans)
@@ -586,9 +605,12 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
         if not isinstance(message_spans, list):
             raise ValueError(f"{document.document_id}: authoritative message_spans are missing")
         turns = _authoritative_message_turns(text, message_spans, offsets)
+        eos_token_indices = [index for index, token_id in enumerate(ids) if token_id == tokenizer.EOS]
+        if len(eos_token_indices) != len(turns):
+            raise ValueError(f"{document.document_id}: tokenized EOS count does not match assistant turns")
         last_turn_user = None
         last_turn_assistant = None
-        for user, assistant in turns:
+        for turn_index, (user, assistant) in enumerate(turns):
             turn_end = assistant["message_end"]
             question_start_char, question_end_char = user["body_start"], user["body_end"]
             q_start = prefix[question_start_char]
@@ -617,7 +639,9 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 baseline["targets_with_any_question_token"] += int(visible > 0)
                 baseline["targets_with_full_question"] += int(visible == len(q_ids) and bool(q_ids))
                 baseline["visible_question_fraction_sum"] += visible / len(q_ids) if q_ids else 0.0
-            prior_ids = sorted(i for i in set(_overlapping_indices(spans, 0, p_start)) if i > 0)
+            prior_ids = _prior_dialogue_token_indices(
+                spans, p_start, eos_token_indices, turn_index
+            )
             prior_dialogue_count = len(prior_ids)
             # Use the preceding pair already resolved within its authoritative
             # assistant-turn offset segment. Never rediscover historical roles
@@ -630,9 +654,12 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 previous_user_ids = set(_overlapping_indices(
                     spans, prefix[last_turn_user["body_start"]], prefix[last_turn_user["body_end"]]
                 ))
-                previous_assistant_ids = set(_overlapping_indices(
+                previous_assistant_body_ids = set(_overlapping_indices(
                     spans, prefix[last_turn_assistant["body_start"]], prefix[last_turn_assistant["body_end"]]
                 ))
+                previous_assistant_ids = previous_assistant_body_ids | {
+                    eos_token_indices[turn_index - 1]
+                }
                 previous_user_positions = [ordinal[i] for i in previous_user_ids if i in ordinal]
                 previous_assistant_positions = [ordinal[i] for i in previous_assistant_ids if i in ordinal]
                 if previous_user_positions:
@@ -686,7 +713,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                 # such a token as structure exactly once rather than charging it
                 # to both the fixed role overhead and a truncatable body budget.
                 previous_user_tokens = len(previous_user_ids - structure_token_ids)
-                previous_assistant_tokens = len(previous_assistant_ids - structure_token_ids)
+                previous_assistant_tokens = len(previous_assistant_body_ids - structure_token_ids)
+                structure_token_ids.add(eos_token_indices[turn_index - 1])
                 previous_pair_structure_tokens = len(structure_token_ids)
             for pair_priority, cap_records in pair_history_replay.items():
                 for history_cap, records in cap_records.items():
