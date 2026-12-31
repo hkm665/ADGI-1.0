@@ -25,7 +25,7 @@ def cache_tile_key(tensor_key: str, start: int) -> str:
     return f"{tensor_key}.tile-{start:020d}"
 
 
-def publish_cached_tiles(
+def _publish_cached_tiles_impl(
     cache,
     store: DiskTensorGenerationStore,
     *,
@@ -122,3 +122,37 @@ def publish_cached_tiles(
     if staged_tiles is not None:
         staged_tiles.clear()
     return published_generation
+
+
+def publish_cached_tiles(
+    cache,
+    store: DiskTensorGenerationStore,
+    *,
+    step: int,
+    expected_parent: int,
+    generation_metadata: Mapping | None = None,
+    staged_tiles: MutableMapping[str, torch.Tensor] | None = None,
+    stage_hook=None,
+    step_lock=None,
+) -> int:
+    """Publish while holding the same exclusive lock used by optimizer steps.
+
+    When supplied, step_lock must be a context-manager lock that every
+    optimizer-state/model-parameter update also acquires. This makes the
+    checkpoint snapshot mutually exclusive with those updates. Omitting the
+    lock preserves the legacy caller-managed synchronization contract.
+    """
+    args = {
+        "step": step,
+        "expected_parent": expected_parent,
+        "generation_metadata": generation_metadata,
+        "staged_tiles": staged_tiles,
+        "stage_hook": stage_hook,
+    }
+    if step_lock is None:
+        return _publish_cached_tiles_impl(cache, store, **args)
+    if (not callable(getattr(step_lock, "__enter__", None))
+            or not callable(getattr(step_lock, "__exit__", None))):
+        raise TypeError("step_lock must be a context-manager lock")
+    with step_lock:
+        return _publish_cached_tiles_impl(cache, store, **args)
