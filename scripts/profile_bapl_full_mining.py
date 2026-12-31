@@ -23,7 +23,7 @@ def make_documents(scenario: str, size: int) -> list[str]:
     if scenario == "sparse-docs":
         if size != 4096:
             raise ValueError("sparse-docs profile requires exactly 4096 lexical items")
-        documents = [[f"unique{doc:04d}_{item}" for item in range(4)] for doc in range(1024)]
+        documents = [[f"q{doc:04d}x{item}" for item in range(4)] for doc in range(1024)]
         documents[0] = ["rare", "shared", "rare", "shared"]
         documents[1] = ["rare", "shared", "rare", "shared"]
         return [" ".join(document) for document in documents]
