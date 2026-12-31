@@ -1131,3 +1131,11 @@ This exposes the remaining gap: the second-moment state is now extremely close, 
 The 65-test cloud run `52963062382` passed. It showed that the parameter-update cosine for ordinary BF16 state was 0.99474680, while second-moment error feedback was 0.99421287; both had the same reported maximum parameter deviation (0.00820055). Thus the large second-moment state error was dramatically reduced, but this did not improve the aggregate parameter-update cosine in this test. The BF16 first-moment state still had 0.38369% relative L2 error.
 
 To avoid assuming which moment dominates parameter divergence, the next ablation adds first-moment residual feedback as a separate opt-in mode and compares first-only versus second-only feedback under the same 5,000-step schedule. Checkpoint tests now exercise restoration of both residual buffers. This remains an isolated numerical experiment; it does not change the default optimizer mode.
+
+
+The first-versus-second residual ablation passed all 65 tests in cloud run `52963305366`. Under the same 5,000-step synthetic schedule:
+- plain BF16 parameter-update cosine vs FP32: 0.99474680;
+- second-moment residual feedback: 0.99421287;
+- first-moment residual feedback: 0.99477023.
+
+The first-moment-only variant is marginally closer by cosine than plain BF16 in this single run, while second-moment-only feedback is marginally lower. All three report the same maximum absolute parameter deviation to the shown precision (0.00820055). The second-moment feedback still makes its own state far more accurate, but this does not translate into an obvious parameter-trajectory improvement here. The first-moment cosine gain is very small and should not be treated as robust evidence yet. The next run adds direct first-moment residual reconstruction error and the parameter difference between first-moment feedback and plain BF16.
