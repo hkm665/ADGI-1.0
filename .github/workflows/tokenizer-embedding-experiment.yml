@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/tokenizer-embedding
-          PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed 1729 --steps 32 --device cpu --output artifacts/tokenizer-embedding/result.json
+          PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed 1729 --steps 32 --device cpu > artifacts/tokenizer-embedding/result.json
           python - <<'PY'
           import json
           p = json.load(open("artifacts/tokenizer-embedding/result.json", encoding="utf-8"))
