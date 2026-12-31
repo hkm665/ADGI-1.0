@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/oasst1-prompt-replay-windows-20261230
+      - research/oasst1-pair-aware-history-20261231
     paths:
       - scripts/audit_oasst1_prompt_replay_windows.py
       - tests/test_oasst1_prompt_replay_windows.py
