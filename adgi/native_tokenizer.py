@@ -109,14 +109,15 @@ class ByteBPETokenizer:
         cls,
         texts: Iterable[str],
         *,
-        vocab_size: int = 2048,
+        vocab_size: int | None = None,
         min_frequency: int = 2,
     ) -> "ByteBPETokenizer":
-        vocab_size = _require_integer(vocab_size, "vocab_size")
+        if vocab_size is not None:
+            vocab_size = _require_integer(vocab_size, "vocab_size")
         min_frequency = _require_integer(min_frequency, "min_frequency")
         if isinstance(texts, (str, bytes, bytearray)):
             raise TypeError("BPE training corpus must be an iterable of text documents, not one string")
-        if vocab_size < cls.BASE_VOCAB_SIZE:
+        if vocab_size is not None and vocab_size < cls.BASE_VOCAB_SIZE:
             raise ValueError("vocab_size cannot be smaller than the byte vocabulary")
         if min_frequency < 2:
             raise ValueError("min_frequency must be at least two")
@@ -129,7 +130,7 @@ class ByteBPETokenizer:
         if not sequences:
             raise ValueError("BPE training corpus must contain non-empty text")
         merges: list[tuple[int, int]] = []
-        while cls.BASE_VOCAB_SIZE + len(merges) < vocab_size:
+        while vocab_size is None or cls.BASE_VOCAB_SIZE + len(merges) < vocab_size:
             counts: Counter[tuple[int, int]] = Counter()
             for sequence in sequences:
                 counts.update(zip(sequence, sequence[1:]))
