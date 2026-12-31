@@ -22,6 +22,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile dialogue window module and tests
-        run: python -m compileall -q adgi/dialogue_windows.py tests/test_dialogue_windows.py
+        run: python -m compileall -q adgi/dialogue_windows.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py
       - name: Run pair-aware dialogue window tests
-        run: python -m unittest tests.test_dialogue_windows -v
+        run: python -m unittest tests.test_dialogue_windows tests.test_pair_aware_dialogue_windows -v
