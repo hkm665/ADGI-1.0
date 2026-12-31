@@ -38,9 +38,9 @@ The generation step failed its quality gate. Its own log reports:
 - 1 empty greedy continuation (Chinese; immediate EOS).
 - Greedy output-valid fraction: 11/12.
 - Sampled output-valid fraction: 10/12.
-- Mean greedy repeated n-gram ratio (recomputed from the 12 per-prompt records): 0.15976.
-- Mean sampled repeated n-gram ratio (recomputed from the 12 per-prompt records): 0.00789.
-- Metric reconciliation note: the evaluator's aggregate summary printed 0.17308 / 0.00855; the values above are the independent per-record recomputation used for the language-level analysis. Preserve both figures until the aggregation discrepancy is resolved.
+- Mean greedy repeated n-gram ratio: 0.17308 (the evaluator's aggregate summary).
+- Mean sampled repeated n-gram ratio: 0.00855 (the evaluator's aggregate summary).
+- Correction to the prior draft: an earlier manual recomputation recorded 0.15976 / 0.00789, but the evaluator source computes each summary as the arithmetic mean of the per-row `greedy_metrics` / `sampled_metrics` values. The earlier manual values are not sufficiently traceable to the artifact records and are withdrawn; do not treat them as a second valid measurement. Reconcile only against the archived per-row JSONL before changing these figures.
 - Human readability review remained explicitly required.
 
 The low sampled repetition ratio does not imply readable or coherent text. Inspection of the actual continuations shows substantial semantic incoherence in both languages; English greedy outputs repeatedly drift into finance-related phrases, and Chinese outputs contain malformed or semantically disconnected text.
