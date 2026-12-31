@@ -1,6 +1,9 @@
 import unittest
 
-from adgi.open_growth_tokenizer import (\n    BoundaryAwarePhraseTokenizer,\n    _suffix_automaton_candidates,\n)
+from adgi.open_growth_tokenizer import (
+    BoundaryAwarePhraseTokenizer,
+    _suffix_automaton_candidates,
+)
 
 
 class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
