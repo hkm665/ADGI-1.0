@@ -31,6 +31,19 @@ class NativeGenerationEvaluationIdentityTests(unittest.TestCase):
             self.assertEqual(len(first["tokenizer_fingerprint"]), 64)
             self.assertIsNone(first["prompt_contract_version"])
 
+    def test_missing_model_version_falls_back_to_checkpoint_digest_prefix(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "checkpoint.pt"
+            checkpoint.write_bytes(b"checkpoint-without-version")
+            manifest = _checkpoint_identity_manifest(
+                checkpoint,
+                {"tokenizer_metadata": {"kind": "byte-utf8-v1"}},
+                ByteTokenizer(),
+            )
+            self.assertEqual(
+                manifest["model_version"], manifest["checkpoint_sha256"][:16]
+            )
+
     def test_manifest_changes_when_checkpoint_bytes_change(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "checkpoint.pt"
