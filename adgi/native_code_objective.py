@@ -118,6 +118,57 @@ class ADGIJointCodeObjective(nn.Module):
             raise ValueError(f"unknown or invalid ADGI target code: {bad}")
         return flat, active, special, dictionary, unicode, dict_index
 
+    @torch.no_grad()
+    def greedy_decode(self, hidden_states):
+        """Decode one next ADGI code per hidden state using the exact joint factorization.
+
+        Unicode fallback is decoded autoregressively: choose high byte first,
+        then condition middle and low byte predictions on sampled predecessors.
+        """
+        if hidden_states.shape[-1] != self.kind.in_features:
+            raise ValueError("hidden-state width does not match objective")
+        shape = hidden_states.shape[:-1]
+        h = hidden_states.reshape(-1, hidden_states.shape[-1])
+        if h.shape[0] == 0:
+            raise ValueError("at least one hidden state is required")
+        kind_logits = self.kind(h)
+        if not bool(self.active_dictionary_mask.any().item()):
+            kind_logits = kind_logits.clone()
+            kind_logits[:, self.DICTIONARY] = float("-inf")
+        kinds = kind_logits.argmax(dim=-1)
+        output = torch.empty((h.shape[0],), dtype=torch.long, device=h.device)
+
+        special_rows = kinds.eq(self.SPECIAL)
+        if special_rows.any():
+            logits = self.special(h[special_rows]).clone()
+            logits[:, PAD_CODE] = float("-inf")
+            output[special_rows] = logits.argmax(dim=-1)
+
+        dictionary_rows = kinds.eq(self.DICTIONARY)
+        if dictionary_rows.any():
+            logits = self.dictionary(h[dictionary_rows])[:, :self.dictionary_size]
+            logits = logits.masked_fill(~self.active_dictionary_mask.unsqueeze(0), float("-inf"))
+            indices = logits.argmax(dim=-1)
+            codes = self.dictionary_codes.to(device=h.device)
+            output[dictionary_rows] = codes[indices]
+
+        unicode_rows = kinds.eq(self.UNICODE)
+        if unicode_rows.any():
+            hu = h[unicode_rows]
+            high = self.high(hu).argmax(dim=-1)
+            high_context = self.high_context(high)
+            mid_logits = self.middle(hu + high_context).clone()
+            invalid_mid = torch.zeros_like(mid_logits, dtype=torch.bool)
+            invalid_mid[:, 0xD8:0xE0] = True
+            invalid_mid &= high.eq(0).unsqueeze(-1)
+            mid = mid_logits.masked_fill(invalid_mid, float("-inf")).argmax(dim=-1)
+            low_context = self.middle_context(mid)
+            low = self.low(hu + high_context + low_context).argmax(dim=-1)
+            scalar = (high << 16) | (mid << 8) | low
+            output[unicode_rows] = RAW_UNICODE_BASE + scalar
+
+        return output.reshape(shape)
+
     def forward(self, hidden_states, target_codes, *, ignore_pad=True):
         if hidden_states.shape[:-1] != target_codes.shape:
             raise ValueError("target shape must match hidden-state leading dimensions")
