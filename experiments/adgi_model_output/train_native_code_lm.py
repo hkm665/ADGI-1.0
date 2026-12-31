@@ -854,6 +854,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--n-heads", type=int, default=4)
     parser.add_argument("--n-layers", type=int, default=DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS)
     parser.add_argument("--conditional-unicode", action=argparse.BooleanOptionalAction, default=True, help="Condition Unicode middle/low byte predictions on preceding bytes")
+    parser.add_argument("--tie-embeddings", action=argparse.BooleanOptionalAction, default=False, help="Share input code-component embeddings with corresponding output classifier weights")
     parser.add_argument("--max-sequence-length", type=int, default=256)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--patience", type=int, default=4)
@@ -881,6 +882,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),
         activate_dictionary_codes=args.activate_dictionary_code,
         conditional_unicode=args.conditional_unicode,
+        tie_embeddings=args.tie_embeddings,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
