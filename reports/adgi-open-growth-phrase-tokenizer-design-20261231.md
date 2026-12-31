@@ -182,6 +182,32 @@ Required next work:
 Until these pass, BAPL remains an algorithm prototype only. No OASST1 fitting, held-out comparison, model training, sampler change, or weight update is authorized; production eligibility remains `NOT_APPROVED`.
 
 
+## 11. Exact greedy candidate completeness and safe pruning (2026-12-31)
+
+A further correctness review found that returning only the longest representative from each suffix-automaton end-position class was insufficient for exact greedy description-length ranking. A shorter suffix can have a better marginal cost after a previously selected phrase is represented by one token. The miner now lazily enumerates every substring length in each repeated SAM state's interval `(link.length, state.length]` during exact `train()` mining. The candidate-discovery-only profiler retains the O(states) longest-representative mode; full mining uses the all-length lazy iterator, keeping state/descriptor memory bounded while candidate evaluation work can still be quadratic and is controlled by the explicit work budget.
+
+The exact scorer also has an optimistic candidate-gain upper bound: it counts non-overlapping raw-byte matches (including matches inside larger lexical spans), uses isolated current-tokenizer encoding as an upper bound on possible stream savings, and subtracts the exact canonical metadata delta. Candidates whose upper bound cannot beat the current best exact gain are skipped; promising candidates still undergo full document re-encoding. A pruning-on/pruning-off differential test checks that pruning does not change greedy selections on five small multilingual/adversarial corpora.
+
+New correctness gates:
+- 120 deterministic random multi-document inputs now compare the full repeated-substring set from the SAM interval iterator against an independent brute-force substring-count oracle, rather than merely checking that each repeated substring has a longer representative.
+- A separate brute-force greedy oracle compares the exact selected phrase sequence on an adversarial corpus where a shorter suffix is more profitable than the longer representative containing a previously selected phrase.
+- The earlier expensive-extension counterexample continues to verify that a long candidate containing an existing phrase is rejected when its actual token-ID savings cannot pay its metadata increment.
+
+Cloud validation: [Run 52968748440](https://github.com/hkm665/ADGI-1.0/actions/runs/52968748440), exact tested HEAD `beb9b11a0caabb57647a51b5f4c2ac4fc4cd0f89`, success; **166 tests passed**. Artifacts: `bapl-synthetic-full-mining-profile` ID `18331971202`; `bapl-synthetic-memory-profile` ID `18331886520`.
+
+Updated fixed-width uint64 full-mining profile (four documents, 256 lexical items, at most four phrases; 100,000,000 work-unit profile budget):
+
+| Scenario | Baseline total | BAPL total | Cost reduction | Phrases | Full-miner elapsed | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| repetitive | 16,649 B | 1,935 B | 14,714 B | 3 | 3.525151 s | 771,197 B | 33,333,248 B |
+| high-cardinality | 30,985 B | 30,985 B | 0 B | 0 | 0.015262 s | 307,908 B | 32,407,552 B |
+| periodic | 12,545 B | 1,032 B | 11,513 B | 4 | 1.792216 s | 572,586 B | 33,243,136 B |
+
+These remain intentionally repetitive synthetic micro-corpora, not OASST1 or held-out natural-language results. The exact all-length miner is materially slower than the earlier longest-representative-only prototype. The 100,000,000-unit ceiling is profiling-only. The default `max_mining_work=250,000` is unchanged; the mixed English/Chinese phrase-discovery unit test now explicitly uses a 5,000,000-unit synthetic budget, which is itself evidence that the default guard is not yet sufficient for this small repetitive fixture. Do not raise the default to mask this. Candidate-pruning efficiency and realistic scaling remain unresolved.
+
+The separate `extend()` path still does not seed exact scoring with the existing dictionary and lineage, as recorded above. Neither `train()` nor `extend()` is approved for OASST1 fitting. No OASST1 held-out comparison, model training, sampler change, or weight update has occurred; production eligibility remains `NOT_APPROVED`.
+
+
 ## 10. Full-mining synthetic profile and exact-cost scoring refactor (2026-12-31)
 
 The first complete `train()` profiling pass ran on four-document, 256-lexical-item synthetic corpora with at most four phrases. Successful pre-refactor profile: [Run 52966292892](https://github.com/hkm665/ADGI-1.0/actions/runs/52966292892), artifact `bapl-synthetic-full-mining-profile` (ID `18330341796`). These numbers describe the previous heuristic scorer, not the exact-cost scorer now under test:
