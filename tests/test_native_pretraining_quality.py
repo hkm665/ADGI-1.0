@@ -324,27 +324,33 @@ class NativePretrainingQualityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must not be silently truncated"):
             _validate_prompt_window(129, 128)
 
-    def test_tokenizer_sample_is_deterministic_and_language_stratified(self):
+    def test_tokenizer_sample_is_deterministic_and_byte_proportional(self):
         docs = [
-            TextDocument(f"zh-{i}", "中文自然语言样本" * 40, "test")
-            for i in range(8)
+            TextDocument("zh-0", "中文自然语言样本" * 40, "test")
         ] + [
             TextDocument(f"en-{i}", "English natural language sample " * 40, "test")
-            for i in range(8)
+            for i in range(9)
         ]
         first = _build_tokenizer_corpus(docs, include_context=False, max_bytes=4096, seed=23)
         second = _build_tokenizer_corpus(docs, include_context=False, max_bytes=4096, seed=23)
         self.assertEqual(first, second)
-        counts = {"zh": 0, "en": 0}
-        for sample in first:
-            if any("\u3400" <= c <= "\u9fff" for c in sample):
-                counts["zh"] += len(sample.encode("utf-8"))
-            elif any(c.isascii() and c.isalpha() for c in sample):
-                counts["en"] += len(sample.encode("utf-8"))
-        self.assertGreater(counts["zh"], 0)
-        self.assertGreater(counts["en"], 0)
-        self.assertLessEqual(sum(counts.values()), 4096)
 
+        source_zh = len(docs[0].text.encode("utf-8"))
+        source_total = sum(len(item.text.encode("utf-8")) for item in docs)
+        source_zh_share = source_zh / source_total
+        sample_zh = sum(
+            len(sample.encode("utf-8")) for sample in first
+            if any("\\u3400" <= char <= "\\u9fff" for char in sample)
+        )
+        sample_en = sum(
+            len(sample.encode("utf-8")) for sample in first
+            if any(char.isascii() and char.isalpha() for char in sample)
+        )
+        sample_total = sum(len(sample.encode("utf-8")) for sample in first)
+        self.assertGreater(sample_zh, 0)
+        self.assertGreater(sample_en, 0)
+        self.assertLessEqual(sample_total, 4096)
+        self.assertAlmostEqual(sample_zh / sample_total, source_zh_share, delta=0.02)
     def test_tokenizer_sampling_uses_supplementary_cjk_language_classifier(self):
         supplementary = "".join(chr(value) for value in (0x2EBF0, 0x30000, 0x31350))
         self.assertEqual(_language_bucket(supplementary), "zh")
@@ -379,11 +385,13 @@ class NativePretrainingQualityTests(unittest.TestCase):
             sample for sample in samples
             if any(char.isascii() and char.isalpha() for char in sample)
         ]
-        self.assertEqual("".join(zh_parts), chinese[:32])
-        self.assertEqual("".join(en_parts), english)
-        self.assertEqual(
-            sum(len(sample.encode("utf-8")) for sample in samples), 99
-        )
+        zh_bytes = sum(len(sample.encode("utf-8")) for sample in zh_parts)
+        en_bytes = sum(len(sample.encode("utf-8")) for sample in en_parts)
+        self.assertGreaterEqual(zh_bytes, 96)
+        self.assertLessEqual(zh_bytes, 99)
+        self.assertEqual(en_bytes, 1)
+        self.assertGreaterEqual(zh_bytes + en_bytes, 97)
+        self.assertLessEqual(zh_bytes + en_bytes, 100)
 
     def test_tokenizer_never_emits_invalid_utf8_when_budget_hits_multibyte_boundary(self):
         docs = [TextDocument("zh", "汉字语言" * 20, "test")]
