@@ -383,4 +383,31 @@ Frozen protocol:
 - Four scenarios are included: repetitive, periodic, high-cardinality, and mixed Chinese/English. The first three connect to existing BAPL synthetic stress fixtures; the multilingual case probes the current segmentation policy.
 - This is a tokenizer-only synthetic comparison. It does not claim matched compute, matched training time, model quality, natural-language generalization, or OASST1 performance. Wall-clock and Python allocation measurements are runner-specific.
 
-Cloud execution is pending at the time this protocol was committed. Do not quote any comparative result until the workflow completes and all four JSON artifacts pass schema and matched-vocabulary assertions. No OASST1 fitting or model training is part of this workflow.
+Cloud validation completed: [Run 52970619330](https://github.com/hkm665/ADGI-1.0/actions/runs/52970619330), exact tested HEAD `ccbf458edabd5094d1fdd18051af128166225f51`, success; **171 tests passed**. All four matched-vocabulary comparison records passed the schema and exact vocabulary assertions. Artifact `bapl-byte-bpe-matched-vocabulary-profile` ID `18330674595`; full-mining artifact ID `18331682420`; extension-cost artifact ID `18331867197`; memory artifact ID `18331702269`.
+
+### Matched-vocabulary results (256 lexical items, four training docs and four separate held-out docs)
+
+All rows have exactly matched vocabulary size. Total cost is uint64 token stream plus complete canonical metadata snapshot.
+
+| Scenario | Vocab | Train total BAPL | Train total byte-BPE | Held-out total BAPL | Held-out total byte-BPE | Held-out BAPL − BPE | BAPL train time | BPE train time |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| repetitive | 263 | 1,935 B | 10,379 B | 12,007 B | 10,379 B | +1,628 B (BAPL worse) | 8.768 s | 0.021 s |
+| periodic | 264 | 1,032 B | 8,748 B | 1,128 B | 8,788 B | −7,660 B (BAPL better) | 2.598 s | 0.019 s |
+| high-cardinality | 260 | 41,225 B | 41,070 B | 45,321 B | 45,166 B | +155 B (BAPL worse) | 0.038 s | 0.0003 s |
+| mixed multilingual | 261 | 893 B | 23,414 B | 6,781 B | 23,414 B | −16,633 B (BAPL better) | 14.099 s | 0.016 s |
+
+### Interpretation and limitations
+
+1. **BAPL is not uniformly better.** It loses on the rotated repetitive held-out fixture by 1,628 bytes and loses by 155 bytes on high-cardinality data, where neither tokenizer learns a useful merge/phrase and BAPL's metadata schema is larger.
+2. **BAPL can be much better when repeated structure transfers.** It wins on periodic and mixed multilingual held-out fixtures. These are highly structured synthetic data, not natural-language generalization evidence.
+3. **Training cost is the major blocker.** On these tiny 256-item fixtures, BAPL took 2.6–14.1 seconds versus 0.0003–0.021 seconds for byte-BPE. BAPL's measured Python allocation peaks were also higher (about 0.3–0.9 MB vs 0.03–0.06 MB). This is not a fair compute-matched comparison; it is a same-data, same-vocabulary compression/fit-cost diagnostic.
+4. **The train/held-out gap is material.** Repetitive BAPL shrinks its training corpus to 1,935 B but held-out cost rises above byte-BPE. Candidate selection is vulnerable to pattern memorization; held-out scoring or a regularized objective must be explored before using it as a general tokenizer learner.
+5. **High-cardinality behavior is safe but not beneficial.** Both remain byte fallback at vocab 260; BAPL metadata overhead makes its serialized snapshot 155 B larger.
+
+### Sparse-document scaling gate
+
+The 1,024-document / 4,096-item sparse synthetic case completed within the unchanged 100,000,000 work-unit ceiling: 23 candidate descriptors, 20 exact candidate evaluations, only 40 document re-encodes, maximum two affected documents per candidate, 0.587 s elapsed, 4.75 MB tracemalloc peak, and 43.0 MB process peak RSS. It selected one phrase and reduced the defined total cost by 304 B. This is evidence that affected-document re-encoding is sparse on this constructed fixture; it does not establish large-corpus scaling.
+
+The workflow now completes the sparse-docs gate rather than expecting an artificial work-budget failure. An earlier run failed because its assertion still expected the old failure status after the sparse token generator had been corrected; the current green run verifies the completed outcome and bounded affected-document re-encoding.
+
+**Decision:** keep BAPL as a research candidate, not a default tokenizer. The next gate should add multiple independent train/held-out splits and broader realistic distributions, measure the train/held-out gap, and reduce fitting time by orders of magnitude. Do not fit OASST1 or train the model until the synthetic generalization and compute-efficiency gates are stronger. No OASST1 fitting, model training, sampler modification, or weight update was performed; production eligibility remains `NOT_APPROVED`.
