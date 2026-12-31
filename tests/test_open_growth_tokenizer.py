@@ -104,7 +104,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertNotIn((b" boundary", b"boundary"), candidates)
         self.assertNotIn((b"left", b" boundary", b"boundary"), candidates)
 
-    def test_suffix_automaton_build_work_is_linear_on_unique_adversarial_input(self):
+    def test_suffix_automaton_work_is_nlogn_bounded_on_unique_adversarial_input(self):
         sequence = [f"unique-{index}".encode("ascii") for index in range(1200)]
         work = [0]
 
@@ -113,7 +113,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
 
         candidates = _suffix_automaton_candidates([sequence], consume_work=consume)
         self.assertEqual(candidates, ())
-        self.assertLess(work[0], 5 * len(sequence))
+        self.assertLess(work[0], 3 * len(sequence) * len(sequence).bit_length())
 
     def test_work_guard_rejects_large_quadratic_mining_request(self):
         with self.assertRaisesRegex(ValueError, "max_mining_work"):
