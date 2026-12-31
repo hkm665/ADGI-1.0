@@ -27,12 +27,14 @@ jobs:
             --parameter-dtype fp32 --activation-dtype bf16 \
             --gradient-dtype fp32 --accumulator-dtype fp32 \
             --optimizer-state-dtype fp32 > fp32-master.json
+          cat fp32-master.json
           python scripts/estimate_output_layer_memory.py \
             --vocab 16384 --d-model 4096 --positions 8192 \
             --position-chunk 32 --vocab-tile 1024 \
             --parameter-dtype bf16 --activation-dtype bf16 \
             --gradient-dtype bf16 --accumulator-dtype fp32 \
             --optimizer-state-dtype bf16 > direct-bf16.json
+          cat direct-bf16.json
       - uses: actions/upload-artifact@v4
         with:
           name: output-layer-memory-ledger
