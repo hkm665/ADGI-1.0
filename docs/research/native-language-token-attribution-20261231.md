@@ -25,7 +25,8 @@ This operates on the complete document byte stream, so a UTF-8 character split a
 - `zh_en_actual_token_contribution_balance_ratio` is recomputed from those measured contributions by the verifier.
 - Majority-block-label counts remain available only as proxy diagnostics; they are not used as evidence of actual language balance.
 - This is not a semantic classifier. It does not identify language in non-CJK scripts beyond the explicit coarse buckets, and byte-proportional attribution is a reproducible convention for mixed BPE pieces, not a claim that every mixed piece has a single natural-language identity.
-- The sampler's current replay plan still chooses blocks using majority labels. Accurate measurement does not guarantee balanced realized exposure. The verifier now fails closed if the actual measured ratio misses the configured band. Sampling/loss-weighting improvements must be evaluated separately.
+- The full-coverage sampler now replays blocks using their measured net zh/en contribution (binary-searched candidate deltas), not their majority labels. It targets at least 0.95 measured balance and fails closed if the target cannot be reached within a bounded replay budget. Majority labels remain only for coverage diagnostics and the separate fixed-size weighted mode.
+- This sampler change improves measured exposure balance, but replay can still repeatedly expose a small number of minority-contribution blocks. Unique-block coverage and replay multiplicity must therefore be reviewed alongside the ratio; balanced exposure is not the same as balanced data diversity.
 - No model training is performed by the attribution contract workflow.
 
 ## Regression coverage
