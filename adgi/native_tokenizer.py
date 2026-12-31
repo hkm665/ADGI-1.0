@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import Counter
+import hashlib
+import json
 import operator
 from typing import Iterable, Mapping, Sequence
 
@@ -20,7 +22,10 @@ class ByteBPETokenizer:
     BASE_VOCAB_SIZE = 260
     tokenizer_id = "utf8-byte-bpe-v1"
 
-    def __init__(self, merges: Sequence[Sequence[int]] = ()):
+    def __init__(self, merges: Sequence[Sequence[int]] = (), *, parent_fingerprint: str | None = None):
+        if parent_fingerprint is not None and (not isinstance(parent_fingerprint, str) or not parent_fingerprint):
+            raise ValueError("parent_fingerprint must be a non-empty string when provided")
+        self.parent_fingerprint = parent_fingerprint
         self.merges: list[tuple[int, int]] = []
         seen_pairs = set()
         self._pieces: list[bytes] = [b"", b"", b"", b""]
@@ -41,9 +46,66 @@ class ByteBPETokenizer:
         self.vocab_size = self.BASE_VOCAB_SIZE + len(self.merges)
         self._merge_rank = {pair: rank for rank, pair in enumerate(self.merges)}
 
+    @property
+    def fingerprint(self) -> str:
+        payload = {
+            "tokenizer": self.tokenizer_id,
+            "vocab_size": self.vocab_size,
+            "merges": [list(pair) for pair in self.merges],
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def extend(self, texts: Iterable[str], *, max_new_tokens: int | None = None, min_frequency: int = 2) -> "ByteBPETokenizer":
+        """Return an append-only extension; existing IDs retain their byte meanings."""
+        min_frequency = _require_integer(min_frequency, "min_frequency")
+        if min_frequency < 2:
+            raise ValueError("min_frequency must be at least two")
+        if max_new_tokens is not None:
+            max_new_tokens = _require_integer(max_new_tokens, "max_new_tokens")
+            if max_new_tokens < 0:
+                raise ValueError("max_new_tokens cannot be negative")
+        if isinstance(texts, (str, bytes, bytearray)):
+            raise TypeError("extension corpus must be an iterable of text documents, not one string")
+        sequences = []
+        for text in texts:
+            if not isinstance(text, str):
+                raise TypeError("extension corpus must contain strings")
+            if text:
+                sequences.append(self.encode(text, add_bos=False))
+        if not sequences or max_new_tokens == 0:
+            return self
+        additions = []
+        while max_new_tokens is None or len(additions) < max_new_tokens:
+            counts: Counter[tuple[int, int]] = Counter()
+            for sequence in sequences:
+                counts.update(zip(sequence, sequence[1:]))
+            if not counts:
+                break
+            pair, frequency = min(counts.items(), key=lambda item: (-item[1], item[0][0], item[0][1]))
+            if frequency < min_frequency:
+                break
+            new_id = self.BASE_VOCAB_SIZE + len(self.merges) + len(additions)
+            additions.append(pair)
+            updated = []
+            for sequence in sequences:
+                merged = []
+                index = 0
+                while index < len(sequence):
+                    if index + 1 < len(sequence) and sequence[index] == pair[0] and sequence[index + 1] == pair[1]:
+                        merged.append(new_id)
+                        index += 2
+                    else:
+                        merged.append(sequence[index])
+                        index += 1
+                updated.append(merged)
+            sequences = updated
+        if not additions:
+            return self
+        return type(self)([*self.merges, *additions], parent_fingerprint=self.fingerprint)
+
     @classmethod
-    def train(
-        cls,
+    def train(        cls,
         texts: Iterable[str],
         *,
         vocab_size: int = 2048,
@@ -136,11 +198,15 @@ class ByteBPETokenizer:
         return data.decode("utf-8", errors=errors)
 
     def to_metadata(self) -> dict:
-        return {
+        metadata = {
             "tokenizer": self.tokenizer_id,
             "vocab_size": self.vocab_size,
             "merges": [list(pair) for pair in self.merges],
+            "fingerprint": self.fingerprint,
         }
+        if self.parent_fingerprint is not None:
+            metadata["parent_fingerprint"] = self.parent_fingerprint
+        return metadata
 
     @classmethod
     def from_metadata(cls, metadata: Mapping) -> "ByteBPETokenizer":
@@ -149,8 +215,11 @@ class ByteBPETokenizer:
         merges = metadata.get("merges")
         if not isinstance(merges, list):
             raise ValueError("BPE metadata merges must be a list")
-        tokenizer = cls(merges)
+        tokenizer = cls(merges, parent_fingerprint=metadata.get("parent_fingerprint"))
         metadata_vocab_size = _require_integer(metadata.get("vocab_size"), "metadata vocab_size")
         if metadata_vocab_size != tokenizer.vocab_size:
             raise ValueError("BPE metadata vocabulary size does not match merge table")
+        metadata_fingerprint = metadata.get("fingerprint")
+        if metadata_fingerprint is not None and metadata_fingerprint != tokenizer.fingerprint:
+            raise ValueError("BPE metadata fingerprint does not match tokenizer contents")
         return tokenizer
