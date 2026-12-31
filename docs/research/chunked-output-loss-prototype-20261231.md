@@ -719,3 +719,7 @@ Decision: the online algorithm clearly avoids full vocabulary logits/probabiliti
 A serial follow-up workflow `.github/workflows/streaming-vocab-16k-serial.yml` was added to compare dense, position-chunked, and two streaming tile sizes with one job at a time, five warmups, and seven measured steps. This should reduce CPU contention and improve timing confidence.
 
 Separately, the vocabulary-tiled-gradient benchmark [run 52957087026](https://github.com/hkm665/ADGI-1.0/actions/runs/52957087026) exposed an environment issue: its fingerprint helper calls `.numpy()`, but the workflow installed CPU PyTorch without NumPy. The implementation was not reached in those failed jobs. The workflow now installs NumPy from PyPI before PyTorch (commit `7352935f`); this is a benchmark dependency repair, not a model-code change.
+
+### Target-logit precision correction
+
+A source review found that the first streaming implementation recomputed the target logit as a separate FP32 dot product after the tiled projection. For FP16/BF16 this could differ from the actual rounded `F.linear` output used in the softmax normalizer. The forward pass now captures each target logit directly from the corresponding vocabulary tile's projected logits, ensuring target and normalizer use the same forward compute-dtype rounding. The equivalence workflow [run 52957504015](https://github.com/hkm665/ADGI-1.0/actions/runs/52957504015) passed after this correction, including all 29 tests. This is a correctness hardening change; it does not expand autocast support.
