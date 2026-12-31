@@ -26,7 +26,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile dialogue window module and tests
-        run: python -m compileall -q adgi/native_data.py adgi/native_language_provider.py adgi/native_training.py adgi/native_pretrain.py adgi/dialogue_windows.py adgi/oasst1_message_spans.py adgi/dialogue_weight_audit.py scripts/evaluate_native_multiturn_dialogue.py scripts/evaluate_native_pretrain_generation.py scripts/evaluate_native_semantic_holdout.py scripts/evaluate_nlp_model.py tests/test_native_semantic_evaluation.py tests/test_nlp_model_benchmark.py tests/test_native_multiturn_evaluation.py tests/test_native_generation_evaluation_identity.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py tests/test_pair_aware_training_integration.py tests/test_dialogue_weight_audit.py tests/test_oasst1_message_spans.py tests/test_native_data.py tests/test_native_pretrain_cli.py tests/test_native_tokenizer.py tests/test_open_growth_tokenizer.py adgi/open_growth_tokenizer.py scripts/profile_bapl_mining_memory.py scripts/profile_bapl_full_mining.py scripts/profile_bapl_extension_cost.py scripts/compare_bapl_byte_bpe_matched_vocab.py tests/test_native_provider_tokenizer_contract.py
+        run: python -m compileall -q adgi/native_data.py adgi/native_language_provider.py adgi/native_training.py adgi/native_pretrain.py adgi/dialogue_windows.py adgi/oasst1_message_spans.py adgi/dialogue_weight_audit.py scripts/evaluate_native_multiturn_dialogue.py scripts/evaluate_native_pretrain_generation.py scripts/evaluate_native_semantic_holdout.py scripts/evaluate_nlp_model.py tests/test_native_semantic_evaluation.py tests/test_nlp_model_benchmark.py tests/test_native_multiturn_evaluation.py tests/test_native_generation_evaluation_identity.py tests/test_dialogue_windows.py tests/test_pair_aware_dialogue_windows.py tests/test_pair_aware_training_integration.py tests/test_dialogue_weight_audit.py tests/test_oasst1_message_spans.py tests/test_native_data.py tests/test_native_pretrain_cli.py tests/test_native_tokenizer.py tests/test_open_growth_tokenizer.py adgi/open_growth_tokenizer.py scripts/profile_bapl_mining_memory.py scripts/profile_bapl_full_mining.py scripts/profile_bapl_extension_cost.py scripts/profile_bapl_hotspots.py scripts/compare_bapl_byte_bpe_matched_vocab.py tests/test_native_provider_tokenizer_contract.py
       - name: Profile BAPL synthetic adversarial candidate mining
         run: |
           set -euo pipefail
@@ -66,6 +66,21 @@ jobs:
         with:
           name: bapl-synthetic-full-mining-profile
           path: artifacts/bapl-full-mining/*.json
+          if-no-files-found: error
+      - name: Profile BAPL candidate-scoring hotspots
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bapl-hotspots
+          for scenario in repetitive periodic; do
+            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/profile_bapl_hotspots.py --scenario "$scenario" --tokens 256 --max-new-tokens 4 --max-mining-work 100000000 --top 30 | tee "artifacts/bapl-hotspots/$scenario.json"
+            python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-cprofile-hotspots-v1"; assert d["input_lexical_items"] == 256; assert d["mined_phrase_count"] > 0; assert d["profiled_function_count"] > 0; assert d["top_functions"]; assert d["mining_stats"]["work_units_consumed"] > 0' "artifacts/bapl-hotspots/$scenario.json"
+          done
+          test "$(find artifacts/bapl-hotspots -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 2
+      - name: Upload BAPL candidate-scoring hotspot profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: bapl-candidate-scoring-hotspots
+          path: artifacts/bapl-hotspots/*.json
           if-no-files-found: error
       - name: Profile BAPL synthetic extension parent and lineage costs
         run: |
