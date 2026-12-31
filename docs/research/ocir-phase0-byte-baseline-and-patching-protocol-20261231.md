@@ -141,20 +141,22 @@ B2 有效且没有信息损失后，再引入动态边界。
 
 ### 当前云端验证状态
 
-- ADGI test suite run：`52935771262`，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`。focused 和 full-suite 两个 job 均 SUCCESS。
+- ADGI test suite run：`52935771262`，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`。focused 和 full-suite 两个 job 均 SUCCESS；后续新增 generation evaluator / BPE-byte baseline contract tests 在专用 workflow run `52938392306` 中通过。最新提交上的完整 ADGI suite run `52938551049` 正在运行。
 - 专用纯字节 workflow 首次 smoke run `52935931692` 失败于测试脚本的 checkpoint 检查，而非训练本身：`--max-steps 2` 在 epoch 中间停止；trainer 只在 epoch 边界写 checkpoint，因此不会生成该文件。已修正为完成完整 epoch。
 - Fresh byte-mode smoke：run `52936200197` SUCCESS。完整 epoch，`global_step=4`；参数量 27,104；tokenizer 为 `utf8-byte-v1`，vocab_size 260；Checkpoint 存在且 metadata、corpus manifest 和 model vocab_size 断言通过。artifact ID：`18316928620`。
 - End-to-end resume smoke：run `52936415796` SUCCESS。先 fresh train 到 global_step 4，再从 checkpoint 恢复训练至 global_step 8；恢复后的 tokenizer identity 仍为 `utf8-byte-v1`、vocab_size 260。六项 byte tokenizer contract tests 全部通过；native data tests 也通过。
 - Raw-byte generation audit：run `52936842240` SUCCESS。8 项 byte tokenizer contract tests 和 22 项 native data tests 全部通过；完成 fresh training、实际生成、checkpoint resume 和 artifact 上传。模型从随机初始化 checkpoint 生成 24 个 byte IDs，原始输出为 `bd` 重复 24 次；strict UTF-8 检查报告 `valid_utf8=false`、`invalid_reason="invalid start byte"`，并保留完整原始 hex。该结果说明审计能识别非法输出；这是 2 层、27,104 参数、仅 1 epoch smoke 模型的预期负面生成样本，不是语言能力测试，也不能据此判断正式模型质量。artifact ID：`18317957309`。
+- 生成评估器现已按 checkpoint metadata 同时恢复 BPE / ByteTokenizer，记录 raw byte hex、严格 UTF-8 有效性、尾部截断和 byte-level repetition metrics；新增 4 项对应测试。
+- 新增 BPE/byte BPB 评估器和真实语料比较 runner，新增 2 项测试覆盖相同文本在两种 tokenizer 下的 UTF-8 byte accounting，以及两类 checkpoint 的 BPB 计算。专用 correctness run `52938392306` 中：8 项 ByteTokenizer、4 项 generation audit、2 项 BPE/byte BPB、22 项 native data tests 全部通过。
 - 这只是 tiny correctness smoke：2 层、d_model 32、27,104 参数、合成语料。它证明入口、编码、checkpoint 保存/恢复的工程链路可运行，不证明自然语言能力、效率或生产可用性。
 - PR #376 仍 Draft/Open/Unmerged；无生产默认值切换、无合并、无发布或部署。
 
 ### 尚未完成
 
 1. 工程正确性门槛已通过：focused/full-suite、fresh byte training、checkpoint resume、strict raw-byte generation audit。
-2. 当前生成评估脚本 `scripts/evaluate_native_pretrain_generation.py` 仍把 checkpoint tokenizer 硬编码为 Byte-BPE；需要先改为按 checkpoint metadata 同时恢复 BPE/ByteTokenizer，并为非法 UTF-8 生成保留原始 bytes 与审计字段。
-3. 建立 BPE vs pure-byte 的同一真实语料、同一 train/validation split、同一原始 UTF-8 数据暴露对照；必须同时报告 token/byte 暴露、optimizer steps、上下文覆盖的原始字节数、墙钟时间和峰值内存。相同 token context length 不代表相同原始字节上下文，不能把它当成完全公平比较。
-4. OASST1 4,047 文档 pilot 可用于第一轮工程/机制比较，但不能作为生产级通用语言能力证据；独立中文盲测和人工审阅仍需保留。
+2. BPE/byte 真实语料比较 runner 已实现：`scripts/run_byte_bpe_baseline.py`；手动云端 workflow 已创建：`.github/workflows/native-byte-bpe-baseline.yml`，默认对照 `bpe-4096,byte`。比较协议见 `docs/research/ocir-byte-bpe-comparison-protocol-20261231.md`。
+3. 真实语料 workflow 尚未 dispatch，因此目前没有 BPE vs pure-byte 的语言建模结果。下一步应先运行该 workflow，保存完整 checkpoint / BPB / bytes exposure / optimizer steps / context-byte coverage / runtime / RSS 报告。
+4. OASST1 4,047 文档 pilot 只适合第一轮内部比较，不能作为生产级通用语言能力证据；独立中文盲测、byte-matched generation budget 和人工审阅仍需保留。
 5. B2 固定 patch 只有在 B1 对照指标可复核后再启动；B3 动态 patch 继续后置。
 
 ## 当前结论
