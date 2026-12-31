@@ -81,7 +81,23 @@ The byte-level base vocabulary still losslessly encodes those characters through
 
 The next tokenizer data stage must compare a larger sample or full-training-partition tokenizer build, and separately report long-tail coverage. It must not silently inject an arbitrary language/script quota and call the result representative.
 
-## 4. Legacy 512 BPE diagnostic
+## 4. Full-training-partition audit after adding no-sample mode
+
+The audit workflow now passes `--tokenizer-sample-bytes 0`, which explicitly selects the entire training partition. The full-corpus report confirms:
+
+- Training documents: 2,700 / 2,700.
+- Training UTF-8 bytes: 4,852,317 / 4,852,317 (100%).
+- Sample fragments: all 2,700 training documents.
+- Coarse character-bucket byte shares match exactly because the full partition was used: English proxy 70.0827%, CJK proxy 8.0247%, other-character proxy 21.8926%.
+- The full tokenizer training input therefore includes all rare-script occurrences present in this pilot corpus; this does not mean the corpus has enough examples to learn those languages.
+
+The 512-token historical diagnostic was retrained on this full training partition. On the same deterministic 32-document evaluation subsets, it measured 0.566477 tokens/UTF-8-byte on train and 0.503736 on validation; base-byte-token shares were 52.09% and 39.04%, respectively. These are representation diagnostics only, not model learning metrics.
+
+The audit-only step completed in approximately 75 seconds on the GitHub Actions Ubuntu runner. This is a single measured run, not a controlled speedup claim. No model parameters were trained.
+
+Cloud run: `52936388249`, commit `c255ab64af42a22d32a73437baf092dcb92ae67d`, artifact `18317174613`, conclusion `success`. The run compiled the repository, passed tokenizer corpus audit, tokenizer quality/sampling, tokenizer API and pretraining CLI tests, verified the pinned source archive, prepared the pilot corpus and completed the full-partition audit.
+
+## 5. Legacy 512 BPE diagnostic
 
 The 512-vocabulary run is retained only to measure the old small-vocabulary configuration. It is not a recommended size, a ceiling, or a model capability baseline.
 
@@ -96,7 +112,7 @@ The audit trained a 512-token Byte-BPE on the corrected 200KB sample. Token metr
 
 These are tokenizer-only diagnostics on small document subsets. They are not full-corpus totals, do not compare larger vocabularies, and do not measure model learning or generation quality.
 
-## 5. Rights and research boundary
+## 6. Rights and research boundary
 
 The source manifest declares:
 - source revision: `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`;
@@ -107,7 +123,7 @@ The source manifest declares:
 
 No production training was started. The audit workflow uploaded aggregate reports and manifests only, not the raw dialogue corpus.
 
-## 6. Engineering conclusions
+## 7. Engineering conclusions
 
 1. The former equal language-bucket tokenizer sampler materially distorted the data distribution. The byte-proportional replacement corrected this measurable problem.
 2. The present OASST1 subset is a small, dialogue-dominated, English-heavy pilot. It is not a sufficient general-purpose pretraining corpus.
@@ -116,19 +132,21 @@ No production training was started. The audit workflow uploaded aggregate report
 5. Vocabulary capacity must remain a measured variable. The next sweep must include candidates well beyond 512, but no fixed alternative size should be declared sufficient in advance.
 6. The 3-million-record MTC plan is a future task/capability-evaluation target, not an existing general-language pretraining corpus.
 
-## 7. Exact cloud evidence
+## 8. Exact cloud evidence
 
 - Legacy equal-quota audit: run `52932950432`, commit `bcc351130942197e17c309b09911883aa5940763`, artifact `18315528546`.
 - Corrected byte-proportional audit: run `52933609804`, commit `399c343d5abd5d7bb65d95bb25921168009fba54`, artifact `18315449338`, conclusion `success`.
 - Final full-regression audit: run `52934324583`, commit `d5d7fd9e5398bcd61d6f5e340e20f7e4ce6ab106`, artifact `18317142604`, conclusion `success`. It also ran the tokenizer corpus audit, tokenizer quality/sampling tests, tokenizer API tests, and pretraining CLI tests.
+- Full-training-partition audit with incremental BPE: run `52936388249`, commit `c255ab64af42a22d32a73437baf092dcb92ae67d`, artifact `18317174613`, conclusion `success`.
 - Workflow steps included compile/test contracts, pinned source download and SHA verification, corpus preparation, audit-only execution and artifact upload. No training job exists in this workflow.
 
 Artifact links:
 - [Original sampler audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52932950432/artifacts/18315528546)
 - [Corrected proportional-sampling audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52933609804/artifacts/18315449338)
 - [Final full-regression audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52934324583/artifacts/18317142604)
+- [Full-training-partition audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52936388249/artifacts/18317174613)
 
-## 8. Next work
+## 9. Next work
 
 1. **Completed:** final report schema and regression workflow now explicitly label `other` as a character bucket, not a language; run `52934324583` passed.
 2. Expand the rights-cleared corpus inventory beyond dialogue; do not promote OASST1 to production use without separate approval.
