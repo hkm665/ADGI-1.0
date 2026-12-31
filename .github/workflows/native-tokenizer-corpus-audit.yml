@@ -44,6 +44,8 @@ jobs:
         run: |
           python -m compileall -q adgi scripts tests
           python -m unittest tests.test_native_tokenizer_corpus_audit -v
+          python -m unittest tests.test_native_pretraining_quality -v
+          python -m unittest tests.test_native_tokenizer -v
           python -m unittest tests.test_native_pretrain_cli -v
       - name: Download pinned OASST1 archive and verify source digest
         run: |
