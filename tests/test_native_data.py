@@ -148,7 +148,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertGreater(len(train_batches), 0)
             self.assertGreater(len(validation_batches), 0)
             for batch in train_batches + validation_batches:
-                self.assertEqual(set(batch), {"input_ids", "labels", "attention_mask"})
+                self.assertEqual(set(batch), {"input_ids", "labels", "attention_mask", "data_provenance"})
                 self.assertTrue(torch.all(batch["labels"][batch["attention_mask"] == 0] == -100))
             self.assertEqual(train_source.epoch, 1)
             state = train_source.state_dict()
