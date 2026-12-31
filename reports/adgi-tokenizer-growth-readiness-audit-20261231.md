@@ -246,6 +246,7 @@ Cloud validation:
 - An intermediate run exposed a stale test expectation (it expected a missing prompt version to remain null); the test was corrected to assert the provider-compatible default. The final run above includes that corrected regression and passed.
 
 Next: inspect the generic live NLP evaluator's persisted per-case provenance. It can use different provider types, so manifest propagation must be optional and must not invent identity fields for providers that do not expose them. This remains provenance-only.
+
 ### Generic live NLP evaluation provenance
 
 The generic live evaluator now extracts an optional checkpoint_manifest from the provider audit record, supporting both a direct audit field and the nested response_body.raw_response.checkpoint_manifest form emitted by native inference audit serialization. It writes the manifest into each turn_trace entry and the persisted per-case result. Other provider types without a manifest retain null; no checkpoint/tokenizer identity is synthesized.
