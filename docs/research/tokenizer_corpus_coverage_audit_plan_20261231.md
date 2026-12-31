@@ -80,7 +80,7 @@ The report measures:
 - Unicode script and general-category distributions;
 - unique and hapax codepoints;
 - document byte-length percentiles;
-- coarse language byte shares in the full training partition versus the tokenizer sample;
+- coarse character-bucket byte shares in the full training partition versus the tokenizer sample;
 - sample byte coverage and deviation from source distribution;
 - a small deterministic 512-vocabulary legacy BPE diagnostic on hash-selected train/validation documents, explicitly labelled as a historical diagnostic rather than a capability baseline.
 
