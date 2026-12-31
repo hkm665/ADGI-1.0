@@ -1,6 +1,7 @@
 import unittest
 
 from adgi.native_transformer import ByteTokenizer
+from adgi.native_pretrain import build_parser
 
 
 class ByteTokenizerContractTests(unittest.TestCase):
@@ -45,7 +46,17 @@ class ByteTokenizerContractTests(unittest.TestCase):
         tokenizer = ByteTokenizer()
         with self.assertRaises(UnicodeDecodeError):
             tokenizer.decode([0xFF + 4], errors="strict")
-        self.assertIn("\\ufffd", tokenizer.decode([0xFF + 4], errors="replace"))
+        self.assertIn("\ufffd", tokenizer.decode([0xFF + 4], errors="replace"))
+
+    def test_pretraining_cli_keeps_bpe_default_and_exposes_byte_mode(self):
+        parser = build_parser()
+        defaults = parser.parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
+        byte_mode = parser.parse_args([
+            "--data", "corpus.jsonl", "--output", "model.pt",
+            "--tokenizer-type", "byte",
+        ])
+        self.assertEqual(defaults.tokenizer_type, "bpe")
+        self.assertEqual(byte_mode.tokenizer_type, "byte")
 
     def test_decode_rejects_out_of_range_ids(self):
         tokenizer = ByteTokenizer()
