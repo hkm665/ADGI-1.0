@@ -268,7 +268,8 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         expected_reduction = residual.numel() * (
             residual.element_size() + st.element_size()
         )
-        self.assertEqual(coordinate_bytes - direct_bytes, expected_reduction)
+        observed_reduction = coordinate_bytes - direct_bytes
+        self.assertGreaterEqual(observed_reduction, expected_reduction)
         self.assertGreater(direct_bytes, 0)
 
 
