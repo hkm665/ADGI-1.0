@@ -783,7 +783,7 @@ def load_native_checkpoint(
     if require_rng_state and (
         runtime_state is None or not _runtime_state_is_complete(runtime_state)
     ):
-        raise ValueError("checkpoint is missing complete runtime RNG state")
+        raise ValueError("checkpoint is missing runtime RNG state or complete runtime RNG state coverage")
     if runtime_state is not None:
         # Validate compatibility before any caller-owned or global state changes.
         _preflight_runtime_state_restore(runtime_state)

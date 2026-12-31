@@ -161,6 +161,34 @@ class NativeTrainingTests(unittest.TestCase):
             _named_tensor_sha256({"weight": standalone}),
         )
 
+    def test_evaluation_preserves_python_and_numpy_rng_streams(self):
+        import random
+
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
+        model = build_model(self.config())
+        random.seed(7741)
+        expected_python = [random.random() for _ in range(4)]
+        random.seed(7741)
+        expected_numpy = None
+        if np is not None:
+            np.random.seed(7742)
+            expected_numpy = np.random.random(4)
+            np.random.seed(7742)
+
+        def validation_batches():
+            random.random()
+            if np is not None:
+                np.random.random(7)
+            yield {"input_ids": torch.tensor([[1, 10, 11, 12]])}
+
+        evaluate_native_transformer(model, validation_batches())
+        self.assertEqual([random.random() for _ in range(4)], expected_python)
+        if np is not None:
+            self.assertTrue(np.array_equal(np.random.random(4), expected_numpy))
+
     def test_evaluation_does_not_advance_global_rng(self):
         model = build_model(self.config())
         torch.manual_seed(8123)
