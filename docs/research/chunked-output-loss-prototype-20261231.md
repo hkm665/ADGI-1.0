@@ -243,7 +243,7 @@ Ratios below are calculated per seed against that seed's dense baseline, then su
 | 128K | 128 | +44.8% | 45.3% |
 | 128K | 256 | +29.7% | 28.2% |
 
-The 32K/chunk-64 time ratios varied across seeds (+80.8%, +4.0%, +5.8%); its median is sensitive to the first replicate and must not be presented as a stable near-neutral result. At 64K and 128K, chunked configurations consistently reduced process RSS across the three seeds, with a clear compute-time penalty. At 128K, chunk 128 had a slightly higher median RSS saving than chunk 64 (45.3% vs 42.7%) and lower median time than chunk 64 in this workload; chunk 256 was fastest among chunked settings but retained more memory.
+The 32K/chunk-64 time ratios varied across seeds (+49.2%, +4.0%, +5.8%); its median is sensitive to the first replicate and must not be presented as a stable near-neutral result. At 64K and 128K, chunked configurations consistently reduced process RSS across the three seeds, with a clear compute-time penalty. At 128K, chunk 128 had a slightly higher median RSS saving than chunk 64 (45.3% vs 42.7%) and lower median time than chunk 64 in this workload; chunk 256 was fastest among chunked settings but retained more memory.
 
 ### Numerical agreement
 
