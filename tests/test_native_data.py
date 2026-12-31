@@ -537,7 +537,7 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 1, "zh": 2})
         self.assertEqual(
             stats["sampled_actual_language_token_contributions"],
-            {"en": 190.0, "other": 0.0, "zh": 190.0},
+            {"en": 200.0, "other": 0.0, "zh": 200.0},
         )
         self.assertEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 1.0)
 
