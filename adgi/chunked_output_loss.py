@@ -39,33 +39,57 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
             raise ValueError("targets must contain at least one non-ignored label")
         if torch.any(valid & ((targets < 0) | (targets >= weight.shape[0]))):
             raise ValueError("target outside output vocabulary")
-        loss_sum = hidden_states.new_zeros(())
+        accumulation_dtype = (
+            torch.float64 if hidden_states.dtype == torch.float64 else torch.float32
+        )
+        loss_sum = torch.zeros(
+            (), device=hidden_states.device, dtype=accumulation_dtype
+        )
+        loss_output_dtype = torch.float32 if autocast_enabled else hidden_states.dtype
+        compute_dtype = None
         for start in range(0, targets.numel(), chunk_size):
             end = min(start + chunk_size, targets.numel())
             logits = F.linear(hidden_states[start:end], weight)
-            loss_sum = loss_sum + F.cross_entropy(
-                logits, targets[start:end], ignore_index=int(ignore_index),
-                reduction="sum",
+            compute_dtype = logits.dtype
+            # Cross-entropy's low-precision kernels accumulate internally in FP32.
+            # Promote chunk reductions before summing so chunk count does not add
+            # another round of BF16/FP16 rounding to the scalar loss.
+            stable_logits = (
+                logits.float()
+                if logits.dtype in (torch.float16, torch.bfloat16)
+                else logits
             )
+            loss_sum = loss_sum + F.cross_entropy(
+                stable_logits, targets[start:end], ignore_index=int(ignore_index),
+                reduction="sum",
+            ).to(accumulation_dtype)
         ctx.save_for_backward(hidden_states, weight, targets)
         ctx.chunk_size = chunk_size
         ctx.ignore_index = int(ignore_index)
         ctx.valid_count = count
+        ctx.accumulation_dtype = accumulation_dtype
+        ctx.compute_dtype = compute_dtype
         # Replay the forward autocast mode when recomputing logits in backward.
         # Without this, AMP forward can be followed by unintended FP32 recompute.
         ctx.autocast_device_type = hidden_states.device.type
         ctx.autocast_enabled = autocast_enabled
         ctx.autocast_dtype = torch.get_autocast_dtype(hidden_states.device.type)
-        return loss_sum / count
+        return (loss_sum / count).to(loss_output_dtype)
 
     @staticmethod
     def backward(ctx, grad_output):
         hidden_states, weight, targets = ctx.saved_tensors
-        grad_hidden = torch.zeros_like(hidden_states)
-        grad_weight = torch.zeros_like(weight)
+        accumulation_dtype = ctx.accumulation_dtype
+        grad_hidden_accum = torch.zeros(
+            hidden_states.shape, device=hidden_states.device,
+            dtype=accumulation_dtype,
+        )
+        grad_weight_accum = torch.zeros(
+            weight.shape, device=weight.device, dtype=accumulation_dtype
+        )
         chunk_size = ctx.chunk_size
         ignore_index = ctx.ignore_index
-        scale = grad_output / ctx.valid_count
+        scale = grad_output.to(accumulation_dtype) / ctx.valid_count
         with torch.autocast(
             device_type=ctx.autocast_device_type,
             dtype=ctx.autocast_dtype,
@@ -76,15 +100,26 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
                 hidden = hidden_states[start:end]
                 target = targets[start:end]
                 logits = F.linear(hidden, weight)
-                probabilities = torch.softmax(logits, dim=-1)
+                # Accumulate matrix-product gradients in FP32 (FP64 for FP64
+                # inputs). Quantize operands to the forward projection dtype
+                # first, matching autocast's rounded forward operands.
+                probabilities = torch.softmax(
+                    logits.to(accumulation_dtype), dim=-1
+                )
                 valid = target != ignore_index
                 if valid.any():
                     rows = torch.arange(end - start, device=target.device)[valid]
                     probabilities[rows, target[valid]] -= 1
                 probabilities[~valid] = 0
                 probabilities.mul_(scale)
-                grad_hidden[start:end] = probabilities @ weight
-                grad_weight.add_(probabilities.transpose(0, 1) @ hidden)
+                hidden_compute = hidden.to(logits.dtype).to(accumulation_dtype)
+                weight_compute = weight.to(logits.dtype).to(accumulation_dtype)
+                grad_hidden_accum[start:end] = probabilities @ weight_compute
+                grad_weight_accum.add_(
+                    probabilities.transpose(0, 1) @ hidden_compute
+                )
+        grad_hidden = grad_hidden_accum.to(hidden_states.dtype)
+        grad_weight = grad_weight_accum.to(weight.dtype)
         return grad_hidden, grad_weight, None, None, None
 
 
