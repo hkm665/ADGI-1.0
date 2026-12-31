@@ -126,6 +126,20 @@ This second run independently reproduces the approximate 4 MB Python-tracked all
 
 These measurements show no obvious resource blow-up for these three 6,000-span synthetic inputs, but they do not establish OASST1-scale feasibility. Do not run BAPL on OASST1 until full-mining resource behavior, actual dictionary-cost accounting, realistic-length latency, and the train-only interface have been reviewed.
 
+### Full multi-round miner and serialized dictionary smoke profile
+
+A separate cloud profile now exercises the complete `BoundaryAwarePhraseTokenizer.train()` path, including repeated candidate scoring/replacement rounds, and measures the serialized tokenizer metadata. Exact workflow HEAD `d200bd6c6e68c11a504ffb7212dc15597520ffb9`; [Run 52966193889](https://github.com/hkm665/ADGI-1.0/actions/runs/52966193889) succeeded, with 157 tests passed. Artifact: `bapl-synthetic-full-mining-profile` (ID `18328914075`).
+
+| Scenario | Input words | Payload bytes | Mined phrases | BAPL encoded tokens | Byte fallback tokens | Metadata bytes | Peak RSS | Elapsed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| repetitive | 256 | 2,044 | 4 | 116 | 2,044 | 3,358 | 32,747,520 B | 0.139447 s |
+| high-cardinality | 256 | 3,836 | 0 | 3,836 | 3,836 | 297 | 32,264,192 B | 0.006438 s |
+| periodic | 256 | 1,531 | 4 | 135 | 1,531 | 1,388 | 32,567,296 B | 0.106878 s |
+
+The encoded-token reduction is not a complete compression or storage win. In the repetitive case, the 1,928-token reduction is accompanied by 3,358 bytes of serialized metadata for only 2,044 bytes of source text; periodic data similarly has 1,388 metadata bytes against 1,531 source bytes. This tiny synthetic corpus is not a fair amortized dictionary comparison, but it exposes why raw token-count reduction cannot be used as the acceptance metric. The high-cardinality case correctly discovers no phrases and retains byte fallback.
+
+The profile is still a small four-document smoke test with a 1,000,000 work-unit ceiling and at most four appended phrases. It does not establish large-corpus scaling, train/validation leakage safety, tokenizer fit/encode throughput, or superiority to matched-size Byte-BPE. The next gate must amortize the actual serialized dictionary across a held-out corpus and compare total storage/sequence cost at matched vocabulary and compute budgets. Do not fit OASST1 from this profile.
+
 ## 7. Falsifiable hypotheses
 
 H1: BAPL can reduce held-out UTF-8 bytes per text token versus standard byte-BPE at comparable vocabulary and serialized-storage budgets.
