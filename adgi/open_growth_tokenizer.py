@@ -320,6 +320,7 @@ def _mine_phrases(
     if stats is not None:
         stats.clear()
         stats.update({
+            "work_units_consumed": 0,
             "candidate_descriptors": 0,
             "branch_bound_pruned_candidates": 0,
             "exact_candidate_evaluations": 0,
@@ -337,6 +338,8 @@ def _mine_phrases(
     def consume_work(amount: int = 1) -> None:
         nonlocal work
         work += amount
+        if stats is not None:
+            stats["work_units_consumed"] = work
         if work > max_mining_work:
             raise ValueError(
                 "phrase miner exceeded max_mining_work; reduce the synthetic corpus "
