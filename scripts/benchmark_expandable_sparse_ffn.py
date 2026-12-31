@@ -27,6 +27,20 @@ def dense_masked(residual, ffn_input, gate, up, down, blocks, block_size):
     return residual + delta
 
 
+
+def fixed_width_compact(residual, ffn_input, gate, up, down, active_coordinates):
+    """Dense compact FFN using one fixed coordinate subset for every position."""
+    selected = slice(0, active_coordinates)
+    compact_input = ffn_input[..., selected]
+    gate_compact = F.linear(compact_input, gate[:, selected])
+    up_compact = F.linear(compact_input, up[:, selected])
+    hidden = F.silu(gate_compact) * up_compact
+    delta = F.linear(hidden, down[selected, :])
+    output = residual.clone()
+    output[..., selected] = output[..., selected] + delta
+    return output
+
+
 def make_masks(batch, sequence, n_blocks, active_blocks, n_patterns, seed):
     generator = torch.Generator(device="cpu").manual_seed(seed)
     total = batch * sequence
@@ -98,6 +112,9 @@ def main():
             "dense_masked": lambda: dense_masked(
                 residual, ffn_input, gate, up, down, blocks, args.block_size
             ),
+            "fixed_width_compact": lambda: fixed_width_compact(
+                residual, ffn_input, gate, up, down, args.active_blocks * args.block_size
+            ),
             "per_position_sparse": lambda: block_sparse_swiglu_residual(
                 residual, ffn_input, gate, up, down, blocks, block_size=args.block_size
             ),
@@ -116,6 +133,10 @@ def main():
             r, x, g, u, d = grad_inputs
             if kind == "dense_masked":
                 output = dense_masked(r, x, g, u, d, blocks, args.block_size)
+            elif kind == "fixed_width_compact":
+                output = fixed_width_compact(
+                    r, x, g, u, d, args.active_blocks * args.block_size
+                )
             elif kind == "per_position_sparse":
                 output = block_sparse_swiglu_residual(
                     r, x, g, u, d, blocks, block_size=args.block_size
@@ -143,6 +164,7 @@ def main():
             "active_fraction": active_coordinates / args.width,
             "requested_pattern_count": pattern_count,
             "actual_unique_pattern_count": actual_unique,
+            "fixed_compact_coordinates": active_coordinates,
             "forward": forward,
             "backward": backward,
         }
