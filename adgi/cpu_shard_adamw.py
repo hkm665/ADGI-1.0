@@ -18,7 +18,8 @@ class CPUShardAdamW(Optimizer):
     """AdamW reference adapter that reads/writes moment tiles from CPU shards."""
 
     def __init__(self, params: Iterable, *, lr=1e-3, betas=(0.9, 0.999),
-                 eps=1e-8, weight_decay=1e-2, tile_size=65536):
+                 eps=1e-8, weight_decay=1e-2, tile_size=65536,
+                 parameter_names=None):
         for name, value in (("lr", lr), ("eps", eps), ("weight_decay", weight_decay)):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
                 raise ValueError(f"{name} must be finite")
@@ -33,8 +34,17 @@ class CPUShardAdamW(Optimizer):
         self._steps = {}
         super().__init__(params, dict(lr=float(lr), betas=tuple(map(float, betas)),
                                       eps=float(eps), weight_decay=float(weight_decay)))
-        self._param_indices = {p: i for i, p in enumerate(
-            p for group in self.param_groups for p in group["params"])}
+        flat_params = [p for group in self.param_groups for p in group["params"]]
+        self._param_indices = {p: i for i, p in enumerate(flat_params)}
+        if parameter_names is None:
+            self._parameter_names = {p: None for p in flat_params}
+        else:
+            names = list(parameter_names)
+            if (len(names) != len(flat_params)
+                    or any(not isinstance(name, str) or not name.strip() for name in names)
+                    or len(set(names)) != len(names)):
+                raise ValueError("parameter_names must be unique non-empty strings aligned with optimizer parameters")
+            self._parameter_names = dict(zip(flat_params, names))
 
     @torch.no_grad()
     def step(self, closure=None):
@@ -157,7 +167,8 @@ class CPUShardAdamW(Optimizer):
             "tile_size": self.store.tile_size,
             "steps": [int(self._steps.get(p, 0)) for p in parameters],
             "parameters": [
-                {"key": f"parameter_{i}", "shape": list(p.shape), "dtype": str(p.dtype)}
+                {"key": f"parameter_{i}", "name": self._parameter_names[p],
+                 "shape": list(p.shape), "dtype": str(p.dtype)}
                 for i, p in enumerate(parameters)
             ],
             "groups": groups,
@@ -173,7 +184,8 @@ class CPUShardAdamW(Optimizer):
             raise ValueError("unsupported CPU shard checkpoint metadata")
         parameters = [p for group in self.param_groups for p in group["params"]]
         expected_parameters = [
-            {"key": f"parameter_{i}", "shape": list(p.shape), "dtype": str(p.dtype)}
+            {"key": f"parameter_{i}", "name": self._parameter_names[p],
+             "shape": list(p.shape), "dtype": str(p.dtype)}
             for i, p in enumerate(parameters)
         ]
         if metadata.get("parameters") != expected_parameters:
@@ -212,6 +224,8 @@ class CPUShardAdamW(Optimizer):
         if getattr(disk_store, "tile_numel", None) != self.store.tile_size:
             raise ValueError("disk and in-memory shard tile sizes must match")
         metadata = self.shard_checkpoint_metadata()
+        if any(item["name"] is None for item in metadata["parameters"]):
+            raise ValueError("disk checkpoints require explicit stable parameter_names")
         tensor_metadata = {
             key: {"shape": list(entry["shape"]), "dtype": entry["dtype"],
                   "numel": entry["numel"]}
