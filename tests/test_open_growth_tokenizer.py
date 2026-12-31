@@ -9,6 +9,7 @@ from adgi.open_growth_tokenizer import (
     _serialized_document_stream_size,
     _serialized_document_stream_size_with_candidate_phrase,
     _metadata_size_after_appending_phrase,
+    _token_count_with_tokenizer_bytes,
     _candidate_gain_upper_bound,
     _mine_phrases,
     _tokenizer_mining_sequence,
@@ -66,6 +67,17 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             original_encodings,
             [current.encode(document, add_bos=False, add_eos=False) for document in documents],
         )
+
+    def test_candidate_token_count_fast_path_matches_encode(self):
+        tokenizer = BoundaryAwarePhraseTokenizer(
+            [b"abcdef", b"ab", "中文".encode("utf-8"), b"🙂"]
+        )
+        for text in ("abc abcdef xabc", "中文文本🙂", "abcc abc", ""):
+            data = text.encode("utf-8")
+            self.assertEqual(
+                _token_count_with_tokenizer_bytes(data, tokenizer),
+                len(tokenizer.encode(text, add_bos=False, add_eos=False)),
+            )
 
     def test_incremental_metadata_size_matches_canonical_child_snapshots(self):
         base = BoundaryAwarePhraseTokenizer()
