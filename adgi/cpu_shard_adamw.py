@@ -39,6 +39,8 @@ class CPUShardAdamW(Optimizer):
         if parameter_names is None:
             self._parameter_names = {p: None for p in flat_params}
         else:
+            if isinstance(parameter_names, (str, bytes)):
+                raise ValueError("parameter_names must be an iterable of unique names, not a string")
             names = list(parameter_names)
             if (len(names) != len(flat_params)
                     or any(not isinstance(name, str) or not name.strip() for name in names)
