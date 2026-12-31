@@ -24,6 +24,8 @@ on:
   pull_request:
     paths:
       - "adgi/experimental_capacity_manifest.py"
+      - "adgi/native_training.py"
+      - "adgi/native_checkpoint_store.py"
       - "adgi/experimental_sparse_ffn.py"
       - "adgi/experimental_sparse_norm.py"
       - "adgi/experimental_capacity_router.py"
@@ -59,7 +61,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile prototype and tests
-        run: python -m compileall -q adgi/experimental_sparse_ffn.py adgi/experimental_sparse_norm.py adgi/experimental_capacity_router.py adgi/experimental_dynamic_capacity_ffn.py adgi/experimental_capacity_checkpoint.py adgi/experimental_capacity_manifest.py tests/test_experimental_capacity_manifest.py tests/test_experimental_sparse_ffn.py tests/test_experimental_sparse_norm.py tests/test_experimental_capacity_router.py tests/test_experimental_dynamic_capacity_ffn.py tests/test_experimental_capacity_checkpoint.py tests/test_native_dynamic_capacity_checkpoint_contract.py tests/test_native_dynamic_capacity_store_contract.py tests/test_experimental_capacity_growth.py scripts/benchmark_expandable_sparse_ffn.py
+        run: python -m compileall -q adgi/experimental_sparse_ffn.py adgi/experimental_sparse_norm.py adgi/experimental_capacity_router.py adgi/experimental_dynamic_capacity_ffn.py adgi/experimental_capacity_checkpoint.py adgi/experimental_capacity_manifest.py adgi/native_training.py adgi/native_checkpoint_store.py tests/test_experimental_capacity_manifest.py tests/test_experimental_sparse_ffn.py tests/test_experimental_sparse_norm.py tests/test_experimental_capacity_router.py tests/test_experimental_dynamic_capacity_ffn.py tests/test_experimental_capacity_checkpoint.py tests/test_native_dynamic_capacity_checkpoint_contract.py tests/test_native_dynamic_capacity_store_contract.py tests/test_experimental_capacity_growth.py scripts/benchmark_expandable_sparse_ffn.py
       - name: Run block-sparse SwiGLU correctness and gradient tests
         run: |
           python -m unittest discover -s tests -p 'test_experimental_sparse_*.py' -v
