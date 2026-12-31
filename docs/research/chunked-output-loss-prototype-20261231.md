@@ -967,3 +967,8 @@ Global gradient clipping is another constraint. A correct tile-streamed optimize
 The present TiledAdamW remains a narrower optimization: it consumes a full gradient and keeps full first/second moment tensors, while bounding its explicit elementwise denominator temporary by `tile_size`. This can reduce optimizer-step scratch space, but cannot remove the dominant full-gradient or moment allocations. No integration or training behavior was changed.
 
 I hardened the isolated optimizer's constructor to reject non-finite learning rate/epsilon/weight decay/betas and boolean tile sizes. Added tests exercise its optimizer-state checkpoint save/load and resume across a tile-size change, comparing the resumed path against uninterrupted stock AdamW. The updated CPU equivalence workflow is [run 52960027366](https://github.com/hkm665/ADGI-1.0/actions/runs/52960027366); its result is pending at the time of this note.
+
+
+The first post-hardening run [52960027366](https://github.com/hkm665/ADGI-1.0/actions/runs/52960027366) passed 39 tests, including optimizer state-dict resume. The final run after adding constructor validation [52960055476](https://github.com/hkm665/ADGI-1.0/actions/runs/52960055476) passed all 40 tests. The added cases reject NaN/Inf hyperparameters and boolean tile sizes; the resume test saves state after two updates, restores into an optimizer using a different tile size, and matches three further uninterrupted stock-AdamW updates, including both moment tensors.
+
+This establishes CPU correctness for the supported isolated subset, not memory or speed improvement on GPU. The native trainer still requires stock AdamW and still accumulates/clips complete model gradients. TiledAdamW remains unintegrated.
