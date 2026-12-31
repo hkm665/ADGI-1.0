@@ -732,3 +732,22 @@ The latest CPU workflow [52972870505](https://github.com/hkm665/ADGI-1.0/actions
 The benchmark in this run observed full publish 0.242211 s, streamed restore 0.085278 s, one-tile incremental publish 0.109969 s (7 parent shards reused, 1 written), and half-update publish 0.149658 s (4 reused, 4 written). Source state was 33,554,432 bytes; initial generation files totaled 33,566,463 bytes. RSS was 340,944 KiB before publish, 365,556 KiB after publish, and 408,596 KiB after restore. These are single-run synthetic CPU observations only.
 
 **Remaining boundary:** the new test demonstrates thread-level exclusion during publication; it does not yet test a second process blocked for the entire adapter transaction, abrupt process termination while holding the transaction, or crash/power-loss durability across all filesystems. The process lock remains advisory and local-POSIX-only. Do not claim distributed, NFS, object-store, Windows, multi-host, or CUDA safety. The feature remains experimental and isolated from the native trainer.
+
+### Cross-process publication and staging fault-recovery validation (2026-12-31)
+
+The earlier concurrency boundary above is superseded for the built-in `DiskTileStagingArea` path by the following additional validation. Workflow [52973571226](https://github.com/hkm665/ADGI-1.0/actions/runs/52973571226) completed successfully on commit `4681f85ad7d7198c3269943ff17dd6363e2fa094`; all 12 workflow steps passed, including the complete staging suite.
+
+The staging suite now verifies:
+- a spawned second process attempting a staged-tile write remains blocked while another thread holds the adapter's full publication transaction; after publication and rebase, the process write completes and is owned by the new base generation, while the published generation contains only the transaction's initial staged tile;
+- independent spawned processes preserve concurrent distinct-key updates;
+- partial tile-unlink failure during `clear()` leaves the index authoritative and restart removes orphan payloads;
+- payload-unlink failure during `del` leaves the key absent and restart cleans the orphan;
+- an ambiguous `os.replace`-committed index followed by directory-fsync failure reconciles in-memory state from the authoritative on-disk index;
+- both tile reads and `validate_all()` reject symlinked payloads;
+- generation publication fault/retry and post-pointer reconciliation tests pass.
+
+The above validates cooperating-process exclusion and these injected filesystem-failure cases on the tested local POSIX CI runner. It is not a proof against arbitrary power loss, filesystem corruption, non-cooperating writers, or every crash point. In particular, publication of the immutable generation and subsequent staging cleanup/rebase are still sequential operations, not one cross-directory atomic transaction. Recovery relies on the generation pointer as the committed generation and staging reconciliation logic; do not generalize beyond the tested fault cases.
+
+The latest run's synthetic CPU benchmark observed full publish 0.245861 s, streamed restore 0.100314 s, one-tile incremental publish 0.134183 s (7 parent shards reused, 1 written), and half-update publish 0.186073 s (4 reused, 4 written). Source state was 33,554,432 bytes; initial generation files totaled 33,566,463 bytes. RSS was 340,952 KiB before publish, 365,560 KiB after publish, and 408,604 KiB after restore. Single-run synthetic CPU observations only; not stable performance claims, bounded total host-memory evidence, or CUDA offload evidence.
+
+**Still unsupported:** NFS, object storage, Windows, multi-host/distributed locks, arbitrary power-loss guarantees, and CUDA/GPU-memory savings. Custom `staged_tiles` mappings without a `transaction()` method do not receive the built-in whole-publication staging lease. The experimental path remains isolated from the native trainer.
