@@ -191,6 +191,6 @@ Artifact links:
 
 1. **Completed:** final report schema and regression workflow now explicitly label `other` as a character bucket, not a language; run `52934324583` passed.
 2. Expand the rights-cleared corpus inventory beyond dialogue; do not promote OASST1 to production use without separate approval.
-3. Profile and optimize BPE training/encoding before a large capacity sweep.
-4. Build a data-driven candidate sweep with exact corpus fingerprints, held-out text, script/genre breakdowns, bits-per-byte metrics, and model-cost accounting.
-5. Only after tokenizer-only comparisons are sound, run equal-compute model experiments and independent human-readable generation evaluation.
+3. Extend the capacity sweep beyond 32K (for example 48K, 64K, 96K and 128K) because held-out token efficiency was still improving at 32K; look for diminishing returns rather than declaring 32K optimal.
+4. Add more robust held-out script/genre breakdowns and bits-per-byte reporting; include exact corpus fingerprints and the model-cost scenarios already documented.
+5. Only after tokenizer-only comparisons on a sufficiently broad rights-cleared corpus are sound, run equal-compute model experiments and independent human-readable generation evaluation.
