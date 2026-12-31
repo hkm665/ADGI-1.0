@@ -127,10 +127,14 @@ The workflow trigger was subsequently expanded to research-branch pushes; the
 workflow-only commit `37832a4a4fb5db137f00076f3bf5f684ddc9ac1a` also passed
 the focused cloud job.
 
-The next implementation task is not a learned router. First build a grouped-by-
-mask execution candidate and compare it against the current per-position
-reference, dense full-width SwiGLU, and fixed-small-width dense baseline. The
-benchmark must include grouping/sorting, gather, GEMM, scatter, and backward
-costs. If mask diversity is high, grouped execution may be worse than the
-reference or dense path; that is an expected falsification outcome, not a test
-failure.
+A grouped-by-mask execution candidate has now been added as
+`block_sparse_swiglu_residual_grouped`. It batches positions with identical
+block masks, while explicitly retaining the `torch.unique`, grouping, gather,
+GEMM, scatter, and backward costs. Tests compare its outputs and gradients to
+the per-position reference for repeated and all-distinct mask patterns.
+
+The focused cloud correctness run for this candidate is pending. Once it passes,
+the next task is a measured comparison against the current per-position
+reference, dense full-width SwiGLU, and fixed-small-width dense baseline. If mask
+diversity is high, grouped execution may be worse than the reference or dense
+path; that is an expected falsification outcome, not a test failure.
