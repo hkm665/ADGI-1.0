@@ -306,7 +306,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
                 "test": [("e1", "beta alpha")],
             }.items():
                 path = shard_dir / f"{split}.jsonl"
-                path.write_text("".join(json.dumps({"document_id": key, "text": value}) + "\\n" for key, value in rows), encoding="utf-8")
+                path.write_text("".join(json.dumps({"document_id": key, "text": value}) + "\n" for key, value in rows), encoding="utf-8")
                 hashes[split] = hashlib.sha256(path.read_bytes()).hexdigest(); counts[split] = len(rows)
             (shard_dir / "manifest.json").write_text(json.dumps({"schema": "adgi-native-corpus-shards-v1", "shard_sha256": hashes, "document_counts": counts}), encoding="utf-8")
             common = dict(d_model=8, n_heads=2, n_layers=1, ff_dim=16, dropout=0.0, max_sequence_length=8, batch_size=1, epochs=1, patience=1, shuffle_buffer_size=0, device="cpu", seed=17)
