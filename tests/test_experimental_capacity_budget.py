@@ -37,7 +37,7 @@ class CapacityBudgetAccountingTests(unittest.TestCase):
             representation_width=r, ffn_hidden_width=h, execution="dense_masked",
         )
         full = estimate_capacity_budget(
-            [r] * n, valid_tokens=n, residual_width=64,
+            [r] * n, valid_tokens=n, residual_width=r,
             representation_width=r, ffn_hidden_width=h, execution="dense_masked",
         )
         self.assertEqual(masked["ffn_linear_macs"], full["ffn_linear_macs"])
