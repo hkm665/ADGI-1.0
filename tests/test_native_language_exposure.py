@@ -7,7 +7,11 @@ def make_report(ratio=1.0):
     exposure = {
         "sampler": "token_balanced",
         "expected_zh_en_target_token_balance": True,
-        "zh_en_target_token_balance_ratio": ratio,
+        "language_exposure_measurement": "per_token_utf8_byte_attribution_v1",
+        "zh_en_actual_token_contribution_balance_ratio": ratio,
+        "sampled_actual_language_token_contributions": {
+            "zh": 1000.0 * ratio, "en": 1000.0, "other": 20.0,
+        },
         "samples_drawn": 40,
         "dataset_block_count_by_language": {"en": 30, "zh": 10},
         "sampled_unique_block_count_by_language": {"en": 30, "zh": 10},
@@ -34,6 +38,19 @@ class NativeLanguageExposureVerifierTests(unittest.TestCase):
     def test_rejects_unbalanced_realized_target_tokens(self):
         with self.assertRaisesRegex(ValueError, "outside"):
             verify_language_exposure_report(make_report(ratio=0.10))
+
+    def test_rejects_legacy_majority_label_proxy_even_if_ratio_is_balanced(self):
+        report = make_report()
+        exposure = report["history"][0]["data_exposure"]
+        exposure.pop("language_exposure_measurement")
+        with self.assertRaisesRegex(ValueError, "proxy-only"):
+            verify_language_exposure_report(report)
+
+    def test_rejects_declared_ratio_that_disagrees_with_actual_contributions(self):
+        report = make_report()
+        report["history"][0]["data_exposure"]["zh_en_actual_token_contribution_balance_ratio"] = 0.5
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            verify_language_exposure_report(report)
 
     def test_rejects_missing_epoch_exposure(self):
         report = make_report()
