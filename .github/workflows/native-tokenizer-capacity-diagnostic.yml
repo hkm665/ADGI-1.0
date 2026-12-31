@@ -11,6 +11,14 @@ on:
         description: "Fixed tokenizer training sample byte budget"
         required: true
         default: "200000"
+  pull_request:
+    branches:
+      - chatgpt/crosswoz-overlap-audit-20261230
+    paths:
+      - "scripts/diagnose_tokenizer_capacity.py"
+      - "tests/test_tokenizer_capacity_diagnostic.py"
+      - ".github/workflows/native-tokenizer-capacity-diagnostic.yml"
+      - "adgi/induced_language_grounding.py"
   push:
     branches:
       - chatgpt/tokenizer-capacity-diagnostic-20261231
