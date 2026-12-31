@@ -344,3 +344,42 @@ Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实�
 5. 先做窗口构造离线对照与专项回归，不改 sampler、不启动正式预训练。
 
 本次仅新增诊断和报告，没有更改窗口构造算法、采样策略或模型训练状态。生产训练资格仍为 `NOT_APPROVED`。
+
+## 动态回答预算修复与全量对照（2026-12-31）
+
+### 实现
+
+在 `build_pair_aware_answer_windows()` 增加可配置参数 `min_answer_tokens_per_window`，并通过 Native DataLoader 的 `dialogue_min_answer_tokens_per_window` 暴露。默认配置为 128；实际保留预算随 `max_seq_len` 缩放，采用 `min(configured_reserve, max(1, max_seq_len // 8))`。预算先为回答目标留空间，再分配当前用户问题、历史轮次和回答续接上下文。对话历史和续接上下文均不得挤占最低回答预算；超长用户问题保留后缀并记录截断元数据。
+
+该参数已加入 OASST1 optimizer exposure audit CLI 与输出 config。回答目标每个 Token 仍只监督一次，EOS 仍只监督一次。
+
+### 全量 Native DataLoader 对照
+
+- 全量审计 Run [52953692398](https://github.com/hkm665/ADGI-1.0/actions/runs/52953692398)：success，HEAD `8c9e289c1bc73fe3b7396c2b1dc4960d9fcb2a10`。
+- 配置：batch=8，seq_len=1024，history cap=256，continuation cap=128，minimum answer reserve=128，seed=17，language_sampling=none。
+- Artifact：`18324948656`；SHA-256：`c214a3902d61420e6b9a251d2d878c753e9460482abe5da2b178e6b46b5f7cea8`。
+
+| 指标 | 原窗口策略 | 回答预算策略 |
+|---|---:|---:|
+| Train windows | 110,332 | 12,942 |
+| Supervised target tokens | 5,467,243 | 5,467,243 |
+| 每窗口监督 Token P50 | 1 | 419 |
+| P90 | 71 | 811 |
+| P99 | 836 | 964 |
+| 最多 1 个目标 Token 的窗口 | 97,848 | 0 |
+| 最多 4 个目标 Token 的窗口 | 97,984 | 39 |
+| 用户问题截断窗口 | 73,698 | 729 |
+| 用户上下文超过序列长度一半的窗口 | 98,649 | 1,262 |
+| 对话窗口数 P99 / max | 1,071 / 3,817 | 16 / 38 |
+
+同一份 train split、同一监督目标 Token 总量下，窗口数减少约 88.27%，监督密度显著提高，原来极端的对话窗口长尾也大幅收敛。这里是窗口构造的离线数据暴露对照，不是模型训练效果或能力提升结论。
+
+### 短序列回归与修正
+
+第一版预算缩放在短序列 fixture 中挤掉了既有的历史轮次上下文，导致 3 项既有测试失败。已将缩放分母从 4 调整为 8：seq_len=1024 时仍保留 128 个目标 Token；短序列则适当缩小保留值，为角色结构与历史轮次留下空间。
+
+最终 pair-aware workflow [Run 52953882564](https://github.com/hkm665/ADGI-1.0/actions/runs/52953882564)：success，72 项测试通过，其中新增长用户问题回答预算专项测试通过。最终测试 HEAD 为 `b018b0608c347c58a00acf5d14fa3f2c3d43f38f`。
+
+### 边界与状态
+
+全量对照使用的仍是 ByteTokenizer 压力测试编码；最终 tokenizer 下必须重跑对照。当前只完成窗口预算策略修复和数据暴露对照，没有启动模型训练、没有改变 sampler。生产训练资格仍为 `NOT_APPROVED`。
