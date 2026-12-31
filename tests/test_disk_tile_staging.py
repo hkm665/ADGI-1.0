@@ -62,6 +62,29 @@ class DiskTileStagingAreaTests(unittest.TestCase):
                     area[key] = torch.tensor([8.0, 9.0])
             reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
             self.assertTrue(torch.equal(reopened[key], original))
+    def test_eviction_writer_failure_keeps_tile_dirty_and_retryable(self):
+        writes = []
+        failures = {"remaining": 1}
+        backing = {}
+        def writer(key, tensor):
+            if failures["remaining"]:
+                failures["remaining"] -= 1
+                raise OSError("injected staging writer failure")
+            backing[key] = tensor.clone()
+            writes.append(key)
+        cache = BoundedTileCache(max_bytes=8, loader=lambda key: torch.zeros(2), writer=writer)
+        key_a = cache_tile_key("moment_m", 0)
+        key_b = cache_tile_key("moment_m", 2)
+        cache.write(key_a, torch.tensor([3.0, 4.0]))
+        with self.assertRaisesRegex(OSError, "writer failure"):
+            cache.read(key_b)
+        self.assertEqual(cache.resident_tiles, 1)
+        self.assertEqual(cache.resident_bytes, 8)
+        self.assertTrue(torch.equal(cache.read(key_a), torch.tensor([3.0, 4.0])))
+        self.assertEqual(backing, {})
+        cache.read(key_b)
+        self.assertIn(key_a, backing)
+        self.assertEqual(writes, [key_a])
     def test_corrupt_payload_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             area = DiskTileStagingArea(directory, base_generation=1, max_bytes=100_000)
@@ -136,6 +159,44 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             tensors, manifest = store.load_current()
             self.assertEqual(manifest["parent_generation"], 0)
             self.assertTrue(torch.equal(tensors["moment_m"], initial + 3.0))
+    def test_multiround_update_survives_precommit_faults_and_retry(self):
+        for fault_stage in ("after_shard", "after_manifest", "after_generation_rename", "after_current_temp"):
+            with self.subTest(fault_stage=fault_stage), tempfile.TemporaryDirectory() as directory:
+                store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+                initial = torch.arange(6, dtype=torch.float32)
+                store.publish({"moment_m": initial}, step=0, expected_parent=None)
+                stage = DiskTileStagingArea(Path(directory) / "stage", base_generation=0,
+                                            max_bytes=100_000)
+                def load(key):
+                    if key in stage:
+                        return stage[key]
+                    for record in store.iter_current_tiles():
+                        if cache_tile_key(record["key"], record["start"]) == key:
+                            return record["tensor"]
+                    raise KeyError(key)
+                cache = BoundedTileCache(max_bytes=8, loader=load,
+                    writer=lambda key, value: stage.__setitem__(key, value))
+                for increment in (1.0, 2.0):
+                    for start in (0, 2, 4):
+                        key = cache_tile_key("moment_m", start)
+                        cache.write(key, cache.read(key) + increment)
+                expected = initial + 3.0
+                def fail_at(name):
+                    if name == fault_stage:
+                        raise OSError("injected " + fault_stage)
+                with self.assertRaisesRegex(OSError, "injected"):
+                    publish_cached_tiles(cache, store, step=2, expected_parent=0,
+                                         staged_tiles=stage, stage_hook=fail_at)
+                self.assertEqual(store.current_generation_metadata()[1]["generation"], 0)
+                self.assertGreater(len(stage), 0)
+                generation = publish_cached_tiles(cache, store, step=2, expected_parent=0,
+                                                   staged_tiles=stage)
+                tensors, manifest = store.load_current()
+                self.assertEqual(manifest["parent_generation"], 0)
+                self.assertTrue(torch.equal(tensors["moment_m"], expected))
+                self.assertEqual(generation, manifest["generation"])
+                self.assertEqual(len(stage), 0)
+                self.assertEqual(stage.base_generation, generation)
     def test_failed_generation_keeps_disk_stage_for_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
