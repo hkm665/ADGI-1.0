@@ -401,3 +401,37 @@ The custom autograd context saves only hidden states, output weights, and target
 A separate CUDA performance hazard was found in the backward loop: branching on `valid.any()` converts a device scalar to a Python boolean, which can force a device-to-host synchronization once per chunk. The branch was removed; empty advanced-index selections are valid, so ignored-only chunks can be handled without that host synchronization. Existing chunk-size-1 stress coverage includes ignored labels, exercising chunks with no valid target.
 
 **What remains unproven:** the source-level analysis predicts a smaller logits/softmax working set, but does not quantify allocator peak savings. Only a matched CUDA run measuring `max_memory_allocated` and `max_memory_reserved` can establish actual accelerator peak-memory behavior. CPU process RSS cannot substitute for that measurement. The prototype remains isolated from the production trainer.
+
+
+### Completed three-seed replication for stable-accumulation implementation
+
+The replicated workflow that was still running at the previous update has now completed: [run 52952774248](https://github.com/hkm665/ADGI-1.0/actions/runs/52952774248), artifact `18325840574`. It tested exact implementation commit `7f634155f90489add4611a92aa77f988b68f8056` (the stable-accumulation arithmetic; the later dtype-preservation adjustment does not change that arithmetic). Three independent randomized sweeps completed: seeds 1729, 2718, and 31415; 18 configurations per seed; 54 isolated CPU processes total. All 54 final losses matched the dense reference within the configured absolute tolerance `1e-4`; the maximum observed absolute difference was approximately `1.1444e-5`.
+
+This table supersedes the earlier pre-stable-accumulation replication table for evaluating the stable-accumulation implementation. It reports the median of the three per-seed median step times and the median process RSS. The relative columns are the median of the three per-seed ratios against that seed's dense baseline.
+
+| Vocab | Path | Median step ms | Median RSS MiB | Time overhead vs dense | RSS reduction vs dense |
+|---:|---|---:|---:|---:|---:|
+| 32K | Dense | 195.2 | 508.1 | — | — |
+| 32K | Chunk 16 | 413.0 | 348.6 | +115.9% | 31.4% |
+| 32K | Chunk 32 | 285.4 | 360.7 | +50.7% | 29.0% |
+| 32K | Chunk 64 | 226.4 | 368.7 | +14.6% | 27.4% |
+| 32K | Chunk 128 | 222.3 | 448.7 | +13.9% | 11.7% |
+| 32K | Chunk 256 | 237.1 | 432.6 | +22.4% | 14.9% |
+| 64K | Dense | 397.8 | 699.4 | — | — |
+| 64K | Chunk 16 | 1,204.2 | 408.8 | +210.5% | 41.6% |
+| 64K | Chunk 32 | 800.6 | 432.6 | +104.8% | 38.1% |
+| 64K | Chunk 64 | 527.4 | 448.9 | +32.6% | 35.8% |
+| 64K | Chunk 128 | 528.3 | 511.3 | +32.8% | 26.9% |
+| 64K | Chunk 256 | 488.6 | 544.5 | +24.4% | 22.2% |
+| 128K | Dense | 747.2 | 1,114.0 | — | — |
+| 128K | Chunk 16 | 2,463.3 | 528.8 | +237.8% | 52.5% |
+| 128K | Chunk 32 | 1,476.9 | 576.7 | +102.1% | 48.2% |
+| 128K | Chunk 64 | 1,065.3 | 637.7 | +49.4% | 42.8% |
+| 128K | Chunk 128 | 1,123.8 | 609.1 | +50.4% | 45.3% |
+| 128K | Chunk 256 | 993.2 | 800.1 | +32.9% | 28.2% |
+
+### Updated interpretation
+
+The stable-accumulation three-seed replication confirms the same trade-off: chunking consistently reduces CPU process RSS, but every tested chunk configuration is slower than dense in this workload. Smaller chunks save more RSS and incur much larger compute penalties. At 128K vocabulary, chunk 128 gives the largest RSS reduction among the tested chunk sizes except chunk 16/32? Specifically chunk 16 saves the most (52.5%) but is also the slowest; chunk 128 saves 45.3% and is faster than chunk 64 only marginally in median step time? The measured median step time for chunk 128 (1,123.8 ms) is slower than chunk 64 (1,065.3 ms), while chunk 256 is fastest (993.2 ms) but saves less memory (28.2%). There is no single best chunk size without a target memory ceiling and a throughput budget.
+
+These results are synthetic CPU FP32 output-loss measurements, not full Transformer training. Process RSS includes runtime overhead and is not GPU peak allocation. No production chunk size is selected, and the prototype remains isolated pending CUDA peak-memory and full-step throughput validation.
