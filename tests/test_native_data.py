@@ -542,6 +542,49 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 1.0)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_full_coverage_sampler_handles_mixed_language_blocks_with_one_majority_label(self):
+        class AllEnglishLabelDataset:
+            language_labels = ["en", "en", "en"]
+            target_token_counts = [100, 100, 100]
+            language_token_contributions = [
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 90.0, "en": 10.0, "other": 0.0},
+            ]
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            AllEnglishLabelDataset(), generator=torch.Generator().manual_seed(914)
+        )
+        indices = list(sampler)
+        stats = sampler.epoch_stats()
+        self.assertEqual(set(indices), {0, 1, 2})
+        self.assertEqual(indices.count(2), 2)
+        self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 3})
+        self.assertEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 1.0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_fixed_size_sampler_does_not_claim_actual_balance_guarantee(self):
+        class MixedLabelDataset:
+            language_labels = ["zh", "zh", "en"]
+            target_token_counts = [100, 100, 100]
+            language_token_contributions = [
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 90.0, "en": 10.0, "other": 0.0},
+            ]
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            MixedLabelDataset(), generator=torch.Generator().manual_seed(915),
+            num_samples=30,
+        )
+        list(sampler)
+        self.assertFalse(sampler.epoch_stats()["expected_zh_en_target_token_balance"])
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_balanced_sampler_uses_realized_tokens_for_extreme_block_lengths(self):
         class UnevenDataset:
             language_labels = ["zh", "zh", "zh", "en"]
