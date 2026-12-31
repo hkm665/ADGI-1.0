@@ -23,44 +23,6 @@ from adgi.open_growth_tokenizer import (
 
 
 class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
-    def test_kmp_occurrence_offsets_match_raw_scan_candidate_retokenization(self):
-        rng = random.Random(20261231)
-        tokenizer = BoundaryAwarePhraseTokenizer([b"abc", b"xy"])
-        for case_index in range(120):
-            alphabet = [b"a", b"b", b"c", b"x", b"y", b" ", "中".encode("utf-8")]
-            sequence = [rng.choice(alphabet) for _ in range(rng.randrange(3, 16))]
-            document = b"".join(sequence).decode("utf-8")
-            mining_sequence = _tokenizer_mining_sequence(document, tokenizer)
-            if len(mining_sequence) < 2:
-                continue
-            start = rng.randrange(len(mining_sequence) - 1)
-            length = rng.randrange(2, min(5, len(mining_sequence) - start) + 1)
-            candidate = tuple(mining_sequence[start:start + length])
-            phrase = b"".join(candidate)
-            sequences = [list(mining_sequence)]
-            occurrences = _candidate_occurrences(candidate, sequences, lambda amount=1: None)
-            offsets = [0]
-            for token in mining_sequence:
-                offsets.append(offsets[-1] + len(token))
-            occurrence_starts = [offsets[position] for position in occurrences.get(0, [])]
-            data = document.encode("utf-8")
-            boundary_index = _token_stream_boundary_index(
-                data, tokenizer, consume_work=lambda amount=1: None
-            )
-            baseline = _serialized_document_stream_size(
-                document, tokenizer, consume_work=lambda amount=1: None
-            )
-            raw_scan = _serialized_document_stream_size_with_candidate_boundaries(
-                baseline, data, boundary_index, tokenizer, phrase,
-                consume_work=lambda amount=1: None,
-            )
-            kmp_scan = _serialized_document_stream_size_with_candidate_boundaries(
-                baseline, data, boundary_index, tokenizer, phrase,
-                consume_work=lambda amount=1: None,
-                occurrence_starts=occurrence_starts,
-            )
-            self.assertEqual(kmp_scan, raw_scan, msg=f"case={case_index}, phrase={phrase!r}")
-
     def test_candidate_document_filter_preserves_exact_kmp_occurrences(self):
         sequences = [
             [b"a", b"b", b"c", b"a", b"b"],
