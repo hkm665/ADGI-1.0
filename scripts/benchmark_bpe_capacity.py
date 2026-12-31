@@ -7,8 +7,12 @@ import hashlib
 import json
 import resource
 import statistics
+import sys
 import time
 from pathlib import Path
+
+# Executed as a script, Python otherwise places only scripts/ on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from adgi.native_data import load_text_documents, split_text_documents, document_ids_fingerprint
 from adgi.native_tokenizer import ByteBPETokenizer
