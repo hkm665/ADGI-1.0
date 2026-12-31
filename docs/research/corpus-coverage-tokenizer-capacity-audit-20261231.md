@@ -1,0 +1,155 @@
+# ADGI corpus coverage and tokenizer capacity audit
+
+Date: 2026-12-31  
+Branch: `chatgpt/open-language-encoding-spec-20261231`  
+Audited source revision: `a08e5e923ca6e7c9257fb7b28f2bcfbd297ab6a0`  
+Status: preliminary evidence audit; **not** a complete raw-corpus census, not a tokenizer benchmark, and not approval for production training.
+
+## 1. Executive finding
+
+The current code exposes a CLI default of `--tokenizer-vocab-size 512` and a tokenizer sample default of 200,000 UTF-8 bytes. These are implementation defaults, not evidence-based capacity decisions. The tokenizer class itself supports larger vocabularies (subject to available training merges); the CLI default is the immediate source of the 512 setting.
+
+**Decision:** remove 512 from the role of default formal experiment configuration. Do not replace it with another unexamined hard ceiling. Vocabulary capacity must be selected from measured corpus coverage and equal-compute model outcomes. The 512 run may remain only as a historical undersized diagnostic control.
+
+A further scaling issue is present: the current BPE trainer recomputes all adjacent-pair counts and rewrites every sequence for each merge. The encoder also replays the complete merge table over the token sequence. Scaling directly from hundreds of merges to tens of thousands without algorithmic work may make tokenizer construction and encoding unnecessarily expensive. This must be benchmarked and likely optimized before a large capacity sweep.
+
+## 2. Repository evidence
+
+The audit inspected the following files at the source revision above:
+
+- `adgi/native_tokenizer.py`
+- `adgi/native_pretrain.py`
+- `adgi/native_data.py`
+- `tests/test_native_tokenizer.py`
+- `tests/test_native_pretraining_quality.py`
+- `docs/research/oasst1-bilingual-exposure-followup-20261230.md`
+- `docs/research/native-language-model-bootstrap-audit-20261225.md`
+
+### 2.1 Tokenizer implementation facts
+
+- Base vocabulary: 4 special IDs plus 256 byte IDs = 260 IDs.
+- Learned token pieces are concatenations of earlier byte/token pieces.
+- Merge selection is adjacent-pair frequency, with deterministic tie-breaking.
+- Byte fallback means unseen Unicode text can still be represented losslessly at the byte level.
+- The tokenizer class has no intrinsic 512-token ceiling. `ByteBPETokenizer.train(..., vocab_size=...)` accepts a caller-supplied size at or above 260 and stops earlier if no pair meets `min_frequency`.
+- The CLI currently defaults to vocabulary size 512. The class-level training default is 2,048. The CLI also defaults to a 200,000-byte tokenizer sample.
+- Existing tests exercise small vocabularies (for example 300 and 400) to keep unit tests cheap. Those tests are correctness fixtures, not recommendations for real language training.
+
+### 2.2 Scaling concern in current BPE implementation
+
+For every learned merge, `ByteBPETokenizer.train` scans all current sequences to rebuild pair counts, then scans and rewrites all sequences. `encode` similarly applies every merge sequentially to the complete token sequence. This straightforward implementation is useful as a reference implementation, but its cost may grow sharply as the vocabulary grows.
+
+Before a 16K/32K/64K+ sweep, benchmark:
+- tokenizer training wall time and peak memory versus merge count;
+- encoding throughput on short, medium, and long documents;
+- output equivalence against the reference implementation;
+- deterministic merge ordering and exact encode/decode round-trip.
+
+If it does not scale, implement an incremental pair-count/priority-queue trainer and an efficient merge application path, retaining the current implementation as a correctness oracle. Do not let a tokenizer implementation bottleneck be mistaken for a model-learning limitation.
+
+### 2.3 Current corpus measurement limitations
+
+The current `_language_bucket` heuristic counts CJK ideographs and ASCII alphabetic characters, then assigns a document to zh/en/other. `language_exposure_counts` counts CJK ideographs as zh, ASCII letters as en, and punctuation, digits, whitespace, symbols, and all other scripts as other.
+
+This is a coarse diagnostic heuristic, not reliable multilingual language identification. In particular:
+- Japanese text containing many Han characters can be classified as Chinese.
+- Korean, Arabic, Cyrillic, Devanagari, Thai, and other scripts are grouped into `other`.
+- Digits, punctuation, emoji, and whitespace are not language evidence but are currently counted in `other`.
+- A single document-level majority bucket can hide mixed-language passages.
+
+The full coverage report must therefore separate Unicode script inventory from language identification. At minimum, report Unicode script/block counts, language labels where source metadata supports them, mixed-language document rates, and a distinct punctuation/number/whitespace/symbol bucket. Never present the current three-bucket heuristic as a complete language census.
+
+## 3. Available OASST1 pilot evidence
+
+The completed random-init pilot recorded in `oasst1-bilingual-exposure-followup-20261230.md` reports:
+
+| Measure | Recorded value |
+|---|---:|
+| Selected OASST1 trees/documents | 3,000 |
+| Training documents | 2,700 |
+| Validation documents | 300 |
+| Model | 12 layers, d_model 128 |
+| Vocabulary used in that pilot | 1,024 |
+| Tokenizer sample | 200,000 bytes |
+| Training epochs | 9 |
+| English target tokens per epoch | 2,090,010 |
+| Chinese target tokens per epoch | 208,421 |
+| English/Chinese target-token ratio | about 10.03:1 |
+
+This is strong evidence that the *training exposure* in that pilot was highly English-skewed. It is not a complete measurement of the raw corpus vocabulary, phrase inventory, long-tail distribution, or the 512-token configuration. The run used 1,024 vocabulary entries, not 512. The 512 value discussed here is the audited CLI default, not the vocabulary size of that completed pilot.
+
+The same pilot record says generated continuations failed the human readability gate. That failure cannot be attributed to vocabulary size alone: the run also had a roughly 10:1 language target-token imbalance, a small model width, short context, and limited training data. No causal attribution to one factor is justified from that run.
+
+OASST1 remains `INTERNAL_RESEARCH_PILOT_ONLY`; production eligibility remains `NOT_APPROVED`. This audit does not change that status.
+
+## 4. What is not currently available in this branch
+
+No raw approved corpus directory or complete raw corpus snapshot is tracked in the inspected repository tree. The source code accepts external `.txt`, `.md`, and `.jsonl` paths, but repository code alone cannot reconstruct the exact raw documents used in the pilot.
+
+The pilot record provides aggregate document and target-token statistics, but not the raw text needed to calculate:
+- unique character, word, subword, and phrase inventories;
+- Zipf/long-tail frequency curves;
+- per-script and per-language byte coverage;
+- tokenization efficiency for alternative vocabulary capacities;
+- phrase overlap and compositional reuse;
+- held-out out-of-vocabulary expansion and byte-fallback rates;
+- exact source-document genre/domain distributions.
+
+Therefore this document does **not** invent those numbers. A full corpus census is blocked until the exact, rights-cleared research corpus snapshot and its manifest are available to the cloud workflow.
+
+## 5. Required corpus coverage report
+
+The next report must be generated from a pinned corpus snapshot, with no train/test leakage, and must include:
+
+### Corpus identity and provenance
+- source name, version/revision, download/source URI, license/terms review, approval state;
+- source archive checksum and extracted-file checksums;
+- preprocessing code revision and configuration;
+- document IDs, source groups/threads, and deduplication policy;
+- exact train/validation/test split fingerprints and split seed.
+
+### Distribution and coverage
+- document count, total UTF-8 bytes, Unicode code points, and grapheme-cluster counts;
+- language labels from source metadata plus a separate script inventory;
+- mixed-language document and passage rates;
+- document length percentiles and empty/invalid record counts;
+- counts for letters, Han, kana, Hangul, Cyrillic, Arabic, Devanagari, Thai, other scripts, digits, punctuation, whitespace, emoji, and other symbols;
+- character, word, subword, and phrase frequency distributions, including long-tail curves;
+- document-type/genre/source distributions where reliable metadata exists.
+
+### Tokenizer comparison
+For each candidate capacity and algorithm, record:
+- actual resulting vocabulary size (not only requested size);
+- tokenizer sample bytes/documents and sampling policy;
+- train/validation/test tokens per byte and per code point;
+- byte fallback and fragmentation rates;
+- per-language and per-script token expansion;
+- exact round-trip and deterministic fingerprint checks;
+- tokenizer build time, peak memory, and encode/decode throughput.
+
+### Learning-value comparison
+Only after the corpus and tokenizer comparisons are complete:
+- compare candidate tokenizers with the same raw data, model architecture, data split, seed policy, and declared compute budget;
+- report bits per byte/character as well as token-level loss;
+- report embedding and output-head parameter costs;
+- evaluate held-out Chinese, English, mixed-language, and novel-composition generation independently;
+- retain blinded human readability/coherence/prompt-adherence review.
+
+## 6. Capacity experiment policy
+
+- 512 is not the formal baseline and is not a ceiling.
+- 1,024 is the size used in the cited completed OASST1 pilot; it is not proven adequate.
+- Candidate capacities should be selected after the corpus census. 8K/16K/32K/48K/64K may be useful initial comparison points, and larger candidates must remain admissible if evidence justifies them.
+- Do not assume larger is always better: embedding and output projection costs grow with vocabulary size, and rare-token estimates may become data-starved.
+- Do not assume smaller is fairer: excessive fragmentation increases sequence length and can consume the learning/compute budget.
+- The selected size is the best measured trade-off under declared quality and compute criteria, not the largest number that fits or the smallest number that runs.
+
+## 7. Immediate blockers and next actions
+
+1. Obtain the exact pilot corpus artifact/manifest and verify its checksum and rights/approval status in the Get Hope environment.
+2. If the raw pilot artifact is unavailable or cannot be approved even for this internal audit, obtain a separate explicitly approved research corpus; do not silently substitute another dataset.
+3. Add a corpus census script that consumes the same canonical document format as `load_text_documents`, emits machine-readable JSON plus a human-readable Markdown report, and records all source/split fingerprints.
+4. Add a tokenizer scaling benchmark before starting high-capacity vocabulary sweeps.
+5. Only then run the corpus-informed capacity comparison.
+
+No model training was launched for this audit. No tokenizer implementation or checkpoint was changed. No production corpus approval is implied.
