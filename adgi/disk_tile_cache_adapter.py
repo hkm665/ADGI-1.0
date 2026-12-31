@@ -6,7 +6,7 @@ It is experimental and requires an already-published base generation.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 
 import torch
 
@@ -32,6 +32,7 @@ def publish_cached_tiles(
     step: int,
     expected_parent: int,
     generation_metadata: Mapping | None = None,
+    staged_tiles: MutableMapping[str, torch.Tensor] | None = None,
     stage_hook=None,
 ) -> int:
     """Atomically publish dirty cache tiles as one complete new generation.
@@ -58,17 +59,23 @@ def publish_cached_tiles(
         }
         for key, record in manifest["tensors"].items()
     }
+    if staged_tiles is not None and not isinstance(staged_tiles, MutableMapping):
+        raise TypeError("staged_tiles must be a mutable mapping")
     published_generation = None
 
     def commit(dirty: Mapping[str, torch.Tensor]) -> None:
         nonlocal published_generation
+        overlay = {}
+        if staged_tiles is not None:
+            overlay.update({key: value.detach().clone() for key, value in staged_tiles.items()})
+        overlay.update({key: value.detach().clone() for key, value in dirty.items()})
         consumed = set()
 
         def merged_tiles():
             for record in store.iter_current_tiles():
                 key = cache_tile_key(record["key"], record["start"])
-                tensor = dirty.get(key, record["tensor"])
-                if key in dirty:
+                tensor = overlay.get(key, record["tensor"])
+                if key in overlay:
                     consumed.add(key)
                 yield {
                     "key": record["key"],
@@ -80,9 +87,9 @@ def publish_cached_tiles(
                     "tensor": tensor,
                     "sha256": _tensor_checksum_for_disk(tensor),
                 }
-            if consumed != set(dirty):
-                missing = sorted(set(dirty) - consumed)
-                raise ValueError(f"dirty cache tiles do not match current generation: {missing}")
+            if consumed != set(overlay):
+                missing = sorted(set(overlay) - consumed)
+                raise ValueError(f"staged or dirty cache tiles do not match current generation: {missing}")
 
         published_generation = store.publish_tiles(
             merged_tiles(),
@@ -94,7 +101,12 @@ def publish_cached_tiles(
             stage_hook=stage_hook,
         )
 
-    cache.flush_transaction(commit)
+    if cache.flush_transaction(commit):
+        pass
+    elif staged_tiles:
+        commit({})
     if published_generation is None:
         return parent
+    if staged_tiles is not None:
+        staged_tiles.clear()
     return published_generation
