@@ -52,6 +52,7 @@ class ByteBPETokenizer:
             "tokenizer": self.tokenizer_id,
             "vocab_size": self.vocab_size,
             "merges": [list(pair) for pair in self.merges],
+            "parent_fingerprint": self.parent_fingerprint,
         }
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
