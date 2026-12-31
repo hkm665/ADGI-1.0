@@ -27,7 +27,7 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
             cache = self._make_cache(store)
             replacement = torch.tensor([20.0, 21.0])
             cache.write(cache_tile_key("moment_m", 2), replacement)
-            generation = publish_cached_tiles(cache, store, step=2)
+            generation = publish_cached_tiles(cache, store, step=2, expected_parent=0)
             self.assertEqual(generation, 1)
             tensors, manifest = store.load_current()
             expected = initial.clone()
@@ -50,7 +50,7 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
                     raise OSError("injected generation failure")
 
             with self.assertRaisesRegex(OSError, "injected generation"):
-                publish_cached_tiles(cache, store, step=2, stage_hook=fail_before_commit)
+                publish_cached_tiles(cache, store, step=2, expected_parent=0, stage_hook=fail_before_commit)
             tensors, manifest = store.load_current()
             self.assertEqual(manifest["generation"], 0)
             self.assertTrue(torch.equal(tensors["moment_m"], initial))
@@ -58,12 +58,27 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
                 cache.read(cache_tile_key("moment_m", 0)), replacement
             ))
 
-            generation = publish_cached_tiles(cache, store, step=2)
+            generation = publish_cached_tiles(cache, store, step=2, expected_parent=0)
             self.assertEqual(generation, 1)
             tensors, _ = store.load_current()
             expected = initial.clone()
             expected[:2] = replacement
             self.assertTrue(torch.equal(tensors["moment_m"], expected))
+
+    def test_stale_cache_generation_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"moment_m": torch.arange(5, dtype=torch.float32)},
+                          step=1, expected_parent=None)
+            cache = self._make_cache(store)
+            cache.write(cache_tile_key("moment_m", 0), torch.full((2,), 9.0))
+            store.publish({"moment_m": torch.full((5,), 4.0)},
+                          step=2, expected_parent=0)
+            with self.assertRaisesRegex(RuntimeError, "stale cache generation"):
+                publish_cached_tiles(cache, store, step=3, expected_parent=0)
+            _, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertEqual(cache.resident_tiles, 1)
 
     def test_unknown_dirty_tile_fails_before_publication(self):
         with tempfile.TemporaryDirectory() as directory:
