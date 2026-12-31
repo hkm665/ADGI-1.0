@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import heapq
 import json
 import math
 import statistics
@@ -33,6 +34,69 @@ def _percentile(values: list[int], fraction: float) -> float | None:
     return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
 
 
+def _encode_fast(tokenizer, text: str, *, add_bos: bool = True, add_eos: bool = False) -> list[int]:
+    """Heap-based BPE encoding equivalent to the reference rank-by-rank encoder.
+
+    The production encoder scans the entire token sequence once per merge. That
+    is prohibitively expensive when measuring a 4K vocabulary over the full
+    corpus. This local encoder applies the same lowest-rank-first merge order
+    with linked neighbors and a priority queue.
+    """
+    tokens = [byte + 4 for byte in text.encode("utf-8")]
+    count = len(tokens)
+    if count:
+        previous = [index - 1 for index in range(count)]
+        following = [index + 1 for index in range(count)]
+        alive = [True] * count
+        ranks = tokenizer._merge_rank
+        heap = []
+
+        def push_pair(left: int) -> None:
+            right = following[left]
+            if right < count:
+                rank = ranks.get((tokens[left], tokens[right]))
+                if rank is not None:
+                    heapq.heappush(heap, (rank, left))
+
+        for index in range(count - 1):
+            push_pair(index)
+
+        while heap:
+            rank, left = heapq.heappop(heap)
+            if not alive[left]:
+                continue
+            right = following[left]
+            if right >= count or not alive[right]:
+                continue
+            if ranks.get((tokens[left], tokens[right])) != rank:
+                continue
+            tokens[left] = tokenizer.BASE_VOCAB_SIZE + rank
+            alive[right] = False
+            next_right = following[right]
+            following[left] = next_right
+            if next_right < count:
+                previous[next_right] = left
+            left_neighbor = previous[left]
+            if left_neighbor >= 0:
+                push_pair(left_neighbor)
+            if next_right < count:
+                push_pair(left)
+
+        merged = []
+        index = 0
+        while index < count:
+            if alive[index]:
+                merged.append(tokens[index])
+            index = following[index] if alive[index] else following[index]
+        tokens = merged
+
+    if add_bos:
+        tokens.insert(0, tokenizer.BOS)
+    if add_eos:
+        tokens.append(tokenizer.EOS)
+    return tokens
+
+
 def _bucket_metrics(documents, tokenizer, seq_len: int) -> dict:
     buckets = defaultdict(list)
     for document in documents:
@@ -46,7 +110,7 @@ def _bucket_metrics(documents, tokenizer, seq_len: int) -> dict:
         round_trip_failures = 0
         for document in docs:
             raw_bytes = document.text.encode("utf-8")
-            ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+            ids = _encode_fast(tokenizer, document.text, add_bos=True, add_eos=True)
             try:
                 decoded = tokenizer.decode(ids, errors="strict")
             except UnicodeDecodeError:
