@@ -173,7 +173,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             self.assertEqual(pruned, exhaustive)
 
     def test_selected_phrase_retokenizes_embedded_longer_word_documents(self):
-        corpus = ["abcx abcx"] * 2 + ["abcxyz"] * 100
+        corpus = ["abcx abcx"] * 2 + [f"abcxunique{index:03d}" for index in range(100)]
         stats = {}
         phrases = _mine_phrases(
             corpus,
@@ -184,8 +184,8 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertIn(b"abcx", phrases)
         tokenizer = BoundaryAwarePhraseTokenizer(phrases)
         self.assertEqual(
-            _tokenizer_mining_sequence("abcxyz", tokenizer),
-            (b"abcx", b"yz"),
+            _tokenizer_mining_sequence("abcxunique000", tokenizer),
+            (b"abcx", b"unique000"),
         )
         self.assertEqual(stats["selected_document_retokenizations"], len(corpus))
         self.assertGreater(stats["selected_document_bytes_retokenized"], 0)
@@ -251,9 +251,11 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             stats=stats,
         )
         self.assertTrue(phrases)
-        self.assertIn(b"a" * 100, phrases)
-        # The candidate is a lexical span in the first document and a byte
-        # substring inside an atomic existing phrase ID in the second.
+        self.assertIn(b"a" * 100 + b" ", phrases)
+        # The shorter 100-byte substring also occurs inside an atomic existing
+        # phrase ID in the second document, but exact re-encoding shows that
+        # it cannot improve that document. The winning candidate includes the
+        # trailing space and is profitable only on the first document.
         self.assertEqual(stats["max_affected_documents_per_candidate"], 2)
 
     def test_greedy_selection_matches_bruteforce_suffix_oracle(self):
