@@ -124,14 +124,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/bapl-byte-bpe
-          for seed in 0 1 2; do
-            for scenario in repetitive periodic high-cardinality mixed-multilingual; do
+          for seed in 0 1 2 3 4; do
+            for scenario in repetitive periodic high-cardinality mixed-multilingual independent-mixed; do
               output="artifacts/bapl-byte-bpe/$scenario-seed-$seed.json"
               PYTHONPATH="$GITHUB_WORKSPACE" python scripts/compare_bapl_byte_bpe_matched_vocab.py --scenario "$scenario" --seed "$seed" --tokens 256 --max-new-tokens 4 --max-mining-work 100000000 | tee "$output"
               python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-byte-bpe-matched-vocab-v1"; assert d["matched_vocabulary"]; assert d["bapl_vocab_size"] == d["byte_bpe_vocab_size"]; assert d["bapl_training"]["total_serialized_bytes"] > 0; assert d["byte_bpe_training"]["total_serialized_bytes"] > 0; assert d["bapl_heldout"]["total_serialized_bytes"] > 0; assert d["byte_bpe_heldout"]["total_serialized_bytes"] > 0; assert d["heldout_total_cost_delta_bytes_bapl_minus_bpe"] is not None; assert d["seed"] >= 0' "$output"
             done
           done
-          test "$(find artifacts/bapl-byte-bpe -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 12
+          test "$(find artifacts/bapl-byte-bpe -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 25
       - name: Upload matched-vocabulary BAPL and byte-BPE profiles
         uses: actions/upload-artifact@v4
         with:
