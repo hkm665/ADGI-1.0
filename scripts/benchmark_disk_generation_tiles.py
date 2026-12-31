@@ -90,15 +90,15 @@ def run(numel: int, tile_numel: int) -> dict:
         restore_seconds = time.perf_counter() - start
         after_restore = _rss_kib()
 
-        # Verify both ends of each restored tensor without assembling a full tensor.
-        last_start = ((numel - 1) // tile_numel) * tile_numel
-        for key in ("moment_m", "moment_v"):
-            expected = 0.125 if key == "moment_m" else 0.25
-            for offset in sorted({0, last_start}):
-                end = min(offset + tile_numel, numel)
-                actual = restored.read_tile(key, offset, end)
-                if not torch.equal(actual, torch.full_like(actual, expected)):
-                    raise AssertionError(f"restored values differ for {key} at {offset}")
+        # Verify every restored tile without assembling full tensors.
+        validated_tiles = 0
+        for tile in restored.iter_tiles():
+            expected = 0.125 if tile["key"] == "moment_m" else 0.25
+            if not torch.equal(tile["tensor"], torch.full_like(tile["tensor"], expected)):
+                raise AssertionError(
+                    f"restored values differ for {tile['key']} at {tile['start']}"
+                )
+            validated_tiles += 1
 
         return {
             "numel_per_moment": numel,
@@ -106,6 +106,7 @@ def run(numel: int, tile_numel: int) -> dict:
             "moment_tensor_count": 2,
             "tiles_per_moment": (numel + tile_numel - 1) // tile_numel,
             "total_shard_files": 2 * ((numel + tile_numel - 1) // tile_numel),
+            "validated_restore_tiles": validated_tiles,
             "tile_payload_bytes": tile_numel * torch.tensor([], dtype=torch.float32).element_size(),
             "minimum_file_syncs": 2 * ((numel + tile_numel - 1) // tile_numel) + 2,
             "source_state_bytes": 2 * numel * torch.tensor([], dtype=torch.float32).element_size(),
