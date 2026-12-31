@@ -821,5 +821,35 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                 verify_training_report(report_path)
 
 
+    def test_regular_training_records_tied_embedding_architecture(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = train(
+                self.corpus, self.codec, temp,
+                d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                dropout=0.0, max_sequence_length=32,
+                batch_size=2, epochs=1, patience=1,
+                learning_rate=1e-3, device="cpu", seed=19,
+                tie_embeddings=True,
+            )
+            self.assertTrue(report["model_config"]["tie_embeddings"])
+            best = torch.load(Path(temp) / "best.pt", map_location="cpu", weights_only=False)
+            last = torch.load(Path(temp) / "last.pt", map_location="cpu", weights_only=False)
+            self.assertTrue(best["model_config"]["tie_embeddings"])
+            self.assertTrue(last["model_config"]["tie_embeddings"])
+            with self.assertRaisesRegex(ValueError, "model configuration does not match"):
+                train(
+                    self.corpus, self.codec, temp,
+                    d_model=8, n_heads=2, n_layers=1, ff_dim=16,
+                    dropout=0.0, max_sequence_length=32,
+                    batch_size=2, epochs=1, patience=1,
+                    learning_rate=1e-3, device="cpu", seed=19,
+                    tie_embeddings=False, resume_from=Path(temp) / "last.pt",
+                )
+
+    def test_regular_trainer_rejects_non_boolean_tie_embeddings(self):
+        with self.assertRaisesRegex(TypeError, "tie_embeddings must be a bool"):
+            train(self.corpus, self.codec, "unused", tie_embeddings="false")
+
+
 if __name__ == "__main__":
     unittest.main()
