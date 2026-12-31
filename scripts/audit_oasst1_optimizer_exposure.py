@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Audit real Native pair-aware DataLoader exposure at optimizer-update boundaries.
+
+This is a data-pipeline audit only: it does not instantiate a model, compute gradients,
+or update weights. Point --source at the approved OASST1 JSONL export on the runner.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from collections import Counter
+from pathlib import Path
+
+from adgi.native_data import build_text_dataloaders
+
+
+def gini(values):
+    values = sorted(float(value) for value in values if value > 0)
+    if not values:
+        return 0.0
+    total = sum(values)
+    n = len(values)
+    return (2.0 * sum((i + 1) * value for i, value in enumerate(values))
+            / (n * total) - (n + 1) / n)
+
+
+def concentration(counter):
+    values = sorted(counter.values(), reverse=True)
+    total = sum(values)
+    if not total:
+        return {"unique_dialogues": 0, "gini": 0.0, "top_1pct_share": 0.0,
+                "top_10pct_share": 0.0, "top_20": []}
+    def share(fraction):
+        count = max(1, math.ceil(len(values) * fraction))
+        return sum(values[:count]) / total
+    return {
+        "unique_dialogues": len(counter),
+        "gini": gini(values),
+        "top_1pct_share": share(0.01),
+        "top_10pct_share": share(0.10),
+        "top_20": [{"dialogue_id": key, "supervised_tokens": value}
+                   for key, value in counter.most_common(20)],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", required=True, help="OASST1 message-span JSONL")
+    parser.add_argument("--output", required=True, help="Output JSON report path")
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--max-seq-len", type=int, default=256)
+    parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--validation-fraction", type=float, default=0.1)
+    parser.add_argument("--dialogue-history-cap", type=int, default=256)
+    parser.add_argument("--dialogue-continuation-context-cap", type=int, default=128)
+    parser.add_argument("--language-sampling", choices=("none", "token_balanced"),
+                        default="none")
+    args = parser.parse_args()
+    if args.gradient_accumulation_steps < 1:
+        parser.error("--gradient-accumulation-steps must be >= 1")
+
+    train_loader, validation_loader, manifest = build_text_dataloaders(
+        args.source,
+        batch_size=args.batch_size,
+        max_seq_len=args.max_seq_len,
+        validation_fraction=args.validation_fraction,
+        seed=args.seed,
+        pair_aware_dialogue=True,
+        dialogue_history_cap=args.dialogue_history_cap,
+        dialogue_continuation_context_cap=args.dialogue_continuation_context_cap,
+        language_sampling=args.language_sampling,
+    )
+
+    all_dialogue_tokens = Counter()
+    update_dialogue_tokens = Counter()
+    update_rows = []
+    pending = Counter()
+    pending_batches = 0
+    batch_count = 0
+    supervised_tokens = 0
+    update_index = 0
+
+    def close_update(partial):
+        nonlocal update_index, pending, pending_batches
+        if not pending:
+            return
+        update_index += 1
+        tokens = sum(pending.values())
+        update_rows.append({
+            "update": update_index,
+            "microbatch_count": pending_batches,
+            "partial_accumulation": partial,
+            "supervised_target_tokens": tokens,
+            "dialogue_count": len(pending),
+            "top_10_dialogue_token_share": (
+                sum(v for _, v in pending.most_common(
+                    max(1, math.ceil(len(pending) * 0.10)))) / tokens
+            ),
+        })
+        update_dialogue_tokens.update(pending)
+        pending = Counter()
+        pending_batches = 0
+
+    for batch in train_loader:
+        batch_count += 1
+        provenance = batch.get("data_provenance")
+        if not isinstance(provenance, (list, tuple)):
+            raise ValueError(f"batch {batch_count}: missing data_provenance")
+        shifted_targets = int((batch["labels"][:, 1:] != -100).sum().item())
+        batch_sources = Counter()
+        for item in provenance:
+            dialogue_id = item.get("dialogue_id")
+            count = item.get("supervised_target_tokens")
+            if not isinstance(dialogue_id, str) or not dialogue_id:
+                raise ValueError(f"batch {batch_count}: invalid dialogue_id")
+            if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+                raise ValueError(f"batch {batch_count}: invalid supervised_target_tokens")
+            batch_sources[dialogue_id] += count
+        if sum(batch_sources.values()) != shifted_targets:
+            raise ValueError(
+                f"batch {batch_count}: provenance={sum(batch_sources.values())} "
+                f"but shifted labels={shifted_targets}"
+            )
+        all_dialogue_tokens.update(batch_sources)
+        pending.update(batch_sources)
+        pending_batches += 1
+        supervised_tokens += shifted_targets
+        if pending_batches == args.gradient_accumulation_steps:
+            close_update(False)
+    if pending:
+        close_update(True)
+
+    validation_docs = len(validation_loader.dataset)
+    report = {
+        "schema": "adgi-native-optimizer-exposure-audit-v1",
+        "audit_type": "data_loader_and_accumulation_simulation_no_training",
+        "source": str(Path(args.source)),
+        "config": {
+            "batch_size": args.batch_size,
+            "max_seq_len": args.max_seq_len,
+            "gradient_accumulation_steps": args.gradient_accumulation_steps,
+            "seed": args.seed,
+            "validation_fraction": args.validation_fraction,
+            "dialogue_history_cap": args.dialogue_history_cap,
+            "dialogue_continuation_context_cap": args.dialogue_continuation_context_cap,
+            "language_sampling": args.language_sampling,
+        },
+        "manifest": manifest,
+        "counts": {
+            "train_windows": len(train_loader.dataset),
+            "validation_windows": validation_docs,
+            "train_batches": batch_count,
+            "optimizer_updates_simulated": update_index,
+            "partial_accumulation_updates": sum(
+                1 for row in update_rows if row["partial_accumulation"]),
+            "supervised_target_tokens": supervised_tokens,
+            "update_rows": len(update_rows),
+        },
+        "dialogue_exposure": concentration(all_dialogue_tokens),
+        "optimizer_update_exposure": concentration(update_dialogue_tokens),
+        "per_update": update_rows,
+        "limitations": [
+            "No model forward/backward, optimizer step, or weight update was executed.",
+            "Token attribution is exposure accounting, not per-dialogue gradient attribution.",
+            "One DataLoader epoch is audited; multi-epoch replay requires separate aggregation.",
+        ],
+    }
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                      encoding="utf-8")
+    print(json.dumps(report["counts"], ensure_ascii=False, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
