@@ -42,6 +42,7 @@ class _CompactSTSwiGLU(torch.autograd.Function if torch is not None else object)
 
     @staticmethod
     def backward(ctx, grad_output):
+        higher_order = torch.is_grad_enabled()
         residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask = ctx.saved_tensors
         if not torch.is_grad_enabled():
             # Re-enable autograd explicitly: the custom backward uses a
@@ -66,7 +67,7 @@ class _CompactSTSwiGLU(torch.autograd.Function if torch is not None else object)
                 (r, x, gw, uw, dw, mask),
                 grad_output,
                 allow_unused=False,
-                create_graph=torch.is_grad_enabled(),
+                create_graph=higher_order,
             )
         return (*grads[:5], None, grads[5])
 
