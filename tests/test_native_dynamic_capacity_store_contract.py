@@ -145,7 +145,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         model.config = replace(
             model.config,
             dynamic_capacity_width=40,
-            dynamic_capacity_levels=(8, 16, 24, 32),
+            dynamic_capacity_levels=(8, 16, 24, 40),
         )
         training_state = {
             "completed_epochs": 2,
