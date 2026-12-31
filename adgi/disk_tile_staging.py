@@ -19,6 +19,14 @@ import torch
 _SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _atomic_json(path: Path, value: dict) -> None:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
     fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
@@ -120,7 +128,7 @@ class DiskTileStagingArea(MutableMapping):
         path = self.root / record["file"]
         if not path.is_file() or path.stat().st_size != record["bytes"]:
             raise RuntimeError(f"staged tile size mismatch: {key}")
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest = _sha256_file(path)
         if digest != record["sha256"]:
             raise RuntimeError(f"staged tile checksum mismatch: {key}")
         try:
@@ -153,7 +161,7 @@ class DiskTileStagingArea(MutableMapping):
                 stream.flush()
                 os.fsync(stream.fileno())
             temp_path = Path(temp_name)
-            raw_digest = hashlib.sha256(temp_path.read_bytes()).hexdigest()
+            raw_digest = _sha256_file(temp_path)
             filename = hashlib.sha256((key + raw_digest).encode("utf-8")).hexdigest() + ".tile"
             target = self.root / filename
             size = temp_path.stat().st_size
