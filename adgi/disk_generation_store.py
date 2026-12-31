@@ -296,9 +296,17 @@ class DiskTensorGenerationStore:
                     raise ValueError("tile stream ended before tensor coverage was complete")
                 records_by_key[current_key] = {**current_meta, "shards": shard_records}
 
+                if generation_metadata is not None:
+                    if not isinstance(generation_metadata, Mapping):
+                        raise TypeError("generation_metadata must be a mapping")
+                    try:
+                        json.dumps(generation_metadata, sort_keys=True)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError("generation_metadata must be JSON serializable") from exc
                 manifest = {"format_version": _FORMAT_VERSION, "generation": generation,
                             "parent_generation": parent, "step": step,
-                            "tile_numel": self.tile_numel, "tensors": records_by_key}
+                            "tile_numel": self.tile_numel, "tensors": records_by_key,
+                            "generation_metadata": dict(generation_metadata or {})}
                 manifest_path = temp_dir / "manifest.json"
                 manifest_path.write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")), "utf-8")
                 with manifest_path.open("rb") as stream:
