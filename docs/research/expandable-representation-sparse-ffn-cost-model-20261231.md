@@ -138,3 +138,15 @@ the next task is a measured comparison against the current per-position
 reference, dense full-width SwiGLU, and fixed-small-width dense baseline. If mask
 diversity is high, grouped execution may be worse than the reference or dense
 path; that is an expected falsification outcome, not a test failure.
+
+
+## Preliminary benchmark harness scope
+
+`scripts/benchmark_expandable_sparse_ffn.py` currently measures CPU forward and
+backward latency for three paths: dense masked SwiGLU, the per-position sparse
+reference, and grouped-by-mask sparse execution. It sweeps the number of
+distinct active-mask patterns and checks numerical agreement before timing.
+This first harness does **not** yet include the fixed-small-width baseline,
+GPU timing, full Transformer timing, or training-quality measurements. Its
+results are only an initial CPU kernel-level diagnostic and must not be
+presented as deployment acceleration.
