@@ -359,6 +359,10 @@ def compact_router_st_swiglu_residual(
         raise ValueError("all floating inputs must share residual dtype")
     if not all(torch.isfinite(value).all().item() for value in (residual, ffn_input, gate_weight, up_weight, down_weight, probabilities)):
         raise ValueError("all floating inputs must be finite")
+    if (probabilities < 0).any().item() or not torch.allclose(
+        probabilities.sum(dim=-1), torch.ones_like(probabilities[..., 0]), rtol=1e-6, atol=1e-7
+    ):
+        raise ValueError("router probabilities must be nonnegative and sum to one")
     return _CompactProbabilitySwiGLU.apply(
         residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, probabilities
     )
