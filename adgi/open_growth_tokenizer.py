@@ -227,15 +227,15 @@ def _serialized_corpus_cost(
     return stream_bytes + _canonical_tokenizer_metadata_size(tokenizer)
 
 
-def _candidate_cannot_pay_metadata(
+def _candidate_gain_upper_bound(
     phrase: bytes,
     document_bytes: Sequence[bytes],
     current_tokenizer: "BoundaryAwarePhraseTokenizer",
     candidate_tokenizer: "BoundaryAwarePhraseTokenizer",
     *,
     consume_work,
-) -> bool:
-    """Prune only when an optimistic per-occurrence saving cannot pay metadata.
+) -> int:
+    """Return an optimistic upper bound on net serialized-cost gain.
 
     Count all non-overlapping raw-byte occurrences, including occurrences
     inside a larger lexical span. Mining-sequence occurrence counts alone can
@@ -258,7 +258,7 @@ def _candidate_cannot_pay_metadata(
         _canonical_tokenizer_metadata_size(candidate_tokenizer)
         - _canonical_tokenizer_metadata_size(current_tokenizer)
     )
-    return max_stream_savings <= metadata_delta
+    return max_stream_savings - metadata_delta
 
 
 def _mine_phrases(
@@ -302,6 +302,7 @@ def _mine_phrases(
             sequences, consume_work=consume_work, include_all_lengths=True
         )
         best = None
+        best_gain = 0
         for doc_index, end_position, candidate_length in candidates:
             consume_work(candidate_length)
             candidate = tuple(
@@ -322,12 +323,20 @@ def _mine_phrases(
                 continue
             candidate_tokenizer = BoundaryAwarePhraseTokenizer((*selected, phrase))
             candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
-            if enable_pruning and _candidate_cannot_pay_metadata(
+            upper_gain = _candidate_gain_upper_bound(
                 phrase,
                 document_bytes,
                 current_tokenizer,
                 candidate_tokenizer,
                 consume_work=consume_work,
+            )
+            if enable_pruning and (
+                upper_gain < best_gain
+                or (
+                    upper_gain == best_gain
+                    and best is not None
+                    and phrase >= best[1]
+                )
             ):
                 continue
             candidate_cost = _serialized_corpus_cost(
@@ -343,6 +352,7 @@ def _mine_phrases(
                         rank, phrase, candidate, by_doc, candidate_cost,
                         candidate_metadata_size, candidate_tokenizer,
                     )
+                    best_gain = net_gain
         if best is None:
             break
         _, phrase, candidate, by_doc, current_cost, current_metadata_size, current_tokenizer = best
