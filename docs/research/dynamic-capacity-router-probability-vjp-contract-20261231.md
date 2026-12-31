@@ -204,3 +204,21 @@ Forward+backward medians from that Push run:
 The single-support projection narrows the direct-probability gap to grouped coordinate VJP in these two CPU cases (about 7.9% and 3.3% slower respectively), but dense ST remains faster. Runner variation is material; these are not stable speed ratios. Keep direct probability VJP as a memory-representation alternative, not as the fastest path.
 
 The saved-tensor-hook fixture measured **3,600 bytes fewer saved autograd tensor bytes** for direct probability VJP than the coordinate-mask API (with a regression lower bound of 2,560 bytes). This is not a peak-memory measurement. No target-GPU or full-model speedup claim is established.
+
+
+## 12. Reproducible memory-profile harness
+
+Added `scripts/benchmark_compact_router_vjp_memory.py`. It compares the four exact-gradient arms (dense ST, compact coordinate VJP, grouped coordinate VJP, direct probability VJP), first checking outputs and all requested gradients against the dense ST reference. It then reports:
+- median forward+backward wall time;
+- `saved_autograd_tensor_bytes` from `saved_tensors_hooks`;
+- CUDA peak allocated and reserved deltas when run on CUDA.
+
+The CUDA allocator measurements are isolated per variant after warm-up and cache clearing; the harness reports allocator deltas separately from saved-autograd tensor accounting. On CPU, CUDA peak fields are explicitly `null`; the harness does not fabricate a peak-memory estimate.
+
+Current GitHub prototype workflow uses `ubuntu-latest` and explicitly installs CPU-only PyTorch. It can validate the harness and saved-tensor accounting but cannot provide target-GPU peak-memory or kernel-performance evidence. To obtain those measurements, run the same committed script on a CUDA host, for example:
+
+```bash
+PYTHONPATH=. python scripts/benchmark_compact_router_vjp_memory.py --device cuda --batch 2 --sequence 32 --width 128 --ffn-width 256 --warmup 5 --iterations 20
+```
+
+The CPU CI smoke is added; exact-head validation is pending. No GPU profile has been run, and no peak-memory reduction claim is made.
