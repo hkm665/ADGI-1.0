@@ -8,6 +8,7 @@ from adgi.open_growth_tokenizer import (
     _serialized_corpus_cost,
     _candidate_gain_upper_bound,
     _mine_phrases,
+    _tokenizer_mining_sequence,
 )
 
 
@@ -170,6 +171,24 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
                 enable_pruning=False,
             )
             self.assertEqual(pruned, exhaustive)
+
+    def test_selected_phrase_retokenizes_embedded_longer_word_documents(self):
+        corpus = ["abcx abcx"] * 2 + ["abcxyz"] * 100
+        stats = {}
+        phrases = _mine_phrases(
+            corpus,
+            max_mining_work=5_000_000,
+            max_new_tokens=1,
+            stats=stats,
+        )
+        self.assertIn(b"abcx", phrases)
+        tokenizer = BoundaryAwarePhraseTokenizer(phrases)
+        self.assertEqual(
+            _tokenizer_mining_sequence("abcxyz", tokenizer),
+            (b"abcx", b"yz"),
+        )
+        self.assertEqual(stats["selected_document_retokenizations"], len(corpus))
+        self.assertGreater(stats["selected_document_bytes_retokenized"], 0)
 
     def test_candidate_scoring_work_stats_are_deterministic(self):
         corpus = ["alpha beta gamma alpha beta gamma"] * 4
