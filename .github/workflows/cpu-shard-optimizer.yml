@@ -6,6 +6,8 @@ on:
       - chatgpt/open-language-encoding-spec-20261231
     paths:
       - "adgi/bounded_tile_cache.py"
+      - "adgi/disk_tile_cache_adapter.py"
+      - "tests/test_disk_tile_cache_adapter.py"
       - "tests/test_bounded_tile_cache.py"
       - "adgi/cpu_shard_adamw.py"
       - "adgi/optimizer_state_shards.py"
@@ -38,7 +40,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile changed modules and tests
-        run: python -m compileall -q adgi/cpu_shard_adamw.py adgi/optimizer_state_shards.py adgi/disk_generation_store.py tests/test_cpu_shard_adamw.py tests/test_optimizer_state_shards.py tests/test_disk_generation_store.py
+        run: python -m compileall -q adgi/bounded_tile_cache.py adgi/cpu_shard_adamw.py adgi/optimizer_state_shards.py adgi/disk_generation_store.py adgi/disk_tile_cache_adapter.py tests/test_bounded_tile_cache.py tests/test_disk_tile_cache_adapter.py tests/test_cpu_shard_adamw.py tests/test_optimizer_state_shards.py tests/test_disk_generation_store.py
       - name: Validate CPU shard storage schema and restore atomicity
         run: python -m unittest tests.test_optimizer_state_shards -v
       - name: Validate CPU shard AdamW parity, resume, and failure behavior
@@ -47,5 +49,7 @@ jobs:
         run: python -m unittest tests.test_bounded_tile_cache -v
       - name: Validate disk generation publication and recovery
         run: python -m unittest tests.test_disk_generation_store -v
+      - name: Validate bounded cache generation transaction adapter
+        run: python -m unittest tests.test_disk_tile_cache_adapter -v
       - name: Measure synthetic CPU tile checkpoint RSS and I/O
         run: python scripts/benchmark_disk_generation_tiles.py --numel 4194304 --tile-numel 1048576
