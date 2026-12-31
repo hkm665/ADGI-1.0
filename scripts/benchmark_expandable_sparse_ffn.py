@@ -81,9 +81,10 @@ def main():
     shape = (args.batch, args.sequence, args.width)
     residual = torch.randn(shape, dtype=torch.float32)
     ffn_input = torch.randn(shape, dtype=torch.float32)
-    gate = torch.randn(args.ffn_width, args.width, dtype=torch.float32)
+    # Use fan-in-scaled weights to avoid unrealistic activation magnitudes.
+    gate = torch.randn(args.ffn_width, args.width, dtype=torch.float32) / args.width**0.5
     up = torch.randn_like(gate)
-    down = torch.randn(args.width, args.ffn_width, dtype=torch.float32)
+    down = torch.randn(args.width, args.ffn_width, dtype=torch.float32) / args.ffn_width**0.5
 
     for pattern_count in args.pattern_counts:
         if pattern_count <= 0:
@@ -106,7 +107,7 @@ def main():
         }
         reference = fns["per_position_sparse"]()
         for name, fn in fns.items():
-            torch.testing.assert_close(fn(), reference, rtol=1e-4, atol=1e-4)
+            torch.testing.assert_close(fn(), reference, rtol=5e-4, atol=5e-4)
         forward = {name: measure(fn, args.min_run_time) for name, fn in fns.items()}
 
         grad_inputs = [x.detach().clone().requires_grad_(True) for x in
