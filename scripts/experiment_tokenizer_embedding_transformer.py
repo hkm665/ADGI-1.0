@@ -72,6 +72,7 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
     model = build_model(config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3)
     train_ids, train_mask, train_labels = _batch(tokenizer, train, device)
+    initial_train_loss = _loss(model, tokenizer, train, device)
     initial_loss = _loss(model, tokenizer, validation, device)
     started = time.perf_counter()
     model.train()
@@ -81,6 +82,7 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
         result["loss"].backward()
         optimizer.step()
     train_seconds = time.perf_counter() - started
+    trained_train_loss = _loss(model, tokenizer, train, device)
     trained_validation_loss = _loss(model, tokenizer, validation, device)
 
     old_vocab = model.config.vocab_size
@@ -118,8 +120,12 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
         "added_tokens": new_vocab - old_vocab,
         "initial_tokenizer_fingerprint": old_fingerprint,
         "grown_tokenizer_fingerprint": grown.fingerprint,
+        "initial_training_loss": initial_train_loss,
+        "trained_training_loss": trained_train_loss,
         "initial_validation_loss": initial_loss,
         "trained_validation_loss": trained_validation_loss,
+        "train_token_targets": sum(len(tokenizer.encode(text, add_bos=True, add_eos=True)) - 1 for text in train),
+        "validation_token_targets": sum(len(tokenizer.encode(text, add_bos=True, add_eos=True)) - 1 for text in validation),
         "post_growth_training_loss": post_growth_loss,
         "training_steps": steps,
         "initial_training_seconds": round(train_seconds, 6),
