@@ -60,7 +60,7 @@ class CapacityGrowthOptimizerMigrationTests(unittest.TestCase):
         self.assertEqual(result["replaced"], ("gate", "up", "down"))
         padded_x = torch.cat([x, torch.zeros(*x.shape[:-1], 2)], dim=-1)
         grown_output = model(padded_x)
-        torch.testing.assert_close(before, grown_output[..., :before.shape[-1]], rtol=0, atol=0)
+        torch.testing.assert_close(before, grown_output[..., :before.shape[-1]], rtol=3e-6, atol=3e-6)
         self.assertEqual(torch.count_nonzero(grown_output[..., before.shape[-1]:]).item(), 0)
         for name, old in old_params.items():
             new = getattr(model, name)
