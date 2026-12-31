@@ -4,7 +4,7 @@ import unittest
 import torch
 from pathlib import Path
 
-from adgi.native_language_provider import NativeTransformerLanguageProvider
+from adgi.native_language_provider import NativeLanguageProviderError, NativeTransformerLanguageProvider
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_training import save_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
@@ -222,6 +222,68 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertEqual(manifest["vocab_size"], extended.vocab_size)
         self.assertEqual(manifest["checkpoint_sha256"], provider.checkpoint_digest)
         self.assertEqual(provider.tokenizer.decode(provider.tokenizer.encode("checkpoint growth phrase")), "checkpoint growth phrase")
+    def test_checkpoint_rejects_valid_same_size_tokenizer_metadata_substitution(self):
+        tokenizer = ByteBPETokenizer.train(
+            ["checkpoint metadata must bind the tokenizer snapshot"] * 8,
+            vocab_size=280,
+        )
+        alternative = ByteBPETokenizer.train(
+            ["an unrelated but valid tokenizer snapshot"] * 8,
+            vocab_size=tokenizer.vocab_size,
+        )
+        self.assertEqual(alternative.vocab_size, tokenizer.vocab_size)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size,
+            d_model=32,
+            n_layers=1,
+            n_heads=4,
+            n_kv_heads=2,
+            d_ff=64,
+            max_seq_len=64,
+        ))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "tokenizer-substitution.pt"
+            save_native_checkpoint(
+                path,
+                model,
+                training_state={"model_version": "tokenizer-substitution-test"},
+                tokenizer_metadata=tokenizer.to_metadata(),
+            )
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            self.assertEqual(
+                payload["tokenizer_snapshot_manifest"]["fingerprint"],
+                tokenizer.fingerprint,
+            )
+            payload["tokenizer_metadata"] = alternative.to_metadata()
+            torch.save(payload, path)
+            with self.assertRaisesRegex(NativeLanguageProviderError, "could not be loaded"):
+                NativeTransformerLanguageProvider.from_checkpoint(path)
+
+    def test_checkpoint_rejects_tokenizer_metadata_tampering(self):
+        tokenizer = ByteBPETokenizer.train(["metadata tampering detection"] * 8, vocab_size=280)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size,
+            d_model=32,
+            n_layers=1,
+            n_heads=4,
+            n_kv_heads=2,
+            d_ff=64,
+            max_seq_len=64,
+        ))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "tokenizer-tampered.pt"
+            save_native_checkpoint(
+                path,
+                model,
+                training_state={"model_version": "tokenizer-tamper-test"},
+                tokenizer_metadata=tokenizer.to_metadata(),
+            )
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["tokenizer_metadata"]["merges"][0] = [4, 4]
+            torch.save(payload, path)
+            with self.assertRaisesRegex(NativeLanguageProviderError, "could not be loaded"):
+                NativeTransformerLanguageProvider.from_checkpoint(path)
+
     def test_checkpoint_loader_restores_matching_bpe_tokenizer(self):
         tokenizer = ByteBPETokenizer.train(
             ["查询员工部门", "查询员工历史部门"] * 4,
