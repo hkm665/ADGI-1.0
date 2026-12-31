@@ -3,19 +3,20 @@ import unittest
 from adgi.open_growth_tokenizer import (
     BoundaryAwarePhraseTokenizer,
     _suffix_automaton_candidates,
-    _unsigned_varint_size,
+    _fixed_width_token_id_stream_size,
     _canonical_tokenizer_metadata_size,
     _serialized_corpus_cost,
 )
 
 
 class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
-    def test_unsigned_leb128_token_id_sizes_at_boundaries(self):
-        self.assertEqual(_unsigned_varint_size(0), 1)
-        self.assertEqual(_unsigned_varint_size(127), 1)
-        self.assertEqual(_unsigned_varint_size(128), 2)
-        self.assertEqual(_unsigned_varint_size(16383), 2)
-        self.assertEqual(_unsigned_varint_size(16384), 3)
+    def test_fixed_width_token_id_stream_uses_eight_bytes_per_id(self):
+        self.assertEqual(_fixed_width_token_id_stream_size([0, 127, 128, 16383, 16384]), 40)
+        self.assertEqual(_fixed_width_token_id_stream_size([]), 0)
+        with self.assertRaises(ValueError):
+            _fixed_width_token_id_stream_size([1 << 64])
+        with self.assertRaises(ValueError):
+            _fixed_width_token_id_stream_size([-1])
 
     def test_serialized_cost_uses_exact_unicode_stream_and_metadata_bytes(self):
         import json
@@ -23,11 +24,11 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         corpus = ["员工当前部门", "员工当前部门🙂"]
         tokenizer = BoundaryAwarePhraseTokenizer([ "员工当前部门".encode("utf-8") ])
         expected_stream = sum(
-            sum(_unsigned_varint_size(token) for token in tokenizer.encode(text, add_bos=False))
+            _fixed_width_token_id_stream_size(tokenizer.encode(text, add_bos=False))
             for text in corpus
         )
         expected_metadata = len(
-            json.dumps(tokenizer.to_metadata(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+            json.dumps(tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         )
         actual = _serialized_corpus_cost(corpus, tokenizer, consume_work=lambda amount=1: None)
         self.assertEqual(actual, expected_stream + expected_metadata)
