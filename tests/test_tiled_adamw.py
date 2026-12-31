@@ -173,5 +173,69 @@ class TiledAdamWTests(unittest.TestCase):
                     TiledAdamW([p], **kwargs)
 
 
+    def test_fp32_parameters_with_bf16_moment_storage(self):
+        torch.manual_seed(20261231)
+        initial = torch.randn(257, dtype=torch.float32)
+        reference_param = torch.nn.Parameter(initial.clone())
+        compressed_param = torch.nn.Parameter(initial.clone())
+        kwargs = dict(lr=8e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01)
+        reference = torch.optim.AdamW([reference_param], **kwargs)
+        compressed = TiledAdamW(
+            [compressed_param], tile_size=31, state_dtype=torch.bfloat16, **kwargs
+        )
+        for step in range(100):
+            grad = torch.randn_like(initial)
+            if step % 10 == 0:
+                grad.mul_(1e-3)
+            reference.zero_grad(set_to_none=True)
+            compressed.zero_grad(set_to_none=True)
+            reference_param.grad = grad.clone()
+            compressed_param.grad = grad.clone()
+            reference.step()
+            compressed.step()
+
+        self.assertEqual(compressed.state[compressed_param]["exp_avg"].dtype, torch.bfloat16)
+        self.assertEqual(compressed.state[compressed_param]["exp_avg_sq"].dtype, torch.bfloat16)
+        self.assertEqual(compressed_param.dtype, torch.float32)
+        self.assertTrue(torch.isfinite(compressed_param).all())
+        self.assertTrue(torch.allclose(
+            compressed_param, reference_param, atol=2e-3, rtol=2e-3
+        ))
+        for key in ("exp_avg", "exp_avg_sq"):
+            compressed_state = compressed.state[compressed_param][key].float()
+            reference_state = reference.state[reference_param][key]
+            self.assertTrue(torch.isfinite(compressed_state).all())
+            self.assertTrue(torch.allclose(
+                compressed_state, reference_state, atol=3e-4, rtol=3e-2
+            ), key)
+
+    def test_explicit_fp32_state_matches_default_state_policy(self):
+        torch.manual_seed(20261232)
+        initial = torch.randn(19, 7)
+        default_param = torch.nn.Parameter(initial.clone())
+        explicit_param = torch.nn.Parameter(initial.clone())
+        default = TiledAdamW([default_param], tile_size=23)
+        explicit = TiledAdamW([explicit_param], tile_size=23, state_dtype=torch.float32)
+        for _ in range(4):
+            grad = torch.randn_like(initial)
+            default_param.grad = grad.clone()
+            explicit_param.grad = grad.clone()
+            default.step()
+            explicit.step()
+            default.zero_grad(set_to_none=True)
+            explicit.zero_grad(set_to_none=True)
+        self.assertTrue(torch.equal(default_param, explicit_param))
+        for key in ("exp_avg", "exp_avg_sq"):
+            self.assertTrue(torch.equal(
+                default.state[default_param][key], explicit.state[explicit_param][key]
+            ))
+
+    def test_rejects_nonfloating_state_dtype(self):
+        parameter = torch.nn.Parameter(torch.ones(4, dtype=torch.float32))
+        with self.assertRaisesRegex(TypeError, "state_dtype"):
+            TiledAdamW([parameter], state_dtype=torch.int64)
+
+
+
 if __name__ == "__main__":
     unittest.main()
