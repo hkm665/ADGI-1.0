@@ -1,19 +1,28 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 try:
     import torch
 except ImportError:
     raise unittest.SkipTest("paired Unicode ablation tests require PyTorch")
 
+from adgi.natural_language_codec import (
+    DICTIONARY_CODE_BASE,
+    FixedWidthNaturalLanguageCodec,
+    InformationUnit,
+)
 from experiments.adgi_model_output.run_paired_unicode_conditioning_ablation import (
     _paired_initialization,
+    run_paired_experiment,
 )
 
 
 class PairedUnicodeConditioningAblationTests(unittest.TestCase):
     def test_arms_share_identical_initial_weights_and_report_trainable_parameters(self):
         result = _paired_initialization(
-            [0x10000001],
+            [DICTIONARY_CODE_BASE + 1],
             {
                 "d_model": 8,
                 "n_heads": 2,
@@ -33,14 +42,57 @@ class PairedUnicodeConditioningAblationTests(unittest.TestCase):
             conditional["trainable"] - independent["trainable"],
             (17 + 256) * 8,
         )
-        self.assertEqual(
-            conditional["total"] - conditional["trainable"],
-            conditional["frozen"],
-        )
-        self.assertEqual(
-            independent["total"] - independent["trainable"],
-            independent["frozen"],
-        )
+        self.assertEqual(conditional["total"] - conditional["trainable"], conditional["frozen"])
+        self.assertEqual(independent["total"] - independent["trainable"], independent["frozen"])
+
+    def test_tiny_paired_run_trains_both_arms_and_replays_test_metrics(self):
+        codec = FixedWidthNaturalLanguageCodec([
+            InformationUnit("bank", DICTIONARY_CODE_BASE + 1, language="en", kind="word"),
+            InformationUnit("river", DICTIONARY_CODE_BASE + 2, language="en", kind="word"),
+        ])
+        rows = [
+            {"document_id": f"doc-{i}", "text": f"bank river 🙂 sample {i}"}
+            for i in range(8)
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            corpus_path = root / "corpus.jsonl"
+            corpus_path.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            codebook_path = root / "codebook.json"
+            codebook_path.write_text(
+                json.dumps(codec.to_metadata(), ensure_ascii=False),
+                encoding="utf-8",
+            )
+            report = run_paired_experiment(
+                corpus_path,
+                codebook_path,
+                root / "output",
+                seeds=[1729],
+                epochs=1,
+                batch_size=2,
+                d_model=8,
+                n_heads=2,
+                n_layers=1,
+                max_sequence_length=12,
+                patience=1,
+                device="cpu",
+            )
+            self.assertEqual(report["schema"], "adgi-paired-unicode-conditioning-ablation-v1")
+            arms = report["runs"][0]["arms"]
+            self.assertTrue(arms["conditional"]["independent_replay"]["valid"])
+            self.assertTrue(arms["independent"]["independent_replay"]["valid"])
+            self.assertEqual(
+                arms["conditional"]["corpus_sha256"],
+                arms["independent"]["corpus_sha256"],
+            )
+            self.assertEqual(
+                arms["conditional"]["split_manifest_sha256"],
+                arms["independent"]["split_manifest_sha256"],
+            )
+            self.assertTrue((root / "output" / "paired_ablation_report.json").is_file())
 
 
 if __name__ == "__main__":
