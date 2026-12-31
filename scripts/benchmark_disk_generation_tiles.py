@@ -152,6 +152,45 @@ def run(numel: int, tile_numel: int) -> dict:
                 )
             incremental_validated_tiles += 1
 
+        # Measure a 50%-changed follow-up generation (or all tiles for tiny cases).
+        changed_tiles_per_tensor = max(1, ((numel + tile_numel - 1) // tile_numel) // 2)
+        for key, value in (("moment_m", 0.75), ("moment_v", 0.5)):
+            for tile_index in range(changed_tiles_per_tensor):
+                start_offset = tile_index * tile_numel
+                end_offset = min(start_offset + tile_numel, numel)
+                source.write_tile(
+                    key, start_offset, end_offset,
+                    torch.full((end_offset - start_offset,), value, dtype=torch.float32),
+                )
+        start = time.perf_counter()
+        half_update_generation = disk.publish_tiles(
+            source.iter_tiles(),
+            step=3,
+            expected_parent=incremental_generation,
+            generation_metadata={"benchmark": "synthetic_cpu_moments", "changed_fraction": "approximately_half"},
+            stage_hook=_progress("half_update_publish"),
+        )
+        half_update_publish_seconds = time.perf_counter() - start
+        half_update_manifest = disk.current_generation_metadata()[1]
+        half_update_storage_summary = half_update_manifest.get("storage_summary", {})
+        half_update_disk_bytes_logical = _disk_bytes(root)
+        half_update_disk_bytes_unique_inode = _unique_inode_bytes(root)
+        half_update_restored = InMemoryCPUShardStore.from_tiles(
+            tile_numel, _report_restore_progress(disk.iter_current_tiles())
+        )
+        half_update_validated_tiles = 0
+        for tile in half_update_restored.iter_tiles():
+            boundary = changed_tiles_per_tensor * tile_numel
+            if tile["key"] == "moment_m":
+                expected = 0.75 if tile["start"] < boundary else 0.125
+            else:
+                expected = 0.5 if tile["start"] < boundary else 0.25
+            if not torch.equal(tile["tensor"], torch.full_like(tile["tensor"], expected)):
+                raise AssertionError(
+                    f"half-update restore differs for {tile['key']} at {tile['start']}"
+                )
+            half_update_validated_tiles += 1
+
         return {
             "numel_per_moment": numel,
             "tile_numel": tile_numel,
@@ -170,6 +209,13 @@ def run(numel: int, tile_numel: int) -> dict:
             "incremental_disk_bytes_logical": incremental_disk_bytes,
             "incremental_disk_bytes_unique_inode": incremental_unique_inode_bytes,
             "incremental_validated_restore_tiles": incremental_validated_tiles,
+            "half_update_generation": half_update_generation,
+            "half_update_changed_tiles_per_tensor": changed_tiles_per_tensor,
+            "half_update_publish_seconds": round(half_update_publish_seconds, 6),
+            "half_update_storage_summary": half_update_storage_summary,
+            "half_update_disk_bytes_logical": half_update_disk_bytes_logical,
+            "half_update_disk_bytes_unique_inode": half_update_disk_bytes_unique_inode,
+            "half_update_validated_restore_tiles": half_update_validated_tiles,
             "publish_seconds": round(publish_seconds, 6),
             "restore_seconds": round(restore_seconds, 6),
             "rss_before_publish": baseline,
