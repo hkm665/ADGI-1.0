@@ -1,0 +1,87 @@
+name: Native tokenizer capacity diagnostic
+
+on:
+  workflow_dispatch:
+    inputs:
+      vocab_sizes:
+        description: "Comma-separated vocabulary sizes"
+        required: true
+        default: "1024,2048,4096"
+      sample_bytes:
+        description: "Fixed tokenizer training sample byte budget"
+        required: true
+        default: "200000"
+  pull_request:
+    branches:
+      - chatgpt/crosswoz-overlap-audit-20261230
+    paths:
+      - "scripts/diagnose_tokenizer_capacity.py"
+      - "tests/test_tokenizer_capacity_diagnostic.py"
+      - ".github/workflows/native-tokenizer-capacity-diagnostic.yml"
+      - "adgi/induced_language_grounding.py"
+  push:
+    branches:
+      - chatgpt/tokenizer-capacity-diagnostic-20261231
+    paths:
+      - "scripts/diagnose_tokenizer_capacity.py"
+      - "tests/test_tokenizer_capacity_diagnostic.py"
+      - ".github/workflows/native-tokenizer-capacity-diagnostic.yml"
+      - "adgi/induced_language_grounding.py"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install diagnostic dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and run focused tests
+        run: |
+          python -m py_compile scripts/diagnose_tokenizer_capacity.py
+          python -m unittest tests.test_tokenizer_capacity_diagnostic -v
+      - name: Download pinned OASST1 pilot corpus artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/hkm665/ADGI-1.0/actions/artifacts/18236851957/zip > /tmp/oasst1-pilot.zip
+          mkdir -p /tmp/oasst1-pilot
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("/tmp/oasst1-pilot.zip") as archive:
+              names = archive.namelist()
+              matches = [name for name in names if name.endswith("documents.jsonl")]
+              if len(matches) != 1:
+                  raise SystemExit(f"expected one documents.jsonl in pinned artifact, got {matches}")
+              archive.extract(matches[0], "/tmp/oasst1-pilot")
+              print(f"Extracted {matches[0]}")
+          PY
+          find /tmp/oasst1-pilot -name documents.jsonl -print -quit > /tmp/corpus-path.txt
+          test -s "$(cat /tmp/corpus-path.txt)"
+      - name: Run 1024/2048/4096 vocabulary comparison
+        env:
+          VOCAB_SIZES: ${{ inputs.vocab_sizes || '1024,2048,4096' }}
+          SAMPLE_BYTES: ${{ inputs.sample_bytes || '200000' }}
+        run: |
+          python scripts/diagnose_tokenizer_capacity.py \
+            --data "$(cat /tmp/corpus-path.txt)" \
+            --output tokenizer-capacity-report.json \
+            --vocab-sizes "$VOCAB_SIZES" \
+            --sample-bytes "$SAMPLE_BYTES" \
+            --seed 17 --validation-fraction 0.1 --seq-len 256
+      - name: Upload diagnostic report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-tokenizer-capacity-diagnostic
+          path: tokenizer-capacity-report.json
+          if-no-files-found: error
+          retention-days: 30
