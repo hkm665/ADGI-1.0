@@ -6,6 +6,7 @@ from adgi.experimental_capacity_manifest import (
     append_capacity_growth_event,
     canonical_json,
     create_capacity_growth_manifest,
+    event_digest,
     validate_capacity_growth_manifest,
 )
 
@@ -78,6 +79,34 @@ class CapacityGrowthManifestTests(unittest.TestCase):
         bad_schema["schema"] = "future-unknown"
         with self.assertRaises(ValueError):
             validate_capacity_growth_manifest(bad_schema)
+
+
+    def test_rejects_non_integer_sequence_and_boolean_coordinate_ids(self):
+        grown = append_capacity_growth_event(self.initial, 40)
+        bad_sequence = copy.deepcopy(grown)
+        bad_sequence["events"][0]["sequence"] = 0.0
+        bad_sequence["events"][0]["event_sha256"] = event_digest(bad_sequence["events"][0])
+        bad_sequence["head_event_sha256"] = bad_sequence["events"][0]["event_sha256"]
+        with self.assertRaises(ValueError):
+            validate_capacity_growth_manifest(bad_sequence)
+
+        one = create_capacity_growth_manifest(1, [1])
+        two = append_capacity_growth_event(one, 2)
+        bad_coordinates = copy.deepcopy(two)
+        bad_coordinates["events"][0]["added_coordinates"] = [True]
+        bad_coordinates["events"][0]["event_sha256"] = event_digest(
+            bad_coordinates["events"][0]
+        )
+        bad_coordinates["head_event_sha256"] = bad_coordinates["events"][0]["event_sha256"]
+        with self.assertRaises(ValueError):
+            validate_capacity_growth_manifest(bad_coordinates)
+
+    def test_largest_capacity_level_must_equal_current_width(self):
+        invalid_initial = copy.deepcopy(self.initial)
+        invalid_initial["capacity_levels"] = [8, 16, 24]
+        with self.assertRaises(ValueError):
+            validate_capacity_growth_manifest(invalid_initial)
+
 
     def test_ewc_active_growth_rejected_without_changing_input(self):
         before = canonical_json(self.initial)
