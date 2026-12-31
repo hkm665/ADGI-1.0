@@ -688,3 +688,20 @@ The full CPU safety workflow [52971569533](https://github.com/hkm665/ADGI-1.0/ac
 - the broader CPU shard, AdamW, bounded-cache, transaction-adapter, staging/fault-recovery, and synthetic RSS/I/O suites.
 
 This closes the previously documented missing reader-lifetime/GC safety gate for the tested single-host POSIX filesystem workflow. It is not a distributed lock or a cross-host protocol. The lock depends on filesystem `flock` semantics; network filesystems, object stores, Windows, power-loss durability across arbitrary storage stacks, and concurrent independent staging writers remain outside the evidence. `keep_latest` is a directory-retention count, not a semantic rollback policy. GC is an explicit store operation and is not automatically invoked by publication. This remains an experimental checkpoint-store capability, not an integrated optimizer runtime or native-training feature.
+
+
+#### Reader-lease and GC regression benchmark record
+
+For workflow `52971569533` (commit `38f236bed7e90c0d7dcc5e6eacd9a433363229e4`), the disk-generation suite ran 22 tests and passed, including all reader-lease and collection cases. The complete workflow also passed the other CPU optimizer/cache/staging suites and synthetic checkpoint benchmark.
+
+The benchmark used 33,554,432 bytes of source FP32 optimizer state (two tensors, 4,194,304 elements each) and 4,194,304-byte tile payloads. Observed single-run values:
+- full publish: 0.117292 s;
+- streamed restore: 0.094562 s;
+- one-tile incremental publish: 0.105095 s;
+- half-update publish: 0.104390 s;
+- disk bytes for initial generation: 33,566,463;
+- incremental logical bytes across generation paths: 67,132,834; unique-inode bytes: 37,764,446;
+- half-update logical bytes across generation paths: 100,699,229; unique-inode bytes: 54,548,905;
+- RSS before publish: 341,052 KiB; after publish: 365,664 KiB; after restore: 408,704 KiB.
+
+The benchmark validates all 8 tiles after full, incremental, and half-update restore. Timings are single-run CI observations, not stable performance claims. RSS includes source and restored candidate stores and is not a bound on total host memory. No CUDA execution or GPU-memory result is implied.
