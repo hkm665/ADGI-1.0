@@ -157,3 +157,13 @@ Completed [workflow run 52946983080](https://github.com/hkm665/ADGI-1.0/actions/
 - Smaller chunks are not universally faster. The measured best latency among chunked options was 64 at 32K, 64 at 64K, and 256 at 128K. These are per-run observations, not stable defaults.
 
 The CPU process RSS metric includes runtime overhead and is not accelerator peak allocation. One randomized order and one seed, even with seven repeats per configuration, are insufficient to fix chunk-size defaults. The next validation should repeat multiple independent seeds/orders, and then run on an actual supported GPU. No production trainer integration is authorized or justified by this microbenchmark alone.
+
+
+## FP16 / BF16 utility-level parity
+
+Added low-precision utility tests for FP16 and BF16 inputs. Both compare dense PyTorch linear + cross-entropy against the chunked custom autograd path, including loss and hidden/weight gradients with ignored labels.
+
+- [CI run 52947517704](https://github.com/hkm665/ADGI-1.0/actions/runs/52947517704), HEAD `7ac9521cee707059653dff42397804d2c5f17d00`: success.
+- 9 tests passed total, including FP64 exact-gradient tests, FP16/BF16 utility-level parity, and native Transformer FP32 model-level parity with tied weights, context prefix, and masks.
+
+Scope limitation: this is CPU tensor-dtype testing, not GPU autocast, GradScaler, native training-loop integration, or proof of stable mixed-precision behavior at production scale. The native Transformer end-to-end parity test remains FP32. Before production use, test CUDA BF16/FP16, gradient scaling where relevant, optimizer updates, and multi-step loss stability.
