@@ -31,16 +31,16 @@ This is a conditioning-coverage estimate, not a measured dialogue-quality improv
 
 ## Prior-turn history comparison
 
-The prior-turn suffix baseline allocates a fixed history budget to the end of the serialized preceding dialogue. The pair-aware alternatives allocate the same cap to the immediately preceding user and assistant bodies, while reserving their role headers, inter-message delimiter, and the prior assistant EOS as indivisible structural overhead. EOS is a zero-width special token in the byte-span map; the audit now explicitly includes prior EOS positions in history counts and checks that the tokenized EOS count matches authoritative assistant-turn metadata. If the structural overhead cannot fit, the pair is omitted rather than emitting role-less body fragments.
+The prior-turn suffix baseline allocates a fixed history budget to the end of the serialized preceding dialogue. The pair-aware alternatives allocate the same cap to the immediately preceding user and assistant bodies, while reserving their role headers, inter-message delimiter, and the prior assistant EOS as indivisible structural overhead. EOS is a zero-width special token in the byte-span map; the audit explicitly includes prior EOS positions in history counts and checks that the tokenized EOS count matches authoritative assistant-turn metadata. If the structural overhead cannot fit, the pair is omitted rather than emitting role-less body fragments.
 
 Three allocations were audited: balanced, user-priority, and assistant-priority. All preserve the current question first and retain the latest same-answer history only after the prior-pair allocation. Each new answer-body target remains supervised once. The following compares balanced allocation with suffix-only history at matched caps. The chosen cap is 128 for contexts 128/256 and 256 for contexts 512/1024.
 
 | Context | History cap | Strategy | Complete prior Q/A pair, eligible targets | Complete prior user question, eligible targets | Both sides present, eligible targets | User-body retention, all targets | Assistant-body retention, all targets | Input tokens / supervised target |
 |---:|---:|---|---:|---:|---:|---:|---:|---:|
 | 128 | 128 | Suffix-only | 5.08% | 5.08% | 8.70% | 2.89% | 10.81% | 3.365 |
-| 128 | 128 | Pair-aware balanced | 5.08% | 30.57% | 87.16% | 24.31% | 7.41% | 3.363 |
+| 128 | 128 | Pair-aware balanced | 5.08% | 30.57% | 87.56% | 24.31% | 7.41% | 3.363 |
 | 256 | 128 | Suffix-only | 14.21% | 14.21% | 20.69% | 7.75% | 19.77% | 3.392 |
-| 256 | 128 | Pair-aware balanced | 14.21% | 69.15% | 97.47% | 37.49% | 15.90% | 3.374 |
+| 256 | 128 | Pair-aware balanced | 14.21% | 69.15% | 97.48% | 37.49% | 15.90% | 3.374 |
 | 512 | 256 | Suffix-only | 30.78% | 30.78% | 36.85% | 14.55% | 28.67% | 2.396 |
 | 512 | 256 | Pair-aware balanced | 30.78% | 89.30% | 99.28% | 41.62% | 25.56% | 2.379 |
 | 1024 | 256 | Suffix-only | 31.03% | 31.03% | 37.06% | 14.66% | 28.84% | 1.710 |
