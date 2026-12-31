@@ -40,7 +40,7 @@ def main() -> int:
     parser.add_argument("--scenario", choices=("repetitive", "high-cardinality", "periodic"), required=True)
     parser.add_argument("--tokens", type=int, default=256)
     parser.add_argument("--max-new-tokens", type=int, default=4)
-    parser.add_argument("--max-mining-work", type=int, default=1_000_000)
+    parser.add_argument("--max-mining-work", type=int, default=100_000_000)
     args = parser.parse_args()
     if args.tokens < 1 or args.max_new_tokens < 0 or args.max_mining_work < 1:
         parser.error("tokens/work must be positive and max-new-tokens non-negative")
