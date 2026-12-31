@@ -51,3 +51,20 @@ The first corrective run `52945626557` checked out the code-fix commit before th
 - All 7 tests passed, including dense-vs-chunked loss and hidden/weight gradient comparisons for chunk sizes 1, 4, and 32; ignored-target behavior; invalid-input checks; and tied embedding/output-weight gradient accumulation.
 
 This establishes CPU float64 parity for the tested cases only. It does not validate BF16/FP16/autocast, accelerator kernels, full model integration, or any performance improvement. The prototype remains isolated from production training.
+
+
+## First dense-path benchmark measurements
+
+The first benchmark workflow is [run 52945824569](https://github.com/hkm665/ADGI-1.0/actions/runs/52945824569). Dense full-vocabulary projection plus backward completed for all three capacities with the same CPU FP32 setup (batch 2, sequence 256, d_model 128; 510 next-token positions, 484 valid labels; one warmup and three measured steps):
+
+| Vocabulary | Median step seconds | Valid target tokens/s | Peak process RSS |
+|---:|---:|---:|---:|
+| 32,768 | 0.15378 | 3,140.8 | 521.8 MiB |
+| 65,536 | 0.27588 | 1,750.8 | 713.3 MiB |
+| 131,072 | 0.67041 | 720.5 | 1,127.6 MiB |
+
+From 32K to 128K, median step time rose about 4.36x, valid-target throughput fell about 77.1%, and peak process RSS rose about 2.16x. This is a measured CPU microbenchmark signal for this exact synthetic workload, not a GPU training estimate or a model-quality result.
+
+The corresponding chunked jobs are still pending/running in this workflow. Do not claim a memory saving or speed penalty until matching chunked results complete. The benchmark script was corrected to store the final loss from each measured step; the successful dense jobs include the corrected JSON fields.
+
+A separate earlier run `52945811413` failed because it checked out an intermediate benchmark-script revision that referenced a local variable outside its scope. That run is excluded from the measurements. The successful dense measurements above come from `52945824569`.
