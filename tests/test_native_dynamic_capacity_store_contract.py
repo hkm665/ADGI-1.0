@@ -1,7 +1,7 @@
 """Durable NativeCheckpointStore tests for registered capacity submodules."""
 import tempfile
 import unittest
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 try:
     import torch
@@ -16,6 +16,7 @@ from adgi.native_checkpoint_store import (
     save_native_checkpoint_to_store,
 )
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.experimental_capacity_growth import grow_registered_parameters
 
 
 @dataclass(frozen=True)
@@ -45,16 +46,18 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def build(self, seed, temperature=1.0):
+    def build(self, seed, temperature=1.0, width=32):
         torch.manual_seed(seed)
         config = StoreCapacityConfig(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
             dynamic_capacity_temperature=temperature,
+            dynamic_capacity_width=width,
+            dynamic_capacity_levels=(8, 16, 24) if width == 32 else (8, 16, 24, 32),
         )
         model = build_model(config)
         model.capacity_router = nn.Linear(32, 3)
-        model.capacity_shared_basis = nn.Linear(32, 32, bias=False)
+        model.capacity_shared_basis = nn.Linear(width, 32, bias=False)
         return model
 
     def update(self, model, optimizer):
@@ -123,6 +126,77 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         self.assertEqual(candidate_ids, candidate_optimizer_ids)
         self.assertGreater(len(candidate.optimizer.state), 0)
         self.assertGreater(len(optimizer_before["state"]), 0)
+
+    def test_growth_event_store_round_trip_restores_expanded_shape_optimizer_and_manifest(self):
+        model = self.build(55)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        self.update(model, optimizer)
+        old_weight = model.capacity_shared_basis.weight
+        old_state = {
+            key: value.detach().clone() if isinstance(value, torch.Tensor) else value
+            for key, value in optimizer.state[old_weight].items()
+        }
+        grown_weight = nn.Parameter(torch.zeros(32, 40))
+        grow_registered_parameters(
+            model,
+            optimizer,
+            {"capacity_shared_basis.weight": (grown_weight, 1)},
+        )
+        model.config = replace(
+            model.config,
+            dynamic_capacity_width=40,
+            dynamic_capacity_levels=(8, 16, 24, 32),
+        )
+        training_state = {
+            "completed_epochs": 2,
+            "global_step": 2,
+            "growth_event": {
+                "schema": "capacity-growth-event-v1",
+                "from_width": 32,
+                "to_width": 40,
+                "added_coordinates": [32, 33, 34, 35, 36, 37, 38, 39],
+                "ewc_policy": "reject_growth_while_active",
+            },
+        }
+        committed = save_native_checkpoint_to_store(
+            self.store,
+            "dynamic-capacity-store-session",
+            self.lease["owner"],
+            self.lease["fencing_token"],
+            expected_generation=0,
+            expected_parent_digest=None,
+            idempotency_key="capacity-growth-event-1",
+            model=model,
+            optimizer=optimizer,
+            training_state=training_state,
+            tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "capacity-test-v1"},
+        )
+        self.assertEqual(committed["generation"], 1)
+        self.assertEqual(committed["manifest"]["metadata"]["model_config"]["dynamic_capacity_width"], 40)
+
+        restored_model = self.build(66, width=40)
+        restored_optimizer = torch.optim.AdamW(restored_model.parameters(), lr=1e-3)
+        candidate = restore_native_checkpoint_candidate(
+            self.store,
+            "dynamic-capacity-store-session",
+            restored_model,
+            optimizer=restored_optimizer,
+            require_rng_state=True,
+            require_trainability_state=True,
+        )
+        self.assertEqual(candidate.training_state["growth_event"], training_state["growth_event"])
+        self.assertEqual(tuple(candidate.model.capacity_shared_basis.weight.shape), (32, 40))
+        self.assertTrue(torch.equal(candidate.model.capacity_shared_basis.weight, model.capacity_shared_basis.weight))
+        restored_state = candidate.optimizer.state[candidate.model.capacity_shared_basis.weight]
+        for key, value in old_state.items():
+            if isinstance(value, torch.Tensor) and value.ndim > 0:
+                axis_slice = (slice(None), slice(0, 32))
+                torch.testing.assert_close(restored_state[key][axis_slice], value, rtol=0, atol=0)
+                torch.testing.assert_close(restored_state[key][:, 32:], torch.zeros_like(restored_state[key][:, 32:]), rtol=0, atol=0)
+            elif isinstance(value, torch.Tensor):
+                torch.testing.assert_close(restored_state[key], value, rtol=0, atol=0)
+            else:
+                self.assertEqual(restored_state[key], value)
 
     def test_store_idempotency_rejects_changed_router_state(self):
         model = self.build(22)
