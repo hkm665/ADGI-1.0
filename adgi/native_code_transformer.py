@@ -232,8 +232,11 @@ if torch is not None:
             max_sequence_length: int = 2048,
             causal: bool = True,
             conditional_unicode: bool = True,
+            tie_embeddings: bool = False,
         ):
             super().__init__()
+            if not isinstance(tie_embeddings, bool):
+                raise TypeError("tie_embeddings must be a bool")
             if not causal:
                 raise ValueError("next-code language modeling requires causal=True")
             dictionary_codes = tuple(dictionary_codes)
@@ -248,8 +251,13 @@ if torch is not None:
                 causal=True,
             )
             self.objective = ADGIJointCodeObjective(
-                dictionary_codes, d_model, conditional_unicode=conditional_unicode
+                dictionary_codes,
+                d_model,
+                conditional_unicode=conditional_unicode,
+                input_embedding=self.encoder.code_embedding if tie_embeddings else None,
+                tie_embeddings=tie_embeddings,
             )
+            self.tie_embeddings = tie_embeddings
 
         def forward(self, input_codes, target_codes=None, *, valid_mask=None):
             hidden = self.encoder(input_codes, valid_mask=valid_mask)
