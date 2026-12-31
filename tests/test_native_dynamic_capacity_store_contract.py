@@ -213,14 +213,16 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         source = self.build(77)
         optimizer = torch.optim.AdamW(source.parameters(), lr=1e-3)
         manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
-        manifest = append_capacity_growth_event(manifest, 40)
+        manifest = append_capacity_growth_event(
+            manifest, 40, capacity_levels=[8, 16, 24, 32, 36, 40]
+        )
         grown = nn.Parameter(torch.zeros(32, 40))
         grow_registered_parameters(
             source, optimizer, {"capacity_shared_basis.weight": (grown, 1)}
         )
         source.config = replace(
             source.config, dynamic_capacity_width=40,
-            dynamic_capacity_levels=(8, 16, 24, 32, 40),
+            dynamic_capacity_levels=(8, 16, 24, 32, 36, 40),
         )
         committed = save_native_checkpoint_to_store(
             self.store, "dynamic-capacity-store-session",
@@ -237,12 +239,12 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
         before = {name: value.detach().clone() for name, value in target.state_dict().items()}
         rng_before = torch.random.get_rng_state().clone()
-        different_history = create_capacity_growth_manifest(32, [8, 16, 24, 32, 40])
+        different_history = create_capacity_growth_manifest(32, [8, 16, 24, 32])
         different_history = append_capacity_growth_event(
             different_history, 36, capacity_levels=[8, 16, 24, 32, 40]
         )
         different_history = append_capacity_growth_event(
-            different_history, 40, capacity_levels=[8, 16, 24, 32, 40]
+            different_history, 40, capacity_levels=[8, 16, 24, 32, 36, 40]
         )
         with self.assertRaises(ValueError):
             restore_native_checkpoint_candidate(
