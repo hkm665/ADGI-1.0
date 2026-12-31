@@ -298,7 +298,9 @@ def _mine_phrases(
     current_metadata_size = _canonical_tokenizer_metadata_size(current_tokenizer)
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
-        candidates = _suffix_automaton_candidates(\n            sequences, consume_work=consume_work, include_all_lengths=True\n        )
+        candidates = _suffix_automaton_candidates(
+            sequences, consume_work=consume_work, include_all_lengths=True
+        )
         best = None
         for doc_index, end_position, candidate_length in candidates:
             consume_work(candidate_length)
