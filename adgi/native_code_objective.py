@@ -29,6 +29,8 @@ class ADGIJointCodeObjective(nn.Module):
 
     def __init__(self, dictionary_codes, d_model, *, conditional_unicode=True):
         super().__init__()
+        if not isinstance(conditional_unicode, bool):
+            raise TypeError("conditional_unicode must be a bool")
         raw_codes = list(dictionary_codes)
         if any(isinstance(x, bool) or not isinstance(x, int) for x in raw_codes):
             raise TypeError("dictionary codes must be integers")
