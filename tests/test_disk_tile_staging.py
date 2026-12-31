@@ -129,6 +129,30 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             self.assertEqual(len(list(Path(directory).glob("*.tile"))), 1)
             reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
             self.assertTrue(torch.equal(reopened[key], original))
+    def test_directory_fsync_failure_after_index_replace_keeps_referenced_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            value = torch.tensor([8.0, 9.0])
+            real_fsync = __import__("os").fsync
+            calls = {"count": 0}
+
+            def fail_directory_fsync(fd):
+                calls["count"] += 1
+                # Tile payload fsync, then index temp-file fsync, then
+                # directory fsync after the index has already been replaced.
+                if calls["count"] == 3:
+                    raise OSError("injected directory fsync failure")
+                return real_fsync(fd)
+
+            with patch("adgi.disk_tile_staging.os.fsync", side_effect=fail_directory_fsync):
+                with self.assertRaisesRegex(OSError, "directory fsync failure"):
+                    area[key] = value
+
+            reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            self.assertIn(key, reopened)
+            self.assertTrue(torch.equal(reopened[key], value))
+
     def test_eviction_writer_failure_keeps_tile_dirty_and_retryable(self):
         writes = []
         failures = {"remaining": 1}
