@@ -44,6 +44,8 @@ jobs:
               assert p["initial_vocab_matched"]
               assert len(p["results"]) == 2
               for item in p["results"]:
+                  assert item["training_objective"] == "summed_next_token_nll_per_source_utf8_byte"
+                  assert item["training_utf8_bytes_per_step"] > 0
                   assert item["old_embedding_rows_preserved"]
                   assert item["tied_embedding_head_preserved"]
                   assert item["optimizer_state_expanded"]
