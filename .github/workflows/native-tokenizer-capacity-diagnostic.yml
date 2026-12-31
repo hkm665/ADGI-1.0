@@ -49,11 +49,12 @@ jobs:
         run: |
           python -m py_compile scripts/diagnose_tokenizer_capacity.py
           python -m unittest tests.test_tokenizer_capacity_diagnostic -v
+          python -m unittest tests.test_induced_language_grounding.InducedLanguageGroundingTests.test_extended_features_mark_cjk_characters -v
       - name: Download pinned OASST1 pilot corpus artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/hkm665/ADGI-1.0/actions/artifacts/18236851957/zip > /tmp/oasst1-pilot.zip
+          gh api repos/hkm665/ADGI-1.0/actions/artifacts/17852282624/zip > /tmp/oasst1-pilot.zip
           mkdir -p /tmp/oasst1-pilot
           python - <<'PY'
           import zipfile
