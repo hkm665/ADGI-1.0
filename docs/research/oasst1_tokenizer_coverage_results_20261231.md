@@ -115,7 +115,9 @@ The inspected `NativeTransformerConfig` defaults to `d_model=256` and `tie_embed
 
 These figures are only the vocabulary-dependent embedding/output parameters, not total model parameters. Output-logit computation and activation memory also scale with vocabulary size. The tokenizer capacity sweep must therefore be followed by equal-compute model experiments; lower tokens/byte alone is not sufficient to choose a vocabulary.
 
-## 6. Full-corpus vocabulary-capacity sweep: 1K–32K
+## 6. Preliminary full-corpus vocabulary-capacity sweep: 1K–32K (not accepted)
+
+<escape>**Data-integrity warning:**</escape> This first sweep is retained for traceability but is not accepted as a final result. The workflow wrote `corpus-coverage.md` into the same directory that the benchmark recursively loaded as training data. The benchmark therefore reported 3,001 documents instead of the expected 3,000 and included one generated report document. A corrected workflow now separates raw corpus and report directories and verifies the corpus directory contents before benchmarking. The 1K–32K table below is preliminary only; it must not be used to select a tokenizer.
 
 The incremental BPE implementation was benchmarked on the entire 2,701-document training partition (4,853,456 UTF-8 bytes) from the same pinned OASST1 extraction. Each candidate was trained from scratch on the same full training partition. Train and validation token metrics use the same deterministic hash-selected 32 documents per split; all evaluated documents round-tripped exactly.
 
@@ -191,6 +193,6 @@ Artifact links:
 
 1. **Completed:** final report schema and regression workflow now explicitly label `other` as a character bucket, not a language; run `52934324583` passed.
 2. Expand the rights-cleared corpus inventory beyond dialogue; do not promote OASST1 to production use without separate approval.
-3. Extend the capacity sweep beyond 32K (for example 48K, 64K, 96K and 128K) because held-out token efficiency was still improving at 32K; look for diminishing returns rather than declaring 32K optimal.
+3. **Corrected capacity sweep pending:** rerun the 1K–32K and 32K–128K comparisons with strict separation between corpus and report directories; do not accept the earlier 3,001-document results.
 4. Add more robust held-out script/genre breakdowns and bits-per-byte reporting; include exact corpus fingerprints and the model-cost scenarios already documented.
 5. Only after tokenizer-only comparisons on a sufficiently broad rights-cleared corpus are sound, run equal-compute model experiments and independent human-readable generation evaluation.
