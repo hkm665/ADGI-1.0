@@ -32,6 +32,9 @@ class ByteBPEBaselineTests(unittest.TestCase):
             content_bytes_in_block(byte, byte_ids),
             content_bytes_in_block(bpe, bpe_ids),
         )
+        # Next-token loss starts at position 1; BOS is context, not a target.
+        self.assertEqual(content_bytes_in_block(byte, byte_ids[1:]), len(text.encode("utf-8")))
+        self.assertEqual(content_bytes_in_block(bpe, bpe_ids[1:]), len(text.encode("utf-8")))
 
     def test_bpb_evaluator_runs_for_byte_and_bpe_checkpoints(self):
         with tempfile.TemporaryDirectory() as temp:
