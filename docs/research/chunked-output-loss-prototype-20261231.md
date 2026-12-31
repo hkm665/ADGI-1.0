@@ -852,3 +852,25 @@ A second serial 16K run [52957894158](https://github.com/hkm665/ADGI-1.0/actions
 ### Expanded low-precision correctness gate
 
 The streaming equivalence workflow [run 52958436304](https://github.com/hkm665/ADGI-1.0/actions/runs/52958436304) passed with 33 tests. Two additional cases were added: (1) tied input/output embeddings in BF16 and FP16, verifying the input-embedding and output-projection gradient paths accumulate correctly; and (2) three direct-BF16 AdamW updates comparing dense and streaming paths, checking finite parameters and parameter parity after every update. This closes two gaps in the earlier streaming test set. It remains CPU-only; FP16 optimizer-step parity is still not claimed.
+
+
+### Three-seed serial replication: first seed completed
+
+The corrected 12-job serial matrix [run 52958203535](https://github.com/hkm665/ADGI-1.0/actions/runs/52958203535) is now executing with `max-parallel: 1`. The four seed-1729 paths have completed; the other eight jobs for seeds 2718 and 31415 remain queued at the latest check.
+
+For seed 1729, all four paths emitted identical SHA-256 fingerprints for hidden states, weights, and targets. Results:
+
+| Path | Tile | Median step | Process RSS | Final loss |
+|---|---:|---:|---:|---:|
+| Dense | — | 86.57 ms | 386.34 MiB | 31.263813 |
+| Position-chunked | — | 70.69 ms | 317.14 MiB | 31.263817 |
+| Streaming | 1024 | 64.18 ms | 314.14 MiB | 31.263817 |
+| Streaming | 4096 | 84.31 ms | 314.11 MiB | 31.263819 |
+
+This seed's streaming-1024 result is faster than both other paths, but streaming-4096 is slower than position-chunked. It differs materially from the earlier 16K screen, where streaming-4096 was fastest. That is exactly why the two remaining seeds and identical input fingerprints are required before choosing a default. No speed winner is declared.
+
+### Broader CPU screen interpretation
+
+The completed 16-job screen [run 52958203554](https://github.com/hkm665/ADGI-1.0/actions/runs/52958203554) confirms matched input hashes within each comparable group and dense/streaming loss agreement at printed precision. At 4K FP32, dense took 3.60 ms / 314.65 MiB, position-chunked 7.22 ms / 295.11 MiB, and streaming-2048 9.96 ms / 293.73 MiB. At 8K FP32, dense took 11.51 ms / 340.14 MiB, position-chunked 12.50 ms / 302.84 MiB, and streaming-512/2048 took 21.78/23.45 ms with about 296.4 MiB RSS. These short per-case results show the expected RSS reduction, but not a stable speed benefit.
+
+At 4K BF16, matched-input dense took 9.11 ms / 310.11 MiB, position-chunked 5.28 ms / 307.57 MiB, and streaming-512/2048 took 20.37/12.71 ms with 299.86/315.41 MiB. Streaming is slower and does not consistently lower process RSS in this low-precision CPU workload. This is another reason not to promote the current Python-loop implementation as a universal path.
