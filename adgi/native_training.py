@@ -36,6 +36,7 @@ class NativeTrainingConfig:
     max_steps: Optional[int] = None
     seed: int = 17
     cognitive_state_mode: str = "pooled"
+    track_update_telemetry: bool = False
 
     def validate(self) -> None:
         integer_fields = (
@@ -74,6 +75,8 @@ class NativeTrainingConfig:
             ):
                 qualifier = "non-negative" if allow_zero else "positive"
                 raise ValueError(f"{name} must be finite and {qualifier}")
+        if not isinstance(self.track_update_telemetry, bool):
+            raise ValueError("track_update_telemetry must be a boolean")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
@@ -87,6 +90,41 @@ def _clip_gradients_or_raise(model: Any, max_norm: float):
         raise FloatingPointError(
             "non-finite gradient norm; optimizer step was not applied"
         ) from exc
+
+
+def _sample_parameter_snapshot(model: Any, values_per_parameter: int = 16):
+    """Capture a deterministic, bounded sample for low-overhead update telemetry."""
+    return [
+        (parameter, parameter.detach().reshape(-1)[:values_per_parameter].clone())
+        for parameter in model.parameters()
+        if parameter.requires_grad and parameter.numel() > 0
+    ]
+
+
+def _sampled_parameter_update(snapshot: list[tuple[Any, Any]]) -> dict[str, float]:
+    delta_sq = 0.0
+    parameter_sq = 0.0
+    sampled_values = 0
+    for parameter, before in snapshot:
+        after = parameter.detach().reshape(-1)[:before.numel()]
+        delta_sq += float(torch.sum((after - before).double().square()).item())
+        parameter_sq += float(torch.sum(before.double().square()).item())
+        sampled_values += before.numel()
+    delta_norm = math.sqrt(delta_sq)
+    parameter_norm = math.sqrt(parameter_sq)
+    return {
+        "sampled_parameter_values": sampled_values,
+        "sampled_delta_norm": delta_norm,
+        "sampled_parameter_norm_before": parameter_norm,
+        "sampled_relative_update": delta_norm / parameter_norm if parameter_norm > 0 else 0.0,
+    }
+
+
+def _gradient_norm(model: Any) -> float:
+    norms = [parameter.grad.detach().norm(2) for parameter in model.parameters() if parameter.grad is not None]
+    if not norms:
+        return 0.0
+    return float(torch.stack([value.to(dtype=torch.float64) for value in norms]).norm(2).item())
 
 
 def _validate_finite_model_state(model_state: Mapping[str, Any]) -> None:
@@ -1573,6 +1611,7 @@ def train_native_transformer(
                 })
         replay_batch_count = 0
         learning_rate_history = []
+        update_telemetry = []
         epoch_train_batches = (
             train_batch_factory(data_stateful)
             if train_batch_factory is not None else train_batches
@@ -1585,6 +1624,39 @@ def train_native_transformer(
             ((False, item) for item in epoch_train_batches),
             ((True, item) for item in replay_batches),
         ))
+        def apply_optimizer_update(*, partial: bool) -> None:
+            nonlocal global_step, pending, pending_target_tokens
+            for parameter in model.parameters():
+                if parameter.grad is not None:
+                    parameter.grad.div_(pending_target_tokens)
+            pre_clip_norm = _clip_gradients_or_raise(model, config.grad_clip_norm)
+            learning_rate = _apply_learning_rate_warmup(
+                optimizer, config.learning_rate, config.warmup_steps, global_step + 1
+            )
+            if config.track_update_telemetry:
+                post_clip_norm = _gradient_norm(model)
+                parameter_snapshot = _sample_parameter_snapshot(model)
+                update_tokens = pending_target_tokens
+                update_microbatches = pending
+                optimizer.step()
+                sample_metrics = _sampled_parameter_update(parameter_snapshot)
+                update_telemetry.append({
+                    "global_step": global_step + 1,
+                    "effective_target_tokens": update_tokens,
+                    "microbatch_count": update_microbatches,
+                    "partial_accumulation_group": partial,
+                    "learning_rate": learning_rate,
+                    "grad_norm_pre_clip": float(pre_clip_norm.item()),
+                    "grad_norm_post_clip": post_clip_norm,
+                    **sample_metrics,
+                })
+            else:
+                optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+            global_step += 1
+            pending = 0
+            pending_target_tokens = 0
+
         iterator_sentinel = object()
         current_item = next(batch_iterator, iterator_sentinel)
         while current_item is not iterator_sentinel:
@@ -1627,20 +1699,8 @@ def train_native_transformer(
                 epoch_moe_aux_loss += float(moe_aux_loss.detach().item()) * target_tokens
             epoch_ewc_penalty += float(penalty.detach().item()) * target_tokens
             if pending == config.gradient_accumulation_steps:
-                for parameter in model.parameters():
-                    if parameter.grad is not None:
-                        parameter.grad.div_(pending_target_tokens)
-                _clip_gradients_or_raise(model, config.grad_clip_norm)
-                learning_rate_history.append(
-                    _apply_learning_rate_warmup(
-                        optimizer, config.learning_rate, config.warmup_steps, global_step + 1
-                    )
-                )
-                optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
-                global_step += 1
-                pending = 0
-                pending_target_tokens = 0
+                apply_optimizer_update(partial=False)
+                learning_rate_history.append(float(optimizer.param_groups[0]["lr"]))
                 if config.max_steps is not None and global_step >= config.max_steps:
                     # Probe iterator exhaustion only after the completed update.
                     # This distinguishes a true epoch boundary from a mid-epoch
@@ -1655,18 +1715,8 @@ def train_native_transformer(
         if pending:
             if pending_target_tokens <= 0:
                 raise ValueError("gradient accumulation has no valid next-token targets")
-            for parameter in model.parameters():
-                if parameter.grad is not None:
-                    parameter.grad.div_(pending_target_tokens)
-            _clip_gradients_or_raise(model, config.grad_clip_norm)
-            learning_rate_history.append(
-                _apply_learning_rate_warmup(
-                    optimizer, config.learning_rate, config.warmup_steps, global_step + 1
-                )
-            )
-            optimizer.step()
-            optimizer.zero_grad(set_to_none=True)
-            global_step += 1
+            apply_optimizer_update(partial=True)
+            learning_rate_history.append(float(optimizer.param_groups[0]["lr"]))
             if config.max_steps is not None and global_step >= config.max_steps:
                 stop_after_epoch = True
         if batch_count == 0:
@@ -1690,6 +1740,7 @@ def train_native_transformer(
             "replay_batch_count": replay_batch_count,
             "global_step": global_step,
             "learning_rate_history": learning_rate_history,
+            **({"update_telemetry": update_telemetry} if config.track_update_telemetry else {}),
         }
         exposure_reader = getattr(data_stateful, "epoch_stats", None)
         if callable(exposure_reader):
