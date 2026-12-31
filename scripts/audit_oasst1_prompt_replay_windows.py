@@ -635,8 +635,8 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     for retained in result["prior_history_tokens_per_chunk"]
                 ]
                 records.append(result)
-            previous_user_tokens = previous_user_range[1] - previous_user_range[0]
-            previous_assistant_tokens = previous_assistant_range[1] - previous_assistant_range[0]
+            previous_user_tokens = 0
+            previous_assistant_tokens = 0
             previous_pair_structure_tokens = 0
             if last_turn_user is not None and last_turn_assistant is not None:
                 structure_token_ids = set()
@@ -648,9 +648,13 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
                     structure_token_ids.update(_overlapping_indices(
                         spans, prefix[left_char], prefix[right_char]
                     ))
-                previous_pair_structure_tokens = len(
-                    [token_id for token_id in structure_token_ids if token_id > 0]
-                )
+                structure_token_ids = {token_id for token_id in structure_token_ids if token_id > 0}
+                # A BPE token can straddle a body/header byte boundary. Classify
+                # such a token as structure exactly once rather than charging it
+                # to both the fixed role overhead and a truncatable body budget.
+                previous_user_tokens = len(previous_user_ids - structure_token_ids)
+                previous_assistant_tokens = len(previous_assistant_ids - structure_token_ids)
+                previous_pair_structure_tokens = len(structure_token_ids)
             for pair_priority, cap_records in pair_history_replay.items():
                 for history_cap, records in cap_records.items():
                     records.append(_prompt_replay_turn_with_pair_history(
