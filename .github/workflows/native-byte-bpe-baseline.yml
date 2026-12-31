@@ -1,6 +1,13 @@
 name: Native pure-byte vs BPE baseline
 
 on:
+  push:
+    branches:
+      - chatgpt/open-compositional-representation-research-20261231
+    paths:
+      - "scripts/run_byte_bpe_baseline.py"
+      - "tests/test_byte_bpe_baseline.py"
+      - ".github/workflows/native-byte-bpe-baseline.yml"
   workflow_dispatch:
     inputs:
       variants:
