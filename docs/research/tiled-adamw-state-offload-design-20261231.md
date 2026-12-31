@@ -98,6 +98,6 @@ The first cloud run of the combined suite established:
 - The no-gradient test itself had an incorrect assertion: a parameter never seen by the optimizer has no `_steps` entry. The test was corrected to treat an absent entry as step zero; this does not require allocating moment state.
 - The suite also exposed an unrelated BF16-moment characterization assertion that was subsequently changed to report quantization drift rather than require exact FP32 moment parity. The measured 100-step CPU sample had relative L2 drift about 0.00352 for `exp_avg` and 0.00989 for `exp_avg_sq`, with cosine similarities about 0.999994 and 0.999967 respectively. This is evidence of small but nonzero state quantization error, not equivalence.
 
-The no-gradient assertion fix is under cloud validation in [run 52961035260](https://github.com/hkm665/ADGI-1.0/actions/runs/52961035260). Do not mark the combined gate green until that run completes successfully.
+The no-gradient assertion fix passed cloud validation in [run 52961035260](https://github.com/hkm665/ADGI-1.0/actions/runs/52961035260): the combined equivalence job completed successfully with 55 tests. The per-step parameter/moment parity, resume trajectory, no-gradient behavior, shard-store integrity, and existing output-loss equivalence tests all passed in that run.
 
 Limitations remain: the adapter stores moments in host RAM, performs no GPU transfer, and has not been benchmarked for throughput or memory savings. It is a correctness prototype only and is not integrated into ADGI training.
