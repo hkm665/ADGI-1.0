@@ -31,6 +31,20 @@ def _write_staging_tile_after_signal(root, key, ready, start, written):
     written.set()
 
 
+def _crash_publish_cached_tiles(store_root, stage_root, phase, entered):
+    store = DiskTensorGenerationStore(store_root, tile_numel=2)
+    stage = DiskTileStagingArea(stage_root, base_generation=0, max_bytes=100_000)
+    cache = type("CleanCache", (), {"flush_transaction": lambda self, callback: False})()
+
+    def stop_at_phase(name):
+        if name == phase:
+            entered.set()
+            threading.Event().wait(30)
+
+    publish_cached_tiles(cache, store, step=1, expected_parent=0,
+                         staged_tiles=stage, stage_hook=stop_at_phase)
+
+
 class DiskTileStagingAreaTests(unittest.TestCase):
     def test_initial_index_must_fit_staging_quota(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -480,6 +494,85 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
                 if process.is_alive():
                     process.terminate()
                     process.join(5)
+
+    def test_forced_process_termination_recovers_publication_and_staging(self):
+        phases = ("after_shard", "after_generation_rename",
+                  "after_current_temp", "after_current_replace")
+        for phase in phases:
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                store_root = root / "store"
+                stage_root = root / "stage"
+                store = DiskTensorGenerationStore(store_root, tile_numel=2)
+                initial = torch.arange(4, dtype=torch.float32)
+                store.publish({"moment_m": initial}, step=0, expected_parent=None)
+                stage = DiskTileStagingArea(stage_root, base_generation=0, max_bytes=100_000)
+                key = cache_tile_key("moment_m", 0)
+                staged_value = torch.tensor([70.0, 71.0], dtype=torch.float32)
+                stage[key] = staged_value
+
+                ctx = multiprocessing.get_context("spawn")
+                entered = ctx.Event()
+                process = ctx.Process(
+                    target=_crash_publish_cached_tiles,
+                    args=(str(store_root), str(stage_root), phase, entered),
+                )
+                process.start()
+                try:
+                    self.assertTrue(entered.wait(15), f"publisher did not reach {phase}")
+                    process.kill()
+                    process.join(10)
+                    self.assertFalse(process.is_alive())
+                    self.assertIsNotNone(process.exitcode)
+                    self.assertNotEqual(process.exitcode, 0)
+
+                    # Reopening the staging map must prove the dead process no
+                    # longer owns its flock lease.
+                    reopened = DiskTileStagingArea(
+                        stage_root, base_generation=0, max_bytes=100_000
+                    )
+                    current = store.current_generation_metadata()[1]["generation"]
+                    cache = type("CleanCache", (), {
+                        "flush_transaction": lambda self, callback: False
+                    })()
+                    if phase == "after_current_replace":
+                        self.assertEqual(current, 1)
+                        self.assertEqual(reopened.keys(), (key,))
+                        generation = publish_cached_tiles(
+                            cache, store, step=1, expected_parent=1,
+                            staged_tiles=reopened,
+                        )
+                        self.assertEqual(generation, 1)
+                    else:
+                        self.assertEqual(current, 0)
+                        self.assertEqual(reopened.keys(), (key,))
+                        self.assertTrue(torch.equal(reopened[key], staged_value))
+                        generation = publish_cached_tiles(
+                            cache, store, step=1, expected_parent=0,
+                            staged_tiles=reopened,
+                        )
+                        self.assertEqual(generation, 1)
+
+                    self.assertEqual(len(reopened), 0)
+                    self.assertEqual(reopened.base_generation, 1)
+                    loaded, manifest = store.load_current()
+                    self.assertEqual(manifest["generation"], 1)
+                    expected = initial.clone()
+                    expected[:2] = staged_value
+                    self.assertTrue(torch.equal(loaded["moment_m"], expected))
+                    self.assertEqual(
+                        sorted(path.name for path in store.generations.iterdir()
+                               if path.is_dir() and path.name.startswith("gen-")),
+                        ["gen-00000000000000000000", "gen-00000000000000000001"],
+                    )
+                    self.assertEqual(
+                        list(store.generations.glob(".gen-*.tmp")), []
+                    )
+                    self.assertEqual(list(store.root.glob(".CURRENT.*.tmp")), [])
+                finally:
+                    if process.is_alive():
+                        process.kill()
+                        process.join(5)
 
     def test_generation_commit_streams_stage_and_clears_it(self):
         with tempfile.TemporaryDirectory() as directory:

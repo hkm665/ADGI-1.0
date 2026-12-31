@@ -22,6 +22,8 @@ import torch
 
 _FORMAT_VERSION = 1
 _GENERATION_RE = re.compile(r"^gen-(\d{20})$")
+_TEMP_GENERATION_RE = re.compile(r"^\.gen-(\d{20})\..+\.tmp$")
+_TEMP_CURRENT_RE = re.compile(r"^\.CURRENT\.\d+\.tmp$")
 _SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
@@ -193,6 +195,38 @@ class DiskTensorGenerationStore:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+    def _cleanup_orphaned_publication_artifacts(self, current_generation: int) -> None:
+        """Remove abandoned publication artifacts while the exclusive lock is held.
+
+        CURRENT is authoritative: final generation directories newer than it
+        cannot have been committed. Temporary generation directories and
+        pointer files are leftovers from a publisher that exited before commit.
+        """
+        generations_changed = False
+        for child in tuple(self.generations.iterdir()):
+            if child.is_symlink():
+                continue
+            temporary = _TEMP_GENERATION_RE.fullmatch(child.name)
+            committed_name = _GENERATION_RE.fullmatch(child.name)
+            if temporary and child.is_dir():
+                shutil.rmtree(child)
+                generations_changed = True
+            elif (committed_name and child.is_dir()
+                  and int(committed_name.group(1)) > current_generation):
+                shutil.rmtree(child)
+                generations_changed = True
+
+        root_changed = False
+        for child in tuple(self.root.iterdir()):
+            if (_TEMP_CURRENT_RE.fullmatch(child.name)
+                    and not child.is_symlink() and child.is_file()):
+                child.unlink()
+                root_changed = True
+        if generations_changed:
+            _fsync_dir(self.generations)
+        if root_changed:
+            _fsync_dir(self.root)
+
     def publish_tiles(self, tiles, *, tensor_metadata: Mapping[str, Mapping] | None = None,
                       step: int, expected_parent: int | None = None,
                       stage_hook: Callable[[str], None] | None = None,
@@ -263,6 +297,9 @@ class DiskTensorGenerationStore:
                         or parent_manifest.get("generation") != parent
                         or not isinstance(parent_manifest.get("tensors"), dict)):
                     raise RuntimeError("parent generation manifest metadata is invalid")
+            self._cleanup_orphaned_publication_artifacts(
+                parent if parent is not None else -1
+            )
             parent_shards = {}
             if parent_manifest is not None:
                 for old_key, old_record in parent_manifest["tensors"].items():
