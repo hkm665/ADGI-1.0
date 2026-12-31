@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONPATH: ${{ github.workspace }}
+
 concurrency:
   group: adgi-vocab-tiled-gradient-benchmark-${{ github.ref }}
   cancel-in-progress: false
