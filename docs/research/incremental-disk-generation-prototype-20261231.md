@@ -70,3 +70,19 @@ The benchmark also revalidated all eight tiles in the one-tile update generation
 ## Scope boundary
 
 CPU-only storage experiment. No optimizer stepping, native trainer integration, CUDA, distributed/multi-host behavior, bounded total host-memory guarantee, or production-readiness claim.
+
+
+## Generation garbage-collection implementation (validation pending)
+
+A first lock-safe collector has been added to `DiskTensorGenerationStore.collect_garbage(keep_latest=...)`.
+
+- It takes the same `.publish.lock` exclusively, so cooperating publishers, metadata readers, streaming readers, and collectors serialize against deletion.
+- It validates the CURRENT manifest digest before deleting anything.
+- It always retains CURRENT and the newest requested number of generation directories.
+- It removes only exact generation-directory names, skips symlinks and unrelated entries, and fsyncs the generations directory after removals.
+- It returns the sorted generation IDs removed.
+- Because each child generation has its own hard-link names for reused payloads, removing older generation directory entries should not remove payload inodes still linked by retained generations.
+
+Tests cover retention validation, current-generation preservation in the presence of a newer orphan, multi-generation hard-link survival after old directory deletion, and waiting for a shared store lock.
+
+The code and tests are committed in `0e4532a` and `4ecabea`. The first CI run [52971490682](https://github.com/hkm665/ADGI-1.0/actions/runs/52971490682) was cancelled before test results were available, so no correctness claim is made yet. A fresh workflow run is required.
