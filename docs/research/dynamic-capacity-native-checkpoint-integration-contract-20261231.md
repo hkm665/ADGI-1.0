@@ -80,3 +80,19 @@ The three durable-store tests establish:
 - A different capacity manifest is rejected before live model or RNG mutation.
 
 This closes the current checkpoint/store safety gate for registered router and shared-basis submodules. It does not establish a production dynamic-capacity forward path, dynamic architecture growth migration, GPU sparse-kernel speed, end-to-end training efficiency, or language-model quality. Production NativeTransformer forward remains unchanged; no formal training was started.
+
+
+## Capacity-growth event durable-store round-trip (2026-12-31)
+
+Added a test-only integration case in `tests/test_native_dynamic_capacity_store_contract.py` to execute the isolated parameter-growth primitive, migrate AdamW state, update the versioned model config, record a growth-event manifest in training state, commit through the actual `NativeCheckpointStore`, and restore an isolated candidate model/optimizer.
+
+Cloud run [52951723490](https://github.com/hkm665/ADGI-1.0/actions/runs/52951723490) passed on commit `c6d7b4a6ac835519b11cc996f2d86b403631a011`:
+- compile passed;
+- all focused correctness suites passed: 19 sparse FFN/RMSNorm + 7 router + 4 dynamic FFN + 4 pilot checkpoint/resume + 4 native registered-submodule checkpoint + 4 durable store + 6 parameter-growth/optimizer migration = **48/48**;
+- CPU benchmark completed.
+
+The growth-event test confirms the expanded 32x40 shared-basis weight, migrated AdamW moments, growth-event training metadata, and expanded model config survive durable commit and candidate restore. The restore target is constructed with the expanded shape; this is not an automatic architecture factory or a production growth scheduler.
+
+Benchmark evidence on CPU (W=128, H=256, B=2, T=32, float32): fixed-width compact forward medians were ~0.093ms at 12.5% active width, ~0.111ms at 25%, and ~0.150ms at 50%. Grouped sparse was ~0.234ms for 12.5% with one mask and ~0.234ms at 25% with one mask; increasing mask diversity made it much slower (up to multiple milliseconds). Per-position sparse was also substantially slower. CPU microbenchmark only; no GPU or end-to-end claim.
+
+A follow-up fixture correction makes the expanded configuration's maximum absolute capacity level equal the expanded width (40 rather than 32). The corrected test head is `fbc029a7028d2d7ec82b2ac957a7305774c248f5`; its cloud run is pending, so the pass above applies only to the preceding test fixture. Production NativeTransformer forward and formal training remain unchanged.
