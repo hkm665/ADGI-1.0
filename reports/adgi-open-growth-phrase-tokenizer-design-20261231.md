@@ -706,3 +706,31 @@ Inspection of mined phrases shows the control is acting on decoded lexical spans
 ### Candidate upper-bound tightness experiment (2026-12-31)
 
 A corpus-wide O(1) upper bound (`floor(total_bytes / phrase_bytes)`) was tested while preserving exact candidate re-encoding and the bigram document index. It was mathematically safe but too loose: compared with the tighter per-document bound, repetitive scoring increased from 1,078 to 2,222 exact evaluations and from 4,148 to 8,724 document re-encodes; periodic increased from 444 to 985 exact evaluations and from 1,750 to 3,914 re-encodes. Deterministic work units approximately doubled (7.27M→13.46M repetitive; 2.48M→4.66M periodic). The wall-clock timings were also worse, but work counts are the more reliable evidence. The O(1) bound was reverted in commits `525ad9b0721d99d3dcd2400469e9b09ca1b56f64` and `adcdef425d36b2c0cf18a0d53545e250818d5277`; the current implementation uses the tighter per-document bound before exact embedded-byte scoring. The new source/test commits are awaiting their own cloud gate.
+
+
+### Dual-budget phrase-unit ablation: fixed source-byte exposure vs target-position matching (2026-12-31)
+
+The dual-budget cloud workflow completed successfully:
+- Integration run [52977399781](https://github.com/hkm665/ADGI-1.0/actions/runs/52977399781), exact HEAD `76bcce21ae01d7250476ed3e1a7ccb9dcbe819fa`, artifact `18334897464`: 60 configurations (5 seeds × 6 lexical-unit limits × 2 budget modes), 120 from-scratch model runs.
+- Pair-aware workflow [52977399728](https://github.com/hkm665/ADGI-1.0/actions/runs/52977399728): all profile/comparison stages passed and **178 tests passed**.
+- Both tokenizer runs use matched initial vocabulary sizes, the same 2-layer width-64 Transformer, the same four synthetic train/validation examples per seed, and the same UTF-8-byte-normalized evaluation metric. The reported BPB numerator includes EOS next-token NLL; denominator is original UTF-8 text bytes.
+
+Fixed-source-byte mode uses 32 optimizer updates for both tokenizers and 4,608 source UTF-8 bytes per run. Results (mean ± population SD over five initialization seeds):
+
+| Maximum decoded lexical units | BAPL targets / batch | Byte-BPE targets / batch | BAPL validation BPB | Byte-BPE validation BPB | BAPL better in seeds |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 84 | 108 | 4.3031 ± 0.0379 | 4.8342 ± 0.0955 | 5/5 |
+| 2 | 50 | 108 | 5.2941 ± 0.0699 | 4.8342 ± 0.0955 | 0/5 |
+| 3 | 26 | 108 | 6.1306 ± 0.2269 | 4.8342 ± 0.0955 | 0/5 |
+| 4 | 20 | 116 | 6.5029 ± 0.3824 | 4.8141 ± 0.1126 | 0/5 |
+| 6 | 16 | 124 | 7.3165 ± 0.2331 | 4.7439 ± 0.0884 | 0/5 |
+| 8 | 12 | 128 | 7.2439 ± 0.2543 | 4.8572 ± 0.1502 | 0/5 |
+
+The one-unit BAPL row is the only positive condition and remains positive under both budget modes: fixed-byte BPB 4.3031 vs 4.8342, and target-position-matched BPB 4.2193 vs 4.8342. The one-unit mined entries in this Chinese-only fixture are individual Han characters and punctuation (e.g. `上`, `下`, `模`, `。`), not multi-unit phrases. This is evidence for testing an open-growth character-sized lexicon, not evidence for longer phrase mining or multilingual word segmentation.
+
+For limits of 2 or more, BAPL loses to byte-BPE even after target-position matching; training steps and source-byte exposure rise sharply while validation BPB worsens. This is consistent with the earlier overfitting signal. Fixed-byte mode holds updates and raw-byte exposure constant, but is not exact FLOPs matching: token sequence lengths and per-step compute differ. On the positive one-unit row, measured training time was 0.116 s for BAPL and 0.122 s for byte-BPE in this small CPU diagnostic; these timings are too small and hardware-specific to claim a throughput advantage.
+
+Interpretation and gate:
+- Retain the negative multi-unit phrase results; do not broaden the conclusion beyond the one-unit Chinese synthetic condition.
+- The next tokenizer-only study, if continued, should compare open-growth single lexical units against a standard character/word baseline on a genuinely held-out multilingual corpus, with vocabulary/storage matched and byte/token/latency metrics. It must remain a separate, explicitly approved tokenizer-only audit; do not fit on OASST1 until that stage is authorized.
+- No production tokenizer/default changes, OASST1 model fitting, sampler changes, or production weight updates occurred. Production eligibility remains `NOT_APPROVED`.
