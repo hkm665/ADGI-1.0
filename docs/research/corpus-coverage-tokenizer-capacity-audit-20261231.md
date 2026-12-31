@@ -269,3 +269,28 @@ The new contiguous-Unicode-script diagnostic shows the Han bucket falling from 0
 **Conclusion:** the compression trend is reproducible, but neither 32K nor any other capacity is yet selected as optimal. No model was trained. No embedding/output-head parameter cost or equal-compute downstream quality was measured. The selected pilot remains `INTERNAL_RESEARCH_PILOT_ONLY`; production training remains `NOT_APPROVED`.
 
 Next research step: inspect and benchmark tokenizer algorithm scaling before expanding to 64K/128K, and acquire a broader approved corpus snapshot. Then run equal-parameter/equal-compute model comparisons with bits-per-byte/character and independent language-specific generation evaluation. Do not launch production training from this pilot.
+
+
+## 11. BPE capacity experiment — third cloud round (64K / 128K)
+
+- Workflow [52942285257](https://github.com/hkm665/ADGI-1.0/actions/runs/52942285257) completed successfully on exact code HEAD `8b0336bc696db4b8c5dee7ea04d08e36689b1023`.
+- Focused tests, source SHA-256 verification, corpus audit, 7-capacity benchmark and artifact upload passed.
+- Artifact ID `18320915603`; SHA-256 `0a58d765532bba1dd97416ca1145e97a6c072a6320dc11862b8a128622a4dd2e`.
+- One 128K merge table was fitted on the 2,700-document training split only; smaller capacities are deterministic prefixes. Timing used one warmup and three validation repeats with randomized capacity order.
+- 128K fit: 41.3291 seconds, 750,192 KiB peak RSS, 130,812 merges.
+
+| Vocab | Validation tokens/byte | Bytes/token | Median encode throughput |
+|---:|---:|---:|---:|
+| 1,024 | 0.4261 | 2.347 | 1.144 MB/s |
+| 4,096 | 0.2979 | 3.357 | 0.886 MB/s |
+| 8,192 | 0.2527 | 3.957 | 0.802 MB/s |
+| 16,384 | 0.2183 | 4.581 | 0.734 MB/s |
+| 32,768 | 0.1936 | 5.166 | 0.677 MB/s |
+| 65,536 | 0.1758 | 5.688 | 0.600 MB/s |
+| 131,072 | 0.1644 | 6.084 | 0.634 MB/s |
+
+From 1K to 128K, validation tokens decline about 61.4%. From 32K to 64K, tokens/byte decline about 9.2%; from 64K to 128K, a further 6.5%. Compression gains are diminishing. The 128K throughput being slightly above 64K is a small timing difference, not evidence of faster encoding.
+
+Han script-run tokens/byte: 0.6847 (1K), 0.2433 (32K), 0.2197 (64K), 0.2048 (128K). Latin: 0.5061, 0.2866, 0.2723, 0.2653. These are contiguous Unicode-script diagnostics, not language identification or bilingual quality scores.
+
+No model was trained. Embedding/output-head parameter costs, optimizer state, logits cost, rare-token sample efficiency, fixed-compute quality and generation quality remain unmeasured. The selected OASST1 pilot remains `INTERNAL_RESEARCH_PILOT_ONLY`; production training remains `NOT_APPROVED`. The 128K result is a measured tokenizer point, not a selected optimum.
