@@ -891,3 +891,28 @@ This parallel matrix again shows streaming RSS only about 3 MiB below position c
 The ledger now has four dedicated unit tests for direct-BF16 accounting, FP32-master accounting, tile-size clamping, and invalid inputs. The workflow runs these tests before publishing the JSON cases.
 
 The latest streaming equivalence workflow [run 52958879508](https://github.com/hkm665/ADGI-1.0/actions/runs/52958879508) passed all 34 tests. The new regression verifies that a non-unit upstream loss gradient is propagated correctly and that a fully ignored position chunk contributes zero gradient while other chunks contain valid labels. The output-layer ledger workflow [run 52958822914](https://github.com/hkm665/ADGI-1.0/actions/runs/52958822914) also passed its four arithmetic/validation unit tests and generated both JSON artifacts.
+
+
+### Completed three-seed 16K serial comparison
+
+The corrected serial workflow [run 52958203535](https://github.com/hkm665/ADGI-1.0/actions/runs/52958203535) has now completed all 12/12 jobs successfully. It compares dense, position-chunked, streaming-vocabulary tile 1024, and streaming-vocabulary tile 4096 at FP32, vocab 16384, 512 positions, width 64, position chunk 32; each job used five warmups and seven measured steps.
+
+For each seed, the hidden, weight, and target SHA-256 fingerprints match exactly across all four methods. Thus the per-seed comparisons use byte-identical inputs. Losses agree within the expected floating-point accumulation differences (maximum observed difference about 5.7e-6).
+
+| Seed | Dense ms | Position-chunked ms | Streaming 1024 ms | Streaming 4096 ms |
+|---:|---:|---:|---:|---:|
+| 1729 | 86.57 | 70.69 | 64.18 | 84.31 |
+| 2718 | 68.11 | 41.87 | 98.48 | 44.20 |
+| 31415 | 55.16 | 40.92 | 56.67 | 48.49 |
+| Median | 68.11 | 41.87 | 64.18 | 48.49 |
+
+Median process RSS across the three seeds was 386.34 MiB dense, 317.29 MiB position-chunked, 314.14 MiB streaming-1024, and 314.04 MiB streaming-4096. Relative to dense, the median RSS reductions are approximately 17.9%, 18.7%, and 18.7%, respectively.
+
+Paired per-seed step-time ratios versus dense:
+- Position-chunked: 0.817, 0.615, 0.742; median ratio 0.742.
+- Streaming-1024: 0.741, 1.446, 1.027; median ratio 1.027.
+- Streaming-4096: 0.974, 0.649, 0.879; median ratio 0.879.
+
+Interpretation is deliberately limited: on this CPU-only synthetic workload, position-chunked was faster than dense for all three seeds and had lower process RSS. Streaming-4096 was faster than dense in two seeds but slower in one; streaming-1024 had highly variable timing and no median speed advantage. The RSS difference between the two streaming tile sizes is negligible. Therefore, retain position-chunking as the better-supported CPU reference path; keep vocabulary streaming as an experimental memory strategy, not a default or claimed speed optimization.
+
+The benchmark measures forward+backward loss computation and gradient materialization in isolated CPU processes. It does not include optimizer updates, Transformer layers, CUDA memory, or realistic corpus distributions. The seven-repeat median is more informative than the earlier screen, but three seeds on one CI CPU class are still not a hardware-general performance result. No GPU speed or peak-memory claim follows from it.
