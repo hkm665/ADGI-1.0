@@ -739,8 +739,8 @@ class NativeCodeTrainingReportVerifierTests(unittest.TestCase):
                         ).hexdigest(),
                     }
                 report["test_evaluation_evidence"] = {
-                    "schema": "adgi-native-code-test-evidence-v2",
-                    "evaluator_version": "native-code-test-evaluator-v2",
+                    "schema": "adgi-native-code-test-evidence-v3",
+                    "evaluator_version": "native-code-test-evaluator-v3",
                     "runtime": {"device_type": "cpu", "torch_version": str(torch.__version__)},
                     "evaluator_source": evaluation_source_identity(
                         trainer_module.__file__ if schema == "adgi-native-code-lm-training-report-v1"
