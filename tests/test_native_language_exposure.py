@@ -15,7 +15,7 @@ def make_report(ratio=1.0):
         "samples_drawn": 40,
         "dataset_block_count_by_language": {"en": 30, "zh": 10},
         "sampled_unique_block_count_by_language": {"en": 30, "zh": 10},
-        "sampled_target_tokens_by_language": {"en": 3000, "zh": 2990},
+        "sampled_target_tokens_by_block_label_proxy": {"en": 3000, "zh": 2990},
     }
     return {
         "status": "training_completed",
