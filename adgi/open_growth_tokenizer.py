@@ -1,9 +1,9 @@
 """Experimental Boundary-Aware Phrase Lexicon tokenizer.
 
-This is a bounded-work micro-corpus prototype, not a production tokenizer.
-Candidate mining is deliberately guarded because the current exact miner
-enumerates all substrings; full-corpus use is prohibited until replaced by a
-reviewed bounded-memory miner.
+Candidate discovery uses a generalized suffix automaton with linear state
+count in the number of lexical spans. Candidate scoring is work-budgeted and
+can still be quadratic across many distinct candidates; this is not yet a
+production/full-corpus miner.
 """
 from __future__ import annotations
 
@@ -71,69 +71,167 @@ def _lexical_spans(text: str) -> tuple[bytes, ...]:
     return tuple(spans)
 
 
+def _suffix_automaton_candidates(
+    sequences: Sequence[Sequence[bytes]],
+    *,
+    consume_work,
+) -> tuple[tuple[bytes, ...], ...]:
+    """Return repeated variable-length substrings using O(total spans) states."""
+    states = [{
+        "next": {},
+        "link": -1,
+        "length": 0,
+        "first_end": None,
+        "occurrences": 0,
+    }]
+    for doc_index, sequence in enumerate(sequences):
+        last = 0
+        for position, token in enumerate(sequence):
+            consume_work()
+            current = len(states)
+            states.append({
+                "next": {},
+                "link": 0,
+                "length": states[last]["length"] + 1,
+                "first_end": (doc_index, position),
+                "occurrences": 1,
+            })
+            parent = last
+            while parent != -1 and token not in states[parent]["next"]:
+                consume_work()
+                states[parent]["next"][token] = current
+                parent = states[parent]["link"]
+            if parent == -1:
+                states[current]["link"] = 0
+            else:
+                target = states[parent]["next"][token]
+                if states[parent]["length"] + 1 == states[target]["length"]:
+                    states[current]["link"] = target
+                else:
+                    clone = len(states)
+                    states.append({
+                        "next": dict(states[target]["next"]),
+                        "link": states[target]["link"],
+                        "length": states[parent]["length"] + 1,
+                        "first_end": states[target]["first_end"],
+                        "occurrences": 0,
+                    })
+                    while parent != -1 and states[parent]["next"].get(token) == target:
+                        consume_work()
+                        states[parent]["next"][token] = clone
+                        parent = states[parent]["link"]
+                    states[target]["link"] = clone
+                    states[current]["link"] = clone
+            last = current
+
+    # Suffix-link propagation counts occurrences over all documents. Each
+    # document starts from root, so no candidate can cross a document boundary.
+    order = sorted(range(1, len(states)), key=lambda item: states[item]["length"], reverse=True)
+    for state_index in order:
+        parent = states[state_index]["link"]
+        if parent >= 0:
+            states[parent]["occurrences"] += states[state_index]["occurrences"]
+
+    candidates = set()
+    for state in states[1:]:
+        if state["occurrences"] < 2:
+            continue
+        doc_index, end_position = state["first_end"]
+        length = state["length"]
+        sequence = sequences[doc_index]
+        candidate = tuple(sequence[end_position - length + 1:end_position + 1])
+        if candidate:
+            candidates.add(candidate)
+    return tuple(sorted(candidates, key=lambda item: (b"".join(item), len(item))))
+
+
+def _candidate_occurrences(candidate, sequences, consume_work):
+    """Find exact non-overlapping occurrences using KMP in linear scan work."""
+    prefix = [0] * len(candidate)
+    matched = 0
+    for index in range(1, len(candidate)):
+        while matched and candidate[index] != candidate[matched]:
+            consume_work()
+            matched = prefix[matched - 1]
+        consume_work()
+        if candidate[index] == candidate[matched]:
+            matched += 1
+        prefix[index] = matched
+
+    by_doc: dict[int, list[int]] = defaultdict(list)
+    for doc_index, sequence in enumerate(sequences):
+        matched = 0
+        for position, token in enumerate(sequence):
+            while matched and token != candidate[matched]:
+                consume_work()
+                matched = prefix[matched - 1]
+            consume_work()
+            if token == candidate[matched]:
+                matched += 1
+            if matched == len(candidate):
+                by_doc[doc_index].append(position - len(candidate) + 1)
+                matched = prefix[matched - 1]
+    return by_doc
+
+
 def _mine_phrases(
     documents: Sequence[str],
     *,
     max_mining_work: int,
     max_new_tokens: int | None = None,
 ) -> tuple[bytes, ...]:
-    sequences = [list(_lexical_spans(text)) for text in documents if text]
+    # Sorting makes candidate selection independent of input iterable order.
+    sequences = sorted(
+        (list(_lexical_spans(text)) for text in documents if text),
+        key=lambda item: tuple(item),
+    )
     if not sequences:
         return ()
     selected: list[bytes] = []
     selected_set: set[bytes] = set()
     work = 0
+
+    def consume_work(amount: int = 1) -> None:
+        nonlocal work
+        work += amount
+        if work > max_mining_work:
+            raise ValueError(
+                "phrase miner exceeded max_mining_work; reduce the synthetic corpus "
+                "or raise the explicit work budget after review"
+            )
+
     while max_new_tokens is None or len(selected) < max_new_tokens:
-        occurrences: dict[tuple[bytes, ...], list[tuple[int, int]]] = defaultdict(list)
-        for doc_index, sequence in enumerate(sequences):
-            count = len(sequence)
-            work += count * (count + 1) // 2
-            if work > max_mining_work:
-                raise ValueError(
-                    "prototype phrase miner exceeded max_mining_work; "
-                    "use only a smaller synthetic corpus until a bounded miner is implemented"
-                )
-            for start in range(count):
-                candidate: list[bytes] = []
-                for end in range(start, count):
-                    candidate.append(sequence[end])
-                    occurrences[tuple(candidate)].append((doc_index, start))
-        ranked: list[tuple[int, bytes, tuple[bytes, ...], list[tuple[int, int]]]] = []
-        for candidate, positions in occurrences.items():
-            if len(positions) < 2:
-                continue
+        candidates = _suffix_automaton_candidates(sequences, consume_work=consume_work)
+        ranked = []
+        for candidate in candidates:
             phrase = b"".join(candidate)
             if phrase in selected_set:
                 continue
-            # Greedy left-to-right non-overlap count, independently per document.
-            used_until: dict[int, int] = {}
+            by_doc = _candidate_occurrences(candidate, sequences, consume_work)
             nonoverlap = 0
-            for doc_index, start in positions:
-                if start >= used_until.get(doc_index, 0):
-                    nonoverlap += 1
-                    used_until[doc_index] = start + len(candidate)
+            for positions in by_doc.values():
+                last_end = -1
+                for start in positions:
+                    if start >= last_end:
+                        nonoverlap += 1
+                        last_end = start + len(candidate)
             # Dictionary bytes plus a conservative fixed metadata allowance.
             net_gain = nonoverlap * (len(phrase) - 1) - (len(phrase) + 8)
             if net_gain > 0:
-                ranked.append((net_gain, phrase, candidate, positions))
+                ranked.append((net_gain, phrase, candidate, by_doc))
         if not ranked:
             break
         ranked.sort(key=lambda item: (-item[0], item[1]))
-        _, phrase, candidate, positions = ranked[0]
+        _, phrase, candidate, by_doc = ranked[0]
         selected.append(phrase)
         selected_set.add(phrase)
-        if len(candidate) == 1:
-            continue
 
-        by_doc: dict[int, list[int]] = defaultdict(list)
-        for doc_index, start in positions:
-            by_doc[doc_index].append(start)
         updated: list[list[bytes]] = []
         for doc_index, sequence in enumerate(sequences):
             starts = set()
             last_end = -1
-            for start in sorted(by_doc.get(doc_index, ())):
-                if start >= last_end and tuple(sequence[start:start + len(candidate)]) == candidate:
+            for start in by_doc.get(doc_index, ()):
+                if start >= last_end:
                     starts.add(start)
                     last_end = start + len(candidate)
             merged: list[bytes] = []
@@ -148,7 +246,6 @@ def _mine_phrases(
             updated.append(merged)
         sequences = updated
     return tuple(selected)
-
 
 class BoundaryAwarePhraseTokenizer:
     """Immutable phrase dictionary with longest-match encoding and byte fallback."""
