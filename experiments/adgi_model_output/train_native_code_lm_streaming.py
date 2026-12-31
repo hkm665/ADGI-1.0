@@ -326,22 +326,24 @@ def _preflight_training_state(model, optimizer, scheduler, checkpoint):
 def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, output_dir, *,
                     d_model=128, n_heads=4, n_layers=4, ff_dim=None, dropout=0.1,
                     max_sequence_length=256, batch_size=16, epochs=20, learning_rate=3e-4,
-                    weight_decay=0.01, patience=4, seed=20261220, shuffle_buffer_size=2048, device=None, resume_from=None, codebook_release_manifest=None):
+                    weight_decay=0.01, patience=4, seed=20261220, shuffle_buffer_size=2048, device=None, resume_from=None, codebook_release_manifest=None, conditional_unicode=True):
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0: raise ValueError(f"{name} must be a positive integer")
     if isinstance(shuffle_buffer_size, bool) or not isinstance(shuffle_buffer_size, int) or shuffle_buffer_size < 0: raise ValueError("shuffle_buffer_size must be non-negative")
     if not math.isfinite(learning_rate) or learning_rate <= 0: raise ValueError("learning_rate must be finite and positive")
     if not math.isfinite(weight_decay) or weight_decay < 0: raise ValueError("weight_decay must be finite and non-negative")
+    if not isinstance(conditional_unicode, bool): raise TypeError("conditional_unicode must be a bool")
     if ff_dim is None: ff_dim = 4 * d_model
     shard_root = _resolve_shard_dir(shard_dir); manifest = _load_manifest(shard_root)
     shard_hashes = dict(manifest["shard_sha256"])
     random.seed(seed); torch.manual_seed(seed)
     if torch.cuda.is_available(): torch.cuda.manual_seed_all(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    config = {"d_model": d_model, "n_heads": n_heads, "n_layers": n_layers, "ff_dim": ff_dim, "dropout": dropout, "max_sequence_length": max_sequence_length, "causal": True}
+    config = {"d_model": d_model, "n_heads": n_heads, "n_layers": n_layers, "ff_dim": ff_dim, "dropout": dropout, "max_sequence_length": max_sequence_length, "causal": True, "conditional_unicode": conditional_unicode}
     codebook_binding = checkpoint_release_binding(codec, codebook_release_manifest)
-    training_config = {"batch_size": batch_size, "learning_rate": learning_rate, "weight_decay": weight_decay, "patience": patience, "seed": seed, "shuffle_buffer_size": shuffle_buffer_size, "shard_sha256": shard_hashes, "codebook_release_binding": codebook_binding}
+    training_config = {"batch_size": batch_size, "learning_rate": learning_rate, "weight_decay": weight_decay, "patience": patience, "seed": seed, "shuffle_buffer_size": shuffle_buffer_size, "conditional_unicode": conditional_unicode, "shard_sha256": shard_hashes, "codebook_release_binding": codebook_binding}
     model = ADGINativeCodeLanguageModel(dictionary_codes=[entry.code for entry in codec.entries], **config).to(device)
+    parameter_counts = {"total": sum(p.numel() for p in model.parameters()), "trainable": sum(p.numel() for p in model.parameters() if p.requires_grad), "frozen": sum(p.numel() for p in model.parameters() if not p.requires_grad), "unicode_conditioning_embeddings": model.objective.high_context.weight.numel() + model.objective.middle_context.weight.numel()}
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     output = Path(output_dir); output.mkdir(parents=True, exist_ok=True)
@@ -375,7 +377,12 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         saved_stale = checkpoint.get("stale_epochs")
         if isinstance(saved_stale, bool) or not isinstance(saved_stale, int) or saved_stale < 0:
             raise ValueError("streaming checkpoint stale_epochs must be a non-negative integer")
-        for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata()), ("model_config", config)):
+        saved_model_config = checkpoint.get("model_config")
+        if isinstance(saved_model_config, Mapping):
+            saved_model_config = dict(saved_model_config)
+            saved_model_config.setdefault("conditional_unicode", True)
+        if saved_model_config != config: raise ValueError("resume model_config mismatch")
+        for key, expected in (("codebook_sha256", codec.codebook_sha256), ("codebook_metadata", codec.to_metadata())):
             if checkpoint.get(key) != expected: raise ValueError(f"resume {key} mismatch")
         saved_training_config = checkpoint.get("training_config")
         if not isinstance(saved_training_config, Mapping):
@@ -436,11 +443,11 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
         train_nll = sum_nll / sum_codes; improved = validation["nll_per_code"] < best_nll
         if improved:
             best_nll = validation["nll_per_code"]; stale = 0
-            best_checkpoint = {"schema":"adgi-native-code-lm-best-v1","model_config":config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"codebook_release_binding":codebook_binding,"model_state":copy.deepcopy(model.state_dict()),"best_epoch":epoch,"best_validation":{"nll_per_code":best_nll}}
+            best_checkpoint = {"schema":"adgi-native-code-lm-best-v1","model_config":config,"parameter_counts":parameter_counts,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"codebook_release_binding":codebook_binding,"model_state":copy.deepcopy(model.state_dict()),"best_epoch":epoch,"best_validation":{"nll_per_code":best_nll}}
             _atomic_save(best_checkpoint, output / "best.pt")
         else: stale += 1
         history.append({"epoch":epoch,"train_nll_per_code":train_nll,"train_examples":train_examples,"validation_nll_per_code":validation["nll_per_code"],"validation_perplexity":validation["perplexity"],"learning_rate":optimizer.param_groups[0]["lr"],"learning_rate_used":epoch_learning_rate})
-        _atomic_save({"schema":"adgi-native-code-lm-stream-checkpoint-v1","device_type":device.type,"epoch":epoch,"best_validation_nll":best_nll,"stale_epochs":stale,"model_config":config,"training_config":training_config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"codebook_release_binding":codebook_binding,"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),"scheduler_state":scheduler.state_dict(),"torch_rng_state":torch.get_rng_state(),"cuda_rng_states":torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,"python_rng_state":random.getstate(),"history":history,"best_checkpoint":best_checkpoint}, output / "last_stream.pt")
+        _atomic_save({"schema":"adgi-native-code-lm-stream-checkpoint-v1","device_type":device.type,"epoch":epoch,"best_validation_nll":best_nll,"stale_epochs":stale,"model_config":config,"parameter_counts":parameter_counts,"training_config":training_config,"codebook_metadata":codec.to_metadata(),"codebook_sha256":codec.codebook_sha256,"codebook_release_binding":codebook_binding,"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),"scheduler_state":scheduler.state_dict(),"torch_rng_state":torch.get_rng_state(),"cuda_rng_states":torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,"python_rng_state":random.getstate(),"history":history,"best_checkpoint":best_checkpoint}, output / "last_stream.pt")
         if stale >= patience: break
     if not (output / "best.pt").is_file(): raise RuntimeError("no best checkpoint was produced; check resume epoch/patience settings")
     best_model, best_info = load_native_code_checkpoint(output / "best.pt", codec, device=device)
@@ -496,8 +503,8 @@ def train_streaming(shard_dir, codec, output_dir, **kwargs):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument("--shard-dir",required=True); parser.add_argument("--codebook",required=True); parser.add_argument("--codebook-release-manifest",default=None); parser.add_argument("--output-dir",required=True)
-    parser.add_argument("--epochs",type=int,default=20); parser.add_argument("--batch-size",type=int,default=16); parser.add_argument("--d-model",type=int,default=128); parser.add_argument("--n-heads",type=int,default=4); parser.add_argument("--n-layers",type=int,default=4); parser.add_argument("--max-sequence-length",type=int,default=256); parser.add_argument("--learning-rate",type=float,default=3e-4); parser.add_argument("--patience",type=int,default=4); parser.add_argument("--shuffle-buffer-size",type=int,default=2048); parser.add_argument("--seed",type=int,default=20261220); parser.add_argument("--device",default=None); parser.add_argument("--resume-from",default=None)
+    parser.add_argument("--conditional-unicode",action=argparse.BooleanOptionalAction,default=True,help="Condition Unicode middle/low byte predictions on preceding bytes"); parser.add_argument("--epochs",type=int,default=20); parser.add_argument("--batch-size",type=int,default=16); parser.add_argument("--d-model",type=int,default=128); parser.add_argument("--n-heads",type=int,default=4); parser.add_argument("--n-layers",type=int,default=4); parser.add_argument("--max-sequence-length",type=int,default=256); parser.add_argument("--learning-rate",type=float,default=3e-4); parser.add_argument("--patience",type=int,default=4); parser.add_argument("--shuffle-buffer-size",type=int,default=2048); parser.add_argument("--seed",type=int,default=20261220); parser.add_argument("--device",default=None); parser.add_argument("--resume-from",default=None)
     args=parser.parse_args(argv); codec=FixedWidthNaturalLanguageCodec.from_metadata(json.loads(Path(args.codebook).read_text(encoding="utf-8")))
-    report=train_streaming(args.shard_dir,codec,args.output_dir,epochs=args.epochs,batch_size=args.batch_size,d_model=args.d_model,n_heads=args.n_heads,n_layers=args.n_layers,max_sequence_length=args.max_sequence_length,learning_rate=args.learning_rate,patience=args.patience,shuffle_buffer_size=args.shuffle_buffer_size,seed=args.seed,device=args.device,resume_from=args.resume_from,codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None))
+    report=train_streaming(args.shard_dir,codec,args.output_dir,epochs=args.epochs,batch_size=args.batch_size,d_model=args.d_model,n_heads=args.n_heads,n_layers=args.n_layers,max_sequence_length=args.max_sequence_length,learning_rate=args.learning_rate,patience=args.patience,shuffle_buffer_size=args.shuffle_buffer_size,seed=args.seed,device=args.device,resume_from=args.resume_from,codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),conditional_unicode=args.conditional_unicode)
     print(json.dumps(report,ensure_ascii=False,indent=2)); return 0
 if __name__ == "__main__": raise SystemExit(main())
