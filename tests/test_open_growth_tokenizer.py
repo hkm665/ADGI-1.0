@@ -13,6 +13,7 @@ from adgi.open_growth_tokenizer import (
     _candidate_gain_upper_bound,
     _mine_phrases,
     _tokenizer_mining_sequence,
+    _lexical_spans,
 )
 
 
@@ -447,6 +448,26 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertIn(prefix.encode("utf-8"), actual)
         self.assertIn((" " + suffix).encode("utf-8"), actual)
         self.assertNotIn((prefix + " " + suffix).encode("utf-8"), actual)
+
+    def test_max_phrase_units_preserves_short_compositional_units(self):
+        corpus = [
+            "模型 根据 上下文 预测 结果",
+            "模型 根据 上下文 预测 结果",
+            "模型 根据 上下文 判断 变化",
+            "模型 根据 上下文 判断 变化",
+        ]
+        tokenizer = BoundaryAwarePhraseTokenizer.train(
+            corpus, max_mining_work=500_000, max_new_tokens=12,
+            max_phrase_units=2,
+        )
+        self.assertTrue(tokenizer.phrases)
+        for phrase in tokenizer.phrases:
+            text = phrase.decode("utf-8")
+            self.assertLessEqual(len(_lexical_spans(text)), 2)
+        with self.assertRaises(ValueError):
+            BoundaryAwarePhraseTokenizer.train(corpus, max_phrase_units=0)
+        with self.assertRaises(TypeError):
+            BoundaryAwarePhraseTokenizer.train(corpus, max_phrase_units=True)
 
     def test_phrase_discovery_reduces_repeated_english_and_chinese_text(self):
         corpus = [
