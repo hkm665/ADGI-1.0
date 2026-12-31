@@ -65,6 +65,39 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
             expected[:2] = replacement
             self.assertTrue(torch.equal(tensors["moment_m"], expected))
 
+    def test_evicted_dirty_tiles_are_included_in_generation_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            staged = {}
+
+            def load(key):
+                for tile in store.iter_current_tiles():
+                    if cache_tile_key(tile["key"], tile["start"]) == key:
+                        return tile["tensor"]
+                raise KeyError(key)
+
+            def stage(key, value):
+                staged[key] = value.clone()
+
+            cache = BoundedTileCache(max_bytes=8, loader=load, writer=stage)
+            first_key = cache_tile_key("moment_m", 0)
+            last_key = cache_tile_key("moment_m", 4)
+            cache.write(first_key, torch.tensor([40.0, 41.0]))
+            cache.write(last_key, torch.tensor([44.0]))
+            self.assertIn(first_key, staged)  # dirty LRU eviction was staged
+            generation = publish_cached_tiles(
+                cache, store, step=2, expected_parent=0, staged_tiles=staged
+            )
+            self.assertEqual(generation, 1)
+            self.assertEqual(staged, {})
+            tensors, _ = store.load_current()
+            expected = initial.clone()
+            expected[0:2] = torch.tensor([40.0, 41.0])
+            expected[4:5] = torch.tensor([44.0])
+            self.assertTrue(torch.equal(tensors["moment_m"], expected))
+
     def test_stale_cache_generation_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(directory, tile_numel=2)
