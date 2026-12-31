@@ -219,7 +219,7 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             value = torch.tensor([1.0, 2.0])
             area[key] = value
             payload = root / area._index["tiles"][key]["file"]
-            external = root / "external.tile"
+            external = root / "external.payload"
             external.write_bytes(payload.read_bytes())
             payload.unlink()
             payload.symlink_to(external)
