@@ -106,6 +106,8 @@ class _StreamingVocabularyCrossEntropy(torch.autograd.Function):
                 rows = torch.arange(p_end - p_start, device=hidden.device)[in_tile]
                 cols = target[in_tile] - v_start
                 probabilities[rows, cols] -= 1.0
+                # Ignored targets contribute neither hidden nor weight gradients.
+                probabilities[~valid_rows] = 0.0
                 probabilities.mul_(scale)
                 grad_hidden[p_start:p_end].add_(probabilities @ weight_tile)
                 grad_weight_tile.add_(probabilities.transpose(0, 1) @ h)
