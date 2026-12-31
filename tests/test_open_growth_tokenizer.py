@@ -82,7 +82,11 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         def consume(amount=1):
             work[0] += amount
 
-        candidates = _suffix_automaton_candidates(sequences, consume_work=consume)
+        descriptors = _suffix_automaton_candidates(sequences, consume_work=consume)
+        candidates = {
+            tuple(sequences[doc][end - length + 1:end + 1])
+            for doc, end, length in descriptors
+        }
         self.assertIn((b"alpha", b" ", b"beta"), candidates)
         self.assertNotIn((b"gamma", b" ", b"delta"), candidates)
         self.assertGreater(work[0], 0)
@@ -90,9 +94,13 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
     def test_suffix_automaton_never_creates_cross_document_phrases(self):
         sequences = [[b"left", b" boundary"], [b"boundary", b" right"]]
         work = [0]
-        candidates = _suffix_automaton_candidates(
+        descriptors = _suffix_automaton_candidates(
             sequences, consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount)
         )
+        candidates = {
+            tuple(sequences[doc][end - length + 1:end + 1])
+            for doc, end, length in descriptors
+        }
         self.assertNotIn((b" boundary", b"boundary"), candidates)
         self.assertNotIn((b"left", b" boundary", b"boundary"), candidates)
 
