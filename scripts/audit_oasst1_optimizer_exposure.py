@@ -104,6 +104,11 @@ def main():
     all_dialogue_tokens = Counter()
     dialogue_window_counts = Counter()
     dialogue_turns = {}
+    window_target_counts = Counter()
+    user_original_token_counts = Counter()
+    user_retained_token_counts = Counter()
+    user_truncated_windows = 0
+    windows_with_long_user = 0
     dialogue_update_presence = Counter()
     update_rows = []
     pending = Counter()
@@ -150,6 +155,20 @@ def main():
             turn_index = item.get("turn_index")
             if isinstance(turn_index, bool) or not isinstance(turn_index, int) or turn_index < 0:
                 raise ValueError(f"batch {batch_count}: invalid turn_index")
+            user_original = item.get("user_tokens_original")
+            user_retained = item.get("user_tokens_retained")
+            user_truncated = item.get("user_truncated")
+            for name, value in (("user_tokens_original", user_original),
+                                ("user_tokens_retained", user_retained)):
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ValueError(f"batch {batch_count}: invalid {name}")
+            if not isinstance(user_truncated, bool) or user_retained > user_original:
+                raise ValueError(f"batch {batch_count}: invalid user truncation metadata")
+            window_target_counts[count] += 1
+            user_original_token_counts[user_original] += 1
+            user_retained_token_counts[user_retained] += 1
+            user_truncated_windows += int(user_truncated)
+            windows_with_long_user += int(user_original > args.max_seq_len // 2)
             batch_sources[dialogue_id] += count
             dialogue_window_counts[dialogue_id] += 1
             dialogue_turns.setdefault(dialogue_id, set()).add(turn_index)
@@ -214,6 +233,35 @@ def main():
         "dialogue_window_exposure": count_distribution(
             dialogue_window_counts, value_name="window_count"
         ),
+        "window_target_token_distribution": {
+            "windows": sum(window_target_counts.values()),
+            "target_tokens": sum(count * frequency for count, frequency in window_target_counts.items()),
+            "min": min(window_target_counts) if window_target_counts else 0,
+            "p50": next((count for count in sorted(window_target_counts)
+                         if sum(freq for value, freq in window_target_counts.items() if value <= count)
+                         >= math.ceil(sum(window_target_counts.values()) * 0.50)), 0),
+            "p90": next((count for count in sorted(window_target_counts)
+                         if sum(freq for value, freq in window_target_counts.items() if value <= count)
+                         >= math.ceil(sum(window_target_counts.values()) * 0.90)), 0),
+            "p99": next((count for count in sorted(window_target_counts)
+                         if sum(freq for value, freq in window_target_counts.items() if value <= count)
+                         >= math.ceil(sum(window_target_counts.values()) * 0.99)), 0),
+            "max": max(window_target_counts) if window_target_counts else 0,
+            "windows_at_most_1": sum(freq for count, freq in window_target_counts.items() if count <= 1),
+            "windows_at_most_4": sum(freq for count, freq in window_target_counts.items() if count <= 4),
+            "windows_at_most_16": sum(freq for count, freq in window_target_counts.items() if count <= 16),
+            "windows_at_most_64": sum(freq for count, freq in window_target_counts.items() if count <= 64),
+        },
+        "user_context_window_diagnostics": {
+            "windows_with_truncated_user": user_truncated_windows,
+            "windows_with_user_over_half_seq_len": windows_with_long_user,
+            "original_user_tokens": count_distribution(
+                user_original_token_counts, value_name="window_count"
+            ),
+            "retained_user_tokens": count_distribution(
+                user_retained_token_counts, value_name="window_count"
+            ),
+        },
         "dialogue_structure": {
             "assistant_turn_count_distribution": count_distribution(
                 {key: len(value) for key, value in dialogue_turns.items()},
