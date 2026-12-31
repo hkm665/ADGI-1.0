@@ -83,6 +83,65 @@ class StreamingVocabularyCrossEntropyTests(unittest.TestCase):
                 position_chunk=2, vocab_chunk=3
             )
 
+
+    def test_tied_embedding_low_precision_accumulates_both_gradient_paths(self):
+        torch.manual_seed(5678)
+        vocab, width = 31, 9
+        ids = torch.tensor([1, 2, 4, 8, 11, 13, 17])
+        targets = torch.tensor([2, 4, 8, 11, 13, 17, 19])
+        for dtype, tolerance in ((torch.bfloat16, 3e-2), (torch.float16, 8e-3)):
+            with self.subTest(dtype=dtype):
+                dense = torch.nn.Embedding(vocab, width, dtype=dtype)
+                streamed = torch.nn.Embedding(vocab, width, dtype=dtype)
+                streamed.load_state_dict(dense.state_dict())
+                dense_loss = F.cross_entropy(F.linear(dense(ids), dense.weight), targets)
+                stream_loss = streaming_vocab_cross_entropy(
+                    streamed(ids), streamed.weight, targets,
+                    position_chunk=3, vocab_chunk=7
+                )
+                dense_loss.backward()
+                stream_loss.backward()
+                self.assertTrue(torch.allclose(
+                    dense_loss.float(), stream_loss.float(),
+                    atol=tolerance, rtol=tolerance
+                ))
+                rel = ((dense.weight.grad.float() - streamed.weight.grad.float()).norm()
+                       / dense.weight.grad.float().norm().clamp_min(1e-12))
+                self.assertLess(float(rel), tolerance * 2)
+
+    def test_three_step_bf16_adamw_update_matches_dense(self):
+        torch.manual_seed(8765)
+        positions, width, vocab = 13, 8, 29
+        dense_h = torch.randn(positions, width, dtype=torch.bfloat16)
+        stream_h = dense_h.clone()
+        dense_w = torch.randn(vocab, width, dtype=torch.bfloat16, requires_grad=True)
+        stream_w = dense_w.detach().clone().requires_grad_(True)
+        dense_opt = torch.optim.AdamW([dense_w], lr=1e-3)
+        stream_opt = torch.optim.AdamW([stream_w], lr=1e-3)
+        for step in range(3):
+            targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+            targets[::7] = -100
+            dense_opt.zero_grad(set_to_none=True)
+            stream_opt.zero_grad(set_to_none=True)
+            dense_loss = F.cross_entropy(
+                F.linear(dense_h, dense_w), targets, ignore_index=-100
+            )
+            stream_loss = streaming_vocab_cross_entropy(
+                stream_h, stream_w, targets, position_chunk=4, vocab_chunk=6
+            )
+            dense_loss.backward()
+            stream_loss.backward()
+            self.assertTrue(torch.allclose(
+                dense_loss.float(), stream_loss.float(), atol=3e-2, rtol=3e-2
+            ))
+            dense_opt.step()
+            stream_opt.step()
+            self.assertTrue(torch.isfinite(dense_w).all())
+            self.assertTrue(torch.isfinite(stream_w).all())
+            self.assertTrue(torch.allclose(
+                dense_w.float(), stream_w.float(), atol=3e-2, rtol=3e-2
+            ), f"parameter mismatch after step {step + 1}")
+
     def test_tied_embedding_accumulates_input_and_output_gradients(self):
         torch.manual_seed(1234)
         vocab, width = 23, 7
