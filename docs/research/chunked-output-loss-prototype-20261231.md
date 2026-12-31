@@ -1139,3 +1139,8 @@ The first-versus-second residual ablation passed all 65 tests in cloud run `5296
 - first-moment residual feedback: 0.99477023.
 
 The first-moment-only variant is marginally closer by cosine than plain BF16 in this single run, while second-moment-only feedback is marginally lower. All three report the same maximum absolute parameter deviation to the shown precision (0.00820055). The second-moment feedback still makes its own state far more accurate, but this does not translate into an obvious parameter-trajectory improvement here. The first-moment cosine gain is very small and should not be treated as robust evidence yet. The next run adds direct first-moment residual reconstruction error and the parameter difference between first-moment feedback and plain BF16.
+
+
+The expanded 65-test cloud run `52963436882` passed. First-moment residual feedback reconstructs the FP32 first-moment state with relative L2 error 1.06368e-6, versus 0.38369% for ordinary BF16 storage. Its 5,000-step parameter-update cosine was 0.99477023 versus 0.99474680 for plain BF16; the maximum elementwise parameter difference between these two low-precision variants was 0.000132866. This is a measurable but very small parameter-trajectory change in this single schedule. Second-moment feedback still does not show a corresponding parameter-cosine improvement.
+
+A five-seed, 2,000-step screen has now been added to compare plain BF16, first-moment feedback, and second-moment feedback on identical per-seed gradient sequences. The intent is to test whether the tiny first-moment trajectory gain is repeatable across seeds, not to claim a statistically conclusive training result. Await cloud CI before interpreting the aggregate.
