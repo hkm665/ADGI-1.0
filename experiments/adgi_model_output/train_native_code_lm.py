@@ -27,15 +27,15 @@ from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 from adgi.codebook_registry import checkpoint_release_binding
 from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_config, evaluation_runtime, evaluation_source_identity
 
-DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS = 12
-
-
 from adgi.natural_language_codec import (
     BOS_CODE,
     EOS_CODE,
     PAD_CODE,
     FixedWidthNaturalLanguageCodec,
 )
+
+
+DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS = 12
 
 
 def corpus_sha256(corpus: Sequence[Mapping[str, str]]) -> str:
