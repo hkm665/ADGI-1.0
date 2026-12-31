@@ -209,25 +209,36 @@ def _serialized_corpus_cost(
     return stream_bytes + _canonical_tokenizer_metadata_size(tokenizer)
 
 
-def _candidate_stream_saving_upper_bound(
-    document_bytes: Sequence[bytes],
+def _candidate_cannot_pay_metadata(
     phrase: bytes,
+    document_bytes: Sequence[bytes],
+    current_tokenizer: "BoundaryAwarePhraseTokenizer",
+    candidate_tokenizer: "BoundaryAwarePhraseTokenizer",
     *,
     consume_work,
-) -> int:
-    """Safe upper bound: every non-overlapping occurrence could replace byte tokens.
+) -> bool:
+    """Prune only when an optimistic upper bound cannot pay actual metadata delta.
 
-    The actual tokenizer may already compress part of an occurrence or a longer
-    phrase may win longest-match. Therefore this bound can overestimate savings,
-    but cannot underestimate the maximum possible fixed-width stream reduction.
+    Count all non-overlapping raw-byte occurrences, including occurrences inside
+    longer lexical spans. For each occurrence, isolated current-tokenizer
+    encoding is an upper bound on savings in context: a longer match crossing
+    either boundary can only reduce the marginal benefit.
     """
-    if not phrase:
-        return 0
+    candidate_text = phrase.decode("utf-8", errors="strict")
+    isolated_ids = current_tokenizer.encode(
+        candidate_text, add_bos=False, add_eos=False
+    )
+    consume_work(max(1, len(phrase) + len(isolated_ids)))
     occurrences = 0
     for document in document_bytes:
         consume_work(max(1, len(document)))
         occurrences += document.count(phrase)
-    return occurrences * 8 * max(0, len(phrase) - 1)
+    max_stream_savings = max(0, len(isolated_ids) - 1) * occurrences * 8
+    metadata_delta = (
+        _canonical_tokenizer_metadata_size(candidate_tokenizer)
+        - _canonical_tokenizer_metadata_size(current_tokenizer)
+    )
+    return max_stream_savings <= metadata_delta
 
 
 def _mine_phrases(
@@ -289,11 +300,13 @@ def _mine_phrases(
                 continue
             candidate_tokenizer = BoundaryAwarePhraseTokenizer((*selected, phrase))
             candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
-            metadata_delta = candidate_metadata_size - current_metadata_size
-            max_stream_saving = _candidate_stream_saving_upper_bound(
-                document_bytes, phrase, consume_work=consume_work
-            )
-            if enable_pruning and max_stream_saving <= metadata_delta:
+            if enable_pruning and _candidate_cannot_pay_metadata(
+                phrase,
+                document_bytes,
+                current_tokenizer,
+                candidate_tokenizer,
+                consume_work=consume_work,
+            ):
                 continue
             candidate_cost = _serialized_corpus_cost(
                 documents_text,
@@ -306,11 +319,11 @@ def _mine_phrases(
                 if best is None or rank < best[0]:
                     best = (
                         rank, phrase, candidate, by_doc, candidate_cost,
-                        candidate_metadata_size,
+                        candidate_metadata_size, candidate_tokenizer,
                     )
         if best is None:
             break
-        _, phrase, candidate, by_doc, current_cost, current_metadata_size = best
+        _, phrase, candidate, by_doc, current_cost, current_metadata_size, current_tokenizer = best
         selected.append(phrase)
         selected_set.add(phrase)
 
