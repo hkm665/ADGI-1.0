@@ -1,7 +1,8 @@
 """Deterministic byte-level BPE tokenizer for ADGI native language models."""
 from __future__ import annotations
 
-from collections import Counter
+import array
+import heapq
 import operator
 from typing import Iterable, Mapping, Sequence
 
@@ -57,44 +58,179 @@ class ByteBPETokenizer:
             raise ValueError("vocab_size cannot be smaller than the byte vocabulary")
         if min_frequency < 2:
             raise ValueError("min_frequency must be at least two")
-        sequences = []
+
+        # Each byte occurrence is a node in a doubly linked sequence. Adjacent
+        # edges are indexed by their token pair, so a merge updates only local
+        # counts instead of rescanning the complete corpus for every merge.
+        tokens = array.array("i")
+        previous = array.array("i")
+        following = array.array("i")
+        edge_previous = array.array("i")
+        edge_following = array.array("i")
+        alive = bytearray()
         for text in texts:
             if not isinstance(text, str):
                 raise TypeError("BPE training corpus must contain strings")
-            if text:
-                sequences.append([byte + 4 for byte in text.encode("utf-8")])
-        if not sequences:
+            raw = text.encode("utf-8")
+            if not raw:
+                continue
+            base = len(tokens)
+            size = len(raw)
+            tokens.extend(byte + 4 for byte in raw)
+            previous.append(-1)
+            if size > 1:
+                previous.extend(range(base, base + size - 1))
+                following.extend(range(base + 1, base + size))
+            following.append(-1)
+            edge_previous.extend(array.array("i", [-1]) * size)
+            edge_following.extend(array.array("i", [-1]) * size)
+            alive.extend(b"\x01" * size)
+        if not tokens:
             raise ValueError("BPE training corpus must contain non-empty text")
+
+        pair_heads: dict[tuple[int, int], int] = {}
+        pair_counts: dict[tuple[int, int], int] = {}
+        pair_versions: dict[tuple[int, int], int] = {}
+        for left in range(len(tokens)):
+            right = following[left]
+            if right < 0:
+                continue
+            pair = (tokens[left], tokens[right])
+            head = pair_heads.get(pair, -1)
+            edge_previous[left] = -1
+            edge_following[left] = head
+            if head >= 0:
+                edge_previous[head] = left
+            pair_heads[pair] = left
+            pair_counts[pair] = pair_counts.get(pair, 0) + 1
+
+        candidate_heap = [
+            (-count, pair[0], pair[1], 0)
+            for pair, count in pair_counts.items()
+        ]
+        heapq.heapify(candidate_heap)
+
+        def remove_edge(left: int, right: int) -> None:
+            if left < 0 or right < 0:
+                return
+            pair = (tokens[left], tokens[right])
+            previous_edge = edge_previous[left]
+            following_edge = edge_following[left]
+            if previous_edge >= 0:
+                edge_following[previous_edge] = following_edge
+            elif following_edge >= 0:
+                pair_heads[pair] = following_edge
+            else:
+                pair_heads.pop(pair, None)
+            if following_edge >= 0:
+                edge_previous[following_edge] = previous_edge
+            edge_previous[left] = -1
+            edge_following[left] = -1
+
+            count = pair_counts[pair] - 1
+            if count:
+                pair_counts[pair] = count
+            else:
+                pair_counts.pop(pair, None)
+                pair_heads.pop(pair, None)
+            version = pair_versions.get(pair, 0) + 1
+            pair_versions[pair] = version
+            if count:
+                heapq.heappush(
+                    candidate_heap,
+                    (-count, pair[0], pair[1], version),
+                )
+
+        def add_edge(left: int, right: int) -> None:
+            if left < 0 or right < 0:
+                return
+            pair = (tokens[left], tokens[right])
+            head = pair_heads.get(pair, -1)
+            edge_previous[left] = -1
+            edge_following[left] = head
+            if head >= 0:
+                edge_previous[head] = left
+            pair_heads[pair] = left
+            count = pair_counts.get(pair, 0) + 1
+            pair_counts[pair] = count
+            version = pair_versions.get(pair, 0) + 1
+            pair_versions[pair] = version
+            heapq.heappush(
+                candidate_heap,
+                (-count, pair[0], pair[1], version),
+            )
+
         merges: list[tuple[int, int]] = []
         while cls.BASE_VOCAB_SIZE + len(merges) < vocab_size:
-            counts: Counter[tuple[int, int]] = Counter()
-            for sequence in sequences:
-                counts.update(zip(sequence, sequence[1:]))
-            if not counts:
+            while candidate_heap:
+                negative_frequency, left_token, right_token, version = heapq.heappop(
+                    candidate_heap
+                )
+                pair = (left_token, right_token)
+                frequency = pair_counts.get(pair, 0)
+                if (
+                    pair_versions.get(pair, 0) == version
+                    and frequency == -negative_frequency
+                ):
+                    break
+            else:
                 break
-            pair, frequency = min(
-                counts.items(),
-                key=lambda item: (-item[1], item[0][0], item[0][1]),
-            )
             if frequency < min_frequency:
                 break
+
+            # Snapshot and sort active occurrences to preserve the original
+            # BPE left-to-right, non-overlapping merge contract.
+            occurrences = []
+            node = pair_heads[pair]
+            while node >= 0:
+                occurrences.append(node)
+                node = edge_following[node]
+            occurrences.sort()
+
+            new_id = cls.BASE_VOCAB_SIZE + len(merges)
             merges.append(pair)
-            new_id = cls.BASE_VOCAB_SIZE + len(merges) - 1
-            updated = []
-            for sequence in sequences:
-                merged = []
-                index = 0
-                while index < len(sequence):
-                    if (index + 1 < len(sequence)
-                            and sequence[index] == pair[0]
-                            and sequence[index + 1] == pair[1]):
-                        merged.append(new_id)
-                        index += 2
-                    else:
-                        merged.append(sequence[index])
-                        index += 1
-                updated.append(merged)
-            sequences = updated
+            for left in occurrences:
+                if not alive[left]:
+                    continue
+                right = following[left]
+                if (
+                    right < 0
+                    or not alive[right]
+                    or tokens[left] != left_token
+                    or tokens[right] != right_token
+                ):
+                    continue
+
+                left_previous = previous[left]
+                right_following = following[right]
+                remove_edge(left_previous, left)
+                remove_edge(left, right)
+                remove_edge(right, right_following)
+
+                tokens[left] = new_id
+                alive[right] = 0
+                following[left] = right_following
+                previous[right] = -1
+                following[right] = -1
+                if right_following >= 0:
+                    previous[right_following] = left
+                if left_previous >= 0:
+                    following[left_previous] = left
+
+                add_edge(left_previous, left)
+                add_edge(left, right_following)
+
+            if pair_counts.get(pair, 0):
+                raise RuntimeError("incremental BPE merge left active occurrences behind")
+
+            # Lazy heap entries are bounded by periodic compaction.
+            if len(candidate_heap) > max(4096, 4 * len(pair_counts)):
+                candidate_heap = [
+                    (-count, item[0], item[1], pair_versions[item])
+                    for item, count in pair_counts.items()
+                ]
+                heapq.heapify(candidate_heap)
+
         return cls(merges)
 
     def encode(self, text: str, *, add_bos: bool = True, add_eos: bool = False) -> list[int]:
@@ -102,26 +238,67 @@ class ByteBPETokenizer:
             raise TypeError("text must be str")
         if not isinstance(add_bos, bool) or not isinstance(add_eos, bool):
             raise TypeError("add_bos and add_eos must be bool")
-        tokens = [byte + 4 for byte in text.encode("utf-8")]
-        for rank, (left, right) in enumerate(self.merges):
-            new_id = self.BASE_VOCAB_SIZE + rank
-            merged = []
-            index = 0
-            while index < len(tokens):
-                if (index + 1 < len(tokens)
-                        and tokens[index] == left
-                        and tokens[index + 1] == right):
-                    merged.append(new_id)
-                    index += 2
-                else:
-                    merged.append(tokens[index])
-                    index += 1
-            tokens = merged
+
+        raw = text.encode("utf-8")
+        tokens = array.array("i", (byte + 4 for byte in raw))
+        size = len(tokens)
+        if size:
+            previous = array.array("i", [-1])
+            if size > 1:
+                previous.extend(range(size - 1))
+            following = array.array("i", range(1, size))
+            following.append(-1)
+            alive = bytearray(b"\x01" * size)
+            candidate_heap = []
+
+            def push_edge(left: int, right: int) -> None:
+                if left < 0 or right < 0:
+                    return
+                rank = self._merge_rank.get((tokens[left], tokens[right]))
+                if rank is not None:
+                    heapq.heappush(candidate_heap, (rank, left))
+
+            for left in range(size - 1):
+                push_edge(left, left + 1)
+
+            while candidate_heap:
+                rank, left = heapq.heappop(candidate_heap)
+                if not alive[left]:
+                    continue
+                right = following[left]
+                if right < 0 or not alive[right]:
+                    continue
+                left_token, right_token = self.merges[rank]
+                if tokens[left] != left_token or tokens[right] != right_token:
+                    continue
+
+                left_previous = previous[left]
+                right_following = following[right]
+                tokens[left] = self.BASE_VOCAB_SIZE + rank
+                alive[right] = 0
+                following[left] = right_following
+                previous[right] = -1
+                following[right] = -1
+                if right_following >= 0:
+                    previous[right_following] = left
+                if left_previous >= 0:
+                    following[left_previous] = left
+                push_edge(left_previous, left)
+                push_edge(left, right_following)
+
+            merged_tokens = []
+            node = 0
+            while node >= 0:
+                merged_tokens.append(tokens[node])
+                node = following[node]
+        else:
+            merged_tokens = []
+
         if add_bos:
-            tokens.insert(0, self.BOS)
+            merged_tokens.insert(0, self.BOS)
         if add_eos:
-            tokens.append(self.EOS)
-        return tokens
+            merged_tokens.append(self.EOS)
+        return merged_tokens
 
     def decode(self, ids: Iterable[int], *, errors: str = "replace") -> str:
         data = bytearray()
