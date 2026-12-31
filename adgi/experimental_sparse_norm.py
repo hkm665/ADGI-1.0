@@ -28,6 +28,8 @@ def rms_norm_for_active_blocks(residual, active_blocks, weight, *, block_size: i
         raise RuntimeError("PyTorch is required for the normalization prototype") from _TORCH_IMPORT_ERROR
     if not isinstance(residual, torch.Tensor) or residual.ndim != 3:
         raise ValueError("residual must be a [batch, sequence, width] tensor")
+    if not residual.is_floating_point():
+        raise TypeError("residual must have a floating-point dtype")
     if isinstance(block_size, bool) or not isinstance(block_size, int) or block_size <= 0:
         raise ValueError("block_size must be a positive integer")
     batch, sequence, width = residual.shape
@@ -44,8 +46,9 @@ def rms_norm_for_active_blocks(residual, active_blocks, weight, *, block_size: i
         raise ValueError("all inputs must be on the same device")
     if weight.dtype != residual.dtype:
         raise ValueError("weight dtype must match residual dtype")
-    if isinstance(eps, bool) or not isinstance(eps, (int, float)) or eps <= 0:
-        raise ValueError("eps must be a positive number")
+    if (isinstance(eps, bool) or not isinstance(eps, (int, float))
+            or not torch.isfinite(torch.tensor(float(eps))).item() or eps <= 0):
+        raise ValueError("eps must be a finite positive number")
     if mode not in ("full", "active"):
         raise ValueError("mode must be 'full' or 'active'")
 
