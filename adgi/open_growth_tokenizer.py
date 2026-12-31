@@ -323,7 +323,6 @@ def _mine_phrases(
     document_bytes = [raw for _, raw in entries]
     documents_text = [raw.decode("utf-8") for raw in document_bytes]
     selected: list[bytes] = []
-    selected_set: set[bytes] = set()
     work = 0
     def consume_work(amount: int = 1) -> None:
         nonlocal work
