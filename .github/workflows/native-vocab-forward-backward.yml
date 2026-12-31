@@ -1,0 +1,44 @@
+name: ADGI Native Vocabulary Forward-Backward Cost Benchmark
+
+on:
+  push:
+    branches:
+      - chatgpt/open-language-encoding-spec-20261231
+    paths:
+      - "scripts/benchmark_native_vocab_forward_backward.py"
+      - "adgi/native_transformer.py"
+      - ".github/workflows/native-vocab-forward-backward.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        vocab_size: [32768, 65536, 131072]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run isolated forward/backward benchmark
+        run: |
+          mkdir -p benchmark-results
+          python scripts/benchmark_native_vocab_forward_backward.py \
+            --vocab-size ${{ matrix.vocab_size }} \
+            --batch-size 1 --seq-len 128 --warmup 1 --repeats 3 \
+            | tee benchmark-results/vocab-${{ matrix.vocab_size }}.json
+      - name: Upload benchmark result
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-vocab-cpu-${{ matrix.vocab_size }}
+          path: benchmark-results/vocab-${{ matrix.vocab_size }}.json
+          if-no-files-found: error
