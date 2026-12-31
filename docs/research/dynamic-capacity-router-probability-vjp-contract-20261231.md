@@ -98,3 +98,19 @@ Grouped-vectorized forward+backward medians from that run:
 The grouped direct path is about **47.6% faster than the previous compact coordinate-VJP path** in this small CPU case, but remains about **2.10x slower than dense ST**. Its forward-only median was 0.661 ms versus 0.835 ms for coordinate-VJP compact and 0.377 ms for dense ST. These are one-run CPU microbenchmark results, not GPU evidence or full-model speedups. The old scalar direct path's poor result and the grouped improvement are both retained as evidence; no general performance conclusion is justified.
 
 The next gate is to test larger batch/sequence and width settings, profile peak memory, and run on the target GPU. Until then this remains a correctness/reference implementation; do not integrate it into NativeTransformer or formal training.
+
+
+## 7. Larger-shape cloud CPU results (exact branch head)
+
+The grouped implementation and unconditional probability validation were tested at exact branch head `a84b31c6e0213f916cc2b9445b3d83093eb10b97`. Push run [52961592207](https://github.com/hkm665/ADGI-1.0/actions/runs/52961592207) and PR run [52961598879](https://github.com/hkm665/ADGI-1.0/actions/runs/52961598879) both passed. Each run compiled the code, passed **81/81 focused tests** across ten suites, and completed both CPU microbenchmarks.
+
+| CPU case | Compact coordinate VJP fwd+bwd | Grouped direct probability VJP fwd+bwd | Dense ST reference fwd+bwd |
+|---|---:|---:|---:|
+| B=2, T=8, R=64, H=128; 15 valid | 4.475 ms | 2.287 ms | 0.915 ms |
+| B=2, T=32, R=128, H=256; 63 valid | 21.739 ms | 3.549 ms | 1.692 ms |
+
+In these two cases, grouped direct VJP was respectively 48.9% and 83.7% faster than the prior per-position compact coordinate-VJP reference, but remained about 2.50x and 2.10x slower than the dense ST reference. The large-case result shows that grouping removes substantial Python per-position overhead; it does not establish an accelerator advantage. These are small CPU microbenchmarks on one runner and must not be generalized to GPU or full-model throughput.
+
+For float32, the router-mask-gradient boundary shrinks from R elements per position to three probability-gradient elements per position: at R=128, 512 bytes to 12 bytes per position (97.66% fewer returned gradient elements). This is a structural intermediate-size reduction, not a measured peak-memory reduction; the full FFN-input gradient may still be materialized when requested.
+
+**Current conclusion:** retain the grouped direct-probability VJP as the more promising correctness/reference implementation than the Python per-position compact variant, but do not integrate it. Dense kernels still win in these CPU cases. Next require target-GPU profiling, peak-memory measurement, and fused-kernel comparison before judging practical value.
