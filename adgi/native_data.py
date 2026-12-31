@@ -654,7 +654,7 @@ if torch is not None:
                 # strictly reduce the zh/en exposure gap.
                 max_replays = max(1000, 20 * len(self._labels))
                 replays = 0
-                while min(sampled.values()) / max(sampled.values()) < 0.90:
+                while min(sampled.values()) / max(sampled.values()) < 0.95:
                     minority = "zh" if sampled["zh"] < sampled["en"] else "en"
                     current_gap = abs(sampled["zh"] - sampled["en"])
                     candidates = self._replay_candidates[minority]
@@ -686,12 +686,12 @@ if torch is not None:
                     replays += 1
                     if replays > max_replays:
                         raise RuntimeError(
-                            "actual-language replay exceeded safety limit before reaching 0.90 balance"
+                            "actual-language replay exceeded safety limit before reaching 0.95 balance"
                         )
                 actual_ratio = min(sampled.values()) / max(sampled.values())
-                if actual_ratio < 0.90:
+                if actual_ratio < 0.95:
                     raise ValueError(
-                        "actual-language block contributions cannot reach the 0.90 balance target"
+                        "actual-language block contributions cannot reach the 0.95 balance target"
                     )
                 order = torch.randperm(len(indices), generator=preview).tolist()
                 indices = [indices[offset] for offset in order]
