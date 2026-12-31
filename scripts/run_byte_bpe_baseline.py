@@ -121,7 +121,9 @@ def evaluate_bits_per_byte(checkpoint: Path, data_path: str, *,
                     block = dataset.blocks[dataset_index]
                     if block and block[-1] == tokenizer.EOS:
                         labels[row, len(block) - 1] = -100
-                    byte_count += content_bytes_in_block(tokenizer, block)
+                    # Next-token loss predicts block[1:], not block[0].
+                    # Count only target-side UTF-8 bytes; EOS is a control token.
+                    byte_count += content_bytes_in_block(tokenizer, block[1:])
                 output = model(
                     input_ids=ids,
                     labels=labels,
