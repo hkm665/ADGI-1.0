@@ -334,3 +334,12 @@ Added a separate case where both hidden states and output weights are FP32 tenso
 Cloud equivalence workflow [52951954542](https://github.com/hkm665/ADGI-1.0/actions/runs/52951954542), exact HEAD `e371e59dbc9b83d73257a640ce945d1172e57bd3`, completed successfully: compile passed and all 17 tests passed. The new FP32-under-BF16-autocast gradient parity test passed with relative error below 1%.
 
 This closes another CPU autocast dtype combination, not the accelerator gate. CUDA remains untested, and the current repository workflows have no discovered GPU runner.
+
+
+## BF16 autocast with context prefixes and attention masks
+
+Added a native Transformer integration test combining the existing context-prefix path, context type IDs, partially masked context, partially masked input sequences, tied embeddings, and CPU BF16 autocast. Dense and chunked paths execute their respective forward passes under autocast; backward runs after leaving the autocast scope, exercising the saved-autocast replay behavior in the custom autograd function. The test compares loss and every named parameter gradient.
+
+Cloud workflow [52952186355](https://github.com/hkm665/ADGI-1.0/actions/runs/52952186355), exact HEAD `ade3d37946fa9fd0de5e6e3e2ba7ba0acb7649b1`, completed successfully: compile passed and all 18 tests passed, including the new context/mask autocast integration test.
+
+This strengthens CPU integration coverage for the existing context path. It does not establish CUDA correctness, GPU memory savings, throughput, or long-run stability.
