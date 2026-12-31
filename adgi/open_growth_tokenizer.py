@@ -71,6 +71,37 @@ def _lexical_spans(text: str) -> tuple[bytes, ...]:
     return tuple(spans)
 
 
+def _tokenizer_mining_sequence(
+    text: str,
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+) -> tuple[bytes, ...]:
+    """Preserve existing phrase IDs while retaining lexical mining boundaries.
+
+    Consecutive byte-fallback IDs are reassembled and split with the same
+    reversible lexical-span policy. Existing phrase IDs remain atomic units,
+    so extension candidates can include an already-known phrase.
+    """
+    units: list[bytes] = []
+    fallback = bytearray()
+
+    def flush_fallback() -> None:
+        if not fallback:
+            return
+        raw = bytes(fallback)
+        fallback.clear()
+        decoded = raw.decode("utf-8", errors="strict")
+        units.extend(_lexical_spans(decoded))
+
+    for token_id in tokenizer.encode(text, add_bos=False, add_eos=False):
+        if token_id >= tokenizer.BASE_VOCAB_SIZE:
+            flush_fallback()
+            units.append(tokenizer.phrases[token_id - tokenizer.BASE_VOCAB_SIZE])
+        else:
+            fallback.append(token_id - 4)
+    flush_fallback()
+    return tuple(units)
+
+
 def _suffix_automaton_candidates(
     sequences: Sequence[Sequence[bytes]],
     *,
@@ -276,16 +307,21 @@ def _mine_phrases(
     max_mining_work: int,
     max_new_tokens: int | None = None,
     enable_pruning: bool = True,
+    parent_tokenizer: "BoundaryAwarePhraseTokenizer | None" = None,
 ) -> tuple[bytes, ...]:
     # Sorting makes candidate selection independent of input iterable order.
-    sequences = sorted(
-        (list(_lexical_spans(text)) for text in documents if text),
-        key=lambda item: tuple(item),
-    )
-    if not sequences:
+    sequence_tokenizer = parent_tokenizer or BoundaryAwarePhraseTokenizer()
+    entries = [
+        (_tokenizer_mining_sequence(text, sequence_tokenizer), text.encode("utf-8"))
+        for text in documents
+        if text
+    ]
+    entries.sort(key=lambda item: tuple(item[0]))
+    if not entries:
         return ()
-    document_bytes = [b"".join(sequence) for sequence in sequences]
-    documents_text = [document.decode("utf-8") for document in document_bytes]
+    sequences = [list(sequence) for sequence, _ in entries]
+    document_bytes = [raw for _, raw in entries]
+    documents_text = [raw.decode("utf-8") for raw in document_bytes]
     selected: list[bytes] = []
     selected_set: set[bytes] = set()
     work = 0
@@ -298,8 +334,19 @@ def _mine_phrases(
                 "or raise the explicit work budget after review"
             )
 
-    current_tokenizer = BoundaryAwarePhraseTokenizer()
+    if parent_tokenizer is None:
+        current_tokenizer = BoundaryAwarePhraseTokenizer()
+    else:
+        current_tokenizer = type(parent_tokenizer)(
+            parent_tokenizer.phrases,
+            parent_fingerprint=parent_tokenizer.fingerprint,
+            lineage_fingerprints=(
+                *parent_tokenizer.lineage_fingerprints,
+                parent_tokenizer.fingerprint,
+            ),
+        )
     current_metadata_size = _canonical_tokenizer_metadata_size(current_tokenizer)
+    selected_set: set[bytes] = set(current_tokenizer.phrases)
     current_document_stream_bytes = [
         _serialized_document_stream_size(
             document, current_tokenizer, consume_work=consume_work
@@ -332,7 +379,11 @@ def _mine_phrases(
                         last_end = start + len(candidate)
             if not nonoverlap:
                 continue
-            candidate_tokenizer = BoundaryAwarePhraseTokenizer((*selected, phrase))
+            candidate_tokenizer = type(current_tokenizer)(
+                (*current_tokenizer.phrases, phrase),
+                parent_fingerprint=current_tokenizer.parent_fingerprint,
+                lineage_fingerprints=current_tokenizer.lineage_fingerprints,
+            )
             candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
             metadata_delta = candidate_metadata_size - current_metadata_size
             upper_gain, affected_documents = _candidate_gain_upper_bound(
@@ -541,6 +592,7 @@ class BoundaryAwarePhraseTokenizer:
             documents,
             max_mining_work=max_mining_work,
             max_new_tokens=max_new_tokens,
+            parent_tokenizer=self,
         )
         existing = set(self.phrases)
         additions = tuple(item for item in additions if item not in existing)
