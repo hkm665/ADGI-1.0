@@ -235,6 +235,24 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
     return errors
 
 
+def _checkpoint_manifest_from_audit(audit: Any) -> dict[str, Any] | None:
+    if not isinstance(audit, dict):
+        return None
+    direct = audit.get("checkpoint_manifest")
+    if isinstance(direct, dict):
+        return dict(direct)
+    response_body = audit.get("response_body")
+    if not isinstance(response_body, dict):
+        response_body = {}
+    raw_response = response_body.get("raw_response")
+    if not isinstance(raw_response, dict):
+        raw_response = audit.get("raw_response")
+    if not isinstance(raw_response, dict):
+        return None
+    manifest = raw_response.get("checkpoint_manifest")
+    return dict(manifest) if isinstance(manifest, dict) else None
+
+
 def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
     conversation_id = "benchmark-" + case["id"] + "-" + uuid.uuid4().hex
     started = time.monotonic()
@@ -295,6 +313,7 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
             "context_digest": current.get("context_digest"),
             "provider": audit.get("provider"),
             "model": audit.get("model"),
+            "checkpoint_manifest": _checkpoint_manifest_from_audit(audit),
             "execution_boundary_ok": boundary_ok,
             "semantic_assertion_errors": turn_assertion_errors,
             "semantic_frame": current_frame if isinstance(current_frame, dict) else None,
@@ -323,6 +342,7 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         "provider": audit.get("provider"),
         "model": audit.get("model"),
         "model_version": audit.get("model_version"),
+        "checkpoint_manifest": _checkpoint_manifest_from_audit(audit),
         "finish_reason": audit.get("finish_reason"),
         "context_truncated": result.get("context_truncated"),
         "semantic_frame": frame,
