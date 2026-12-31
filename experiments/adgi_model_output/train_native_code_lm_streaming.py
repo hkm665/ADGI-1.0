@@ -366,6 +366,7 @@ def _train_streaming_pinned(shard_dir, codec: FixedWidthNaturalLanguageCodec, ou
     if tie_embeddings: config["tie_embeddings"] = True
     codebook_binding = checkpoint_release_binding(codec, codebook_release_manifest)
     training_config = {"batch_size": batch_size, "learning_rate": learning_rate, "weight_decay": weight_decay, "patience": patience, "seed": seed, "shuffle_buffer_size": shuffle_buffer_size, "conditional_unicode": conditional_unicode, "shard_sha256": shard_hashes, "codebook_release_binding": codebook_binding}
+    if tie_embeddings: training_config["tie_embeddings"] = True
     model = ADGINativeCodeLanguageModel(dictionary_codes=[entry.code for entry in codec.entries], **config).to(device)
     parameter_counts = {"total": sum(p.numel() for p in model.parameters()), "trainable": sum(p.numel() for p in model.parameters() if p.requires_grad), "frozen": sum(p.numel() for p in model.parameters() if not p.requires_grad), "unicode_conditioning_embeddings": model.objective.high_context.weight.numel() + model.objective.middle_context.weight.numel()}
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
