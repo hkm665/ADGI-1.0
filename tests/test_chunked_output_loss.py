@@ -43,7 +43,7 @@ class ChunkedOutputLossTests(unittest.TestCase):
         torch.manual_seed(2718)
         embedding = torch.nn.Embedding(19, 5, dtype=torch.float64)
         token_ids = torch.tensor([[1, 2, 3, 4, 5, 6]])
-        targets = torch.tensor([2, 3, 4, 5, 6, 7], dtype=torch.long)
+        targets = torch.tensor([2, 3, 4, 5, 6], dtype=torch.long)
         hidden = embedding(token_ids[:, :-1]).reshape(-1, 5)
         loss = chunked_linear_cross_entropy(
             hidden, embedding.weight, targets, chunk_size=2
