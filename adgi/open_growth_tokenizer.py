@@ -177,6 +177,40 @@ def _candidate_occurrences(candidate, sequences, consume_work):
     return by_doc
 
 
+def _unsigned_varint_size(value: int) -> int:
+    """Return the byte length of unsigned LEB128 for a non-negative token ID."""
+    if value < 0:
+        raise ValueError("token IDs must be non-negative")
+    size = 1
+    while value >= 0x80:
+        value >>= 7
+        size += 1
+    return size
+
+
+def _canonical_tokenizer_metadata_size(tokenizer: "BoundaryAwarePhraseTokenizer") -> int:
+    """Canonical compact JSON byte count, matching the documented comparison format."""
+    encoded = json.dumps(
+        tokenizer.to_metadata(), sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return len(encoded)
+
+
+def _serialized_corpus_cost(
+    documents: Sequence[str],
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    *,
+    consume_work,
+) -> int:
+    """Exact comparison cost: unsigned-LEB128 token IDs plus canonical metadata bytes."""
+    stream_bytes = 0
+    for document in documents:
+        token_ids = tokenizer.encode(document, add_bos=False, add_eos=False)
+        consume_work(max(1, len(document.encode("utf-8")) + len(token_ids)))
+        stream_bytes += sum(_unsigned_varint_size(token_id) for token_id in token_ids)
+    return stream_bytes + _canonical_tokenizer_metadata_size(tokenizer)
+
+
 def _mine_phrases(
     documents: Sequence[str],
     *,
@@ -193,6 +227,12 @@ def _mine_phrases(
     selected: list[bytes] = []
     selected_set: set[bytes] = set()
     work = 0
+    baseline_tokenizer = BoundaryAwarePhraseTokenizer()
+    current_cost = _serialized_corpus_cost(
+        [b"".join(sequence).decode("utf-8") for sequence in sequences],
+        baseline_tokenizer,
+        consume_work=consume_work,
+    )
 
     def consume_work(amount: int = 1) -> None:
         nonlocal work
@@ -222,15 +262,22 @@ def _mine_phrases(
                     if start >= last_end:
                         nonoverlap += 1
                         last_end = start + len(candidate)
-            # Dictionary bytes plus a conservative fixed metadata allowance.
-            net_gain = nonoverlap * (len(phrase) - 1) - (len(phrase) + 8)
+            if not nonoverlap:
+                continue
+            candidate_tokenizer = BoundaryAwarePhraseTokenizer((*selected, phrase))
+            candidate_cost = _serialized_corpus_cost(
+                [b"".join(sequence).decode("utf-8") for sequence in sequences],
+                candidate_tokenizer,
+                consume_work=consume_work,
+            )
+            net_gain = current_cost - candidate_cost
             if net_gain > 0:
                 rank = (-net_gain, phrase)
                 if best is None or rank < best[0]:
-                    best = (rank, phrase, candidate, by_doc)
+                    best = (rank, phrase, candidate, by_doc, candidate_cost)
         if best is None:
             break
-        _, phrase, candidate, by_doc = best
+        _, phrase, candidate, by_doc, current_cost = best
         selected.append(phrase)
         selected_set.add(phrase)
 
