@@ -214,6 +214,51 @@ class ChunkedOutputLossTests(unittest.TestCase):
                 msg=f"{label} gradient relative error: {relative_error}",
             )
 
+    def test_many_low_precision_chunks_keep_loss_and_gradients_stable(self):
+        torch.manual_seed(57721)
+        positions, width, vocab = 257, 32, 257
+        for dtype in (torch.bfloat16, torch.float16):
+            with self.subTest(dtype=dtype):
+                hidden_dense = torch.randn(
+                    positions, width, dtype=dtype, requires_grad=True
+                )
+                weight_dense = torch.randn(
+                    vocab, width, dtype=dtype, requires_grad=True
+                )
+                hidden_chunked = hidden_dense.detach().clone().requires_grad_(True)
+                weight_chunked = weight_dense.detach().clone().requires_grad_(True)
+                targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+                targets[::13] = -100
+
+                dense_loss = F.cross_entropy(
+                    F.linear(hidden_dense, weight_dense),
+                    targets,
+                    ignore_index=-100,
+                )
+                dense_loss.backward()
+                chunked_loss = chunked_linear_cross_entropy(
+                    hidden_chunked, weight_chunked, targets, chunk_size=1
+                )
+                chunked_loss.backward()
+
+                self.assertTrue(torch.isfinite(chunked_loss))
+                self.assertTrue(torch.allclose(
+                    dense_loss.float(), chunked_loss.float(),
+                    atol=2e-2, rtol=2e-2,
+                ))
+                for dense_grad, chunked_grad, label in (
+                    (hidden_dense.grad, hidden_chunked.grad, "hidden"),
+                    (weight_dense.grad, weight_chunked.grad, "weight"),
+                ):
+                    relative_error = (
+                        (dense_grad.float() - chunked_grad.float()).norm()
+                        / dense_grad.float().norm().clamp_min(1e-12)
+                    )
+                    self.assertLess(
+                        float(relative_error), 5e-2,
+                        msg=f"{dtype} {label} gradient relative error: {relative_error}",
+                    )
+
     def test_rejects_mixed_dtypes_without_autocast(self):
         hidden = torch.randn(3, 4, dtype=torch.bfloat16)
         weight = torch.randn(8, 4, dtype=torch.float32)
