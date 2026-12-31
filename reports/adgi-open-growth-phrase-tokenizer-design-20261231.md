@@ -91,14 +91,30 @@ Cloud validation:
 - The existing synthetic tests continue to cover mixed English/Chinese phrase discovery, exact unseen-text reconstruction, longest-match encoding, byte fallback, deterministic snapshots, append-only IDs, metadata integrity, and work-budget rejection.
 
 Still required before any full-corpus fitting:
-- independent worst-case peak-memory measurement on repetitive, high-cardinality, and periodic adversarial synthetic corpora (profiling harness and GitHub Actions artifact upload added; cloud Run 52965414083 is pending at time of this report update);
+- actual serialized dictionary-cost accounting against matched-size Byte-BPE;
+- realistic-length encode/decode latency and candidate-mining runtime;
+- end-to-end `_mine_phrases` multi-round resource profiling, including repeated candidate scoring.
 - improve suffix-link ordering if N-log-N sorting cost is material (e.g. length counting sort);
 - validate generalized suffix-automaton occurrence semantics against a brute-force oracle on randomized tiny multi-document corpora (completed: 120 deterministic random cases; cloud workflow Run 52965190719 passed at code/test HEAD `9cbbc31b4f7f2893a48a07335bc9eb210ce70545`);
 - audit dictionary-cost accounting against actual serialized snapshot bytes and matched-size Byte-BPE;
 - confirm streaming/chunked corpus ingestion and train-only interface;
 - measure encode/decode latency and candidate-mining runtime at realistic lengths.
 
-The cloud workflow oracle validation used only tiny randomized synthetic documents. A separate cloud-runner profiling job measures candidate discovery with three synthetic adversarial patterns and reports `tracemalloc` peak plus process `ru_maxrss`; each scenario runs in its own Python process and the JSON profiles are uploaded as an Actions artifact. These are synthetic candidate-discovery measurements, not whole-tokenizer or full-mining peak-memory guarantees. Do not run BAPL on OASST1 until the remaining memory, cost-accounting, and train-only interface reviews pass.
+The cloud workflow oracle validation used only tiny randomized synthetic documents. A separate cloud-runner profiling job measured candidate discovery with three synthetic patterns (6,000 lexical spans each); each scenario ran in its own Python process and the JSON profiles were uploaded as an Actions artifact.
+
+Successful cloud profile: [Run 52965648767](https://github.com/hkm665/ADGI-1.0/actions/runs/52965648767), exact HEAD `ae55d5f18b31647deac78f863d67c89c9df47d32`; the same workflow completed 157 tests successfully. Artifact: `bapl-synthetic-memory-profile` (ID `18330686074`).
+
+| Scenario | Input payload | Candidate descriptors | Work units | Elapsed | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| high-cardinality | 90,000 B | 0 | 107,999 | 0.064668 s | 3,914,944 B | 41,672,704 B |
+| periodic | 17,000 B | 5,995 | 102,022 | 0.074048 s | 4,199,960 B | 41,988,096 B |
+| repetitive | 48,000 B | 5,989 | 102,008 | 0.071014 s | 4,135,620 B | 42,856,448 B |
+
+The process RSS values are Linux `ru_maxrss` converted from KiB to bytes and include the Python/runtime baseline; `tracemalloc` measures Python-tracked allocations and is not total process memory. The 0.065–0.074 s timings are runner-specific measurements, not portable performance guarantees. The profile covers suffix-automaton candidate discovery only, not the complete `_mine_phrases` multi-round scoring procedure, tokenizer fitting, or encoding/decoding.
+
+The first profiling attempt (Run 52965414083) was a false green: the script could not import the repository package, and the shell pipeline did not propagate the Python failure. Its empty artifact was discarded as invalid evidence. The import path was fixed in commit `91799b39ba88dd424aec5919ce6aa8f026af76a3`; the workflow was hardened with `set -o pipefail` in commit `ae55d5f18b31647deac78f863d67c89c9df47d32`. Only the latter successful run above is used for measurements.
+
+These measurements show no obvious resource blow-up for these three 6,000-span synthetic inputs, but they do not establish OASST1-scale feasibility. Do not run BAPL on OASST1 until full-mining resource behavior, actual dictionary-cost accounting, realistic-length latency, and the train-only interface have been reviewed.
 
 ## 7. Falsifiable hypotheses
 
