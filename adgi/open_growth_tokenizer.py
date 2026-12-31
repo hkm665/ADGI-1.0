@@ -308,6 +308,7 @@ def _mine_phrases(
     max_new_tokens: int | None = None,
     enable_pruning: bool = True,
     parent_tokenizer: "BoundaryAwarePhraseTokenizer | None" = None,
+    stats: dict | None = None,
 ) -> tuple[bytes, ...]:
     # Sorting makes candidate selection independent of input iterable order.
     sequence_tokenizer = parent_tokenizer or BoundaryAwarePhraseTokenizer()
@@ -317,6 +318,16 @@ def _mine_phrases(
         if text
     ]
     entries.sort(key=lambda item: tuple(item[0]))
+    if stats is not None:
+        stats.clear()
+        stats.update({
+            "candidate_descriptors": 0,
+            "branch_bound_pruned_candidates": 0,
+            "exact_candidate_evaluations": 0,
+            "candidate_document_reencodes": 0,
+            "candidate_document_bytes_reencoded": 0,
+            "max_affected_documents_per_candidate": 0,
+        })
     if not entries:
         return ()
     sequences = [list(sequence) for sequence, _ in entries]
@@ -364,6 +375,8 @@ def _mine_phrases(
         best = None
         best_gain = 0
         for doc_index, end_position, candidate_length in candidates:
+            if stats is not None:
+                stats["candidate_descriptors"] += 1
             consume_work(candidate_length)
             candidate = tuple(
                 sequences[doc_index][end_position - candidate_length + 1:end_position + 1]
@@ -396,6 +409,8 @@ def _mine_phrases(
                     and phrase >= best[1]
                 )
             ):
+                if stats is not None:
+                    stats["branch_bound_pruned_candidates"] += 1
                 continue
             by_doc = _candidate_occurrences(candidate, sequences, consume_work)
             nonoverlap = 0
@@ -407,6 +422,16 @@ def _mine_phrases(
                         last_end = start + len(candidate)
             if not nonoverlap:
                 continue
+            if stats is not None:
+                stats["exact_candidate_evaluations"] += 1
+                stats["candidate_document_reencodes"] += len(affected_documents)
+                stats["candidate_document_bytes_reencoded"] += sum(
+                    len(document_bytes[index]) for index in affected_documents
+                )
+                stats["max_affected_documents_per_candidate"] = max(
+                    stats["max_affected_documents_per_candidate"],
+                    len(affected_documents),
+                )
             candidate_document_stream_bytes = {
                 index: _serialized_document_stream_size(
                     documents_text[index],
