@@ -391,36 +391,21 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             descriptors = _suffix_automaton_candidates(
                 documents,
                 consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
+                include_all_lengths=True,
             )
-            candidate_counts = {}
-            for doc_index, end_position, length in descriptors:
-                candidate = tuple(
-                    documents[doc_index][end_position - length + 1:end_position + 1]
-                )
-                self.assertGreaterEqual(
-                    oracle.get(candidate, 0), 2,
-                    msg=f"case {case_index}: non-repeated candidate {candidate!r}",
-                )
-                candidate_counts[candidate] = oracle[candidate]
-
-            # Each repeated substring must be represented by the longest
-            # member of its suffix-automaton end-position equivalence class.
-            for phrase, occurrence_count in oracle.items():
-                if occurrence_count < 2:
-                    continue
-                represented = any(
-                    len(candidate) >= len(phrase)
-                    and candidate[-len(phrase):] == phrase
-                    and candidate_count == occurrence_count
-                    for candidate, candidate_count in candidate_counts.items()
-                )
-                self.assertTrue(
-                    represented,
-                    msg=(
-                        f"case {case_index}: repeated phrase {phrase!r} "
-                        f"with count {occurrence_count} has no matching SAM representative"
-                    ),
-                )
+            actual = {
+                tuple(documents[doc][end - length + 1:end + 1])
+                for doc, end, length in descriptors
+            }
+            expected = {
+                phrase for phrase, occurrence_count in oracle.items()
+                if occurrence_count >= 2
+            }
+            self.assertEqual(
+                actual,
+                expected,
+                msg=f"case {case_index}: SAM did not enumerate every repeated substring",
+            )
             self.assertGreater(work[0], 0)
 
     def test_work_guard_rejects_large_quadratic_mining_request(self):
