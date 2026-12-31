@@ -611,6 +611,51 @@ class DiskTensorGenerationStore:
             result[key] = torch.cat(pieces).reshape(shape)
         return result, manifest
 
+    def collect_garbage(self, *, keep_latest: int = 2) -> tuple[int, ...]:
+        """Remove old generation directories while holding the exclusive store lock.
+
+        keep_latest counts generation directories to retain, including CURRENT.
+        CURRENT is always retained even if its numeric id is not among the newest
+        directories. Hard-linked payloads referenced by retained generations
+        remain valid after older generation directory entries are removed.
+        """
+        if isinstance(keep_latest, bool) or not isinstance(keep_latest, int) or keep_latest < 1:
+            raise ValueError("keep_latest must be a positive integer")
+        lock_path = self.root / ".publish.lock"
+        with lock_path.open("a+b") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                current = self._read_current()
+                if current is None:
+                    return ()
+                current_generation, expected_digest = current
+                current_dir = self.generations / f"gen-{current_generation:020d}"
+                manifest_path = current_dir / "manifest.json"
+                if not manifest_path.is_file() or _sha256(manifest_path) != expected_digest:
+                    raise RuntimeError("committed generation manifest is missing or corrupt")
+
+                generation_dirs = []
+                for child in self.generations.iterdir():
+                    match = _GENERATION_RE.fullmatch(child.name)
+                    if match is None or child.is_symlink() or not child.is_dir():
+                        continue
+                    generation_dirs.append((int(match.group(1)), child))
+                generation_dirs.sort(key=lambda item: item[0], reverse=True)
+                retained = {generation for generation, _ in generation_dirs[:keep_latest]}
+                retained.add(current_generation)
+
+                removed = []
+                for generation, path in generation_dirs:
+                    if generation in retained:
+                        continue
+                    shutil.rmtree(path)
+                    removed.append(generation)
+                if removed:
+                    _fsync_dir(self.generations)
+                return tuple(sorted(removed))
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
     def current_generation_metadata(self) -> tuple[dict, dict]:
         """Read current metadata while excluding concurrent generation collection."""
         lock_path = self.root / ".publish.lock"
