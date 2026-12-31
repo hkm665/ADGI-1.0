@@ -31,11 +31,11 @@ class OptimizerExposureAuditTests(unittest.TestCase):
         for index in range(8):
             user = f"question {index}"
             answer = f"answer {index}"
-            text_value = f"User:\\n{user}\\n\\nAssistant:\\n{answer}"
-            user_start = len("User:\\n")
+            text_value = f"User:\n{user}\n\nAssistant:\n{answer}"
+            user_start = len("User:\n")
             user_end = user_start + len(user)
             assistant_start = user_end + 2
-            assistant_body_start = assistant_start + len("Assistant:\\n")
+            assistant_body_start = assistant_start + len("Assistant:\n")
             answer_end = assistant_body_start + len(answer)
             rows.append({
                 "id": f"dialogue-{index}",
@@ -52,7 +52,7 @@ class OptimizerExposureAuditTests(unittest.TestCase):
             source = Path(directory) / "dialogues.jsonl"
             output = Path(directory) / "audit.json"
             source.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             argv = [
