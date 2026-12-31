@@ -207,6 +207,31 @@ class CPUShardAdamW(Optimizer):
                 self._keys[parameter] = f"parameter_{index}"
             self._steps[parameter] = step
 
+    def publish_shard_checkpoint(self, disk_store, *, expected_parent=None):
+        """Publish optimizer moments directly from bounded tiles to a generation store."""
+        if getattr(disk_store, "tile_numel", None) != self.store.tile_size:
+            raise ValueError("disk and in-memory shard tile sizes must match")
+        metadata = self.shard_checkpoint_metadata()
+        return disk_store.publish_tiles(
+            self.iter_shard_checkpoint_tiles(),
+            step=max(metadata["steps"], default=0),
+            expected_parent=expected_parent,
+            generation_metadata={"cpu_shard_adamw": metadata},
+        )
+
+    def restore_shard_checkpoint(self, disk_store):
+        """Restore from CURRENT through a candidate store; live state swaps last."""
+        if getattr(disk_store, "tile_numel", None) is None:
+            raise TypeError("disk_store must expose a tile_numel setting")
+        generation_metadata, manifest = disk_store.current_generation_metadata()
+        optimizer_metadata = generation_metadata.get("cpu_shard_adamw")
+        if not isinstance(optimizer_metadata, dict):
+            raise ValueError("disk generation is missing CPUShardAdamW metadata")
+        if manifest.get("tile_numel") != disk_store.tile_numel:
+            raise ValueError("disk generation tile size metadata mismatch")
+        self.restore_shard_checkpoint_tiles(optimizer_metadata, disk_store.iter_current_tiles())
+        return manifest["generation"], manifest["step"]
+
     def state_dict(self):
         result = super().state_dict()
         result["cpu_shard_store"] = self.store.state_dict()
