@@ -4,6 +4,7 @@ This is an integration-boundary fixture, not a production architecture change:
 the router and basis are registered on a NativeTransformer instance, while
 the normal Transformer forward path remains untouched.
 """
+import copy
 import tempfile
 import unittest
 from dataclasses import dataclass
