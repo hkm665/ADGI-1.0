@@ -1,3 +1,5 @@
+from collections import Counter
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +10,108 @@ from adgi.native_training import save_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
+
+def _reference_bpe_merges(texts, vocab_size, min_frequency=2):
+    sequences = [
+        [byte + 4 for byte in text.encode("utf-8")]
+        for text in texts if text
+    ]
+    merges = []
+    while 260 + len(merges) < vocab_size:
+        counts = Counter()
+        for sequence in sequences:
+            counts.update(zip(sequence, sequence[1:]))
+        if not counts:
+            break
+        pair, frequency = min(
+            counts.items(),
+            key=lambda item: (-item[1], item[0][0], item[0][1]),
+        )
+        if frequency < min_frequency:
+            break
+        merges.append(pair)
+        new_id = 259 + len(merges)
+        updated = []
+        for sequence in sequences:
+            merged = []
+            index = 0
+            while index < len(sequence):
+                if index + 1 < len(sequence) and (sequence[index], sequence[index + 1]) == pair:
+                    merged.append(new_id)
+                    index += 2
+                else:
+                    merged.append(sequence[index])
+                    index += 1
+            updated.append(merged)
+        sequences = updated
+    return merges
+
+
+def _reference_bpe_encode(text, merges, add_bos=True, add_eos=False):
+    tokens = [byte + 4 for byte in text.encode("utf-8")]
+    for rank, (left, right) in enumerate(merges):
+        new_id = 260 + rank
+        merged = []
+        index = 0
+        while index < len(tokens):
+            if index + 1 < len(tokens) and tokens[index] == left and tokens[index + 1] == right:
+                merged.append(new_id)
+                index += 2
+            else:
+                merged.append(tokens[index])
+                index += 1
+        tokens = merged
+    if add_bos:
+        tokens.insert(0, 1)
+    if add_eos:
+        tokens.append(2)
+    return tokens
+
+
 class ByteBPETokenizerTests(unittest.TestCase):
+    def test_incremental_training_and_encoding_match_reference_bpe(self):
+        rng = random.Random(1729)
+        alphabet = "abccde中🙂"
+        for seed in range(24):
+            corpus = [
+                "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 48)))
+                for _ in range(rng.randint(2, 8))
+            ]
+            vocab_size = 280 + (seed % 7) * 13
+            expected_merges = _reference_bpe_merges(corpus, vocab_size)
+            tokenizer = ByteBPETokenizer.train(corpus, vocab_size=vocab_size)
+            self.assertEqual(tokenizer.merges, expected_merges)
+            prompts = corpus + [
+                "aaaaa",
+                "abababab",
+                "中文中文🙂🙂",
+                "new combinations: abc 中🙂",
+            ]
+            for prompt in prompts:
+                self.assertEqual(
+                    tokenizer.encode(prompt),
+                    _reference_bpe_encode(prompt, expected_merges),
+                )
+                self.assertEqual(
+                    tokenizer.encode(prompt, add_bos=False, add_eos=True),
+                    _reference_bpe_encode(
+                        prompt, expected_merges, add_bos=False, add_eos=True
+                    ),
+                )
+
+    def test_incremental_encoder_handles_empty_text_and_special_boundaries(self):
+        tokenizer = ByteBPETokenizer.train(["repeated repeated text"] * 4, vocab_size=300)
+        self.assertEqual(tokenizer.encode(""), [tokenizer.BOS])
+        self.assertEqual(tokenizer.encode("", add_bos=False), [])
+        self.assertEqual(
+            tokenizer.encode("", add_bos=False, add_eos=True),
+            [tokenizer.EOS],
+        )
+        self.assertEqual(
+            tokenizer.decode(tokenizer.encode("中文和English🙂", add_eos=True), errors="strict"),
+            "中文和English🙂",
+        )
+
     def test_round_trip_chinese_and_json_and_reduces_repeated_text_length(self):
         corpus = [
             "查询员工当前部门",
