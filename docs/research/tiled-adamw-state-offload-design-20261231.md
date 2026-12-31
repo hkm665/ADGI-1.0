@@ -334,3 +334,12 @@ The store remains experimental and standalone. No trainer integration, CUDA tran
 ### Latest validation update
 
 The manifest/shard-layout hardening commit `29351f67838f1f07729c696a7e0534ab60357692` also passed GitHub Actions run `52964061952` (success). The disk-generation suite remained 8/8, including scalar round-trip, empty tensor rejection, invalid CURRENT digest, pre-publication failure preservation, and post-CURRENT-replacement commit visibility. Existing CPU shard store and CPUShardAdamW suites also passed in the same workflow. This validates the tested code on the pinned CPU PyTorch / Ubuntu GitHub-hosted runner only; it does not expand the filesystem or power-loss guarantees above.
+
+
+## Avoiding full-tensor copies in disk publication (2026-12-31)
+
+The disk generation writer previously cloned every complete input tensor into a normalized staging map before writing its tiles. That doubled the resident memory for the input state during publication and defeated the intended bounded-staging behavior. The writer now requires contiguous CPU tensors and stores only detached views in its staging map; serialization still clones only the individual tile. Callers must not mutate source tensors until publication returns. Non-contiguous tensors are rejected rather than silently materialized as full-size copies. `expected_parent` now rejects booleans and invalid negative/non-integer values, and the fault-injection hook must be callable.
+
+Tests were extended for invalid parent values and non-contiguous tensor rejection. CI runs for commits `23b03a16` and `845b6438` were triggered, and a corrected non-contiguous test (using a genuinely strided multi-element view) was committed as `52323204`; its CI run `52964455686` is queued at the time of this note. The latest change is therefore not yet validated by a completed workflow.
+
+This removes the writer's avoidable full-size clone, but it does not yet provide a direct `InMemoryCPUShardStore`-to-disk streaming API: adapting optimizer state currently still requires an explicit tile-level interface. The next implementation slice should add that interface and restore tiles directly into a candidate in-memory store, with trajectory-parity and failed-restore non-mutation tests. Do not integrate into native training yet.
