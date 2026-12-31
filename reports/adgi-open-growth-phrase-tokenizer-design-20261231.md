@@ -784,10 +784,24 @@ The cost reduction comes with a serious fitting-time tradeoff:
 
 Interpretation: one-unit BAPL has a promising serialized-cost signal on these two synthetic distributions and beats both matched byte-BPE and pure byte fallback. It is not evidence of natural-language generalization or a default-tokenizer decision. Its very high mining cost on repetitive mixed text blocks scaling to a larger real corpus until the candidate-occurrence/scoring algorithm is made substantially more efficient and revalidated. No OASST1 data was accessed by this comparison; no model was trained. The OASST1 pilot remains manual opt-in and unauthorized without explicit user approval. Production eligibility remains `NOT_APPROVED`.
 
-### Candidate-occurrence document-index optimization and regression (2026-12-31)
+### Candidate scoring and atomic-unit mining acceleration (2026-12-31)
 
-The first OASST1 pilot attempt exposed a miner work-budget failure during exact KMP candidate scans; no Transformer training step was reached. The initial pilot's 1,000,000 work-unit ceiling was insufficient for the selected corpus and miner implementation. OASST1 access is now protected by a manual `workflow_dispatch` boolean input `run_oasst1_pilot`, default false; no further corpus download or training should occur without explicit opt-in.
+The current scorer retains the exact token-boundary-index path, now validated end-to-end:
+- A per-document index maps original greedy-token boundaries to token positions.
+- The raw-byte/bigram document filter is a no-false-negative candidate-document superset; KMP still verifies candidate token-sequence positions.
+- For a candidate occurrence at an original token boundary, the scorer simulates longest-match tokenization only until the new cursor reaches an original boundary again. Any additional candidate matches inside that changed region are included. The untouched suffix is then identical, so full-document re-encoding is unnecessary.
+- Work stats now distinguish candidate-document boundary scans, bytes searched, and bytes locally retokenized. Full-document candidate re-encodes and their byte count are explicitly zero.
 
-To reduce exact candidate scan work without changing matching semantics, commit `8d88d9a` restricts KMP scans to candidate documents identified by the intersection of the first- and last-byte-bigram document masks, after exact raw-byte phrase containment. This is a no-false-negative document superset for a candidate's concatenated bytes; KMP still verifies token-sequence boundaries and exact positions. Commit `9ba5d3d` adds a helper-level equivalence regression test.
+Cloud validation:
+- Pair-aware workflow [Run 52980149169](https://github.com/hkm665/ADGI-1.0/actions/runs/52980149169), exact tested HEAD `0dbd58cf796ff4bc9f47dad86bf3eb50939e3482`: **184 tests passed**.
+- Tokenizer→embedding→Transformer integration workflow [Run 52980149104](https://github.com/hkm665/ADGI-1.0/actions/runs/52980149104): success at the same HEAD.
+- Coverage includes fixed and deterministic randomized comparisons of local boundary scoring against the full longest-match reference, existing-phrase interactions, in-word matches, randomized KMP document-filter equivalence, and early lexical-span-count equivalence.
 
-The first cloud regression after that change revealed a stale work-stat assertion: `candidate_document_boundary_scans` now counts documents actually re-encoded after the filter and can correctly be zero, even when an exact candidate is evaluated. Commit `e487cb9` adds the distinct `candidate_occurrence_documents_scanned` metric, and `93e1785` updates the assertion to check KMP document-scan accounting rather than boundary re-encoding count. The latest cloud runs for HEAD `93e1785` are pending/in progress; this optimization is **not yet cloud-validated**. No OASST1 experiment has been authorized or rerun.
+The atomic-unit stress profile found that the former `len(_lexical_spans(phrase_text))` gate dominated runtime: 54,820 complete segmentations consumed 12.784 s of a 13.119 s profile. The new `_lexical_span_count(..., stop_after=max_phrase_units)` counts the same reversible spans but exits as soon as a candidate exceeds the limit. The updated mixed-multilingual profile completed in 0.537 s; the count helper used 0.166 s, with 53,824 calls. The miner work-unit count and selected eight-phrase snapshot were unchanged.
+
+The fixed 10-case atomic-unit comparison (5 seeds × 2 synthetic scenarios) was rerun at the same code revision. Comparing old artifact `18335154435` with new artifact `18334909737`, all 10 cases have identical BAPL phrases, vocabulary sizes, held-out token counts, and held-out serialized costs. Only fit time changed:
+- mixed-multilingual BAPL mean: 16.949 s → **1.315 s** (12.89× faster); matched byte-BPE mean 0.076 s.
+- independent-mixed BAPL mean: 0.604 s → **0.394 s** (1.53× faster); matched byte-BPE mean 0.048 s.
+- Byte fallback remains about 0.0002 s. BAPL is still materially slower than byte-BPE, so this is a substantial reduction, not a scaling clearance.
+
+The full-mining profile still shows the shared-prefix adversarial case reaching the explicit 10,000,000 work-unit guard; that resource boundary is retained, not raised. These are synthetic measurements only. No OASST1 data access, OASST1 fitting, formal pretraining, sampler modification, production tokenizer replacement, or production weight update occurred. The OASST1 pilot remains manual opt-in and unauthorized without explicit user approval. Production eligibility remains `NOT_APPROVED`.
