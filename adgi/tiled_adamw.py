@@ -69,6 +69,8 @@ class TiledAdamW(Optimizer):
                     raise RuntimeError("TiledAdamW does not support sparse gradients")
                 if grad.shape != parameter.shape:
                     raise RuntimeError("gradient shape must match parameter shape")
+                if not parameter.is_contiguous() or not grad.is_contiguous():
+                    raise RuntimeError("TiledAdamW currently requires contiguous parameters and gradients")
                 if not parameter.is_floating_point():
                     raise TypeError("TiledAdamW parameters must be floating point")
                 state = self.state[parameter]
