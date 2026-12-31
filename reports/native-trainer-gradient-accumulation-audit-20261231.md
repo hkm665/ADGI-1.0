@@ -90,3 +90,22 @@ GitHub Actions：
 - 本轮没有启动训练。
 - 没有改变模型结构、优化器、sampler 或学习率策略。
 - OASST1 仍仅限内部研究审计；正式训练资格仍为 `NOT_APPROVED`。
+
+
+## 训练入口检查：当前 CLI 默认没有跨 microbatch 累积
+
+进一步检查 `adgi/native_pretrain.py`：
+- 默认 `--batch-size=8`。
+- CLI 没有暴露 `--gradient-accumulation-steps` 参数。
+- 构造 `NativeTrainingConfig` 时也没有传入 `gradient_accumulation_steps`，因此使用默认值 1。
+- 所以当前该 CLI 每个 DataLoader batch 就执行一次 optimizer update；本轮验证的多-microbatch token-weighted accumulation 逻辑虽在 Trainer 中实现并有回归测试，但默认 Native pretraining CLI 并未启用跨 batch accumulation。
+
+`build_stateful_text_dataloaders()` 的实际采样/组批设置：
+- 默认 `language_sampling="none"`，即 PyTorch RandomSampler 随机打乱、无放回覆盖。
+- `batch_size` 来自 CLI，默认 8。
+- `drop_last=False`，最后一个 batch 可能小于 batch_size。
+- `num_workers=0`。
+- collator 对当前 batch 内样本右侧 padding，padding labels 为 `-100`，attention mask 对应屏蔽。
+- `TokenBlockDataset` 每个 document 先编码，再以 `max_seq_len-1` 为步长生成重叠一个 token 的固定长度 block。
+
+这进一步限定了前述梯度累积结论的实际适用范围：Trainer 通用 API 的累积归一化已验证；但默认预训练 CLI 当前是单 batch 一个 optimizer update，且使用固定步长 token blocks。
