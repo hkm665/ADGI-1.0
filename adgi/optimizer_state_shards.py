@@ -104,15 +104,42 @@ class InMemoryCPUShardStore:
         if not isinstance(incoming, dict):
             raise ValueError("invalid shard entries")
         rebuilt = InMemoryCPUShardStore(tile_size)
+        allowed_dtypes = {
+            "torch.float16": torch.float16,
+            "torch.bfloat16": torch.bfloat16,
+            "torch.float32": torch.float32,
+            "torch.float64": torch.float64,
+        }
         for key, entry in incoming.items():
+            if not isinstance(key, str) or not key:
+                raise ValueError("optimizer-state shard key must be a non-empty string")
+            if not isinstance(entry, dict):
+                raise ValueError("optimizer-state shard entry must be a mapping")
             dtype_name = entry.get("dtype")
-            dtype = getattr(torch, dtype_name.removeprefix("torch."), None)
-            rebuilt.initialize(key, tuple(entry["shape"]), dtype)
+            if not isinstance(dtype_name, str) or dtype_name not in allowed_dtypes:
+                raise ValueError("invalid optimizer-state shard dtype metadata")
+            dtype = allowed_dtypes[dtype_name]
+            shape = entry.get("shape")
+            if (not isinstance(shape, (tuple, list)) or not shape
+                    or any(isinstance(dim, bool) or not isinstance(dim, int) or dim <= 0
+                           for dim in shape)):
+                raise ValueError("invalid optimizer-state shard shape metadata")
+            normalized_shape = tuple(shape)
+            expected_numel = 1
+            for dim in normalized_shape:
+                expected_numel *= dim
+            if (isinstance(entry.get("numel"), bool)
+                    or not isinstance(entry.get("numel"), int)
+                    or entry["numel"] != expected_numel):
+                raise ValueError("optimizer-state shard element-count metadata mismatch")
+            rebuilt.initialize(key, normalized_shape, dtype)
             expected = rebuilt._entries[key]["shards"]
             supplied = entry.get("shards")
             if not isinstance(supplied, list) or len(supplied) != len(expected):
                 raise ValueError("missing or extra optimizer-state shards")
             for wanted, given in zip(expected, supplied):
+                if not isinstance(given, dict):
+                    raise ValueError("optimizer-state shard record must be a mapping")
                 if (given.get("start"), given.get("end")) != (wanted["start"], wanted["end"]):
                     raise ValueError("optimizer-state shard intervals are not contiguous")
                 tensor = given.get("tensor")
@@ -121,7 +148,7 @@ class InMemoryCPUShardStore:
                 if tensor.dtype != dtype or tensor.ndim != 1 or tensor.numel() != wanted["end"] - wanted["start"]:
                     raise ValueError("optimizer-state shard tensor metadata mismatch")
                 checksum = given.get("sha256")
-                if checksum != _tensor_checksum(tensor):
+                if not isinstance(checksum, str) or checksum != _tensor_checksum(tensor):
                     raise RuntimeError("optimizer-state shard checksum mismatch")
                 wanted["tensor"] = tensor.detach().clone().contiguous()
                 wanted["sha256"] = checksum
