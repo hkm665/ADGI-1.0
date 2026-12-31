@@ -1,0 +1,92 @@
+# Native Trainer 梯度累积与 Token 权重审计（2026-12-31）
+
+## 范围
+
+静态检查并通过云端单元测试验证：
+- `adgi/native_training.py` 的 `train_native_transformer`
+- `adgi/native_transformer.py` 的 next-token loss 与有效 target 计数
+- `tests/test_native_training.py` 新增的不等长 batch 梯度加权回归测试
+
+本报告只说明训练器的梯度计算规则，不代表已完成真实语料训练，也不推断模型能力。
+
+## 代码路径与公式
+
+模型 forward 中：
+1. 对 logits 的 `[:, :-1]` 与 labels 的 `[:, 1:]` 做 next-token cross entropy。
+2. `ignore_index=-100` 排除 padding / 非监督位置。
+3. 若传入 attention mask，则先将无效 label 改为 `-100`。
+4. `loss_token_count` 是 shifted labels 中非 `-100` 的数量。
+5. `language_model_loss` 是有效目标 Token 的均值；`loss_sum` 为其乘有效目标数。
+
+Trainer 对每个 microbatch 执行：
+```python
+(loss * target_tokens).backward()
+pending_target_tokens += target_tokens
+```
+当累积到配置的 microbatch 数，或 epoch 结束剩余 microbatch 时：
+```python
+parameter.grad.div_(pending_target_tokens)
+clip_grad_norm_(...)
+optimizer.step()
+```
+
+因此，对于一个 optimizer update 内的语言模型交叉熵部分：
+```
+grad(update) = sum_b(target_tokens_b * grad(mean_loss_b))
+               / sum_b(target_tokens_b)
+```
+这是按有效监督 Token 数加权，而不是按 microbatch 数平均。最后不足完整 accumulation group 的部分也使用该 group 自己的 target-token 总数归一化。
+
+## 其他损失项
+
+- MoE auxiliary loss 被加入每个 batch 的 `loss`，再与 batch 的 target-token 数一起加权。因此在一个 accumulation group 内，它按 batch target-token 数加权，而不是独立按 batch 数平均。对纯 Dense 基础模型，该项不存在。
+- EWC penalty 在 batch loss 中加入后也乘 target-token 数；同一个 accumulation group 内参数尚未更新，因此同一模型状态上的 penalty 梯度在 token 归一化后保持同一 penalty 梯度尺度。
+- replay batches 与当前训练 batches 进入同一累积序列，因而 replay 样本按其实际有效 target-token 数参与该 update 的梯度归一化。
+
+## 云端回归测试
+
+新增测试：`test_gradient_accumulation_weights_batches_by_valid_target_token_count`。
+
+构造两个 microbatch：
+- batch A：每 token mean-loss 梯度为 -2，有效 target 数为 1；
+- batch B：每 token mean-loss 梯度为 +2，有效 target 数为 9。
+
+正确的 token 加权梯度为：
+```
+(1 * -2 + 9 * +2) / (1 + 9) = +1.6
+```
+错误的 batch 等权平均会得到 0。测试用 AdamW 的确定性设置区分这两种行为，验证模型参数按 token 加权梯度方向更新。
+
+GitHub Actions：
+- Run [52940416632](https://github.com/hkm665/ADGI-1.0/actions/runs/52940416632)
+- 分支：`research/oasst1-pair-aware-history-20261231`
+- 测试提交：`c0d029b71a5d64efffeaeec4e75452dba8f3962f`
+- PyTorch CPU 2.6.0 安装成功。
+- compileall 成功。
+- `python -m unittest tests.test_native_training -v`：76 tests，全部通过，1.771 秒。
+
+## 对 OASST1 exposure 解释的修正
+
+1. 不能把每条对话的窗口数直接当成梯度权重。batch 构造后，实际参与某个 update 的权重是有效监督目标 Token 数。
+2. 即使某个 epoch 中每条对话累计的监督 Token 比例已知，也不能直接把该比例当作最终参数影响比例。
+3. 固定 microbatch 数的 accumulation 意味着每个 update 的总 target-token 数会随 batch 内容变化。AdamW 对每个 update 做一次非线性状态更新；因此不同的 update 分组、shuffle 顺序、batch size、梯度裁剪和学习率 schedule 都可能改变最终参数轨迹。
+4. 一个对话被拆成多个窗口本身不会在同一 update 内产生额外的“每窗口等权”奖励；但如果窗口在不同 optimizer updates 中出现，仍会通过更新顺序、AdamW 动量和梯度裁剪影响训练轨迹。
+5. 当前审计还没有将 OASST1 的每个 window/dialogue ID 映射到每个实际 optimizer update。因此不能给出 per-dialogue optimizer-update exposure 或参数贡献排名。
+
+## 下一步
+
+下一步应检查实际训练入口如何：
+- 从 pair-aware windows 生成 dataset / DataLoader；
+- 设置 batch size、shuffle、drop_last、collate；
+- 设定 gradient_accumulation_steps；
+- 记录每个 update 的 source window/dialogue IDs 和有效 target-token counts。
+
+建议先做只读、确定性 exposure trace（固定 seed 与数据顺序），记录每个 optimizer update 的 batch 成员、各对话 target-token 数、总 target-token 数、是否为 partial accumulation group，以及对应 global_step。先获得 trace，再讨论是否需要改变 sampler 或 accumulation 策略。
+
+不应在本轮基于静态暴露统计直接更改 sampler。
+
+## 资格与边界
+
+- 本轮没有启动训练。
+- 没有改变模型结构、优化器、sampler 或学习率策略。
+- OASST1 仍仅限内部研究审计；正式训练资格仍为 `NOT_APPROVED`。
