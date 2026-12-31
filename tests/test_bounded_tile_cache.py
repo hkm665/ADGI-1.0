@@ -47,6 +47,33 @@ class BoundedTileCacheTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.cache.write("a", torch.ones(8))
 
+    def test_transaction_failure_keeps_every_tile_dirty_for_retry(self):
+        self.cache.write("a", torch.full((4,), 11.0))
+        self.cache.write("b", torch.full((4,), 22.0))
+        committed = {}
+        def failed(snapshot):
+            committed.update({k: v.clone() for k, v in snapshot.items()})
+            raise OSError("generation publication failed")
+        with self.assertRaisesRegex(OSError, "generation publication"):
+            self.cache.flush_transaction(failed)
+        self.assertEqual(set(committed), {"a", "b"})
+        self.assertEqual(self.cache.resident_bytes, 32)
+        self.assertTrue(torch.equal(self.cache.read("a"), torch.full((4,), 11.0)))
+        published = {}
+        def succeed(snapshot):
+            published.update({k: v.clone() for k, v in snapshot.items()})
+            # Mutating callback-owned payloads must not mutate cached tiles.
+            for value in snapshot.values():
+                value.zero_()
+        self.assertTrue(self.cache.flush_transaction(succeed))
+        self.assertTrue(torch.equal(published["a"], torch.full((4,), 11.0)))
+        self.assertTrue(torch.equal(self.cache.read("a"), torch.full((4,), 11.0)))
+        self.assertFalse(self.cache.flush_transaction(succeed))
+
+    def test_transaction_requires_callable(self):
+        with self.assertRaises(TypeError):
+            self.cache.flush_transaction(None)
+
     def test_dirty_invalidation_requires_discard(self):
         self.cache.write("a", torch.zeros(4))
         with self.assertRaisesRegex(RuntimeError, "dirty"):
