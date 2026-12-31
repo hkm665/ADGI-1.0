@@ -701,3 +701,10 @@ The benchmark used 33,554,432 bytes of source FP32 optimizer state (two tensors,
 - RSS before publish: 341,052 KiB; after publish: 365,664 KiB; after restore: 408,704 KiB.
 
 The benchmark validates all 8 tiles after full, incremental, and half-update restore. Timings are single-run CI observations, not stable performance claims. RSS includes source and restored candidate stores and is not a bound on total host memory. No CUDA execution or GPU-memory result is implied.
+
+
+### Staging concurrency audit finding — single-writer restriction
+
+A source audit of `DiskTileStagingArea` confirms that the store-level `.publish.lock` does **not** serialize independent staging-area instances. The staging index is read into each instance's in-memory `_index`; updates replace `STAGING.json` without a staging-specific inter-process lock or reload-under-lock protocol. In addition, constructor orphan cleanup removes unindexed `*.tile` and `.tile.*.tmp` files, so opening a second instance while another writer is staging can interfere with an in-flight write. Two independent writers can also overwrite each other's index updates.
+
+Therefore, the supported experimental usage must remain **one process and one active `DiskTileStagingArea` instance per staging directory**. Do not share a staging root across processes or independently constructed concurrent instances. This is an identified unsupported concurrency mode, not a passing safety property. A future fix needs a dedicated staging lock covering index refresh, data-file publication, index replacement, deletion/rebase/clear, and orphan cleanup; it also needs multi-process tests for competing updates, constructor cleanup races, and reader/writer consistency. No lock patch is included in this audit-only change.
