@@ -10,6 +10,8 @@ on:
       - research/oasst1-pair-aware-history-20261231
     paths:
       - adgi/dialogue_windows.py
+      - adgi/dialogue_weight_audit.py
+      - scripts/audit_oasst1_dialogue_exposure.py
       - tests/test_pair_aware_dialogue_windows.py
       - scripts/audit_oasst1_prompt_replay_windows.py
       - tests/test_oasst1_prompt_replay_windows.py
@@ -71,6 +73,14 @@ jobs:
           assert manifest["production_training_eligibility"] == "NOT_APPROVED"
           print(f"Regenerated {len(rows)} documents with authoritative message spans.")
           PY
+      - name: Audit actual dialogue and target-token exposure
+        run: |
+          python scripts/audit_oasst1_dialogue_exposure.py \\
+            --documents build/oasst1-turn-eos/documents.jsonl \\
+            --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \\
+            --max-seq-len 1024 --history-cap 256 --continuation-context-cap 128 \\
+            --validation-fraction 0.1 --seed 17 \\
+            --output build/oasst1-turn-eos/dialogue-exposure-audit.json
       - name: Audit prompt replay at matched context lengths
         run: |
           for seq_len in 128 256 512 1024; do
@@ -104,6 +114,12 @@ jobs:
                   assert report["split"][key] == base["split"][key], (seq_len, key)
           print("Prompt-replay reports use the same deterministic document split settings.")
           PY
+      - name: Upload dialogue exposure audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-dialogue-exposure-audit-${{ github.sha }}
+          path: build/oasst1-turn-eos/dialogue-exposure-audit.json
+          if-no-files-found: error
       - name: Upload prompt replay audit
         uses: actions/upload-artifact@v4
         with:
