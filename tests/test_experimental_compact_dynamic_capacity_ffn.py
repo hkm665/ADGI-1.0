@@ -1,0 +1,87 @@
+import unittest
+
+try:
+    import torch
+except ImportError:  # pragma: no cover
+    torch = None
+
+from adgi.experimental_capacity_router import route_capacity_levels
+from adgi.experimental_dynamic_capacity_ffn import dense_st_swiglu_residual
+from adgi.experimental_compact_dynamic_capacity_ffn import compact_st_swiglu_residual
+from adgi.experimental_sparse_ffn import block_sparse_swiglu_residual
+
+
+@unittest.skipIf(torch is None, "PyTorch is required")
+class CompactDynamicCapacityFFNTests(unittest.TestCase):
+    def _fixture(self):
+        torch.manual_seed(20261231)
+        batch, sequence, width, hidden = 2, 5, 16, 24
+        residual = torch.randn(batch, sequence, width, dtype=torch.float64, requires_grad=True)
+        ffn_input = torch.randn(batch, sequence, width, dtype=torch.float64, requires_grad=True)
+        gate = (torch.randn(hidden, width, dtype=torch.float64) / 4).requires_grad_()
+        up = (torch.randn(hidden, width, dtype=torch.float64) / 4).requires_grad_()
+        down = (torch.randn(width, hidden, dtype=torch.float64) / 4).requires_grad_()
+        logits = torch.randn(batch, sequence, 3, dtype=torch.float64, requires_grad=True)
+        valid = torch.tensor([[True] * 5, [True, True, True, False, False]])
+        _, hard, st, _ = route_capacity_levels(logits, valid, representation_width=width)
+        return residual, ffn_input, gate, up, down, logits, valid, hard, st
+
+    def test_compact_forward_matches_dense_and_fixed_mask_references(self):
+        residual, x, gate, up, down, _, _, hard, st = self._fixture()
+        compact = compact_st_swiglu_residual(residual, x, gate, up, down, hard, st)
+        dense = dense_st_swiglu_residual(residual, x, gate, up, down, st)
+        fixed = block_sparse_swiglu_residual(
+            residual, x, gate, up, down,
+            hard.reshape(*hard.shape[:2], -1), block_size=1,
+        )
+        torch.testing.assert_close(compact, dense, rtol=1e-10, atol=1e-10)
+        torch.testing.assert_close(compact, fixed, rtol=1e-10, atol=1e-10)
+        self.assertTrue(torch.equal(compact[~hard], residual[~hard]))
+
+    def test_compact_custom_backward_matches_dense_st_gradients_including_router(self):
+        values = self._fixture()
+        residual, x, gate, up, down, logits, _, hard, st = values
+        probe = torch.randn_like(residual)
+        compact = compact_st_swiglu_residual(residual, x, gate, up, down, hard, st)
+        compact_grads = torch.autograd.grad(
+            (compact * probe).sum(), (residual, x, gate, up, down, logits)
+        )
+
+        values2 = self._fixture()
+        r2, x2, g2, u2, d2, logits2, _, hard2, st2 = values2
+        dense = dense_st_swiglu_residual(r2, x2, g2, u2, d2, st2)
+        dense_grads = torch.autograd.grad(
+            (dense * probe).sum(), (r2, x2, g2, u2, d2, logits2)
+        )
+        torch.testing.assert_close(compact, dense, rtol=1e-10, atol=1e-10)
+        for actual, expected in zip(compact_grads, dense_grads):
+            torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
+
+    def test_empty_capacity_is_exact_identity_with_residual_gradient(self):
+        residual = torch.randn(1, 2, 8, dtype=torch.float64, requires_grad=True)
+        x = torch.randn_like(residual, requires_grad=True)
+        gate = torch.randn(4, 8, dtype=torch.float64, requires_grad=True)
+        up = torch.randn_like(gate, requires_grad=True)
+        down = torch.randn(8, 4, dtype=torch.float64, requires_grad=True)
+        hard = torch.zeros_like(residual, dtype=torch.bool)
+        st = hard.to(torch.float64).requires_grad_()
+        output = compact_st_swiglu_residual(residual, x, gate, up, down, hard, st)
+        self.assertTrue(torch.equal(output, residual))
+        grads = torch.autograd.grad(output.sum(), (residual, st))
+        torch.testing.assert_close(grads[0], torch.ones_like(residual), rtol=0, atol=0)
+        self.assertTrue(torch.isfinite(grads[1]).all().item())
+
+    def test_rejects_mask_forward_mismatch_and_non_boolean_hard_mask(self):
+        residual = torch.randn(1, 2, 8)
+        x = torch.randn_like(residual)
+        gate, up, down = torch.randn(4, 8), torch.randn(4, 8), torch.randn(8, 4)
+        hard = torch.ones_like(residual, dtype=torch.bool)
+        st = torch.zeros_like(residual)
+        with self.assertRaisesRegex(ValueError, "equal"):
+            compact_st_swiglu_residual(residual, x, gate, up, down, hard, st)
+        with self.assertRaisesRegex(TypeError, "bool"):
+            compact_st_swiglu_residual(residual, x, gate, up, down, hard.float(), hard.float())
+
+
+if __name__ == "__main__":
+    unittest.main()
