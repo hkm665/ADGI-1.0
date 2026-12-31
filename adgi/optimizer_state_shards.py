@@ -7,14 +7,18 @@ held on CPU, and every read/write validates the shard checksum.
 from __future__ import annotations
 
 import hashlib
+import io
 from typing import Dict
 
 import torch
 
 
 def _tensor_checksum(tensor: torch.Tensor) -> str:
-    raw = bytes(tensor.detach().contiguous().view(torch.uint8).untyped_storage())
-    return hashlib.sha256(raw).hexdigest()
+    # Avoid iterating every storage byte in Python; torch.save serializes the
+    # contiguous CPU payload in native code and works without NumPy.
+    buffer = io.BytesIO()
+    torch.save(tensor.detach().contiguous(), buffer)
+    return hashlib.sha256(buffer.getbuffer()).hexdigest()
 
 
 class InMemoryCPUShardStore:
