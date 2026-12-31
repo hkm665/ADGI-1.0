@@ -254,3 +254,19 @@ All 45 chunked-vs-dense comparisons (15 chunk configurations across 3 seeds) sta
 This replication supports a robust CPU process-memory reduction from position chunking, especially at 64K and 128K vocabularies, while also confirming a nontrivial throughput penalty. It does not establish GPU peak-memory savings, GPU speed, end-to-end training throughput, or a universally optimal chunk size. The benchmark times only output-loss forward/backward on synthetic tensors; process RSS includes Python/PyTorch runtime overhead. The 32K/chunk-64 timing is noisy across seeds.
 
 **Decision remains unchanged:** keep the prototype isolated and do not change production defaults or trainer integration. The next meaningful performance gate is a matched accelerator benchmark on supported hardware, measuring peak allocated/reserved device memory and full training-step throughput, with model, batch, sequence, vocabulary, precision, and optimizer held constant. If accelerator resources are unavailable, record that limitation rather than extrapolating from CPU RSS.
+
+
+## Autocast backward-context correction
+
+A deeper review found a mixed-precision correctness gap in the custom autograd implementation: the custom forward computed chunk logits under the caller's active autocast context, but its backward recomputation ran after the caller had exited that context (the usual AMP pattern). Recomputing logits in a different dtype can make the manually constructed gradients differ from the dense autograd path even when the scalar forward loss agrees.
+
+The implementation now records the forward autocast device type, enabled state, and dtype, and restores that context around backward recomputation. This change is limited to the isolated prototype; it does not modify the native Transformer or production trainer.
+
+Added a stricter CPU BF16-autocast regression test with ignored labels and non-divisible chunks. It compares dense and chunked forward losses, then checks relative gradient error for hidden states and output weights against a 0.5% threshold. The test models standard AMP sequencing: forward inside autocast, backward after leaving autocast.
+
+- Passing CI: [run 52950464070](https://github.com/hkm665/ADGI-1.0/actions/runs/52950464070).
+- Exact tested HEAD: `0f9180926aae66da28b340465758218868fd34a2`.
+- PyTorch: pinned CPU `torch==2.6.0`, Python 3.12.
+- Compilation passed; all 13 tests passed, including the new autocast regression, existing BF16 autocast + FP32-master multi-step optimizer test, native Transformer loss/gradient parity with masks and context prefix, and FP16/BF16 utility/model parity.
+
+This closes the identified CPU autocast-context mismatch for the tested BF16 case. It does **not** establish CUDA autocast behavior, CUDA FP16/GradScaler behavior, GPU kernel compatibility, or accelerator memory/performance. Those remain explicit validation gates.
