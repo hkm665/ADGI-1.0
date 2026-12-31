@@ -86,6 +86,9 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
     model = build_model(config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3)
     train_ids, train_mask, train_labels = _batch(tokenizer, train, device)
+    train_utf8_bytes = sum(len(text.encode("utf-8")) for text in train)
+    if train_utf8_bytes <= 0:
+        raise AssertionError("training corpus must contain UTF-8 bytes")
     initial_train_metrics = _evaluate(model, tokenizer, train, device)
     initial_validation_metrics = _evaluate(model, tokenizer, validation, device)
     started = time.perf_counter()
@@ -93,7 +96,10 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
     for _ in range(steps):
         optimizer.zero_grad(set_to_none=True)
         result = model(train_ids, attention_mask=train_mask, labels=train_labels)
-        result["loss"].backward()
+        # Normalize the summed next-token NLL by source UTF-8 bytes.
+        # This makes the optimization objective comparable across tokenizers
+        # that segment the same text into very different numbers of tokens.
+        (result["loss_sum"] / train_utf8_bytes).backward()
         optimizer.step()
     train_seconds = time.perf_counter() - started
     trained_train_metrics = _evaluate(model, tokenizer, train, device)
@@ -142,6 +148,8 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
         "validation_token_targets": initial_validation_metrics["target_tokens"],
         "post_growth_training_loss": post_growth_loss,
         "training_steps": steps,
+        "training_objective": "summed_next_token_nll_per_source_utf8_byte",
+        "training_utf8_bytes_per_step": train_utf8_bytes,
         "initial_training_seconds": round(train_seconds, 6),
         "old_embedding_rows_preserved": True,
         "tied_embedding_head_preserved": True,
