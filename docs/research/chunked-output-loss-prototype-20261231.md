@@ -374,3 +374,30 @@ The six-job CPU microbenchmark workflow [52952774298](https://github.com/hkm665/
 | 131,072 | Chunked | 842.4 ms | 548.4 MiB |
 
 In this short run, process RSS fell by approximately 27.2%, 35.9%, and 50.9% respectively. Timing was mixed: chunked was faster at 32K, but slower at 64K and 128K. These are single-run CPU measurements with very few repeats and must not be interpreted as stable speed claims. Process RSS is not logits-only memory or GPU peak allocation. A randomized multi-configuration sweep completed successfully [52952774394](https://github.com/hkm665/ADGI-1.0/actions/runs/52952774394); a three-seed replicated sweep [52952774248](https://github.com/hkm665/ADGI-1.0/actions/runs/52952774248) was still running at the time of this update. Do not use the short run to select a production chunk size.
+
+
+## Backward memory lifetime and CUDA synchronization review
+
+A source-level lifetime review clarifies what this prototype does and does not bound.
+
+Let (N=B\times S\) be the number of predicted positions, (V) the vocabulary size, (D) the hidden width, (C) the position chunk size, and (b) the bytes per element for a tensor:
+
+| Object | Dense output path | Chunked prototype |
+|---|---|---|
+| Projection logits | Typically materialized as \([N,V]\) | At most one chunk \([C,V]\) at a time |
+| Cross-entropy / softmax intermediates | Kernel-dependent, potentially proportional to \(N V\) | Chunk-local, proportional to \(C V\) |
+| Hidden states | \([N,D]\) | Saved for backward as \([N,D]\) |
+| Output weight | \([V,D]\) | Same full \([V,D]\) parameter |
+| Output-weight gradient | \([V,D]\) | Full accumulator \([V,D]\), then returned as the gradient |
+| Hidden-state gradient | \([N,D]\) | Full accumulator \([N,D]\) |
+| Targets | \([N]\) | Saved as \([N]\) |
+
+The dominant bounded temporary is therefore the logits/probability working set: approximately \(C V b\), rather than \(N V b\), per chunk. This is a working-set model, not a guaranteed peak-memory formula: PyTorch kernels, allocator caching, and autograd internals affect actual peaks.
+
+There are important fixed-size costs. The output matrix and its gradient remain \(V D\). The implementation also allocates FP32 accumulators for both \([V,D]\) and \([N,D]\) (FP64 if either input is FP64). For FP32 parameters, the output-weight accumulator is the same element size as a conventional FP32 gradient buffer; for BF16/FP16 parameters, the FP32 accumulator is larger than the returned low-precision gradient and temporarily increases gradient-storage cost. This trade-off is deliberate for stable accumulation and must be included in any peak-memory comparison.
+
+The custom autograd context saves only hidden states, output weights, and targets; it does not save a full \([N,V]\) logits or probability tensor. Backward recomputes projection logits chunk by chunk, trading additional projection/softmax work for a bounded working set.
+
+A separate CUDA performance hazard was found in the backward loop: branching on `valid.any()` converts a device scalar to a Python boolean, which can force a device-to-host synchronization once per chunk. The branch was removed; empty advanced-index selections are valid, so ignored-only chunks can be handled without that host synchronization. Existing chunk-size-1 stress coverage includes ignored labels, exercising chunks with no valid target.
+
+**What remains unproven:** the source-level analysis predicts a smaller logits/softmax working set, but does not quantify allocator peak savings. Only a matched CUDA run measuring `max_memory_allocated` and `max_memory_reserved` can establish actual accelerator peak-memory behavior. CPU process RSS cannot substitute for that measurement. The prototype remains isolated from the production trainer.
