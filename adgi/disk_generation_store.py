@@ -13,9 +13,8 @@ import os
 import re
 import shutil
 import tempfile
-from typing import Callable
 from pathlib import Path
-from typing import Mapping
+from typing import Callable, Mapping
 
 import torch
 
@@ -82,6 +81,8 @@ class DiskTensorGenerationStore:
                 raise TypeError("each key must map to one tensor")
             if tensor.device.type != "cpu" or tensor.layout != torch.strided:
                 raise ValueError("only dense CPU tensors are supported")
+            if tensor.numel() == 0:
+                raise ValueError("zero-element tensors are not supported")
             if tensor.dtype not in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
                 raise TypeError("unsupported tensor dtype")
             normalized[key] = tensor.detach().contiguous().clone()
@@ -196,7 +197,7 @@ class DiskTensorGenerationStore:
             if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key) or not isinstance(record, dict):
                 raise RuntimeError("invalid tensor record")
             dtype_name, shape, numel = record.get("dtype"), record.get("shape"), record.get("numel")
-            if dtype_name not in dtype_map or not isinstance(shape, list) or not shape:
+            if dtype_name not in dtype_map or not isinstance(shape, list):
                 raise RuntimeError("invalid tensor metadata")
             if any(isinstance(dim, bool) or not isinstance(dim, int) or dim <= 0 for dim in shape):
                 raise RuntimeError("invalid tensor shape")
