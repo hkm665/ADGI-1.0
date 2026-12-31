@@ -709,5 +709,80 @@ class TiledAdamWTests(unittest.TestCase):
             ))
 
 
+    def test_error_feedback_parameter_trajectory_multiseed_screen(self):
+        cosine_results = {"plain": [], "first": [], "second": []}
+        deviation_results = {"plain": [], "first": [], "second": []}
+        kwargs = dict(
+            lr=2e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01
+        )
+        for seed in (1729, 2718, 31415, 42424, 65537):
+            torch.manual_seed(seed)
+            initial = torch.randn(256, dtype=torch.float32) * 0.1
+            parameters = {
+                name: torch.nn.Parameter(initial.clone())
+                for name in ("reference", "plain", "first", "second")
+            }
+            optimizers = {
+                "reference": torch.optim.AdamW([parameters["reference"]], **kwargs),
+                "plain": TiledAdamW(
+                    [parameters["plain"]], tile_size=64,
+                    state_dtype=torch.bfloat16, **kwargs
+                ),
+                "first": TiledAdamW(
+                    [parameters["first"]], tile_size=64,
+                    state_dtype=torch.bfloat16,
+                    first_moment_error_feedback=True, **kwargs
+                ),
+                "second": TiledAdamW(
+                    [parameters["second"]], tile_size=64,
+                    state_dtype=torch.bfloat16,
+                    second_moment_error_feedback=True, **kwargs
+                ),
+            }
+            scales = torch.pow(
+                torch.tensor(10.0), torch.linspace(-8.0, 0.0, initial.numel())
+            )
+            for step in range(2000):
+                grad = torch.randn_like(initial) * scales
+                if step % 4 != 0:
+                    grad[step % 4::4] = 0
+                if step % 97 == 0:
+                    grad.mul_(1e-2)
+                for name, optimizer in optimizers.items():
+                    parameters[name].grad = grad.clone()
+                    optimizer.step()
+                    optimizer.zero_grad(set_to_none=True)
+
+            reference_update = parameters["reference"].detach() - initial
+            for name in ("plain", "first", "second"):
+                update = parameters[name].detach() - initial
+                cosine = torch.nn.functional.cosine_similarity(
+                    update.reshape(1, -1), reference_update.reshape(1, -1)
+                ).item()
+                deviation = (
+                    parameters[name].detach() - parameters["reference"].detach()
+                ).abs().max().item()
+                cosine_results[name].append(cosine)
+                deviation_results[name].append(deviation)
+                self.assertTrue(torch.isfinite(parameters[name]).all())
+            print(
+                f"Error-feedback multiseed seed={seed}: "
+                + ", ".join(
+                    f"{name}_cos={cosine_results[name][-1]:.8f}"
+                    for name in ("plain", "first", "second")
+                )
+            )
+
+        for name in ("plain", "first", "second"):
+            values = torch.tensor(cosine_results[name])
+            deviations = torch.tensor(deviation_results[name])
+            print(
+                f"Error-feedback multiseed summary {name}: "
+                f"mean_cos={values.mean().item():.8f}, "
+                f"min_cos={values.min().item():.8f}, "
+                f"mean_max_abs={deviations.mean().item():.6g}"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
