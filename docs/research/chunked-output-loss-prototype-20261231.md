@@ -570,3 +570,41 @@ Consequently, this path targets only the additional FP32 output-weight-gradient 
 The trade-off is explicit: approximately `ceil(V/V_tile)` repetitions of the projection and full-vocabulary softmax in backward, in exchange for shrinking only the extra FP32 `[V,D]` accumulator. This is not a general vocabulary-logit memory solution and should not be described as one. A future online-softmax/streaming-vocabulary algorithm would be a distinct design requiring its own exact loss/gradient proof and tests.
 
 The earlier benchmark run [52955810283](https://github.com/hkm665/ADGI-1.0/actions/runs/52955810283) was cancelled before jobs were assigned. The narrowed matrix is now tracked by [run 52956136926](https://github.com/hkm665/ADGI-1.0/actions/runs/52956136926), which is still pending with no jobs assigned at the time of this update; no vocabulary-tiled benchmark result is available yet. The older three-seed position-chunk replication [run 52954392080](https://github.com/hkm665/ADGI-1.0/actions/runs/52954392080) remains in progress and its log retrieval currently returns a missing-blob response. Neither should be reported as completed.
+
+
+### Completed three-seed replication (run 52954392080)
+
+The earlier replicated CPU sweep has now completed successfully: 3 seeds (1729, 2718, 31415), 18 configurations per seed, 54 isolated processes total, each with 2 warmups and 7 measured steps. All chunked losses matched their dense references within the configured absolute tolerance; maximum observed absolute loss difference was `1.1444091796875e-5`.
+
+Median-of-seed medians (CPU FP32 synthetic workload, B=2, S=256, D=128; RSS is process-wide):
+
+| Vocabulary | Path | Median step (ms) | Median RSS (MiB) | Time overhead | RSS reduction |
+|---:|---|---:|---:|---:|---:|
+| 32K | Dense | 186.1 | 508.3 | — | — |
+| 32K | Chunk 16 | 340.3 | 348.7 | +82.8% | 31.4% |
+| 32K | Chunk 32 | 257.6 | 360.8 | +38.4% | 29.0% |
+| 32K | Chunk 64 | 197.2 | 368.7 | +5.9% | 27.5% |
+| 32K | Chunk 128 | 215.7 | 432.8 | +15.9% | 14.9% |
+| 32K | Chunk 256 | 231.8 | 432.6 | +24.5% | 14.9% |
+| 64K | Dense | 373.3 | 699.5 | — | — |
+| 64K | Chunk 16 | 1,089.8 | 408.8 | +192.0% | 41.6% |
+| 64K | Chunk 32 | 709.4 | 432.7 | +90.0% | 38.1% |
+| 64K | Chunk 64 | 497.1 | 449.0 | +33.2% | 35.8% |
+| 64K | Chunk 128 | 499.4 | 511.4 | +33.8% | 26.9% |
+| 64K | Chunk 256 | 486.0 | 544.6 | +30.2% | 22.1% |
+| 128K | Dense | 736.0 | 1,114.0 | — | — |
+| 128K | Chunk 16 | 2,164.1 | 528.8 | +194.0% | 52.5% |
+| 128K | Chunk 32 | 1,395.9 | 576.9 | +89.7% | 48.2% |
+| 128K | Chunk 64 | 1,094.3 | 637.8 | +48.7% | 42.7% |
+| 128K | Chunk 128 | 1,067.5 | 609.1 | +45.0% | 45.3% |
+| 128K | Chunk 256 | 959.0 | 800.0 | +30.3% | 28.2% |
+
+This confirms a stable CPU process-RSS reduction across tested configurations, with a substantial throughput penalty for larger vocabularies. It does not establish CUDA peak-memory behavior or full-model training throughput. Raw measurements are preserved in artifact `18326825926` from the run above.
+
+### New isolated research prototype: online vocabulary streaming
+
+Added `adgi/streaming_vocab_loss.py` and `tests/test_streaming_vocab_loss.py`. Unlike the previous position-chunk path, this prototype streams vocabulary tiles and maintains per-position running maximum and exponential sum (online log-sum-exp), so it does not materialize a full `[position_chunk, vocab]` logits or probability tensor.
+
+Backward saves only the per-position log-normalizer plus inputs, then recomputes each vocabulary tile and writes its completed weight-gradient tile into the required dense gradient tensor. Hidden gradients accumulate across vocabulary tiles. This removes the full-vocabulary logits/probability activation, but does not remove the full output-weight gradient, output weight, hidden states, or hidden gradients.
+
+Scope is deliberately narrow: FP32, no autocast, isolated utility, no training-stack integration. The initial tests compare loss and both input gradients against dense cross entropy across partial tile sizes, ignored targets, upstream gradient scaling, and large-magnitude logits. The equivalence workflow now compiles and runs this new test module. Cloud validation is pending; no correctness or performance claim is made until that run completes.
