@@ -17,6 +17,10 @@ from adgi.native_checkpoint_store import (
 )
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.experimental_capacity_growth import grow_registered_parameters
+from adgi.experimental_capacity_manifest import (
+    append_capacity_growth_event,
+    create_capacity_growth_manifest,
+)
 
 
 @dataclass(frozen=True)
@@ -131,6 +135,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         model = self.build(55)
         optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
         self.update(model, optimizer)
+        growth_manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
         old_weight = model.capacity_shared_basis.weight
         old_state = {
             key: value.detach().clone() if isinstance(value, torch.Tensor) else value
@@ -147,6 +152,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
             dynamic_capacity_width=40,
             dynamic_capacity_levels=(8, 16, 24, 40),
         )
+        growth_manifest = append_capacity_growth_event(growth_manifest, 40)
         training_state = {
             "completed_epochs": 2,
             "global_step": 2,
@@ -170,9 +176,12 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
             optimizer=optimizer,
             training_state=training_state,
             tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "capacity-test-v1"},
+            capacity_growth_manifest=growth_manifest,
         )
         self.assertEqual(committed["generation"], 1)
         self.assertEqual(committed["manifest"]["metadata"]["model_config"]["dynamic_capacity_width"], 40)
+        self.assertEqual(committed["manifest"]["metadata"]["capacity_growth_manifest"], growth_manifest)
+        self.assertEqual(len(committed["manifest"]["metadata"]["capacity_growth_manifest_sha256"]), 64)
 
         restored_model = self.build(66, width=40)
         restored_optimizer = torch.optim.AdamW(restored_model.parameters(), lr=1e-3)
@@ -185,6 +194,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
             require_trainability_state=True,
         )
         self.assertEqual(candidate.training_state["growth_event"], training_state["growth_event"])
+        self.assertEqual(candidate.capacity_growth_manifest, growth_manifest)
         self.assertEqual(tuple(candidate.model.capacity_shared_basis.weight.shape), (32, 40))
         self.assertTrue(torch.equal(candidate.model.capacity_shared_basis.weight, model.capacity_shared_basis.weight))
         restored_state = candidate.optimizer.state[candidate.model.capacity_shared_basis.weight]
@@ -197,6 +207,53 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
                 torch.testing.assert_close(restored_state[key], value, rtol=0, atol=0)
             else:
                 self.assertEqual(restored_state[key], value)
+
+
+    def test_store_restore_rejects_different_growth_history_before_live_mutation(self):
+        source = self.build(77)
+        optimizer = torch.optim.AdamW(source.parameters(), lr=1e-3)
+        manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
+        manifest = append_capacity_growth_event(manifest, 40)
+        grown = nn.Parameter(torch.zeros(32, 40))
+        grow_registered_parameters(
+            source, optimizer, {"capacity_shared_basis.weight": (grown, 1)}
+        )
+        source.config = replace(
+            source.config, dynamic_capacity_width=40,
+            dynamic_capacity_levels=(8, 16, 24, 40),
+        )
+        committed = save_native_checkpoint_to_store(
+            self.store, "dynamic-capacity-store-session",
+            self.lease["owner"], self.lease["fencing_token"],
+            expected_generation=0, expected_parent_digest=None,
+            idempotency_key="manifest-history-1", model=source,
+            optimizer=optimizer, training_state={"completed_epochs": 1, "global_step": 1},
+            tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "capacity-test-v1"},
+            capacity_growth_manifest=manifest,
+        )
+        self.assertEqual(committed["generation"], 1)
+
+        target = self.build(78, width=40)
+        target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+        before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+        rng_before = torch.random.get_rng_state().clone()
+        different_history = create_capacity_growth_manifest(32, [8, 16, 24, 32, 40])
+        different_history = append_capacity_growth_event(
+            different_history, 36, capacity_levels=[8, 16, 24, 32, 40]
+        )
+        different_history = append_capacity_growth_event(
+            different_history, 40, capacity_levels=[8, 16, 24, 32, 40]
+        )
+        with self.assertRaises(ValueError):
+            restore_native_checkpoint_candidate(
+                self.store, "dynamic-capacity-store-session", target,
+                optimizer=target_optimizer, require_rng_state=True,
+                expected_capacity_growth_manifest=different_history,
+            )
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
+        for name, value in before.items():
+            torch.testing.assert_close(value, target.state_dict()[name], rtol=0, atol=0)
+
 
     def test_store_idempotency_rejects_changed_router_state(self):
         model = self.build(22)
