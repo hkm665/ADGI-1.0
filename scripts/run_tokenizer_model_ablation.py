@@ -22,7 +22,7 @@ import time
 from io import StringIO
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -65,40 +65,58 @@ def _evaluate_bpb(checkpoint: Path, data_path: str, *, seed: int, validation_fra
         key: {"nll_nats": 0.0, "utf8_bytes": 0, "target_tokens": 0, "blocks": 0}
         for key in ("zh", "en", "mixed", "other")
     }
-    with torch.no_grad():
-        for index, block in enumerate(dataset.blocks):
-            # Classify the complete source document, not a token block that may
-            # begin/end inside a multi-byte UTF-8 code point.
-            bucket = language_by_document[dataset.document_ids[index]]
-            ids = torch.tensor([block], dtype=torch.long)
-            labels = ids.clone()
-            # EOS is a document boundary marker, not a UTF-8 byte. Exclude its
-            # prediction loss from bits-per-byte so all vocabularies use the
-            # same byte-normalized denominator.
-            if labels[0, -1].item() == tokenizer.EOS:
-                labels[0, -1] = -100
-            output = model(
-                input_ids=ids,
-                labels=labels,
-                attention_mask=torch.ones_like(ids),
-            )
-            count = int(output["loss_token_count"])
-            if count <= 0:
-                continue
-            target_ids = block[1:]
-            byte_count = sum(
-                len(tokenizer._pieces[token_id])
-                for token_id in target_ids
-                if token_id >= 4
-            )
-            if byte_count <= 0:
-                continue
-            item = totals[bucket]
-            item["nll_nats"] += float(output["loss_sum"].item())
-            item["utf8_bytes"] += byte_count
-            item["target_tokens"] += count
-            item["blocks"] += 1
-
+    # Group by source-document language, then batch blocks. This avoids
+    # misclassifying fragments that begin/end inside a UTF-8 code point and
+    # avoids thousands of single-block model forward calls.
+    for bucket in ("zh", "en", "mixed", "other"):
+        indices = [
+            index for index, document_id in enumerate(dataset.document_ids)
+            if language_by_document[document_id] == bucket
+        ]
+        if not indices:
+            continue
+        loader = DataLoader(
+            Subset(dataset, indices),
+            batch_size=4,
+            shuffle=False,
+            collate_fn=collate_token_blocks,
+            num_workers=0,
+        )
+        offset = 0
+        with torch.no_grad():
+            for batch in loader:
+                ids = batch["input_ids"]
+                labels = batch["labels"].clone()
+                attention_mask = batch["attention_mask"]
+                byte_count = 0
+                actual_indices = indices[offset:offset + ids.shape[0]]
+                for row, dataset_index in enumerate(actual_indices):
+                    block = dataset.blocks[dataset_index]
+                    length = len(block)
+                    # EOS marks document boundary, not a UTF-8 byte.
+                    if block[-1] == tokenizer.EOS:
+                        labels[row, length - 1] = -100
+                    byte_count += sum(
+                        len(tokenizer._pieces[token_id])
+                        for token_id in block[1:]
+                        if token_id >= 4
+                    )
+                output = model(
+                    input_ids=ids,
+                    labels=labels,
+                    attention_mask=attention_mask,
+                )
+                count = int(output["loss_token_count"])
+                if count <= 0 or byte_count <= 0:
+                    raise RuntimeError("held-out batch has no content targets or UTF-8 bytes")
+                item = totals[bucket]
+                item["nll_nats"] += float(output["loss_sum"].item())
+                item["utf8_bytes"] += byte_count
+                item["target_tokens"] += count
+                item["blocks"] += len(actual_indices)
+                offset += len(actual_indices)
+            if offset != len(indices):
+                raise RuntimeError("held-out evaluation did not consume every block")
     result = {}
     for key, item in totals.items():
         result[key] = {
