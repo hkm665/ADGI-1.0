@@ -141,6 +141,23 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertTrue(torch.equal(optimizer.state[new_parameter]["exp_avg"][:270], torch.ones_like(old_parameter)))
         self.assertEqual(float(optimizer.state[new_parameter]["exp_avg"][270:].abs().sum()), 0.0)
         self.assertEqual(float(optimizer.state[new_parameter]["step"]), 3.0)
+    def test_extended_tokenizer_and_resized_model_round_trip_through_checkpoint(self):
+        tokenizer = ByteBPETokenizer()
+        extended = tokenizer.extend(["checkpoint growth phrase", "checkpoint growth phrase"] * 4, max_new_tokens=16)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=tokenizer.vocab_size, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=32,
+        ))
+        model.resize_token_embeddings(extended.vocab_size)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "native-grown-vocab.pt"
+            save_native_checkpoint(
+                path, model, training_state={"model_version": "append-only-growth-test"},
+                tokenizer_metadata=extended.to_metadata(),
+            )
+            provider = NativeTransformerLanguageProvider.from_checkpoint(path)
+        self.assertEqual(provider.tokenizer.fingerprint, extended.fingerprint)
+        self.assertEqual(provider.model.config.vocab_size, extended.vocab_size)
+        self.assertEqual(provider.tokenizer.decode(provider.tokenizer.encode("checkpoint growth phrase")), "checkpoint growth phrase")
     def test_checkpoint_loader_restores_matching_bpe_tokenizer(self):
         tokenizer = ByteBPETokenizer.train(
             ["查询员工部门", "查询员工历史部门"] * 4,
