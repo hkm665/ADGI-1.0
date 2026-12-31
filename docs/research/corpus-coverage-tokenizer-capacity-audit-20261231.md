@@ -153,3 +153,51 @@ Only after the corpus and tokenizer comparisons are complete:
 5. Only then run the corpus-informed capacity comparison.
 
 No model training was launched for this audit. No tokenizer implementation or checkpoint was changed. No production corpus approval is implied.
+
+
+## 8. Addendum — pinned OASST1 pilot corpus census completed
+
+A later repository investigation located the exact output artifact from the completed OASST1 pilot:
+- Workflow run: `52123905021`
+- Artifact: `17985001010`, 53,453,804 bytes
+- Artifact SHA-256: `d7eeed577bafedc05ad5bdb7724be1f041847994fd509e93ddc0df9ee8ed7890`
+- Source revision: `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`
+- Source archive SHA-256: `2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`
+- Extracted documents SHA-256: `1c7d17b84cd1b67b752682805c613f3e2ecc4f46584a3caefb7c63add433e4f1`
+
+A cloud-only coverage workflow was added and executed:
+- Workflow: `.github/workflows/oasst1-corpus-coverage-audit.yml`
+- Run: `52939488362`
+- Exact HEAD: `db6194ecedea3c7bcf3dbeb2a3f69f95b32e94b1`
+- Focused audit tests: 3 passed.
+- Pinned artifact download and SHA-256 verification: passed.
+- Corpus coverage report generation and artifact upload: passed.
+- Report artifact: `18317824010`.
+
+### Measured inventory
+
+| Measure | Result |
+|---|---:|
+| Selected documents | 3,000 |
+| UTF-8 bytes | 5,382,657 |
+| Unicode code points | 5,062,240 |
+| Distinct code points | 3,608 |
+| ASCII-letter word tokens | 787,993 |
+| Distinct ASCII-letter words | 30,384 |
+| Singleton ASCII-letter words | 11,010 |
+| Han code points | 140,652 |
+| Distinct Han code points | 3,108 |
+| Distinct contiguous Han bigrams | 40,372 |
+| Distinct contiguous Han trigrams | 70,454 |
+
+Document UTF-8 byte length: min 33, P50 1,491, P90 3,453, P95 4,246, P99 6,748, max 12,689; mean 1,794.22 bytes.
+
+Unicode script counts are recorded in `oasst1-pilot-corpus-coverage-20261231.md`. They show that the selected dialogue documents contain small but non-zero Cyrillic, Greek, Hebrew, Hiragana, Katakana, Arabic, Devanagari, and other-script material in addition to Latin and Han. These are script counts, not language identification.
+
+### Corrected scope statement
+
+The previous section's statement that the corpus census was blocked is now superseded **for this pinned 3,000-document pilot artifact only**. The full raw OASST1 source archive (10,364 ready trees), all 4,034 filter-eligible trees, and any broader general-purpose pretraining corpus have not been comprehensively inventoried by this run.
+
+This census is not a tokenizer comparison. It does not establish that 512, 1,024, 4K, 32K, 64K, or any other vocabulary size is adequate. It also does not change OASST1's `INTERNAL_RESEARCH_PILOT_ONLY` / production `NOT_APPROVED` status.
+
+Full human-readable results: `docs/research/oasst1-pilot-corpus-coverage-20261231.md`.
