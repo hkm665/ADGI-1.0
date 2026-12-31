@@ -190,3 +190,67 @@ The test was narrowed to FP32 and BF16 direct-parameter multi-step checks, while
 
 
 Follow-up verification completed: [run 52948151400](https://github.com/hkm665/ADGI-1.0/actions/runs/52948151400), HEAD `0b155994767abf6c32a72aa1f7fe6075caab7b2a`, succeeded with 12 tests. The passing suite includes three-step dense-vs-chunked AdamW updates for FP32 and BF16 parameters, and three-step BF16 autocast with FP32 master parameters. Direct FP16-parameter optimizer divergence remains recorded as an unsupported/unstable test configuration, not silently waived.
+
+
+## Three-seed randomized replication (54 isolated processes)
+
+Completed successfully in [workflow run 52948619472](https://github.com/hkm665/ADGI-1.0/actions/runs/52948619472), artifact `18323632116` (`adgi-chunked-output-replicated-sweep`). Exact tested HEAD: `f44d0a983e4d4ff7f576cc6d4ad7effa98dcf1e1`.
+
+The run performed three independent randomized orders (seeds 1729, 2718, 31415), each containing the same 18 configurations: dense plus chunk sizes 16, 32, 64, 128, and 256 at vocabularies 32K, 64K, and 128K. Every case ran in a separate process with CPU FP32 synthetic inputs, batch 2, sequence 256, d_model 128, 510 next-token positions, 2 warmups, and 7 timed steps. All 54 cases completed; the workflow's result validation and artifact upload both passed.
+
+The following table reports the median of the three per-seed median step times, and the median process RSS across seeds. Times are milliseconds. RSS is process high-water mark, not tensor-only or accelerator memory.
+
+| Vocab | Path | Median step ms | Median process RSS MiB |
+|---:|---|---:|---:|
+| 32K | Dense | 184.6 | 508.2 |
+| 32K | Chunk 16 | 330.7 | 348.7 |
+| 32K | Chunk 32 | 239.5 | 360.7 |
+| 32K | Chunk 64 | 195.3 | 384.7 |
+| 32K | Chunk 128 | 208.9 | 432.8 |
+| 32K | Chunk 256 | 229.1 | 432.5 |
+| 64K | Dense | 370.6 | 699.5 |
+| 64K | Chunk 16 | 1,083.8 | 408.8 |
+| 64K | Chunk 32 | 701.7 | 432.8 |
+| 64K | Chunk 64 | 485.6 | 480.7 |
+| 64K | Chunk 128 | 489.3 | 511.3 |
+| 64K | Chunk 256 | 481.1 | 544.7 |
+| 128K | Dense | 735.2 | 1,113.9 |
+| 128K | Chunk 16 | 2,123.4 | 528.8 |
+| 128K | Chunk 32 | 1,387.4 | 576.8 |
+| 128K | Chunk 64 | 1,086.9 | 637.8 |
+| 128K | Chunk 128 | 1,061.6 | 609.1 |
+| 128K | Chunk 256 | 953.5 | 800.2 |
+
+### Replicated relative trade-off
+
+Ratios below are calculated per seed against that seed's dense baseline, then summarized by the median of the three ratios. This avoids comparing runs with different absolute CPU timing baselines.
+
+| Vocab | Chunk | Median step-time overhead | Median RSS reduction |
+|---:|---:|---:|---:|
+| 32K | 16 | +80.8% | 31.4% |
+| 32K | 32 | +30.7% | 29.0% |
+| 32K | 64 | +5.8% | 24.3% |
+| 32K | 128 | +14.0% | 14.8% |
+| 32K | 256 | +25.3% | 14.9% |
+| 64K | 16 | +188.1% | 41.5% |
+| 64K | 32 | +89.1% | 38.1% |
+| 64K | 64 | +31.0% | 31.3% |
+| 64K | 128 | +32.1% | 26.9% |
+| 64K | 256 | +29.0% | 22.1% |
+| 128K | 16 | +189.2% | 52.5% |
+| 128K | 32 | +89.9% | 48.2% |
+| 128K | 64 | +47.8% | 42.7% |
+| 128K | 128 | +44.8% | 45.3% |
+| 128K | 256 | +29.7% | 28.2% |
+
+The 32K/chunk-64 time ratios varied across seeds (+80.8%, +4.0%, +5.8%); its median is sensitive to the first replicate and must not be presented as a stable near-neutral result. At 64K and 128K, chunked configurations consistently reduced process RSS across the three seeds, with a clear compute-time penalty. At 128K, chunk 128 had a slightly higher median RSS saving than chunk 64 (45.3% vs 42.7%) and lower median time than chunk 64 in this workload; chunk 256 was fastest among chunked settings but retained more memory.
+
+### Numerical agreement
+
+All 45 chunked-vs-dense comparisons (15 chunk configurations across 3 seeds) stayed within the configured absolute loss tolerance of `1e-4`. The largest observed absolute final-loss difference was approximately `1.144e-5`. This is consistent with floating-point accumulation-order differences and complements, but does not replace, the dedicated loss/gradient and native-model parity tests.
+
+### Interpretation and decision
+
+This replication supports a robust CPU process-memory reduction from position chunking, especially at 64K and 128K vocabularies, while also confirming a nontrivial throughput penalty. It does not establish GPU peak-memory savings, GPU speed, end-to-end training throughput, or a universally optimal chunk size. The benchmark times only output-loss forward/backward on synthetic tensors; process RSS includes Python/PyTorch runtime overhead. The 32K/chunk-64 timing is noisy across seeds.
+
+**Decision remains unchanged:** keep the prototype isolated and do not change production defaults or trainer integration. The next meaningful performance gate is a matched accelerator benchmark on supported hardware, measuring peak allocated/reserved device memory and full training-step throughput, with model, batch, sequence, vocabulary, precision, and optimizer held constant. If accelerator resources are unavailable, record that limitation rather than extrapolating from CPU RSS.
