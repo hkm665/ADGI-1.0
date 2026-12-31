@@ -8,6 +8,7 @@ from adgi.open_growth_tokenizer import (
     _serialized_corpus_cost,
     _serialized_document_stream_size,
     _serialized_document_stream_size_with_candidate_phrase,
+    _serialized_document_stream_size_with_candidate_units,
     _metadata_size_after_appending_phrase,
     _token_count_with_tokenizer_bytes,
     _candidate_gain_upper_bound,
@@ -287,6 +288,42 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         )
         self.assertEqual(stats["selected_document_retokenizations"], len(corpus))
         self.assertGreater(stats["selected_document_bytes_retokenized"], 0)
+
+    def test_unit_aligned_candidate_cost_matches_full_longest_match_reencode(self):
+        tokenizer = BoundaryAwarePhraseTokenizer([
+            b"alpha beta", "模型".encode("utf-8"), b"known",
+        ])
+        documents = [
+            "alpha beta alpha beta",
+            "模型根据模型",
+            "unknown known alpha",
+            "abc abcabc",
+            "hello world, hello world!",
+        ]
+        for document in documents:
+            sequence = _tokenizer_mining_sequence(document, tokenizer)
+            baseline = _serialized_document_stream_size(
+                document, tokenizer, consume_work=lambda _: None
+            )
+            for start in range(len(sequence)):
+                for length in range(1, min(4, len(sequence) - start) + 1):
+                    candidate = sequence[start:start + length]
+                    phrase = b"".join(candidate)
+                    positions = [
+                        index for index in range(len(sequence) - length + 1)
+                        if sequence[index:index + length] == candidate
+                    ]
+                    optimized = _serialized_document_stream_size_with_candidate_units(
+                        baseline, sequence, tokenizer, length, positions,
+                        consume_work=lambda _: None,
+                    )
+                    exact = _serialized_document_stream_size_with_candidate_phrase(
+                        document, tokenizer, phrase, consume_work=lambda _: None
+                    )
+                    self.assertEqual(
+                        optimized, exact,
+                        msg=f"document={document!r}, phrase={phrase!r}",
+                    )
 
     def test_candidate_scoring_work_stats_are_deterministic(self):
         corpus = ["alpha beta gamma alpha beta gamma"] * 4
