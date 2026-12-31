@@ -1,0 +1,101 @@
+# ADGI tokenizer growth-readiness audit (2026-12-31)
+
+## Scope
+
+Static audit of the current research branch `research/oasst1-pair-aware-history-20261231` at HEAD `0cac4ae1bd7939969f2558103f6e2b7747b97dae`.
+
+This is an implementation-readiness audit only. It does not train a model, modify the sampler, change model weights, or claim language-quality improvements.
+
+## Current implementation facts
+
+### 1. Vocabulary sizing is still capped by fixed defaults
+
+- `adgi/native_pretrain.py::build_parser()` exposes `--tokenizer-vocab-size` with a default of **512**.
+- The CLI passes that value directly to `ByteBPETokenizer.train(..., vocab_size=...)`.
+- `adgi/native_tokenizer.py::ByteBPETokenizer.train()` itself defaults to **2048** and stops when `BASE_VOCAB_SIZE + len(merges) == vocab_size`.
+- These are configurable ceilings, not a vocabulary-growth mechanism. Changing 512 to 4096 would only move the ceiling and would not satisfy the open-growth requirement.
+
+### 2. Existing tokenizer is byte-level BPE, not the proposed hierarchical phrase/word/character scheme
+
+- The base vocabulary is four reserved IDs plus all 256 UTF-8 byte values (260 IDs total).
+- Training repeatedly merges the most frequent adjacent token pair in the sampled byte sequences.
+- Merges can cross whitespace and other textual boundaries because the implementation has no explicit phrase/word boundary policy.
+- It provides byte fallback and can round-trip valid Unicode text when the complete encoded sequence is decoded.
+- The algorithm is deterministic for a fixed corpus/order/configuration, but it does not explicitly prioritize reusable phrases, then words, then character/byte fallback.
+
+### 3. Token ID stability is only snapshot-local today
+
+- Merge IDs are assigned sequentially from 260 according to the merge list.
+- A serialized metadata snapshot can reconstruct the same tokenizer and preserve its IDs.
+- There is no public append-only extension operation, vocabulary lineage/fingerprint contract, or compatibility check that proves a later vocabulary preserves every prior ID and byte-piece meaning.
+- Retraining merges from scratch can reorder merges and therefore change IDs. It must not be treated as a safe vocabulary upgrade.
+
+### 4. Model embedding expansion is not implemented in the audited model path
+
+- `NativeTransformerConfig.vocab_size` determines both `nn.Embedding(vocab_size, d_model)` and `lm_head(vocab_size, d_model)`.
+- Tied embeddings share the same weight at initialization, but the current model constructor has no vocabulary-resize operation.
+- A safe extension must expand the shared embedding/output matrix without changing old rows, preserve optimizer/checkpoint compatibility deliberately, and define initialization for new rows. Updating only tokenizer metadata would make newly allocated IDs invalid for the old model.
+
+### 5. Existing tests cover snapshot round-trip, not safe growth
+
+`tests/test_native_tokenizer.py` currently covers:
+- Chinese/JSON text round-trip and compression on a tiny repeated corpus;
+- deterministic training and metadata reconstruction;
+- malformed inputs and merge validation;
+- checkpoint loading with a matching BPE tokenizer.
+
+It does not test append-only vocabulary growth, stable old IDs across versions, model/optimizer expansion, cross-boundary merge behavior, held-out compression, or multilingual/Unicode stress distributions.
+
+## Required design boundary
+
+The next implementation must not impose a semantic partition of Token IDs (for example, fixed Chinese/English/verb/noun ranges). Any classifications should remain optional, extensible, overlapping metadata. The shared embedding should learn relationships from data rather than rely on hard-coded language-to-ID mappings.
+
+The tokenizer must support:
+1. Phrase/multiword-unit candidates where evidence supports them, then word-level units, with character and UTF-8 byte fallback for all unseen or unsupported material.
+2. Exact reconstruction of source text, including whitespace, punctuation, combining marks, emoji, mixed scripts, numbers, code and malformed/unknown lexical units.
+3. Append-only growth: all existing IDs and their byte/text meanings remain unchanged; newly learned units receive new IDs.
+4. A versioned manifest containing algorithm/version, reserved IDs, parent fingerprint, ordered additions/merges, corpus/sampling fingerprint and integrity hash.
+5. Explicit compatibility behavior for checkpoints, inference and optimizer state when vocabulary grows. Old checkpoints must remain loadable with their original tokenizer snapshot.
+6. No hard-coded 512/4096 vocabulary ceiling. Resource limits may be explicit and observable (bytes, time, memory, minimum frequency, or a user-selected stop criterion), but must not silently define a permanent representational boundary.
+
+## Joint validation protocol (no model training)
+
+Use the same frozen train/validation document split and compare:
+- byte baseline;
+- current byte-BPE snapshot as a diagnostic baseline;
+- candidate growable tokenizer at multiple *measured* growth checkpoints, not arbitrary claims that one fixed vocabulary size is final.
+
+Stratify examples by:
+- English, Chinese, and mixed Chinese/English;
+- short, medium, long, and very long text;
+- whitespace, punctuation, digits, dates, identifiers, emoji, combining marks and non-Latin scripts;
+- code/JSON and natural dialogue;
+- frequent phrases, unseen words, novel compounds and deliberately held-out strings.
+
+Report, by stratum:
+- tokens per Unicode code point, tokens per UTF-8 byte and tokens per word/whitespace segment;
+- median, P90, P95, P99 and maximum encoded length;
+- byte fallback rate and unknown rate (unknown must remain zero for supported UTF-8 input);
+- exact round-trip rate and first mismatch location;
+- train-vs-held-out compression gap;
+- growth cost (new IDs, bytes, wall time, peak memory);
+- old-ID preservation and old-token decode equivalence after every extension;
+- window-budget outcomes using the actual candidate tokenizer, including answer-target density, user/history retention, truncation and target/EOS exactly-once invariants.
+
+Keep the train/validation split fixed across tokenizers. Do not train the Transformer or update weights in this phase. Byte-level results remain a stress baseline and must not be presented as the candidate tokenizer's performance.
+
+## Acceptance gates before integration
+
+- Exact round-trip on all supported Unicode fixtures and held-out strings.
+- No old ID changes across any append-only extension.
+- Existing checkpoints load with their original tokenizer; incompatible tokenizer/model pairs fail closed.
+- Model expansion preserves all old embedding rows exactly and keeps input/output tying correct.
+- No fixed vocabulary ceiling; stopping criteria are explicit and reported.
+- Candidate improves held-out encoding efficiency without sacrificing rare-word, mixed-language, code, punctuation or Unicode fidelity.
+- Pair-aware window tests pass at multiple sequence lengths with no lost, duplicated or multiply-supervised answer targets/EOS.
+
+## Current decision
+
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should specify and test append-only tokenizer growth and model embedding expansion before running the joint OASST1 window-budget comparison.
+
+No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
