@@ -49,6 +49,15 @@ def build_ledger(*, vocab: int, d_model: int, positions: int,
         "dense_full_logits_lower_bound": dense_logits_elements * DTYPE_BYTES[activation_dtype],
         "position_chunk_logits_upper_bound": position_logits_elements * DTYPE_BYTES[activation_dtype],
         "streaming_tile_logits_upper_bound": streaming_logits_elements * DTYPE_BYTES[activation_dtype],
+        # Backward holds FP32/FP64 logits and probabilities for a tile at once.
+        "streaming_backward_logits_and_probabilities": (
+            2 * streaming_logits_elements * DTYPE_BYTES[accumulator_dtype]
+        ),
+        # Low-precision F.linear output may briefly coexist with its widened accumulator copy.
+        "streaming_backward_low_precision_projection_tile": (
+            streaming_logits_elements * DTYPE_BYTES[activation_dtype]
+            if DTYPE_BYTES[activation_dtype] < DTYPE_BYTES[accumulator_dtype] else 0
+        ),
         "position_chunk_full_weight_grad_accumulator": (
             weight_elements * DTYPE_BYTES["fp32"]
             if accumulator_dtype == "fp32" else weight_elements * DTYPE_BYTES["fp64"]
@@ -84,6 +93,8 @@ def build_ledger(*, vocab: int, d_model: int, positions: int,
             "Dense/position/streaming logits rows are alternative intermediate bounds.",
             "The full output-weight gradient is returned in every method. In position-chunked mode, when gradient dtype equals accumulator dtype, the full accumulator is itself the returned gradient; if they differ, casting can temporarily require both.",
             "Streaming keeps a full returned gradient plus one FP32/FP64 vocabulary-tile accumulator; the tile is additional temporary storage.",
+            "Streaming backward also holds a vocabulary-tile logits tensor and probability tensor together; the ledger reports their combined accumulator-dtype footprint separately from the forward logits bound.",
+            "For low-precision projection, a compute-dtype projection tile may briefly coexist with its widened accumulator copy during conversion.",
             "AdamW moments are assumed to be two full tensors with the selected optimizer-state dtype; actual optimizer implementation may differ.",
             "Excludes Transformer activations, attention, allocator fragmentation, CUDA workspaces, kernel temporaries, and optimizer implementation overhead.",
             "Analytic ledger only; it is not a measured PyTorch or CUDA peak.",
