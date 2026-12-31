@@ -105,3 +105,20 @@ Across this single CPU benchmark matrix:
 **Interpretation:** chunking is a memory-versus-compute trade, not a free optimization. Its memory advantage grows with vocabulary capacity, while recomputation overhead becomes material at 64K and 128K. The 32K speed result is not monotonic and should be treated as measurement noise or a workload-specific effect until replicated. All measurements are CPU FP32, synthetic, one warmup/three repeats, process RSS; none are GPU peak-memory results.
 
 **Current engineering decision:** keep the implementation isolated. Before considering production integration, repeat the benchmark with more repetitions and multiple randomized run orders, add model-level loss/gradient equivalence including attention-mask and context-prefix handling, and obtain a real accelerator benchmark. A configurable chunked loss may be valuable as a high-vocabulary memory fallback, but it should not become the default based on this evidence.
+
+
+## Native Transformer model-level parity
+
+Added `tests/test_chunked_output_model_parity.py` to compare the existing dense model loss against the chunked output loss using two identical native Transformer instances with tied embeddings. The test exercises:
+- real Transformer hidden-state computation and the actual tied `lm_head.weight`;
+- a context prefix with explicit context type IDs;
+- context and input attention masks, including masked positions;
+- scalar language-model loss and gradients for every named model parameter.
+
+The first model-level CI attempt exposed a test-fixture omission: native Transformer requires explicit `context_type_ids` whenever `context_input_ids` is supplied. This was corrected in the fixture; no production model code was changed.
+
+- Corrected passing run: [52946706619](https://github.com/hkm665/ADGI-1.0/actions/runs/52946706619).
+- Exact tested HEAD: `2801b2a9fe930215ac2378c692e37a4f43dcf037`.
+- Compilation passed and all 8 tests passed, including the model-level loss and all-parameter gradient parity test.
+
+This strengthens CPU FP32 correctness evidence for the current model path, including prefix and mask semantics. It still does not integrate the custom loss into the native model/trainer, establish BF16/FP16 behavior, or demonstrate GPU performance.
