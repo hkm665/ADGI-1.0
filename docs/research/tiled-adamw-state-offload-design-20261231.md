@@ -495,3 +495,18 @@ The CI run for commit `1285e8e40e0376f4aa61065dce3c883a17c1deb2` is [52967215407
 The cache now exposes `flush_transaction(commit)` as a separate interface from per-tile `flush()`. It snapshots all dirty resident tiles into detached CPU tensors, calls one supplied commit callback, and clears dirty flags only after that callback returns successfully. An exception leaves the cached entries dirty for retry. Reentrant cache operations from inside the callback are rejected so a callback cannot mutate a tile and have that newer value accidentally marked clean.
 
 This is only a transaction boundary contract at the cache layer: the callback must implement one durable generation publication and must not report success early. No concrete adapter to `DiskTensorGenerationStore.publish_tiles()` has been added. New tests cover failed-commit retry, callback payload isolation, no-op clean flush, and reentrant mutation rejection. The newest workflow is queued for commit `c34703854a0c50a5feb0ec57de29518c94431a0e`; results are pending.
+
+## Checksum hot-path diagnosis and correction (2026-12-31)
+
+The larger synthetic CPU checkpoint run exposed a restore-time bottleneck. Configuration: two FP32 moment tensors, 4,194,304 elements each (32 MiB total source state), 1,048,576 elements per tile (4 MiB), eight shard files total. The run before the final restore-path correction measured:
+
+- publish: 0.287301 s;
+- restore: 68.469438 s;
+- disk footprint: 33,565,519 bytes;
+- RSS checkpoints: 340,780 KiB before publish, 365,384 KiB after publish, and 408,432 KiB after restore.
+
+Per-shard progress showed publication completing quickly, while each restore shard took about 8.6 seconds. Source inspection found that `iter_current_tiles()` still calculated its yielded payload checksum with `bytes(tensor.view(torch.uint8).untyped_storage())`. This iterates storage bytes through Python rather than passing a native buffer to SHA-256. The two earlier checksum call sites had already been converted, but this restore-specific call site had been missed.
+
+The shard-store and disk-store checksum helpers now hash the contiguous CPU tensor through a `ctypes` buffer view and `hashlib.sha256`. This preserves checksums over the raw tensor bytes (rather than PyTorch's serialized archive representation), avoids a NumPy dependency, and removes the Python byte loop. The restore iterator now reuses that helper. A follow-up CPU workflow is running against this correction; post-fix timing is not yet established.
+
+This diagnosis explains the measured slow restore path; it does not establish reduced total host RAM or GPU offload. The benchmark still restores all moment tiles into an in-memory candidate store.
