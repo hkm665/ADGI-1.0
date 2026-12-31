@@ -9,6 +9,24 @@ from scripts.diagnose_tokenizer_capacity import run_diagnostic
 
 
 class TokenizerCapacityDiagnosticTests(unittest.TestCase):
+    def test_fast_encoder_matches_reference_bpe_merge_order(self):
+        from adgi.native_tokenizer import ByteBPETokenizer
+        from scripts.diagnose_tokenizer_capacity import _encode_fast
+        samples = [
+            "中文自然语言对话样本，天气和交通问题。",
+            "English dialogue: weather, travel, and everyday conversation.",
+            "aaaaabbbbbabababab",
+            "重复 重复 重复\nUser:\n你好\nAssistant:\nHello!",
+            "混合 English 中文 12345 punctuation!!!",
+        ]
+        tokenizer = ByteBPETokenizer.train(samples, vocab_size=420)
+        for sample in samples:
+            self.assertEqual(
+                tokenizer.encode(sample, add_bos=True, add_eos=True),
+                _encode_fast(tokenizer, sample, add_bos=True, add_eos=True),
+            )
+
+
     def test_cli_resolves_repository_package_when_called_by_script_path(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
