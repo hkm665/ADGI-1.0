@@ -113,12 +113,16 @@ def build_pair_aware_answer_windows(
 
     windows = []
     for turn_index, turn in enumerate(normalized):
+        # Bound prior-turn history by the actual room left after the current
+        # question and role headers, while reserving one answer target and EOS.
+        fixed_prefix_tokens = 1 + len(user_header) + len(turn["user_ids"]) + len(assistant_header)
+        available_prior_history = max(0, max_seq_len - fixed_prefix_tokens - 2)
         history = _history_pair(
             normalized[turn_index - 1] if turn_index else None,
             user_header_ids=user_header,
             assistant_header_ids=assistant_header,
             eos_token_id=eos_token_id,
-            history_cap=history_cap,
+            history_cap=min(history_cap, available_prior_history),
             allocation=allocation,
         )
         prefix = [bos_token_id] + history + user_header + turn["user_ids"] + assistant_header
