@@ -20,14 +20,19 @@ from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_widt
 
 
 def make_documents(scenario: str, size: int) -> list[str]:
-    if scenario in ("sparse-docs", "shared-prefix-adversarial"):
+    if scenario == "sparse-docs":
         if size != 4096:
-            raise ValueError(f"{scenario} profile requires exactly 4096 lexical items")
-        prefix = "q" if scenario == "sparse-docs" else "unique"
-        documents = [[f"{prefix}{doc:04d}x{item}" for item in range(4)] for doc in range(1024)]
+            raise ValueError("sparse-docs profile requires exactly 4096 lexical items")
+        documents = [[f"q{doc:04d}x{item}" for item in range(4)] for doc in range(1024)]
         documents[0] = ["rare", "shared", "rare", "shared"]
         documents[1] = ["rare", "shared", "rare", "shared"]
         return [" ".join(document) for document in documents]
+    if scenario == "shared-prefix-adversarial":
+        if size != 4096:
+            raise ValueError("shared-prefix-adversarial profile requires exactly 4096 lexical items")
+        values = [f"shared_{index % 8}" for index in range(size)]
+        chunk = size // 4
+        return [" ".join(values[start:start + chunk]) for start in range(0, size, chunk)]
     if scenario == "repetitive":
         alphabet = [f"repeat{index}" for index in range(8)]
         values = [alphabet[(index * 5 + index // 11) % len(alphabet)] for index in range(size)]
