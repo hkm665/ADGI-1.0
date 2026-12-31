@@ -215,6 +215,12 @@ class ByteBPETokenizerTests(unittest.TestCase):
             provider = NativeTransformerLanguageProvider.from_checkpoint(path)
         self.assertEqual(provider.tokenizer.fingerprint, extended.fingerprint)
         self.assertEqual(provider.model.config.vocab_size, extended.vocab_size)
+        manifest = provider.checkpoint_manifest
+        self.assertEqual(manifest["schema"], "adgi-native-inference-manifest-v1")
+        self.assertEqual(manifest["tokenizer_fingerprint"], extended.fingerprint)
+        self.assertEqual(manifest["tokenizer"], ByteBPETokenizer.tokenizer_id)
+        self.assertEqual(manifest["vocab_size"], extended.vocab_size)
+        self.assertEqual(manifest["checkpoint_sha256"], provider.checkpoint_digest)
         self.assertEqual(provider.tokenizer.decode(provider.tokenizer.encode("checkpoint growth phrase")), "checkpoint growth phrase")
     def test_checkpoint_loader_restores_matching_bpe_tokenizer(self):
         tokenizer = ByteBPETokenizer.train(
