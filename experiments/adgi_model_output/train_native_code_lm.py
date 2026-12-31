@@ -542,6 +542,7 @@ def train(
     resume_from: str | Path | None = None,
     codebook_release_manifest: Mapping[str, object] | None = None,
     activate_dictionary_codes: Sequence[int] = (),
+    conditional_unicode: bool = True,
 ) -> dict:
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -582,6 +583,7 @@ def train(
         "dropout": dropout,
         "max_sequence_length": max_sequence_length,
         "causal": True,
+        "conditional_unicode": conditional_unicode,
     }
     model = ADGINativeCodeLanguageModel(
         dictionary_codes=[entry.code for entry in codec.entries],
@@ -815,6 +817,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--d-model", type=int, default=128)
     parser.add_argument("--n-heads", type=int, default=4)
     parser.add_argument("--n-layers", type=int, default=4)
+    parser.add_argument("--conditional-unicode", action=argparse.BooleanOptionalAction, default=True, help="Condition Unicode middle/low byte predictions on preceding bytes")
     parser.add_argument("--max-sequence-length", type=int, default=256)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--patience", type=int, default=4)
@@ -841,6 +844,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         resume_from=args.resume_from,
         codebook_release_manifest=(json.loads(Path(args.codebook_release_manifest).read_text(encoding="utf-8")) if args.codebook_release_manifest else None),
         activate_dictionary_codes=args.activate_dictionary_code,
+        conditional_unicode=args.conditional_unicode,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
