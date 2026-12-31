@@ -107,6 +107,10 @@ def _evaluate_bpb(checkpoint: Path, data_path: str, *, seed: int, validation_fra
                 item["nll_nats"] / (math.log(2.0) * item["utf8_bytes"])
                 if item["utf8_bytes"] else None
             ),
+            "mean_nll_nats_per_content_token": (
+                item["nll_nats"] / item["target_tokens"]
+                if item["target_tokens"] else None
+            ),
         }
     all_nll = sum(item["nll_nats"] for item in totals.values())
     all_bytes = sum(item["utf8_bytes"] for item in totals.values())
@@ -184,7 +188,11 @@ def _worker(args) -> int:
             {"epoch": item["epoch"], "loss": item["train_loss"]}
             for item in report["history"]
         ],
-        "validation_token_loss_by_language": report["validation_by_language"],
+        "native_validation_token_loss_by_block_bucket": report["validation_by_language"],
+        "validation_content_token_loss_by_document_language": {
+            key: value["mean_nll_nats_per_content_token"]
+            for key, value in bpb.items() if key != "all"
+        },
         "validation_bits_per_byte": bpb,
         "tokenizer_sampling": report["tokenizer_sampling"],
         "corpus": report["corpus"],
