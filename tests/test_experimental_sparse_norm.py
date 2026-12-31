@@ -60,6 +60,43 @@ class ActiveSubspaceRMSNormTests(unittest.TestCase):
         inactive = ~self.blocks.repeat_interleave(2, dim=-1)
         self.assertTrue(torch.any(grad[inactive].abs() > 1e-10).item())
 
+    def test_full_and_active_modes_match_reference_gradients(self):
+        mask = self.blocks.repeat_interleave(2, dim=-1)
+        for mode in ("full", "active"):
+            x_actual = self.x.detach().clone().requires_grad_(True)
+            w_actual = self.weight.detach().clone().requires_grad_(True)
+            actual = rms_norm_for_active_blocks(
+                x_actual, self.blocks, w_actual, block_size=2, eps=1e-5, mode=mode
+            )
+            actual_loss = actual.square().sum()
+            actual_grads = torch.autograd.grad(actual_loss, (x_actual, w_actual))
+
+            x_ref = self.x.detach().clone().requires_grad_(True)
+            w_ref = self.weight.detach().clone().requires_grad_(True)
+            if mode == "full":
+                scale = torch.rsqrt(x_ref.float().square().mean(-1, keepdim=True) + 1e-5)
+                expected = x_ref * scale.to(x_ref.dtype) * w_ref
+            else:
+                count = mask.sum(-1, keepdim=True).clamp_min(1).float()
+                mean_square = (x_ref.float().square() * mask.float()).sum(-1, keepdim=True) / count
+                scale = torch.rsqrt(mean_square + 1e-5)
+                expected = x_ref * scale.to(x_ref.dtype) * w_ref * mask
+            ref_grads = torch.autograd.grad(expected.square().sum(), (x_ref, w_ref))
+            torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-12)
+            for actual_grad, ref_grad in zip(actual_grads, ref_grads):
+                torch.testing.assert_close(actual_grad, ref_grad, rtol=1e-10, atol=1e-10)
+
+    def test_rejects_integer_residual_and_nonfinite_epsilon(self):
+        with self.assertRaisesRegex(TypeError, "floating-point"):
+            rms_norm_for_active_blocks(
+                self.x.detach().to(torch.int64), self.blocks, self.weight.detach(),
+                block_size=2, mode="full"
+            )
+        with self.assertRaisesRegex(ValueError, "finite positive"):
+            rms_norm_for_active_blocks(
+                self.x, self.blocks, self.weight, block_size=2, eps=float("nan"), mode="full"
+            )
+
     def test_zero_active_capacity_is_finite_zero(self):
         empty = torch.zeros_like(self.blocks)
         output = rms_norm_for_active_blocks(
