@@ -7,26 +7,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_width_token_id_stream_size
 
-def _values(scenario: str, size: int, heldout: bool) -> list[str]:
+def _values(scenario: str, size: int, heldout: bool, seed: int) -> list[str]:
     if scenario == "repetitive":
         alphabet = [f"repeat{index}" for index in range(8)]
-        offset = 3 if heldout else 0
+        offset = (seed * 5 + (3 if heldout else 0)) % len(alphabet)
         return [alphabet[(index * 5 + index // 11 + offset) % len(alphabet)] for index in range(size)]
     if scenario == "periodic":
         pattern = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
-        offset = 2 if heldout else 0
+        offset = (seed * 2 + (2 if heldout else 0)) % len(pattern)
         return [pattern[(index + offset) % len(pattern)] for index in range(size)]
     if scenario == "high-cardinality":
-        prefix = "heldout" if heldout else "train"
+        prefix = f"heldout{seed}" if heldout else f"train{seed}"
         return [f"{prefix}unique{index:08d}" for index in range(size)]
     if scenario == "mixed-multilingual":
         pattern = ["自然语言", "因果推理", "模型学习", "Transformer", "上下文", "representation", "可扩展", "验证"]
-        offset = 3 if heldout else 0
+        offset = (seed * 3 + (3 if heldout else 0)) % len(pattern)
         return [pattern[(index * 3 + offset) % len(pattern)] for index in range(size)]
     raise ValueError(f"unknown scenario: {scenario}")
 
-def _documents(scenario: str, size: int, heldout: bool) -> list[str]:
-    values = _values(scenario, size, heldout)
+def _documents(scenario: str, size: int, heldout: bool, seed: int) -> list[str]:
+    values = _values(scenario, size, heldout, seed)
     chunk = max(1, size // 4)
     return [" ".join(values[start:start + chunk]) for start in range(0, size, chunk)]
 
@@ -56,14 +56,14 @@ def _train_bpe(documents,vocab_size):
     elapsed=time.perf_counter()-started; _,peak=tracemalloc.get_traced_memory(); tracemalloc.stop()
     return tokenizer,elapsed,peak
 
-def run_case(scenario,size,max_new_tokens,work_budget):
-    training=_documents(scenario,size,False); heldout=_documents(scenario,size,True)
+def run_case(scenario,size,max_new_tokens,work_budget,seed):
+    training=_documents(scenario,size,False,seed); heldout=_documents(scenario,size,True,seed)
     bapl,bapl_seconds,bapl_peak=_train_bapl(training,max_new_tokens,work_budget)
     bpe,bpe_seconds,bpe_peak=_train_bpe(training,bapl.vocab_size)
     bapl_train,bpe_train=_measure(bapl,training),_measure(bpe,training)
     bapl_holdout,bpe_holdout=_measure(bapl,heldout),_measure(bpe,heldout)
     matched=bapl.vocab_size==bpe.vocab_size
-    return {"schema":"adgi-bapl-byte-bpe-matched-vocab-v1","scenario":scenario,
+    return {"schema":"adgi-bapl-byte-bpe-matched-vocab-v1","scenario":scenario,"seed":seed,
       "training_lexical_items":size,"heldout_lexical_items":size,"requested_bapl_new_phrases":max_new_tokens,
       "bapl_vocab_size":bapl.vocab_size,"byte_bpe_vocab_size":bpe.vocab_size,"matched_vocabulary":matched,
       "bapl_phrase_count":len(bapl.phrases),"byte_bpe_merge_count":len(bpe.merges),
@@ -77,7 +77,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--scenario",choices=("repetitive","periodic","high-cardinality","mixed-multilingual"),required=True)
     parser.add_argument("--tokens",type=int,default=256); parser.add_argument("--max-new-tokens",type=int,default=4)
-    parser.add_argument("--max-mining-work",type=int,default=100_000_000); args=parser.parse_args()
-    if args.tokens<8 or args.max_new_tokens<0 or args.max_mining_work<1: parser.error("tokens must be >= 8, work positive, and max-new-tokens non-negative")
-    print(json.dumps(run_case(args.scenario,args.tokens,args.max_new_tokens,args.max_mining_work),sort_keys=True)); return 0
+    parser.add_argument("--max-mining-work",type=int,default=100_000_000); parser.add_argument("--seed",type=int,default=0); args=parser.parse_args()
+    if args.tokens<8 or args.max_new_tokens<0 or args.max_mining_work<1 or args.seed<0: parser.error("tokens must be >= 8, work positive, and max-new-tokens non-negative")
+    print(json.dumps(run_case(args.scenario,args.tokens,args.max_new_tokens,args.max_mining_work,args.seed),sort_keys=True)); return 0
 if __name__=="__main__": raise SystemExit(main())
