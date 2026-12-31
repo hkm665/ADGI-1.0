@@ -1027,3 +1027,19 @@ The cloud run URL is `https://github.com/hkm665/ADGI-1.0/actions/runs/5296127880
 ### FP16-versus-BF16 moment storage comparison queued
 
 The optimizer already supports FP16 or BF16 moment storage with FP32 parameters under the same widened-arithmetic policy. Added a paired 200-step gradient-scale test for both dtypes at scales 1, 1e-3, 1e-6, and 1e-9. It records zero-valued first/second moment elements and exact persistent moment bytes. This comparison is important because FP16 offers more significand precision but a narrower exponent range, while BF16 trades significand precision for FP32-like exponent range. Await cloud CI before drawing a conclusion. The comparison remains synthetic and does not imply a training recommendation.
+
+
+### FP16 versus BF16 cloud comparison results
+
+Cloud equivalence workflow `52961454047` completed successfully: compile passed and all 58 tests passed. In the 200-step deterministic gradient-scale test, the exact zero counts (out of 128 elements per moment tensor) were:
+
+| Gradient scale | FP16 first-moment zeros | FP16 second-moment zeros | BF16 first-moment zeros | BF16 second-moment zeros |
+|---:|---:|---:|---:|---:|
+| 1 | 0 | 0 | 0 | 0 |
+| 1e-3 | 0 | 128 | 0 | 0 |
+| 1e-6 | 0 | 128 | 0 | 0 |
+| 1e-9 | 128 | 128 | 0 | 0 |
+
+Both FP16 and BF16 moment tensors use exactly 256 bytes each for this 128-element test (2 bytes/element). The difference is numerical range, not storage size. Under this gradient pattern, FP16's second-moment values underflowed completely at scales 1e-3 and 1e-6, and both moments underflowed at 1e-9. BF16 did not produce exact zeros in these cases, but the earlier FP32-reference comparison measured second-moment relative L2 deviations up to 5.75%. Neither low-precision format is thereby validated for pretraining; BF16's exponent range is materially more robust in this test, while its quantization error remains real.
+
+Workflow: `https://github.com/hkm665/ADGI-1.0/actions/runs/52961454047`. All results are CPU synthetic diagnostics with fixed gradient patterns, 200 steps, and no Transformer training or CUDA. The appropriate conclusion is narrow: do not use FP16 moment storage for the tested low-gradient regime; BF16 is the stronger candidate for further stress testing, not yet a default. No native trainer integration or formal training was performed.
