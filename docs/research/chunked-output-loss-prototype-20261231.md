@@ -325,3 +325,12 @@ Added a native-Transformer model-level test using FP32 master parameters, CPU FP
 Cloud equivalence workflow [52951644313](https://github.com/hkm665/ADGI-1.0/actions/runs/52951644313), exact HEAD `145f47d8b681edfae900251b9aaff29f0d089a7a`, completed successfully: compile passed and all 16 tests passed, including the new FP16 + GradScaler test.
 
 Scope limitation: this establishes CPU FP16 autocast/GradScaler parity for the tested small native Transformer and three optimizer steps. It does **not** establish CUDA FP16 behavior, GPU GradScaler behavior, long-run stability, or GPU memory/throughput benefits. The production trainer remains unchanged and the prototype remains isolated.
+
+
+## FP32 activations and FP32 master weights under autocast
+
+Added a separate case where both hidden states and output weights are FP32 tensors while CPU BF16 autocast is active. This differs from the earlier BF16-hidden/FP32-weight case and checks that the custom backward returns FP32 gradients for both inputs while matching the dense `F.linear + cross_entropy` reference. Ignored labels and chunk boundaries are included.
+
+Cloud equivalence workflow [52951954542](https://github.com/hkm665/ADGI-1.0/actions/runs/52951954542), exact HEAD `e371e59dbc9b83d73257a640ce945d1172e57bd3`, completed successfully: compile passed and all 17 tests passed. The new FP32-under-BF16-autocast gradient parity test passed with relative error below 1%.
+
+This closes another CPU autocast dtype combination, not the accelerator gate. CUDA remains untested, and the current repository workflows have no discovered GPU runner.
