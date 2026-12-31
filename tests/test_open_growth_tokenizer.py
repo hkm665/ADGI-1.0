@@ -131,7 +131,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         metadata_delta = _canonical_tokenizer_metadata_size(candidate) - _canonical_tokenizer_metadata_size(current)
         upper_gain = _candidate_gain_upper_bound(
             b"ab",
-            documents,
+            sum(map(len, documents)),
             current,
             metadata_delta,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
@@ -271,7 +271,11 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             self.assertEqual(pruned, exhaustive)
 
     def test_selected_phrase_retokenizes_embedded_longer_word_documents(self):
-        corpus = ["abcx abcx"] * 2 + [f"abcxunique{index:03d}" for index in range(100)]
+        corpus = (
+            ["abcx abcx"] * 2
+            + [f"abcx unique{index:03d}" for index in range(100)]
+            + [f"abcxunique{index:03d}" for index in range(100)]
+        )
         stats = {}
         phrases = _mine_phrases(
             corpus,
@@ -354,7 +358,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         # phrase ID in the second document, but exact re-encoding shows that
         # it cannot improve that document. The winning candidate includes the
         # trailing space and is profitable only on the first document.
-        self.assertEqual(stats["max_affected_documents_per_candidate"], 2)
+        self.assertEqual(stats["max_affected_documents_per_candidate"], 1)
 
     def test_greedy_selection_matches_bruteforce_suffix_oracle(self):
         from adgi.open_growth_tokenizer import _candidate_occurrences, _lexical_spans
