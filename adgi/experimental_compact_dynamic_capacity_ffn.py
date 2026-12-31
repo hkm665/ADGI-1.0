@@ -20,8 +20,17 @@ except ImportError as exc:  # pragma: no cover
 class _CompactSTSwiGLU(torch.autograd.Function if torch is not None else object):
     @staticmethod
     def forward(ctx, residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask):
-        ctx.save_for_backward(residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask)
         width = residual.shape[-1]
+        if st_mask.requires_grad:
+            if width % 4:
+                raise ValueError("router-gradient mode requires representation width divisible by four")
+            router_support_width = 3 * width // 4
+            if hard_mask[..., router_support_width:].any().item():
+                raise ValueError("hard_mask exceeds the router's maximum 3/4-capacity support")
+        else:
+            router_support_width = 0
+        ctx.router_support_width = router_support_width
+        ctx.save_for_backward(residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask)
         flat_residual = residual.reshape(-1, width)
         flat_input = ffn_input.reshape(-1, width)
         flat_mask = hard_mask.reshape(-1, width)
@@ -94,15 +103,18 @@ class _CompactSTSwiGLU(torch.autograd.Function if torch is not None else object)
                 grad_down_weight = grad_down_weight.index_add(0, active_idx, contribution)
 
             if need_router_vjp:
-                # Exact ST mask VJP needs derivatives for inactive coordinates
-                # too, so these two basis transposes remain full-width.
-                delta_all = down_weight.matmul(hidden)
-                vjp_all = gate_weight.transpose(0, 1).matmul(grad_gate)
-                vjp_all = vjp_all + up_weight.transpose(0, 1).matmul(grad_up)
-                grad_mask_rows.append(grad_row * delta_all + x_row * vjp_all)
+                # The router has only three nested-prefix levels up to 3R/4.
+                # Coordinates beyond that support have identically zero soft
+                # mask and therefore identically zero ST mask gradient.
+                support = ctx.router_support_width
+                delta_support = down_weight[:support, :].matmul(hidden)
+                vjp_support = gate_weight[:, :support].transpose(0, 1).matmul(grad_gate)
+                vjp_support = vjp_support + up_weight[:, :support].transpose(0, 1).matmul(grad_up)
+                support_grad = grad_row[:support] * delta_support + x_row[:support] * vjp_support
+                grad_mask_rows.append(torch.cat((support_grad, torch.zeros_like(x_row[support:])), dim=0))
                 if ctx.needs_input_grad[1]:
                     grad_input_rows.append(torch.zeros_like(x_row).index_copy(
-                        0, active_idx, vjp_all.index_select(0, active_idx)
+                        0, active_idx, vjp_support.index_select(0, active_idx)
                     ))
             elif ctx.needs_input_grad[1]:
                 vjp_active = gate_active_weight.transpose(0, 1).matmul(grad_gate)
