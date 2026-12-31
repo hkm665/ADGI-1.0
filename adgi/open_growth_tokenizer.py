@@ -289,7 +289,7 @@ def _serialized_document_stream_size_with_candidate_phrase(
         index = best_end if best_end > index else index + 1
         token_count += 1
     consume_work(max(1, len(data) + token_count))
-    return _fixed_width_token_id_stream_size([0] * token_count)
+    return 8 * token_count
 
 
 def _metadata_size_after_appending_phrase(
