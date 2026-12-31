@@ -176,11 +176,11 @@ Replaced dense-autograd backward recomputation in the compact prototype with an 
 
 Exact-head Push run [52958792523](https://github.com/hkm665/ADGI-1.0/actions/runs/52958792523) passed on commit `7347c3743d653060e56f4ca2ff15e8d8fb4cd61e`:
 - compile passed;
-- **76/76 focused tests passed** across ten suites;
+- **77/77 focused tests passed** across ten suites;
 - compact dynamic-capacity FFN suite: **5/5**, including a new fixed-mask comparison against dense reference gradients and checks that inactive FFN input/parameter slices receive zero gradients;
 - CPU benchmark completed.
 
-The analytical operation-count implications are frozen separately in `docs/research/dynamic-capacity-compact-backward-compute-contract-20261231.md`. At matched mean R/2 capacity, current exact-ST A2 is estimated at 7.5 HNR linear MACs versus 5.5 HNR for fixed compact A1 and 10 HNR for dense ST, before router/sort/gather/scatter costs. These are analytical counts, not profiler measurements. The exact-ST router VJP makes A2 more expensive than A1 in this accounting; no dynamic-vs-fixed efficiency advantage is established.
+The analytical operation-count implications are frozen separately in `docs/research/dynamic-capacity-compact-backward-compute-contract-20261231.md`. At matched mean R/2 capacity, current support-limited exact-ST A2 is estimated at 6.75 HNR linear MACs versus 5.5 HNR for fixed compact A1 and 10 HNR for dense ST, before router/sort/gather/scatter costs. These are analytical counts, not profiler measurements. The exact-ST router VJP makes A2 22.73% more expensive than A1 in this accounting; no dynamic-vs-fixed efficiency advantage is established.
 
 This remains an isolated reference implementation. No target-GPU profiling, fused kernel, NativeTransformer integration, language-model training, or quality claim. PR remains Draft/unmerged.
 
