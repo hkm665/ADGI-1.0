@@ -40,17 +40,23 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
         if torch.any(valid & ((targets < 0) | (targets >= weight.shape[0]))):
             raise ValueError("target outside output vocabulary")
         accumulation_dtype = (
-            torch.float64 if hidden_states.dtype == torch.float64 else torch.float32
+            torch.float64
+            if torch.float64 in (hidden_states.dtype, weight.dtype)
+            else torch.float32
         )
         loss_sum = torch.zeros(
             (), device=hidden_states.device, dtype=accumulation_dtype
         )
-        loss_output_dtype = torch.float32 if autocast_enabled else hidden_states.dtype
+        loss_output_dtype = hidden_states.dtype
         compute_dtype = None
         for start in range(0, targets.numel(), chunk_size):
             end = min(start + chunk_size, targets.numel())
             logits = F.linear(hidden_states[start:end], weight)
             compute_dtype = logits.dtype
+            if autocast_enabled and logits.dtype in (torch.float16, torch.bfloat16):
+                loss_output_dtype = torch.float32
+            else:
+                loss_output_dtype = hidden_states.dtype
             # Cross-entropy's low-precision kernels accumulate internally in FP32.
             # Promote chunk reductions before summing so chunk count does not add
             # another round of BF16/FP16 rounding to the scalar loss.
