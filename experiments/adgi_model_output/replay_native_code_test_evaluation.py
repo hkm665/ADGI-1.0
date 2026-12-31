@@ -93,6 +93,27 @@ def replay_test_evaluation(report_path: str | Path, *, device: str = "cpu") -> d
             raise ValueError(f"reported test metric is invalid: {field}")
         if not math.isclose(float(actual[field]), float(value), rel_tol=1e-5, abs_tol=1e-7):
             raise ValueError(f"replayed test metric mismatch: {field}")
+
+    # Unicode-specific metrics are part of the fixed-width byte-model acceptance
+    # gate. Compare them during replay whenever the report records them; older
+    # reports without these fields remain readable under their source identity.
+    for field in ("unicode_codepoints",):
+        if field in expected:
+            value = expected[field]
+            if isinstance(value, bool) or not isinstance(value, int) or actual.get(field) != value:
+                raise ValueError(f"replayed test metric mismatch: {field}")
+    for field in (
+        "unicode_nll_per_byte",
+        "unicode_byte_accuracy",
+        "unicode_codepoint_accuracy",
+        "unicode_greedy_valid_rate",
+    ):
+        if field in expected:
+            value = expected[field]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise ValueError(f"reported test metric is invalid: {field}")
+            if not math.isclose(float(actual[field]), float(value), rel_tol=1e-5, abs_tol=1e-7):
+                raise ValueError(f"replayed test metric mismatch: {field}")
     return {
         "valid": True,
         "mode": "independent-test-evaluation-replay",
