@@ -510,3 +510,19 @@ Per-shard progress showed publication completing quickly, while each restore sha
 The shard-store and disk-store checksum helpers now hash the contiguous CPU tensor through a `ctypes` buffer view and `hashlib.sha256`. This preserves checksums over the raw tensor bytes (rather than PyTorch's serialized archive representation), avoids a NumPy dependency, and removes the Python byte loop. The restore iterator now reuses that helper. A follow-up CPU workflow is running against this correction; post-fix timing is not yet established.
 
 This diagnosis explains the measured slow restore path; it does not establish reduced total host RAM or GPU offload. The benchmark still restores all moment tiles into an in-memory candidate store.
+
+
+### Disk-generation adapter for the bounded tile cache
+
+Added `adgi/disk_tile_cache_adapter.py`. It uses the current immutable generation as the baseline, streams every baseline tile, overlays dirty resident cache tiles, and asks `DiskTensorGenerationStore.publish_tiles()` to publish one complete replacement generation. The caller must supply the cache's expected parent generation; stale generations are rejected before overlay. Cache dirty flags clear only after publication returns successfully. Fault injection is passed through for testing pre-publication failures.
+
+A bounded LRU cache can evict dirty tiles before generation publication, so the adapter also accepts a caller-owned mutable `staged_tiles` mapping. The cache's per-tile writer may place evicted dirty tiles there; the adapter overlays staged tiles and resident dirty tiles together, with resident values taking precedence, and clears the staging mapping only after a successful generation commit. Tests cover dirty resident overlay, failed publication/retry, unknown tile rejection, stale-parent rejection, and preserving a dirty tile evicted by LRU.
+
+This is still a prototype, not a production memory-offload path:
+- The provided mapping-based staging test is in-memory and is not itself byte-bounded or crash-durable. A production adapter needs a bounded disk-backed staging area with checksums, cleanup/recovery rules, and explicit generation ownership.
+- The caller must prevent optimizer updates during publication and must pass the actual generation from which cached tiles were loaded.
+- The adapter requires an existing base generation and republishes all clean tiles, so write amplification and I/O costs remain material.
+- The cache byte budget still excludes clones, staging, serialization buffers, and allocator overhead.
+- No connection to `CPUShardAdamW` or native training has been made.
+
+The CPU safety workflow includes the new adapter tests. The latest run for commit `882a7759b45ed41656fa88ff604762b37941477c` is [52967987568](https://github.com/hkm665/ADGI-1.0/actions/runs/52967987568), pending at the time of this note.
