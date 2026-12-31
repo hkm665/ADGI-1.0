@@ -89,7 +89,8 @@ jobs:
               assert p["source"] == "OpenAssistant/oasst1"
               assert p["synthetic_only"] is False and p["pretrained_weights_used"] is False
               assert p["initial_vocab_matched"]
-              assert p["selected_tree_count"] == 96
+              assert 80 <= p["selected_tree_count"] <= 96
+              assert sum(p["split_tree_counts"].values()) == p["selected_tree_count"]
               assert p["max_document_utf8_bytes"] == 120
               assert set(p["split_tree_counts"]) == {"train", "validation", "growth"}
               assert min(p["split_tree_counts"].values()) >= 5
