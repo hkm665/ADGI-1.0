@@ -245,6 +245,32 @@ class DiskTileStagingAreaTests(unittest.TestCase):
                 area.validate_all()
             self.assertTrue(external.is_file())
 
+    def test_clear_recovers_after_partial_payload_unlink_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            area = DiskTileStagingArea(root, base_generation=3, max_bytes=100_000)
+            keys = [cache_tile_key("moment_m", 0), cache_tile_key("moment_m", 2)]
+            for index, key in enumerate(keys):
+                area[key] = torch.tensor([float(index), float(index + 1)])
+            tile_paths = list(root.glob("*.tile"))
+            original_unlink = Path.unlink
+            failed = {"value": False}
+
+            def fail_one_tile(path, *args, **kwargs):
+                if path.suffix == ".tile" and not failed["value"]:
+                    failed["value"] = True
+                    raise OSError("injected tile unlink failure")
+                return original_unlink(path, *args, **kwargs)
+
+            with patch.object(Path, "unlink", fail_one_tile):
+                with self.assertRaisesRegex(OSError, "injected tile unlink"):
+                    area.clear()
+            self.assertEqual(len(area), 0)
+            self.assertTrue(any(path.exists() for path in tile_paths))
+            reopened = DiskTileStagingArea(root, base_generation=3, max_bytes=100_000)
+            self.assertEqual(len(reopened), 0)
+            self.assertEqual(list(root.glob("*.tile")), [])
+
     def test_clear_removes_staged_tiles_only_when_called(self):
         with tempfile.TemporaryDirectory() as directory:
             area = DiskTileStagingArea(directory, base_generation=3, max_bytes=100_000)
