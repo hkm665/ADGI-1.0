@@ -74,7 +74,7 @@ def main():
     )
 
     all_dialogue_tokens = Counter()
-    update_dialogue_tokens = Counter()
+    dialogue_update_presence = Counter()
     update_rows = []
     pending = Counter()
     pending_batches = 0
@@ -99,7 +99,7 @@ def main():
                     max(1, math.ceil(len(pending) * 0.10)))) / tokens
             ),
         })
-        update_dialogue_tokens.update(pending)
+        dialogue_update_presence.update({dialogue_id: 1 for dialogue_id in pending})
         pending = Counter()
         pending_batches = 0
 
@@ -159,7 +159,7 @@ def main():
             "update_rows": len(update_rows),
         },
         "dialogue_exposure": concentration(all_dialogue_tokens),
-        "optimizer_update_exposure": concentration(update_dialogue_tokens),
+        "dialogue_update_presence": concentration(dialogue_update_presence),
         "per_update": update_rows,
         "limitations": [
             "No model forward/backward, optimizer step, or weight update was executed.",
