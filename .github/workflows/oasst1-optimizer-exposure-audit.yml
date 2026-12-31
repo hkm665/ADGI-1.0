@@ -6,13 +6,10 @@ on:
       - research/oasst1-pair-aware-history-20261231
     paths:
       - "scripts/audit_oasst1_optimizer_exposure.py"
+      - "scripts/prepare_oasst1_causal_corpus.py"
       - ".github/workflows/oasst1-optimizer-exposure-audit.yml"
   workflow_dispatch:
     inputs:
-      source_path:
-        description: "Runner-local path to approved OASST1 message-span JSONL"
-        required: false
-        type: string
       batch_size:
         description: "Native DataLoader batch size"
         required: true
@@ -21,7 +18,7 @@ on:
       max_seq_len:
         description: "Native pair-aware maximum sequence length"
         required: true
-        default: "256"
+        default: "1024"
         type: string
       gradient_accumulation_steps:
         description: "Microbatches per simulated optimizer update"
@@ -40,7 +37,9 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,30 +49,63 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
-      - name: Compile and smoke-check audit CLI
+      - name: Compile and test audit runner
         run: |
-          python -m py_compile scripts/audit_oasst1_optimizer_exposure.py
-          python scripts/audit_oasst1_optimizer_exposure.py --help
+          python -m compileall -q scripts/audit_oasst1_optimizer_exposure.py scripts/prepare_oasst1_causal_corpus.py
           python -m unittest tests.test_oasst1_optimizer_exposure_audit -v
-      - name: Run full Native-loader exposure audit when source is supplied
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.source_path != '' }}
+      - name: Download pinned OASST1 source and verify digest
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          curl --fail --location --retry 3 \
+            https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz \
+            --output /tmp/oasst1-ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
+      - name: Prepare all eligible OASST1 conversation trees
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          python scripts/prepare_oasst1_causal_corpus.py \
+            --archive /tmp/oasst1-ready.trees.jsonl.gz \
+            --output-dir build/oasst1-full \
+            --max-trees 100000 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("build/oasst1-full/source-manifest.json").read_text())
+          assert manifest["source_archive_sha256"] == "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7"
+          assert manifest["selected_tree_count"] == manifest["usable_tree_count"]
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          print(json.dumps({
+              "source_tree_count": manifest["source_tree_count"],
+              "usable_tree_count": manifest["usable_tree_count"],
+              "selected_tree_count": manifest["selected_tree_count"],
+              "selected_assistant_turn_count": manifest["selected_assistant_turn_count"],
+              "documents_sha256": manifest["documents_sha256"],
+              "selected_tree_ids_sha256": manifest["selected_tree_ids_sha256"],
+              "production_training_eligibility": manifest["production_training_eligibility"],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Audit Native pair-aware DataLoader exposure at optimizer-update boundaries
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
-          SOURCE_PATH: ${{ inputs.source_path }}
           BATCH_SIZE: ${{ inputs.batch_size }}
           MAX_SEQ_LEN: ${{ inputs.max_seq_len }}
           GRAD_ACCUM: ${{ inputs.gradient_accumulation_steps }}
           SEED: ${{ inputs.seed }}
         run: |
           python scripts/audit_oasst1_optimizer_exposure.py \
-            --source "$SOURCE_PATH" \
-            --output reports/oasst1-optimizer-exposure-audit.json \
+            --source build/oasst1-full/documents.jsonl \
+            --output build/oasst1-full/optimizer-exposure-audit.json \
             --batch-size "$BATCH_SIZE" \
             --max-seq-len "$MAX_SEQ_LEN" \
             --gradient-accumulation-steps "$GRAD_ACCUM" \
             --seed "$SEED"
-      - name: Upload audit report
-        if: ${{ always() && hashFiles('reports/oasst1-optimizer-exposure-audit.json') != '' }}
+      - name: Upload full-corpus audit artifacts
+        if: ${{ always() && hashFiles('build/oasst1-full/optimizer-exposure-audit.json') != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: oasst1-optimizer-exposure-audit
-          path: reports/oasst1-optimizer-exposure-audit.json
+          name: oasst1-full-optimizer-exposure-audit-${{ github.sha }}
+          path: |
+            build/oasst1-full/optimizer-exposure-audit.json
+            build/oasst1-full/source-manifest.json
+          if-no-files-found: error
