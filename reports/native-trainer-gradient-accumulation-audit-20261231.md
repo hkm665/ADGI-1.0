@@ -143,3 +143,25 @@ epoch_ewc_penalty += penalty.item() * target_tokens
 
 - Native trainer workflow Run `52945251287`：success（该运行覆盖 trainer 修改与测试）。
 - Pair-aware / Native CLI workflow Run `52945333770`：success；compile 检查通过，`tests.test_dialogue_windows`、pair-aware、native data 与 CLI 等模块共 71 tests 全部通过（3.812 秒），包含 `--gradient-accumulation-steps=2` 的 CLI 训练及 checkpoint 配置断言。
+
+
+## Optimizer update telemetry（2026-12-31）
+
+为避免仅凭 epoch loss 推断优化过程，Native trainer 新增可选更新级遥测，默认关闭（`track_update_telemetry=False`），CLI 可通过 `--track-update-telemetry` 显式启用。该开关不改变 loss、反向传播、裁剪阈值、学习率或 optimizer 更新公式。
+
+启用后，每个 optimizer update 的 epoch history 记录：
+- `global_step`、`effective_target_tokens`、`microbatch_count` 与是否为不足 accumulation steps 的尾部 partial group；
+- 当前学习率、梯度裁剪前总范数、裁剪后总范数；
+- 参数更新幅度的低开销抽样估计：对每个可训练参数固定取前最多 16 个元素，记录抽样参数更新 L2 范数、更新前参数 L2 范数及其比值。
+
+**解释限制：** sampled update magnitude 不是全模型精确参数 delta；它是跨参数张量的固定位置抽样估计，不能替代完整参数差分。遥测默认关闭，避免为普通训练引入逐更新抽样、额外计算和 checkpoint history 增长。启用后遥测保存在 epoch history/checkpoint 中，便于恢复后追溯。
+
+新增回归测试覆盖：尾部 partial accumulation group 的 target-token 数、microbatch 数、step、梯度裁剪前后范数、参数抽样更新非零，以及默认关闭时不写遥测字段。
+
+### Get Hope exact-HEAD CI
+
+- HEAD：`9819993532abbb713e6613bc72153da74b639856`
+- Native trainer workflow Run [52946968526](https://github.com/hkm665/ADGI-1.0/actions/runs/52946968526)：success；PyTorch CPU 安装、compileall、`tests.test_native_training` 全部通过。
+- Pair-aware / Native CLI workflow Run [52946968426](https://github.com/hkm665/ADGI-1.0/actions/runs/52946968426)：success；compile 与 pair-aware / Native CLI 集成测试全部通过。
+
+本轮只完成遥测代码和云端回归验证，没有启动 OASST1 训练，也没有把抽样遥测当作模型质量证据。OASST1 仍仅限内部研究审计，production eligibility 仍为 `NOT_APPROVED`。
