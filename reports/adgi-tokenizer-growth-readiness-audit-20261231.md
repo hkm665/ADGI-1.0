@@ -112,8 +112,40 @@ Current cloud test evidence:
 
 No formal model pretraining was started and no sampler or trained weights were changed.
 
+## Research-direction correction and provider compatibility gate (2026-12-31)
+
+A review of the earlier tokenizer research (PR #180 and the V1.0 language-compression roadmap) found that the proposed phrase/word/literal n-gram direction has already been tested as HALC L2-L4. On the alpha66 diagnostic split at matched actual vocabulary 2,048:
+- HALC literal n-gram dictionary: 7,927 held-out tokens (0.82137 tokens/CJK character).
+- Hugging Face ByteLevel BPE: 5,861 (0.60729).
+- SentencePiece BPE: 5,943 (0.61579).
+- HALC used 35.25% more tokens than Hugging Face ByteLevel BPE; its JSON dictionary metadata was 133,533 bytes versus 118,044 bytes of training text.
+
+That result rejects the measured HALC L2-L4 implementation as a BPE replacement on that diagnostic corpus. The roadmap explicitly pauses further optimization of the same literal n-gram candidate-mining / dynamic-programming path. Therefore this branch will **not** create another nominally phrase-first tokenizer or relabel the old HALC method as a new candidate. Any future L2-L4 proposal must specify a materially different mechanism and pass a fresh matched held-out test; no such proposal is being claimed here.
+
+The append-only `ByteBPETokenizer.extend()` work should be interpreted as offline creation of a successor snapshot, not permission to mutate a live model's vocabulary during inference. A running checkpoint remains bound to its exact tokenizer snapshot. The model resize helper is an explicit migration/build-time primitive and does not alter this rule.
+
+### Direct provider fail-closed validation
+
+A gap remained in `NativeTransformerLanguageProvider.__init__`: `from_checkpoint()` checked model/tokenizer vocabulary equality, but callers constructing a provider directly could pass an incompatible tokenizer or one with no declared vocabulary size.
+
+The direct constructor now requires:
+- callable `encode()` and `decode()`;
+- a declared integer `tokenizer.vocab_size`;
+- a declared integer `model.config.vocab_size`;
+- exact equality between those vocabulary sizes.
+
+A focused test module covers matching vocabularies, mismatched vocabularies, and tokenizers without a vocabulary-size contract. The pair-aware workflow now compiles the provider and runs this isolated contract suite.
+
+Cloud evidence:
+- Exact HEAD `12d85932b7dbc816638744c9e697da8f50eb0be6`.
+- Pair-aware workflow Run 52956693197: success; 87 tests passed.
+
+Scope note: an intermediate attempt to add the entire `tests/test_native_language_provider.py` suite exposed three failures in existing LCSI/provider fixtures (record-count expectation, LCSI channel budget, and a fake-generation response budget). The two new tokenizer-contract cases passed in that run. Since those failures are outside this tokenizer compatibility change and LCSI is not the current research track, the final workflow runs a dedicated tokenizer-contract test module rather than silently changing LCSI behavior. The broader provider-suite failures remain visible and are not being represented as passed.
+
+No model pretraining, sampler change, or trained-weight update was performed. OASST1 production eligibility remains `NOT_APPROVED`.
+
 ## Current decision
 
-**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should specify and test append-only tokenizer growth and model embedding expansion before running the joint OASST1 window-budget comparison.
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should harden the immutable generation snapshot / manifest contract and test compatibility across old and successor checkpoints. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
 
 No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
