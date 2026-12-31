@@ -1,0 +1,83 @@
+import unittest
+
+import torch
+import torch.nn.functional as F
+
+from adgi.streaming_vocab_cross_entropy import streaming_vocab_cross_entropy
+
+
+class StreamingVocabularyCrossEntropyTests(unittest.TestCase):
+    def test_loss_and_gradients_match_dense_across_tile_sizes(self):
+        torch.manual_seed(20261231)
+        cases = (
+            (torch.float64, 1e-10),
+            (torch.float32, 2e-6),
+            (torch.bfloat16, 3e-2),
+            (torch.float16, 8e-3),
+        )
+        for dtype, tolerance in cases:
+            with self.subTest(dtype=dtype):
+                n, d, v = 19, 11, 37
+                h0 = torch.randn(n, d, dtype=dtype)
+                w0 = torch.randn(v, d, dtype=dtype)
+                targets = torch.randint(0, v, (n,), dtype=torch.long)
+                targets[[0, 6, 18]] = -100
+                h_ref = h0.clone().requires_grad_(True)
+                w_ref = w0.clone().requires_grad_(True)
+                ref = F.cross_entropy(F.linear(h_ref, w_ref), targets, ignore_index=-100)
+                ref.backward()
+                for tile in (1, 7, 16, 37, 53):
+                    h = h0.clone().requires_grad_(True)
+                    w = w0.clone().requires_grad_(True)
+                    actual = streaming_vocab_cross_entropy(
+                        h, w, targets, position_chunk=5, vocab_chunk=tile
+                    )
+                    actual.backward()
+                    self.assertTrue(torch.allclose(
+                        ref.float(), actual.float(), atol=tolerance, rtol=tolerance
+                    ))
+                    for expected, got, label in (
+                        (h_ref.grad, h.grad, "hidden"),
+                        (w_ref.grad, w.grad, "weight"),
+                    ):
+                        rel = ((expected.float() - got.float()).norm()
+                               / expected.float().norm().clamp_min(1e-12))
+                        self.assertLess(float(rel), tolerance * 2,
+                                        f"{dtype} tile={tile} {label}: {rel}")
+
+    def test_all_ignored_and_invalid_targets_are_rejected(self):
+        hidden = torch.randn(4, 3)
+        weight = torch.randn(9, 3)
+        with self.assertRaisesRegex(ValueError, "at least one"):
+            streaming_vocab_cross_entropy(
+                hidden, weight, torch.full((4,), -100), position_chunk=2, vocab_chunk=3
+            )
+        with self.assertRaisesRegex(ValueError, "outside"):
+            streaming_vocab_cross_entropy(
+                hidden, weight, torch.tensor([0, 1, 2, 9]),
+                position_chunk=2, vocab_chunk=3
+            )
+
+    def test_tied_embedding_accumulates_input_and_output_gradients(self):
+        torch.manual_seed(1234)
+        vocab, width = 23, 7
+        ids = torch.tensor([1, 2, 4, 8, 11, 13])
+        targets = torch.tensor([2, 4, 8, 11, 13, 17])
+        dense = torch.nn.Embedding(vocab, width)
+        streamed = torch.nn.Embedding(vocab, width)
+        streamed.load_state_dict(dense.state_dict())
+        dense_loss = F.cross_entropy(F.linear(dense(ids), dense.weight), targets)
+        stream_loss = streaming_vocab_cross_entropy(
+            streamed(ids), streamed.weight, targets,
+            position_chunk=3, vocab_chunk=5
+        )
+        dense_loss.backward()
+        stream_loss.backward()
+        self.assertTrue(torch.allclose(dense_loss, stream_loss, atol=2e-6, rtol=2e-6))
+        self.assertTrue(torch.allclose(
+            dense.weight.grad, streamed.weight.grad, atol=2e-6, rtol=2e-6
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()
