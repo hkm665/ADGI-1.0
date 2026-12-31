@@ -516,8 +516,13 @@ class TiledAdamWTests(unittest.TestCase):
             self.assertTrue(torch.isfinite(actual.float()).all())
             self.assertTrue(torch.isfinite(relative_l2))
 
-        report("plain", plain)
-        report("BF16+FP16 residual", compensated)
+        plain_error = report("plain", plain)
+        compensated_error = report("BF16+FP16 residual", compensated)
+        # Screening gates for this fixed synthetic recurrence only: verify
+        # compensation materially improves the error without claiming AdamW
+        # parameter-trajectory equivalence.
+        self.assertLess(compensated_error, plain_error * 0.1)
+        self.assertLess(compensated_error, 0.01)
         print(
             "BF16 error-feedback probe persistent bytes/element: "
             f"plain={plain.element_size()}, "
