@@ -109,6 +109,7 @@ def _suffix_automaton_candidates(
                     states[current]["link"] = target
                 else:
                     clone = len(states)
+                    consume_work(len(states[target]["next"]))
                     states.append({
                         "next": dict(states[target]["next"]),
                         "link": states[target]["link"],
@@ -126,8 +127,11 @@ def _suffix_automaton_candidates(
 
     # Suffix-link propagation counts occurrences over all documents. Each
     # document starts from root, so no candidate can cross a document boundary.
+    state_count = len(states) - 1
+    consume_work(state_count * max(1, state_count.bit_length()))
     order = sorted(range(1, len(states)), key=lambda item: states[item]["length"], reverse=True)
     for state_index in order:
+        consume_work()
         parent = states[state_index]["link"]
         if parent >= 0:
             states[parent]["occurrences"] += states[state_index]["occurrences"]
@@ -136,6 +140,7 @@ def _suffix_automaton_candidates(
     # phrase here could itself consume quadratic memory on repetitive inputs.
     candidates = []
     for state in states[1:]:
+        consume_work()
         if state["occurrences"] < 2:
             continue
         doc_index, end_position = state["first_end"]
