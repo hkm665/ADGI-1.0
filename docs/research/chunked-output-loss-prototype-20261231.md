@@ -343,3 +343,18 @@ Added a native Transformer integration test combining the existing context-prefi
 Cloud workflow [52952186355](https://github.com/hkm665/ADGI-1.0/actions/runs/52952186355), exact HEAD `ade3d37946fa9fd0de5e6e3e2ba7ba0acb7649b1`, completed successfully: compile passed and all 18 tests passed, including the new context/mask autocast integration test.
 
 This strengthens CPU integration coverage for the existing context path. It does not establish CUDA correctness, GPU memory savings, throughput, or long-run stability.
+
+
+## Stable-precision accumulation review and implementation
+
+A targeted algorithm review identified a numerical issue worth addressing before any integration: the original implementation accumulated chunk loss scalars in the activation dtype and accumulated each chunk's weight-gradient matrix product directly into a low-precision gradient buffer. With many small chunks, this can introduce an extra rounding step per chunk beyond the internal accumulation used by dense kernels.
+
+The prototype now:
+- accumulates chunk loss reductions in FP32 (FP64 when either input tensor is FP64), promoting low-precision logits for the cross-entropy reduction and casting the final scalar back to the expected output dtype;
+- accumulates hidden-state and output-weight gradients in FP32 (FP64 for FP64 inputs), then casts returned gradients to each input's dtype;
+- quantizes the backward matrix-product operands to the projection's actual forward compute dtype before promoting them for accumulation, preserving the rounding introduced by autocast in the forward projection;
+- retains the saved-autocast replay behavior.
+
+Added stress coverage with 257 positions, vocabulary 257, chunk size 1, and both BF16 and FP16, plus a float64-under-autocast dtype/gradient regression. Cloud equivalence workflow [52952948222](https://github.com/hkm665/ADGI-1.0/actions/runs/52952948222), exact HEAD `1d6454b163ce90cf9ee11fd5850ece2c1f7ad872`, completed successfully: compile passed and all 20 tests passed.
+
+This is a numerical-robustness improvement hypothesis supported by parity/stress tests, not a demonstrated training-quality improvement. The CPU benchmark workflows launched from the preceding implementation commit are still running; their results must be treated as measurements of the stable-accumulation implementation in commit `7f634155f90489add4611a92aa77f988b68f8056`, not of CUDA performance. The final dtype-preservation adjustment in `1d6454b` does not change the main accumulation arithmetic. No production trainer was modified.
