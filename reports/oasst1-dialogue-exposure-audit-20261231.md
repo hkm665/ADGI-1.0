@@ -245,3 +245,52 @@ Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实�
 - Run 52950634824 的全量数据执行步骤为 skipped（未提供 runner-local `source_path`），因此这次 CI 只验收执行器和测试，不产生新的 OASST1 全量暴露统计。
 
 **结论：** 执行器代码与集成测试现已通过 exact-HEAD 云端 CI；47,795 对话全量审计仍未执行。需要受控 runner 上可访问且获准用于内部研究审计的 message-span JSONL 路径。生产训练资格仍为 NOT_APPROVED；本次未启动训练、未改变 sampler。
+
+## 全量固定来源版本 optimizer exposure audit 结果（2026-12-31）
+
+### Exact-HEAD 云端执行
+
+- Workflow：[Run 52951659259](https://github.com/hkm665/ADGI-1.0/actions/runs/52951659259)，结论 **success**。
+- HEAD：`4514420ad5a10bdec844296b4c42fb5a0af9cfdf`。
+- Artifact：`18323774792`，SHA-256：`3daba7c333eca347ecd3a1ba047723482ad134f17ab0794dff4155307b7c63df`。
+- 同一 HEAD pair-aware 回归 workflow Run `52951658905`：success。
+- 原始归档 revision：`a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`；归档 SHA-256：`2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7`。
+
+### 重要数据范围澄清
+
+本次固定版本归档实际含 **10,364** 棵 conversation trees；经过现有语料过滤后 **4,033** 棵可用树全部纳入（不是 47,795 棵）。其中 3,630 棵进入 train，403 棵进入 validation；保留 7,603 个 assistant turns。过滤条件包括只保留 en/zh、排除 deleted、review_result=false、synthetic、positive PII 等，并按 whole conversation tree 切分。故本结果只能称为“该固定归档版本下所有当前过滤后可用树的审计”，不能宣称覆盖用户先前提及的 47,795 全量集合。若 47,795 指另一个归档/预处理集合，需要单独确认其来源版本与过滤定义后再审计。
+
+### Native pair-aware DataLoader 实测
+
+配置：batch size=8，max_seq_len=1024，gradient accumulation=1，seed=17，validation fraction=0.1，history cap=256，continuation context cap=128，language_sampling=none；默认 ByteTokenizer（260 vocab），仅用于此数据暴露审计，不是模型最终 tokenizer 或词表方案。
+
+| 指标 | 结果 |
+|---|---:|
+| Train / validation windows | 110,332 / 7,339 |
+| Train batches / simulated optimizer updates | 13,792 / 13,792 |
+| Partial accumulation updates | 0 |
+| Supervised target tokens | 5,467,243 |
+| Train dialogues with target exposure | 3,630 |
+| Dialogue-token exposure Gini | 0.4326 |
+| Top 1% dialogues' target-token share | 4.96% |
+| Top 10% dialogues' target-token share | 28.14% |
+
+语言 target token：en 5,061,874（约 92.58%），zh 369,102（约 6.75%），other 36,267（约 0.66%）。当前 language_sampling=none；此处只是审计观察，不据此直接决定是否启用平衡采样。
+
+### 新发现：update participation 比 token 总量更集中
+
+- Dialogue update-presence Gini：0.9080；Top 1% dialogues 占全部 dialogue-update participation 的 65.83%，Top 10% 占 91.07%。
+- 参与度最高的单个对话出现在 3,384 / 13,792 个模拟 updates（约 24.54%）。
+- 单个 update 内 Top 10% dialogues 的 target-token share：均值 59.46%，中位数 63.89%；45.27% updates 超过 75%，38.09% updates 超过 90%。
+- 这里的 update-presence 是“一个对话是否出现在一个 batch/update”的次数，不是该对话的梯度范数或参数影响。高参与度可能来自少数超长对话生成大量窗口；它提示更新级来源混合不均，但不能单独证明训练偏差或能力损失。
+
+### 下一步诊断（先测量，不改 sampler）
+
+1. 对每个 dialogue 的窗口数、目标 token 数和 update participation 做分位数/长尾分析，识别极长对话尾部。
+2. 对照 DataLoader shuffle 后的 update 混合，评估是否需要 dialogue-aware batch sampler；先做离线对照模拟，保证每个 epoch 的窗口和 target token 总量、train/validation split、seed 可复现。
+3. 单独报告 en/zh/other target-token 份额；不得把默认 ByteTokenizer 的 260 vocab 当作模型 tokenizer 设计结论。
+4. 只有完成上述诊断并取得用户授权后，才考虑改变 sampler；本次没有改变采样策略，也没有训练模型。
+
+### 最终边界
+
+本次成功完成固定来源归档下所有当前过滤后可用树的 Native loader / update-boundary exposure audit。它不是 47,795 对话集合审计，不是模型训练或语言能力评估，也不是数据许可审批。生产训练资格仍为 `NOT_APPROVED`；正式预训练未启动。
