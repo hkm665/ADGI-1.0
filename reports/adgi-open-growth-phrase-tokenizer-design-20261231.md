@@ -594,3 +594,25 @@ The integration script now records the training objective as summed next-token N
 The measured training target counts remain materially different: at phrase caps 1/2/4/8, BAPL sees 68/40/12/12 next-token targets per batch, while matched-vocabulary byte-BPE sees 140/132/128/128. Thus the BPB metric is comparable in units, but the learning diagnostic still compares different numbers of prediction events per fixed source-byte batch. Follow-up should explicitly separate equal-source-byte and equal-target-token budgets, report optimizer updates and total target positions, and preserve the tiny-corpus limitation. This does not alter the negative result: BAPL's final validation BPB remains worse than byte-BPE at all four caps in this synthetic probe.
 
 No OASST1 fitting, sampler change, or production weight update is authorized by this diagnostic; production eligibility remains `NOT_APPROVED`.
+
+### Latest BAPL cloud gate: 5-seed matched-vocabulary matrix (2026-12-31)
+
+[Run 52975172963](https://github.com/hkm665/ADGI-1.0/actions/runs/52975172963) completed successfully on tested HEAD `24ca2d5518756bf0c5d6745246c13537d7726d40`: compile, all BAPL profile stages, 25 matched-vocabulary comparisons (5 synthetic scenarios × 5 deterministic seed transformations), and **177 tests passed**. The preceding Run 52974525262 completed all 25 comparisons but failed only because the workflow incorrectly asserted 30 output files; the loop contains five scenarios, so the artifact-count assertion was corrected to 25 in commit `24ca2d5518756bf0c5d6745246c13537d7726d40`. This was a workflow assertion error, not a tokenizer comparison failure.
+
+Matched-vocabulary held-out total-cost delta (BAPL minus byte-BPE, bytes) was directionally consistent across all five seed transformations:
+
+| Synthetic scenario | Held-out delta range | BAPL fit time | byte-BPE fit time |
+|---|---:|---:|---:|
+| Repetitive | +1,628 (all five) | 3.795–4.030 s | 0.0137–0.0161 s |
+| Periodic | −7,933 to −7,660 | 1.050–1.091 s | 0.0104–0.0131 s |
+| High-cardinality | +155 (all five) | 0.0420–0.0430 s | 0.000246–0.000266 s |
+| Mixed multilingual | −16,665 to −16,633 | 6.137–6.533 s | 0.00971–0.01070 s |
+| Independent mixed | −6,012 to −4,973 | 8.455–11.907 s | 0.0237–0.0264 s |
+
+BAPL is consistently better on periodic and both mixed fixtures, consistently worse on repetitive and high-cardinality fixtures. The five deterministic transformations are not statistically independent natural-language samples; this is evidence of scenario sensitivity, not a generalization claim. BAPL remains orders of magnitude slower to fit and has higher Python allocation peaks than byte-BPE.
+
+Latest full-mining profile artifact `18334146468`: repetitive 3.889 s, periodic 1.087 s, high-cardinality 0.035 s; sparse 1,024-document / 4,096-item case 0.377 s with 20 exact evaluations, 40 document re-encodes and at most two affected documents per candidate. The 4,096-item shared-prefix adversarial fixture still reaches the 10,000,000 work-unit guard at 10.471 s, 10.52 MB tracemalloc peak and 59.06 MB process RSS. This guard remains in place; do not raise it to make the stress case appear successful.
+
+Artifacts from Run 52975172963: matched-vocabulary matrix `18333527399` (25 JSON records); full mining `18334146468`; hotspot profile `18334681113`; sparse/adversarial scaling `18334177513`; extension-cost profile `18333737266`; memory profile `18333971829`.
+
+This remains a tokenizer-only synthetic gate. No OASST1 fitting, model training, sampler changes or production weight updates occurred in this BAPL workflow. BAPL is not the default tokenizer; production eligibility remains `NOT_APPROVED`.
