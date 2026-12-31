@@ -670,3 +670,31 @@ The expanded correctness workflow and fingerprinted benchmark rerun are pending.
 The first independent FP32-only `streaming_vocab_loss.py` draft failed hidden-gradient parity because it initially did not zero ignored-target rows. Although that local defect was corrected, a separate, more complete `streaming_vocab_cross_entropy.py` implementation subsequently passed the expanded 29-test CPU equivalence workflow. To avoid leaving two competing APIs and confusing future integration, the superseded `streaming_vocab_loss.py` and its test file have been removed. The validated candidate to continue reviewing is `streaming_vocab_cross_entropy.py`; it remains isolated and is not integrated into the model or trainer.
 
 Follow-up benchmark expansion: the workflow matrix now adds 16K vocabulary / 512-position FP32 cases for dense, position-chunked, and streaming tiles 1024/4096, with three measured repetitions. This larger screen is intended to determine whether the small 8K RSS difference scales beyond the Python/PyTorch process baseline.
+
+
+### First online-streaming CPU memory/throughput screen
+
+The isolated streaming benchmark [run 52956822370](https://github.com/hkm665/ADGI-1.0/actions/runs/52956822370) completed all 12 jobs. It uses matched seeds and shapes, synthetic CPU inputs, 1 warmup and only 2 measured steps per case. Dense and streaming final losses matched at printed precision in the direct pairs below; this is a screening signal, not a replicated performance result.
+
+| Dtype / vocab | Path | Tile | Median step (ms) | Process RSS (MiB) | Final loss |
+|---|---|---:|---:|---:|---:|
+| FP32 / 4K | Dense | — | 10.86 | 301.8 | 29.29382 |
+| FP32 / 4K | Streaming | 2048 | 11.37 | 293.6 | 29.29382 |
+| FP32 / 4K | Streaming | 512 | 13.59 | 297.7 | 29.29382 |
+| FP32 / 8K | Dense | — | 21.55 | 320.0 | 30.33754 |
+| FP32 / 8K | Streaming | 2048 | 13.78 | 302.3 | 30.33754 |
+| FP32 / 8K | Streaming | 512 | 20.12 | 295.7 | 30.33754 |
+| BF16 / 4K | Dense | — | 3.38 | 298.0 | 29.5 |
+| BF16 / 4K | Streaming | 2048 | 10.97 | 302.2 | 29.5 |
+| BF16 / 4K | Streaming | 512 | 12.83 | 305.6 | 29.5 |
+
+Interpretation:
+- FP32 / 4K: streaming reduced process RSS by only about 1–3%, with a 5–25% time penalty.
+- FP32 / 8K: streaming reduced process RSS by about 5.5–7.6%; tile 2048 was faster in this very short run, while tile 512 was slightly faster than dense only within noisy CPU measurements. This surprising timing needs more repetitions and randomized paired order before any speed claim.
+- BF16 / 4K: process RSS was slightly higher and streaming was roughly 3.2–3.8x slower. The current Python-level online reduction is not a useful BF16 CPU path at this size.
+
+The CPU process-RSS metric includes interpreter/runtime overhead and can obscure the theoretical logits-intermediate reduction. These results do not establish CUDA allocator peak memory. The benchmark currently has only two measured steps and no replicated seeds; treat it as exploratory. The next useful experiment is a longer paired randomized benchmark, preferably on an accelerator, rather than adding more small CPU configurations.
+
+### Large-vocabulary low-precision parity gate
+
+The expanded equivalence workflow [run 52957069067](https://github.com/hkm665/ADGI-1.0/actions/runs/52957069067) passed on the branch after adding paired same-input tests at vocabularies 4096 and 16384 for BF16 and FP16. The full suite reported **30 tests passed**. This closes the correctness gap between small unit fixtures and the vocabulary sizes used in the separate low-precision benchmark. It does not repair or validate the earlier suspicious benchmark artifacts; the fingerprinted rerun [52957087026](https://github.com/hkm665/ADGI-1.0/actions/runs/52957087026) is still queued.
