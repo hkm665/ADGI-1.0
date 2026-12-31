@@ -97,7 +97,25 @@ The audit-only step completed in approximately 75 seconds on the GitHub Actions 
 
 Cloud run: `52936388249`, commit `c255ab64af42a22d32a73437baf092dcb92ae67d`, artifact `18317174613`, conclusion `success`. The run compiled the repository, passed tokenizer corpus audit, tokenizer quality/sampling, tokenizer API and pretraining CLI tests, verified the pinned source archive, prepared the pilot corpus and completed the full-partition audit.
 
-## 5. Legacy 512 BPE diagnostic
+## 5. Model-cost sensitivity from the current Transformer configuration
+
+The inspected `NativeTransformerConfig` defaults to `d_model=256` and `tie_embeddings=True`. The token embedding and output projection share one weight matrix when tying is enabled. Therefore the vocabulary-dependent embedding/output parameter count is approximately:
+
+`vocab_size × d_model` when tied, and `2 × vocab_size × d_model` when untied.
+
+| Vocabulary size | Tied, d_model=256 | Tied, d_model=512 | Untied, d_model=256 | Untied, d_model=512 |
+|---:|---:|---:|---:|---:|
+| 512 | 131,072 | 262,144 | 262,144 | 524,288 |
+| 1,024 | 262,144 | 524,288 | 524,288 | 1,048,576 |
+| 2,048 | 524,288 | 1,048,576 | 1,048,576 | 2,097,152 |
+| 8,192 | 2,097,152 | 4,194,304 | 4,194,304 | 8,388,608 |
+| 16,384 | 4,194,304 | 8,388,608 | 8,388,608 | 16,777,216 |
+| 32,768 | 8,388,608 | 16,777,216 | 16,777,216 | 33,554,432 |
+| 65,536 | 16,777,216 | 33,554,432 | 33,554,432 | 67,108,864 |
+
+These figures are only the vocabulary-dependent embedding/output parameters, not total model parameters. Output-logit computation and activation memory also scale with vocabulary size. The tokenizer capacity sweep must therefore be followed by equal-compute model experiments; lower tokens/byte alone is not sufficient to choose a vocabulary.
+
+## 6. Legacy 512 BPE diagnostic
 
 The 512-vocabulary run is retained only to measure the old small-vocabulary configuration. It is not a recommended size, a ceiling, or a model capability baseline.
 
@@ -112,7 +130,7 @@ The audit trained a 512-token Byte-BPE on the corrected 200KB sample. Token metr
 
 These are tokenizer-only diagnostics on small document subsets. They are not full-corpus totals, do not compare larger vocabularies, and do not measure model learning or generation quality.
 
-## 6. Rights and research boundary
+## 7. Rights and research boundary
 
 The source manifest declares:
 - source revision: `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`;
@@ -123,7 +141,7 @@ The source manifest declares:
 
 No production training was started. The audit workflow uploaded aggregate reports and manifests only, not the raw dialogue corpus.
 
-## 7. Engineering conclusions
+## 8. Engineering conclusions
 
 1. The former equal language-bucket tokenizer sampler materially distorted the data distribution. The byte-proportional replacement corrected this measurable problem.
 2. The present OASST1 subset is a small, dialogue-dominated, English-heavy pilot. It is not a sufficient general-purpose pretraining corpus.
@@ -132,7 +150,7 @@ No production training was started. The audit workflow uploaded aggregate report
 5. Vocabulary capacity must remain a measured variable. The next sweep must include candidates well beyond 512, but no fixed alternative size should be declared sufficient in advance.
 6. The 3-million-record MTC plan is a future task/capability-evaluation target, not an existing general-language pretraining corpus.
 
-## 8. Exact cloud evidence
+## 9. Exact cloud evidence
 
 - Legacy equal-quota audit: run `52932950432`, commit `bcc351130942197e17c309b09911883aa5940763`, artifact `18315528546`.
 - Corrected byte-proportional audit: run `52933609804`, commit `399c343d5abd5d7bb65d95bb25921168009fba54`, artifact `18315449338`, conclusion `success`.
@@ -146,7 +164,7 @@ Artifact links:
 - [Final full-regression audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52934324583/artifacts/18317142604)
 - [Full-training-partition audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52936388249/artifacts/18317174613)
 
-## 9. Next work
+## 10. Next work
 
 1. **Completed:** final report schema and regression workflow now explicitly label `other` as a character bucket, not a language; run `52934324583` passed.
 2. Expand the rights-cleared corpus inventory beyond dialogue; do not promote OASST1 to production use without separate approval.
