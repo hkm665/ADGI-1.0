@@ -42,7 +42,7 @@ The first 50-sample CrossWOZ blind artifact contained no empty continuations, bu
 
 The first CrossWOZ preparation run was executed from commit `ebd23a3`, before the corrected overlap filter was added. Its manifest claimed substring filtering, but the code only excluded exact normalized full-text hash matches. Therefore the first 50-sample blind artifact must not be described as a strictly independent held-out evaluation.
 
-A separate branch, `chatgpt/crosswoz-overlap-audit-20261230`, now implements normalized exact-document plus contiguous-character-shingle overlap detection (48-character default) and regression tests. The real-data audit and regeneration of the blind file are running in GitHub Actions. Even after this audit, manual near-duplicate review remains required; this filter cannot prove semantic independence.
+A separate branch, `chatgpt/crosswoz-overlap-audit-20261230`, implements normalized exact-document plus contiguous-character-shingle overlap detection (48-character default) and regression tests. The real-data audit completed successfully: 4,047 pilot documents indexed, 6,441,421 shingles built, 3,089 CrossWOZ records retained across 494 dialogues, and zero records excluded for detected long contiguous overlap. Manual near-duplicate review remains required; this filter cannot prove semantic independence.
 
 ## Research decision
 
@@ -57,5 +57,5 @@ A separate branch, `chatgpt/crosswoz-overlap-audit-20261230`, now implements nor
 
 - Extended training run: completed successfully as a compute job; model-quality gate: failed.
 - Initial CrossWOZ blind generation: quality gate failed and independence claim invalidated by the old overlap filter.
-- Corrected real-data overlap audit and regenerated blind artifact: pending.
+- Corrected real-data overlap audit and regenerated blind artifact: completed successfully; 50 blind outputs regenerated, with the same 22/50 U+FFFD incidence. This confirms the malformed-generation result persists after the corrected overlap check.
 - No merge, release, or deployment performed.
