@@ -75,6 +75,7 @@ def build_pair_aware_answer_windows(
     history_cap: int,
     allocation: str = "balanced",
     continuation_context_cap: int = 128,
+    dialogue_id: str = "dialogue",
 ) -> list[dict[str, list[int]]]:
     """Build answer-only windows with prior-turn and rolling answer context.
 
@@ -97,6 +98,8 @@ def build_pair_aware_answer_windows(
         raise ValueError("role headers must not be empty")
     if allocation not in ("balanced", "user_priority", "assistant_priority"):
         raise ValueError("unknown history allocation")
+    if not isinstance(dialogue_id, str) or not dialogue_id.strip():
+        raise ValueError("dialogue_id must be a non-empty string")
     if not isinstance(turns, (list, tuple)) or not turns:
         raise ValueError("turns must be a non-empty sequence")
     normalized = []
@@ -156,8 +159,10 @@ def build_pair_aware_answer_windows(
                 "input_ids": input_ids,
                 "labels": labels,
                 "attention_mask": [1] * len(input_ids),
+                "dialogue_id": [dialogue_id],
                 "turn_index": [turn_index],
                 "chunk_index": [chunk_index],
+                "supervised_target_tokens": [sum(label != -100 for label in labels[1:])],
                 "continuation_context_tokens": [len(continuation)],
             })
             chunk_index += 1
