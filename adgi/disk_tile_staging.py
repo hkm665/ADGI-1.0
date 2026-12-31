@@ -225,7 +225,8 @@ class DiskTileStagingArea(MutableMapping):
                     # payload is intact. Verify it before reusing; if damaged,
                     # atomically replace it with the freshly serialized bytes.
                     existing_valid = (
-                        target.is_file()
+                        not target.is_symlink()
+                        and target.is_file()
                         and target.stat().st_size == size
                         and _sha256_file(target) == raw_digest
                     )
