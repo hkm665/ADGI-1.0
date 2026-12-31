@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer
+from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _unsigned_varint_size
 
 
 def make_documents(scenario: str, size: int) -> list[str]:
@@ -62,6 +62,21 @@ def main() -> int:
     ).encode("utf-8")
     raw_byte_tokens = sum(len(document.encode("utf-8")) for document in documents)
     encoded_tokens = sum(len(tokenizer.encode(document, add_bos=False)) for document in documents)
+    encoded_stream_bytes = sum(
+        sum(_unsigned_varint_size(token_id) for token_id in tokenizer.encode(document, add_bos=False))
+        for document in documents
+    )
+    byte_fallback_stream_bytes = sum(
+        _unsigned_varint_size(byte + 4)
+        for document in documents
+        for byte in document.encode("utf-8")
+    )
+    baseline_metadata_bytes = len(json.dumps(
+        BoundaryAwarePhraseTokenizer().to_metadata(),
+        sort_keys=True, separators=(",", ":")
+    ).encode("utf-8"))
+    baseline_total_cost = byte_fallback_stream_bytes + baseline_metadata_bytes
+    bapl_total_cost = encoded_stream_bytes + len(metadata_bytes)
     rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     rss_unit = "KiB" if sys.platform.startswith("linux") else ("bytes" if sys.platform == "darwin" else "platform-dependent")
     rss_bytes = int(rss_raw * 1024) if sys.platform.startswith("linux") else int(rss_raw) if sys.platform == "darwin" else None
@@ -79,6 +94,12 @@ def main() -> int:
         "serialized_metadata_bytes": len(metadata_bytes),
         "byte_fallback_token_count": raw_byte_tokens,
         "bapl_encoded_token_count": encoded_tokens,
+        "bapl_token_stream_bytes": encoded_stream_bytes,
+        "byte_fallback_token_stream_bytes": byte_fallback_stream_bytes,
+        "baseline_metadata_bytes": baseline_metadata_bytes,
+        "baseline_total_cost_bytes": baseline_total_cost,
+        "bapl_total_cost_bytes": bapl_total_cost,
+        "total_cost_reduction_bytes": baseline_total_cost - bapl_total_cost,
         "token_count_reduction": raw_byte_tokens - encoded_tokens,
         "elapsed_seconds": round(elapsed, 6),
         "tracemalloc_peak_bytes": python_peak,
