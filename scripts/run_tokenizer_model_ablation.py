@@ -127,7 +127,7 @@ def _worker(args) -> int:
         "--tokenizer-vocab-size", str(args.worker_vocab_size),
         "--tokenizer-sample-bytes", str(args.sample_bytes),
         "--tokenizer-sample-seed", str(args.seed),
-        "--language-sampling", "inverse_sqrt",
+        "--language-sampling", "none",
         "--device", "cpu",
     ]
     captured = StringIO()
@@ -143,6 +143,10 @@ def _worker(args) -> int:
         validation_fraction=args.validation_fraction,
         max_seq_len=args.max_seq_len,
     )
+    documents = load_text_documents(args.data)
+    train_documents, validation_documents = split_text_documents(
+        documents, validation_fraction=args.validation_fraction, seed=args.seed
+    )
     max_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # Linux reports KiB; normalize explicitly for the Ubuntu Actions runner.
     result = {
@@ -156,6 +160,10 @@ def _worker(args) -> int:
         "train_target_tokens": sum(
             int(item.get("target_token_count", 0)) for item in report["history"]
         ),
+        "train_document_count": len(train_documents),
+        "train_utf8_bytes": sum(len(item.text.encode("utf-8")) for item in train_documents),
+        "validation_document_count": len(validation_documents),
+        "validation_utf8_bytes": sum(len(item.text.encode("utf-8")) for item in validation_documents),
         "train_loss_by_epoch": [
             {"epoch": item["epoch"], "loss": item["train_loss"]}
             for item in report["history"]
@@ -238,6 +246,14 @@ def main() -> int:
         subprocess.run(command, check=True, cwd=ROOT)
         results.append(json.loads(result_path.read_text(encoding="utf-8")))
 
+    if results:
+        reference_corpus = results[0]["corpus"]
+        reference_sampling = results[0]["tokenizer_sampling"]
+        for item in results[1:]:
+            if item["corpus"] != reference_corpus:
+                raise RuntimeError("corpus/split manifest changed between vocabulary runs")
+            if item["tokenizer_sampling"] != reference_sampling:
+                raise RuntimeError("tokenizer-fit sample changed between vocabulary runs")
     summary = {
         "status": "screening_completed",
         "experiment": "native_12l_from_scratch_tokenizer_vocabulary_ablation",
@@ -249,7 +265,7 @@ def main() -> int:
             "warmup_steps": args.warmup_steps,
             "seed": args.seed,
             "tokenizer_sample_bytes": args.sample_bytes,
-            "budget_interpretation": "same document exposure by epoch; optimizer steps and token counts are measured, not forced equal",
+            "budget_interpretation": "uniform shuffled traversal of every training block once per epoch; raw train documents/bytes are identical, while token counts and optimizer steps vary with tokenizer segmentation",
         },
         "total_wall_seconds": time.perf_counter() - started,
         "runs": results,
