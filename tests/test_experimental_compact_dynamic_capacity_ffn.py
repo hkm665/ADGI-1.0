@@ -43,8 +43,11 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         residual, x, gate, up, down, logits, _, hard, st = values
         probe = torch.randn_like(residual)
         compact = compact_st_swiglu_residual(residual, x, gate, up, down, hard, st)
+        compact_loss = (compact * probe).sum()
+        st_mask_grad = torch.autograd.grad(compact_loss, st, retain_graph=True)[0]
+        self.assertTrue(torch.equal(st_mask_grad[..., 12:], torch.zeros_like(st_mask_grad[..., 12:])))
         compact_grads = torch.autograd.grad(
-            (compact * probe).sum(), (residual, x, gate, up, down, logits)
+            compact_loss, (residual, x, gate, up, down, logits)
         )
 
         values2 = self._fixture()
@@ -107,6 +110,18 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         grads = torch.autograd.grad(output.sum(), (residual, st))
         torch.testing.assert_close(grads[0], torch.ones_like(residual), rtol=0, atol=0)
         self.assertTrue(torch.isfinite(grads[1]).all().item())
+
+    def test_rejects_router_mask_outside_three_quarter_support(self):
+        residual = torch.randn(1, 2, 8, dtype=torch.float64)
+        x = torch.randn_like(residual)
+        gate = torch.randn(4, 8, dtype=torch.float64)
+        up = torch.randn_like(gate)
+        down = torch.randn(8, 4, dtype=torch.float64)
+        hard = torch.zeros_like(residual, dtype=torch.bool)
+        hard[..., -1] = True
+        st = hard.to(torch.float64).requires_grad_()
+        with self.assertRaisesRegex(ValueError, "3/4-capacity support"):
+            compact_st_swiglu_residual(residual, x, gate, up, down, hard, st)
 
     def test_rejects_mask_forward_mismatch_and_non_boolean_hard_mask(self):
         residual = torch.randn(1, 2, 8)
