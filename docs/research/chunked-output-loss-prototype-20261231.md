@@ -495,3 +495,17 @@ This decision is based on the current source-level tensor contract. CUDA allocat
 The randomized 18-configuration sweep for commit `e8db73d712e1d7c5d13803fafc98cc4ed785c848` completed successfully: [run 52954273436](https://github.com/hkm665/ADGI-1.0/actions/runs/52954273436), artifact `18324953176`. The sweep reports `all_losses_match_dense: true` for all 18 configurations. This confirms loss parity after moving the rounded full output-weight conversion outside the backward chunk loop; it does not establish a speed improvement.
 
 The subsequent combined-forward-validation change is commit `d5ee77d96a7b118dcdc6591941a700c7cf585a03`. Its correctness run passed all 20 tests. New benchmark/sweep runs for that commit are queued or running; no measurements from them are included here yet. A replicated run associated with the preceding code revision was cancelled when a newer revision superseded it, so it is not counted as a completed replication.
+
+
+
+## Experimental vocabulary-tiled gradient accumulation for low-precision parameters
+
+A separate opt-in path has been added to investigate the transient FP32 output-gradient accumulator when the output parameter itself is stored in BF16/FP16. Call `chunked_linear_cross_entropy(..., vocab_chunk_size=T)` only for BF16/FP16 output weights.
+
+For each vocabulary-row tile, backward recomputes the full-vocabulary logits and softmax for each position chunk. The softmax normalization still spans the entire vocabulary; only the gradient matrix products are sliced to the current vocabulary tile. The tile's output-weight gradient is accumulated in FP32 across all positions, then cast once into the corresponding rows of the required full low-precision gradient tensor. Hidden-state gradients are accumulated in FP32 across vocabulary tiles.
+
+This design bounds the extra FP32 output-gradient accumulator from `[V,D]` to `[T,D]`, but it does **not** remove the required full returned low-precision gradient, the full hidden-state gradient, or the full-vocabulary logits/softmax chunk. It also repeats the full projection and softmax once per vocabulary tile, so its compute cost may be substantial. It is explicitly rejected for FP32 master weights because standard AMP already uses the full FP32 gradient as the required returned gradient; tiling that case would add work without solving an extra accumulator allocation.
+
+New test file: `tests/test_chunked_output_vocab_tiling.py`. It checks BF16/FP16 loss and gradient parity, partial final vocabulary tiles, ignored labels, and rejects unsupported FP32-master use. The equivalence workflow now includes this file. **The new CI result is pending; this is not yet a validated optimization and is not connected to the production trainer.**
+
+The experiment's decision gate is not merely whether gradients pass: after correctness, benchmark peak allocated/reserved memory and runtime across several vocabulary-tile sizes. If the extra FP32 accumulator is not a material share of measured peak memory, the repeated projection cost will likely make this path unattractive.
