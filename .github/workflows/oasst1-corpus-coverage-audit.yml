@@ -1,4 +1,4 @@
-name: ADGI OASST1 Corpus Coverage and BPE Capacity Audit\n# Benchmarks include repeated throughput measurements and contiguous Unicode script-run diagnostics.
+name: ADGI OASST1 Corpus Coverage and BPE Capacity Audit\n# Benchmark code and tests are pinned to this branch revision for exact-head validation.
 
 on:
   push:
