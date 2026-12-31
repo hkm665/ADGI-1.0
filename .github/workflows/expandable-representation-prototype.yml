@@ -1,6 +1,15 @@
 name: ADGI expandable representation prototype
 
 on:
+  push:
+    branches:
+      - "chatgpt/expandable-token-representation-research-20261231"
+    paths:
+      - "adgi/experimental_sparse_ffn.py"
+      - "adgi/experimental_sparse_norm.py"
+      - "tests/test_experimental_sparse_ffn.py"
+      - "tests/test_experimental_sparse_norm.py"
+      - ".github/workflows/expandable-representation-prototype.yml"
   pull_request:
     paths:
       - "adgi/experimental_sparse_ffn.py"
