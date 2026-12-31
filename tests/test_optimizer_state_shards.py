@@ -82,6 +82,26 @@ class InMemoryCPUShardStoreTests(unittest.TestCase):
                 self.assertTrue(torch.equal(source.read_tile(key, start, end),
                                             restored.read_tile(key, start, end)))
 
+    def test_stream_restore_does_not_allocate_zero_filled_full_shards(self):
+        source = InMemoryCPUShardStore(tile_size=3)
+        source.initialize("m", (8,), torch.float32)
+        source.write_tile("m", 0, 3, torch.tensor([1.0, 2.0, 3.0]))
+        records = list(source.iter_tiles())
+
+        original_initialize = InMemoryCPUShardStore.initialize
+        def reject_initialize(*args, **kwargs):
+            raise AssertionError("stream restore must not allocate zero-filled shards")
+        InMemoryCPUShardStore.initialize = reject_initialize
+        try:
+            restored = InMemoryCPUShardStore.from_tiles(3, iter(records))
+        finally:
+            InMemoryCPUShardStore.initialize = original_initialize
+
+        self.assertTrue(torch.equal(restored.read_tile("m", 0, 3),
+                                    torch.tensor([1.0, 2.0, 3.0])))
+        self.assertTrue(torch.equal(restored.read_tile("m", 6, 8),
+                                    torch.zeros(2)))
+
     def test_tile_stream_restore_failure_does_not_mutate_source(self):
         source = InMemoryCPUShardStore(tile_size=3)
         source.initialize("m", (7,), torch.float32)
