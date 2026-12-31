@@ -131,7 +131,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         metadata_delta = _canonical_tokenizer_metadata_size(candidate) - _canonical_tokenizer_metadata_size(current)
         upper_gain = _candidate_gain_upper_bound(
             b"ab",
-            sum(map(len, documents)),
+            documents,
             current,
             metadata_delta,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
