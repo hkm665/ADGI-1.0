@@ -17,6 +17,7 @@ on:
       - "adgi/experimental_sparse_norm.py"
       - "tests/test_experimental_sparse_ffn.py"
       - "tests/test_experimental_sparse_norm.py"
+      - "scripts/benchmark_expandable_sparse_ffn.py"
       - ".github/workflows/expandable-representation-prototype.yml"
   workflow_dispatch:
 
