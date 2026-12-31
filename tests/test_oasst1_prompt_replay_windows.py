@@ -109,17 +109,19 @@ class PromptReplayWindowTests(unittest.TestCase):
         self.assertEqual(len(result["prior_history_tokens_per_chunk"]), result["answer_chunks"])
 
     def test_pair_coverage_summary_is_target_weighted(self):
-        user_only = _prior_turn_suffix_coverage(10, (0, 4), (4, 10), 4)
+        assistant_only = _prior_turn_suffix_coverage(10, (0, 4), (4, 10), 4)
         full_pair = _prior_turn_suffix_coverage(10, (0, 4), (4, 10), 10)
         summary = _summarize_prior_turn_pair_coverage([
             {
-                "prior_turn_pair_coverage_per_chunk": [user_only, full_pair],
+                "prior_turn_pair_coverage_per_chunk": [assistant_only, full_pair],
                 "chunk_target_tokens": [3, 1],
             }
         ])
-        self.assertEqual(summary["target_weighted_previous_user_content_retention"], 1.0)
         self.assertAlmostEqual(
-            summary["target_weighted_previous_assistant_content_retention"], 0.25
+            summary["target_weighted_previous_user_content_retention"], 0.25
+        )
+        self.assertEqual(
+            summary["target_weighted_previous_assistant_content_retention"], 1.0
         )
         self.assertEqual(
             summary["target_fraction_with_both_previous_turn_sides_present"], 0.25
