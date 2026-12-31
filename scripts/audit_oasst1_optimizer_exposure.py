@@ -53,6 +53,27 @@ def count_distribution(counter, *, value_name):
     }
 
 
+def histogram_summary(histogram):
+    keys = sorted(histogram)
+    total = sum(histogram.values())
+    def percentile(fraction):
+        threshold = max(1, math.ceil(total * fraction))
+        cumulative = 0
+        for key in keys:
+            cumulative += histogram[key]
+            if cumulative >= threshold:
+                return key
+        return keys[-1] if keys else 0
+    return {
+        "samples": total,
+        "min": keys[0] if keys else 0,
+        "p50": percentile(0.50),
+        "p90": percentile(0.90),
+        "p99": percentile(0.99),
+        "max": keys[-1] if keys else 0,
+    }
+
+
 def concentration(counter):
     values = sorted(counter.values(), reverse=True)
     total = sum(values)
@@ -234,19 +255,8 @@ def main():
             dialogue_window_counts, value_name="window_count"
         ),
         "window_target_token_distribution": {
-            "windows": sum(window_target_counts.values()),
+            **histogram_summary(window_target_counts),
             "target_tokens": sum(count * frequency for count, frequency in window_target_counts.items()),
-            "min": min(window_target_counts) if window_target_counts else 0,
-            "p50": next((count for count in sorted(window_target_counts)
-                         if sum(freq for value, freq in window_target_counts.items() if value <= count)
-                         >= math.ceil(sum(window_target_counts.values()) * 0.50)), 0),
-            "p90": next((count for count in sorted(window_target_counts)
-                         if sum(freq for value, freq in window_target_counts.items() if value <= count)
-                         >= math.ceil(sum(window_target_counts.values()) * 0.90)), 0),
-            "p99": next((count for count in sorted(window_target_counts)
-                         if sum(freq for value, freq in window_target_counts.items() if value <= count)
-                         >= math.ceil(sum(window_target_counts.values()) * 0.99)), 0),
-            "max": max(window_target_counts) if window_target_counts else 0,
             "windows_at_most_1": sum(freq for count, freq in window_target_counts.items() if count <= 1),
             "windows_at_most_4": sum(freq for count, freq in window_target_counts.items() if count <= 4),
             "windows_at_most_16": sum(freq for count, freq in window_target_counts.items() if count <= 16),
@@ -255,12 +265,8 @@ def main():
         "user_context_window_diagnostics": {
             "windows_with_truncated_user": user_truncated_windows,
             "windows_with_user_over_half_seq_len": windows_with_long_user,
-            "original_user_tokens": count_distribution(
-                user_original_token_counts, value_name="window_count"
-            ),
-            "retained_user_tokens": count_distribution(
-                user_retained_token_counts, value_name="window_count"
-            ),
+            "original_user_tokens": histogram_summary(user_original_token_counts),
+            "retained_user_tokens": histogram_summary(user_retained_token_counts),
         },
         "dialogue_structure": {
             "assistant_turn_count_distribution": count_distribution(
