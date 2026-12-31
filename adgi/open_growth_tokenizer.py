@@ -257,6 +257,42 @@ def _serialized_document_stream_size(
     return 8 * len(token_ids)
 
 
+def _serialized_document_stream_size_with_candidate_units(
+    baseline_stream_bytes: int,
+    sequence: Sequence[bytes],
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    candidate_length: int,
+    positions: Sequence[int],
+    *,
+    consume_work,
+) -> int:
+    """Compute exact candidate stream size from token-aligned mining units.
+
+    Mining sequences preserve existing phrase IDs as atomic units and group
+    only contiguous byte-fallback IDs into reversible lexical spans. Every
+    candidate occurrence is therefore aligned to both a baseline token-stream
+    boundary and a sequence-unit boundary. Replacing non-overlapping runs does
+    not shift the byte cursor after the phrase, so the unchanged suffix needs
+    no re-encoding.
+    """
+    phrase_ids = set(tokenizer.phrases)
+    last_end = -1
+    saved_tokens = 0
+    for start in positions:
+        if start < last_end:
+            continue
+        original_tokens = sum(
+            1 if unit in phrase_ids else len(unit)
+            for unit in sequence[start:start + candidate_length]
+        )
+        saved_tokens += original_tokens - 1
+        last_end = start + candidate_length
+        consume_work(max(1, candidate_length))
+    if saved_tokens < 0:
+        raise AssertionError("candidate cannot increase token count")
+    return baseline_stream_bytes - 8 * saved_tokens
+
+
 def _serialized_document_stream_size_with_candidate_phrase(
     document: str,
     tokenizer: "BoundaryAwarePhraseTokenizer",
@@ -559,22 +595,24 @@ def _mine_phrases(
                 continue
             if stats is not None:
                 stats["exact_candidate_evaluations"] += 1
-                stats["candidate_document_reencodes"] += len(affected_documents)
+                stats["candidate_document_reencodes"] += len(by_doc)
                 stats["candidate_document_bytes_reencoded"] += sum(
-                    len(document_bytes[index]) for index in affected_documents
+                    len(document_bytes[index]) for index in by_doc
                 )
                 stats["max_affected_documents_per_candidate"] = max(
                     stats["max_affected_documents_per_candidate"],
-                    len(affected_documents),
+                    len(by_doc),
                 )
             candidate_document_stream_bytes = {
-                index: _serialized_document_stream_size_with_candidate_phrase(
-                    documents_text[index],
+                index: _serialized_document_stream_size_with_candidate_units(
+                    current_document_stream_bytes[index],
+                    sequences[index],
                     current_tokenizer,
-                    phrase,
+                    len(candidate),
+                    by_doc[index],
                     consume_work=consume_work,
                 )
-                for index in sorted(affected_documents)
+                for index in sorted(by_doc)
             }
             stream_delta = sum(
                 candidate_document_stream_bytes[index] - current_document_stream_bytes[index]
