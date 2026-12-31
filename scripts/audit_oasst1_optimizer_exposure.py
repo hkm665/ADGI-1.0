@@ -44,7 +44,7 @@ def concentration(counter):
         "top_1pct_share": share(0.01),
         "top_10pct_share": share(0.10),
         "top_20": [{"dialogue_id": key, "supervised_tokens": value}
-                   for key, value in counter.most_common(20)],
+                   for key, value in sorted(counter.items(), key=lambda item: (-item[1], str(item[0])))[:20]],
     }
 
 
