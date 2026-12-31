@@ -39,6 +39,9 @@ def test_benchmark_fits_only_train_and_reports_validation_metrics(tmp_path):
     assert report["capacity_results"][0]["actual_vocab_size"] == 260
     assert report["capacity_results"][-1]["actual_vocab_size"] <= 400
     assert report["capacity_results"][-1]["validation"]["tokens"] > 0
+    assert report["capacity_results"][-1]["validation"]["timing_repeats"] == 3
+    assert report["capacity_results"][-1]["validation"]["encode_bytes_per_second_median"] > 0
+    assert "latin" in report["capacity_results"][-1]["validation_by_contiguous_unicode_script_run"]
     assert (tmp_path / "out" / "bpe-capacity-benchmark.json").exists()
     assert (tmp_path / "out" / "bpe-capacity-benchmark.md").exists()
 
