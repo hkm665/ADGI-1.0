@@ -62,6 +62,36 @@ class InMemoryCPUShardStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "intervals"):
             target.load_state_dict(malformed)
 
+
+    def test_tile_stream_round_trip_uses_bounded_tiles(self):
+        source = InMemoryCPUShardStore(tile_size=4)
+        source.initialize("parameter_0.exp_avg", (3, 5), torch.float32)
+        source.initialize("parameter_0.exp_avg_sq", (3, 5), torch.float32)
+        for key in source._entries:
+            for start in range(0, 15, 4):
+                end = min(start + 4, 15)
+                source.write_tile(key, start, end,
+                                  torch.arange(start, end, dtype=torch.float32) + len(key))
+        records = list(source.iter_tiles())
+        self.assertEqual(max(record["tensor"].numel() for record in records), 4)
+        restored = InMemoryCPUShardStore.from_tiles(4, iter(records))
+        self.assertEqual(set(restored._entries), set(source._entries))
+        for key in source._entries:
+            for shard in source._entries[key]["shards"]:
+                start, end = shard["start"], shard["end"]
+                self.assertTrue(torch.equal(source.read_tile(key, start, end),
+                                            restored.read_tile(key, start, end)))
+
+    def test_tile_stream_restore_failure_does_not_mutate_source(self):
+        source = InMemoryCPUShardStore(tile_size=3)
+        source.initialize("m", (7,), torch.float32)
+        records = list(source.iter_tiles())
+        records[-1]["sha256"] = "0" * 64
+        before = source.read_tile("m", 0, 3)
+        with self.assertRaisesRegex(RuntimeError, "checksum"):
+            InMemoryCPUShardStore.from_tiles(3, iter(records))
+        self.assertTrue(torch.equal(source.read_tile("m", 0, 3), before))
+
     def test_rejects_invalid_configuration(self):
         with self.assertRaises(ValueError):
             InMemoryCPUShardStore(tile_size=0)
