@@ -20,7 +20,7 @@ class TokenizerCapacityDiagnosticTests(unittest.TestCase):
                 {"id": "en-2", "text": "English weather question."},
             ]
             data.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             output = root / "cli-report.json"
