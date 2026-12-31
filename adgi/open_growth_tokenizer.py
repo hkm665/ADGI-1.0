@@ -292,6 +292,57 @@ def _serialized_document_stream_size_with_candidate_phrase(
     return 8 * token_count
 
 
+def _serialized_document_stream_size_with_candidate_boundaries(
+    baseline_stream_bytes: int,
+    data: bytes,
+    boundary_index: dict[int, int],
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    phrase: bytes,
+    *,
+    consume_work,
+) -> int:
+    """Compute exact stream cost by rescanning only changed tokenization regions."""
+    if not phrase:
+        raise ValueError("candidate phrase cannot be empty")
+    result_bytes = baseline_stream_bytes
+    search_from = 0
+    data_length = len(data)
+    while True:
+        start = data.find(phrase, search_from)
+        if start < 0:
+            break
+        if start not in boundary_index:
+            search_from = start + 1
+            continue
+        cursor = start
+        new_token_count = 0
+        while cursor < data_length:
+            node = tokenizer._trie
+            probe = cursor
+            best_end = cursor
+            while probe < data_length and data[probe] in node:
+                node = node[data[probe]]
+                probe += 1
+                if node.get(None) is not None:
+                    best_end = probe
+            candidate_end = cursor + len(phrase)
+            if (
+                candidate_end <= data_length
+                and candidate_end > best_end
+                and data.startswith(phrase, cursor)
+            ):
+                best_end = candidate_end
+            cursor = best_end if best_end > cursor else cursor + 1
+            new_token_count += 1
+            consume_work(max(1, cursor - start))
+            if cursor in boundary_index:
+                break
+        old_token_count = boundary_index[cursor] - boundary_index[start]
+        result_bytes += 8 * (new_token_count - old_token_count)
+        search_from = cursor
+    return result_bytes
+
+
 def _metadata_size_after_appending_phrase(
     tokenizer: "BoundaryAwarePhraseTokenizer",
     phrase: bytes,
@@ -472,6 +523,10 @@ def _mine_phrases(
         )
         for document in documents_text
     ]
+    current_document_boundaries = [
+        _token_stream_boundary_index(data, current_tokenizer, consume_work=consume_work)
+        for data in document_bytes
+    ]
     current_cost = sum(current_document_stream_bytes) + current_metadata_size
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
@@ -569,8 +624,10 @@ def _mine_phrases(
                     len(affected_documents),
                 )
             candidate_document_stream_bytes = {
-                index: _serialized_document_stream_size_with_candidate_phrase(
-                    documents_text[index],
+                index: _serialized_document_stream_size_with_candidate_boundaries(
+                    current_document_stream_bytes[index],
+                    document_bytes[index],
+                    current_document_boundaries[index],
                     current_tokenizer,
                     phrase,
                     consume_work=consume_work,
@@ -615,6 +672,9 @@ def _mine_phrases(
             consume_work(max(1, len(document_bytes[doc_index])))
             sequences[doc_index] = list(
                 _tokenizer_mining_sequence(documents_text[doc_index], current_tokenizer)
+            )
+            current_document_boundaries[doc_index] = _token_stream_boundary_index(
+                document_bytes[doc_index], current_tokenizer, consume_work=consume_work
             )
             if stats is not None:
                 stats["selected_document_retokenizations"] += 1
