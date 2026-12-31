@@ -65,6 +65,10 @@ class DiskTileStagingArea(MutableMapping):
                 raise RuntimeError("staging area belongs to a different base generation")
         else:
             self._index = {"format_version": 1, "base_generation": base_generation, "tiles": {}}
+            if self._index_size() > self.max_bytes:
+                raise OSError(
+                    f"disk staging quota exceeded: {self._index_size()} > {self.max_bytes}"
+                )
             _atomic_json(self.index_path, self._index)
         self._remove_orphans()
         if self.total_bytes > self.max_bytes:
@@ -172,9 +176,18 @@ class DiskTileStagingArea(MutableMapping):
             total += len(json.dumps(candidate, sort_keys=True, separators=(",", ":")).encode("utf-8"))
             if total > self.max_bytes:
                 raise OSError(f"disk staging quota exceeded: {total} > {self.max_bytes}")
-            if not target.exists():
+            target_created = not target.exists()
+            if target_created:
                 os.replace(temp_path, target)
-            _atomic_json(self.index_path, candidate)
+            try:
+                _atomic_json(self.index_path, candidate)
+            except Exception:
+                # A data file published before its index is an orphan. Remove
+                # only a newly created file; never remove a content-addressed
+                # file that may already be referenced by the previous index.
+                if target_created and target.exists():
+                    target.unlink()
+                raise
             self._index = candidate
             if old and old["file"] != filename:
                 old_path = self.root / old["file"]
