@@ -101,6 +101,15 @@ class CapacityGrowthManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_capacity_growth_manifest(bad_coordinates)
 
+
+    def test_append_rejects_unsorted_duplicate_and_boolean_capacity_levels(self):
+        for levels in ([8, 16, 16, 32], [16, 8, 24, 32], [8, 16, True, 32]):
+            with self.assertRaises(ValueError):
+                append_capacity_growth_event(
+                    self.initial, 40, capacity_levels=levels
+                )
+
+
     def test_largest_capacity_level_must_equal_current_width(self):
         invalid_initial = copy.deepcopy(self.initial)
         invalid_initial["capacity_levels"] = [8, 16, 24]
