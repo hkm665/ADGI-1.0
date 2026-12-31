@@ -12,8 +12,77 @@ import torch
 
 from adgi.native_data import load_text_documents, split_text_documents
 from adgi.native_training import load_native_checkpoint
-from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
+
+
+def _restore_tokenizer(metadata):
+    if isinstance(metadata, dict) and metadata.get("kind") == ByteTokenizer.kind:
+        return ByteTokenizer.from_metadata(metadata)
+    return ByteBPETokenizer.from_metadata(metadata)
+
+
+def _raw_bytes_from_token_ids(tokenizer, token_ids):
+    raw = bytearray()
+    special_token_ids = []
+    for token in token_ids:
+        value = int(token)
+        if value < 0 or value >= tokenizer.vocab_size:
+            raise ValueError("generated token ID is outside the checkpoint tokenizer vocabulary")
+        if value < 4:
+            special_token_ids.append(value)
+        elif isinstance(tokenizer, ByteTokenizer):
+            raw.append(value - 4)
+        else:
+            raw.extend(tokenizer._pieces[value])
+    return bytes(raw), special_token_ids
+
+
+def _audit_generated_bytes(tokenizer, token_ids):
+    raw, special_ids = _raw_bytes_from_token_ids(tokenizer, token_ids)
+    try:
+        decoded = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        return {
+            "valid_utf8": False,
+            "decoded_text": None,
+            "raw_bytes_hex": raw.hex(),
+            "raw_byte_count": len(raw),
+            "special_token_ids": special_ids,
+            "invalid_start": exc.start,
+            "invalid_end": exc.end,
+            "invalid_reason": exc.reason,
+            "trailing_incomplete_codepoint": (
+                exc.end == len(raw) and exc.reason == "unexpected end of data"
+            ),
+        }
+    return {
+        "valid_utf8": True,
+        "decoded_text": decoded,
+        "raw_bytes_hex": raw.hex(),
+        "raw_byte_count": len(raw),
+        "special_token_ids": special_ids,
+        "invalid_start": None,
+        "invalid_end": None,
+        "invalid_reason": None,
+        "trailing_incomplete_codepoint": False,
+    }
+
+
+def _byte_generation_metrics(raw_bytes: bytes, *, ngram_size: int = 3):
+    if not raw_bytes:
+        return {"unique_byte_ratio": 0.0, "repeated_byte_ngram_ratio": 0.0}
+    ngrams = [
+        raw_bytes[index:index + ngram_size]
+        for index in range(max(0, len(raw_bytes) - ngram_size + 1))
+    ]
+    return {
+        "unique_byte_ratio": len(set(raw_bytes)) / len(raw_bytes),
+        "repeated_byte_ngram_ratio": (
+            sum(1 for gram in ngrams if ngrams.count(gram) > 1) / len(ngrams)
+            if ngrams else 0.0
+        ),
+    }
 
 
 def _language_bucket(text: str) -> str:
@@ -190,7 +259,7 @@ def main(argv=None):
     config = NativeTransformerConfig(**payload["model_config"])
     model = build_model(config)
     restored = load_native_checkpoint(args.checkpoint, model, map_location="cpu")
-    tokenizer = ByteBPETokenizer.from_metadata(restored.get("tokenizer_metadata") or {})
+    tokenizer = _restore_tokenizer(restored.get("tokenizer_metadata") or {})
     if tokenizer.vocab_size != config.vocab_size:
         raise ValueError("checkpoint tokenizer/model vocabulary mismatch")
     model.eval()
@@ -199,6 +268,7 @@ def main(argv=None):
     tokenizer_metadata = restored.get("tokenizer_metadata") or {}
     tokenizer_identity = tokenizer.to_metadata()
     tokenizer_digest = _canonical_digest(tokenizer_identity)
+    tokenizer_kind = tokenizer_identity.get("kind", "byte-bpe-v1")
     corpus_manifest = tokenizer_metadata.get("corpus")
     corpus_fingerprint = _canonical_digest(corpus_manifest) if corpus_manifest is not None else None
     generation_config = {
@@ -261,6 +331,10 @@ def main(argv=None):
             top_k=args.sampling_top_k,
             top_p=args.sampling_top_p,
         )[0, len(prompt):].tolist()
+        greedy_audit = _audit_generated_bytes(tokenizer, greedy)
+        sampled_audit = _audit_generated_bytes(tokenizer, sampled)
+        greedy_raw, _ = _raw_bytes_from_token_ids(tokenizer, greedy)
+        sampled_raw, _ = _raw_bytes_from_token_ids(tokenizer, sampled)
         sample_id = hashlib.sha256(
             f"{checkpoint_digest}:{args.seed}:{document.document_id}".encode("utf-8")
         ).hexdigest()[:24]
@@ -268,10 +342,20 @@ def main(argv=None):
             "sample_id": sample_id,
             "document_id": document.document_id,
             "language_bucket": _language_bucket(document.text),
-            "prompt": tokenizer.decode(prompt),
-            "expected_continuation": tokenizer.decode(expected),
-            "greedy_continuation": tokenizer.decode(greedy),
-            "sampled_continuation": tokenizer.decode(sampled),
+            "prompt": tokenizer.decode(prompt, errors="strict"),
+            "expected_continuation": tokenizer.decode(expected, errors="strict"),
+            "greedy_continuation": (
+                greedy_audit["decoded_text"] if greedy_audit["valid_utf8"]
+                else f"[INVALID_UTF8:{greedy_audit['raw_bytes_hex']}]"
+            ),
+            "sampled_continuation": (
+                sampled_audit["decoded_text"] if sampled_audit["valid_utf8"]
+                else f"[INVALID_UTF8:{sampled_audit['raw_bytes_hex']}]"
+            ),
+            "greedy_output_audit": greedy_audit,
+            "sampled_output_audit": sampled_audit,
+            "greedy_byte_metrics": _byte_generation_metrics(greedy_raw),
+            "sampled_byte_metrics": _byte_generation_metrics(sampled_raw),
             "requested_prompt_token_count": args.prompt_tokens,
             "prompt_token_count": len(prompt),
             "expected_token_count": len(expected),
@@ -287,6 +371,7 @@ def main(argv=None):
                 "seed": args.seed + len(rows) + 1,
             },
             "evidence": {
+                "tokenizer_kind": tokenizer_kind,
                 "checkpoint_sha256": checkpoint_digest,
                 "corpus_fingerprint": corpus_fingerprint,
                 "tokenizer_sha256": tokenizer_digest,
@@ -320,6 +405,13 @@ def main(argv=None):
         "mean_sampled_repeated_ngram_ratio": sum(
             row["sampled_metrics"]["repeated_ngram_ratio"] for row in rows
         ) / len(rows),
+        "tokenizer_kind": tokenizer_kind,
+        "utf8_validity": {
+            "greedy_valid_count": sum(row["greedy_output_audit"]["valid_utf8"] for row in rows),
+            "greedy_invalid_count": sum(not row["greedy_output_audit"]["valid_utf8"] for row in rows),
+            "sampled_valid_count": sum(row["sampled_output_audit"]["valid_utf8"] for row in rows),
+            "sampled_invalid_count": sum(not row["sampled_output_audit"]["valid_utf8"] for row in rows),
+        },
         "human_readability_review": "REQUIRED_NOT_AUTOMATICALLY_PASSED",
         "artifact_separation": {
             "blind_review_file": str(blind_output),
