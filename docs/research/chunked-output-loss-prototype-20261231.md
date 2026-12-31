@@ -954,3 +954,16 @@ The cloud equivalence workflow [run 52959444675](https://github.com/hkm665/ADGI-
 The updated ledger workflow [run 52959739150](https://github.com/hkm665/ADGI-1.0/actions/runs/52959739150) passed all four tests and printed the expected analytic tile sizes: 262,144 bytes (0.25 MiB) for FP32 optimizer state and 131,072 bytes (0.125 MiB) for BF16 state at a 65,536-element tile. The first test attempt used a test tensor smaller than the default tile and correctly exposed the ledger's tile-size clamping; the test was corrected to supply an explicit 24-element tile. No implementation defect was found in that first failure.
 
 Current decision: keep TiledAdamW isolated as a research prototype. It bounds explicit update temporaries, but does not reduce the full parameter, gradient, or two persistent moment tensors. A CUDA comparison against both standard and fused/foreach AdamW is required before making any memory-efficiency claim.
+
+
+### Optimizer update boundary and TiledAdamW hardening
+
+Review of `adgi/native_training.py` confirms the current training loop performs full-model gradient accumulation, token-count normalization, global norm clipping, then `optimizer.step()`. The training entry point also validates that the supplied optimizer is a `torch.optim.AdamW` instance. Consequently, the isolated `TiledAdamW` prototype is not accepted by the native trainer and has not been integrated.
+
+The model supports tied token embeddings: when `config.tie_embeddings` is enabled, `lm_head.weight` is the exact same Parameter object as `token_embedding.weight`. This is a hard constraint on any future output-head-specific optimizer: it must combine the output projection gradient with all input-embedding lookup contributions before applying one update. Updating vocabulary rows from the output path alone would be incorrect.
+
+Global gradient clipping is another constraint. A correct tile-streamed optimizer cannot independently clip each tile; it must use the global norm across all trainable parameters. A viable fused design would need either a first pass to compute the global squared norm followed by a second/recomputed pass for clipped updates, or an equivalent exact global-norm protocol. Gradient accumulation across microbatches must also be preserved.
+
+The present TiledAdamW remains a narrower optimization: it consumes a full gradient and keeps full first/second moment tensors, while bounding its explicit elementwise denominator temporary by `tile_size`. This can reduce optimizer-step scratch space, but cannot remove the dominant full-gradient or moment allocations. No integration or training behavior was changed.
+
+I hardened the isolated optimizer's constructor to reject non-finite learning rate/epsilon/weight decay/betas and boolean tile sizes. Added tests exercise its optimizer-state checkpoint save/load and resume across a tile-size change, comparing the resumed path against uninterrupted stock AdamW. The updated CPU equivalence workflow is [run 52960027366](https://github.com/hkm665/ADGI-1.0/actions/runs/52960027366); its result is pending at the time of this note.
