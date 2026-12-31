@@ -1,0 +1,115 @@
+name: OASST1 tokenizer embedding pilot
+
+on:
+  push:
+    branches:
+      - research/oasst1-pair-aware-history-20261231
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-oasst1-tokenizer-embedding-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OASST1_ARCHIVE: /tmp/oasst1-ready.trees.jsonl.gz
+      DATA_DIR: build/oasst1-tokenizer-embedding
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile pilot and model code
+        run: python -m compileall -q scripts/experiment_oasst1_tokenizer_embedding.py scripts/experiment_tokenizer_embedding_transformer.py scripts/prepare_oasst1_causal_corpus.py adgi/native_transformer.py adgi/native_tokenizer.py adgi/open_growth_tokenizer.py
+      - name: Test phrase-length and tokenizer regression
+        run: python -m unittest discover -s tests -p test_open_growth_tokenizer.py
+      - name: Download pinned OASST1 archive and verify digest
+        run: |
+          curl --fail --location --retry 3 \
+            https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz \
+            --output "${OASST1_ARCHIVE}"
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  ${OASST1_ARCHIVE}" | sha256sum --check
+      - name: Prepare bounded tree-isolated bilingual OASST1 subset
+        run: |
+          python scripts/prepare_oasst1_causal_corpus.py \
+            --archive "${OASST1_ARCHIVE}" --output-dir "${DATA_DIR}" \
+            --max-trees 96 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/oasst1-tokenizer-embedding")
+          manifest = json.loads((root / "source-manifest.json").read_text(encoding="utf-8"))
+          docs = [json.loads(line) for line in (root / "documents.jsonl").read_text(encoding="utf-8").splitlines() if line]
+          assert manifest["selected_tree_count"] == 96 == len(docs)
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          assert manifest["selected_message_counts_by_language"].get("en", 0) > 0
+          assert manifest["selected_message_counts_by_language"].get("zh", 0) > 0
+          assert len({row["id"] for row in docs}) == len(docs)
+          print(json.dumps({
+              "trees": len(docs),
+              "messages_by_language": manifest["selected_message_counts_by_language"],
+              "tree_ids_sha256": manifest["selected_tree_ids_sha256"],
+              "documents_sha256": manifest["documents_sha256"],
+              "eligibility": manifest["training_eligibility"],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Run fixed-byte from-scratch tokenizer embedding matrix
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/oasst1-tokenizer-embedding
+          for phrase_units in 1 2 4; do
+            for seed in 1729 2718 31415; do
+              output="artifacts/oasst1-tokenizer-embedding/seed-${seed}-units-${phrase_units}.json"
+              python scripts/experiment_oasst1_tokenizer_embedding.py \
+                --documents "${DATA_DIR}/documents.jsonl" \
+                --manifest "${DATA_DIR}/source-manifest.json" \
+                --seed "${seed}" --steps 16 --phrase-units "${phrase_units}" \
+                --max-new-tokens 8 --max-mining-work 1000000 --max-bytes 120 > "${output}"
+            done
+          done
+          python - <<'PY'
+          import glob, json
+          paths = sorted(glob.glob("artifacts/oasst1-tokenizer-embedding/seed-*-units-*.json"))
+          assert len(paths) == 9, len(paths)
+          for path in paths:
+              p = json.load(open(path, encoding="utf-8"))
+              assert p["schema"] == "adgi-oasst1-tokenizer-embedding-pilot-v1"
+              assert p["source"] == "OpenAssistant/oasst1"
+              assert p["synthetic_only"] is False and p["pretrained_weights_used"] is False
+              assert p["initial_vocab_matched"]
+              assert p["selected_tree_count"] == 96
+              assert p["max_document_utf8_bytes"] == 120
+              assert set(p["split_tree_counts"]) == {"train", "validation", "growth"}
+              assert min(p["split_tree_counts"].values()) >= 5
+              assert len(p["results"]) == 2
+              by_name = {item["tokenizer"]: item for item in p["results"]}
+              bapl, bpe = by_name["BAPL"], by_name["byte-BPE"]
+              assert bapl["training_steps"] == bpe["training_steps"] == p["steps"] == 16
+              assert bapl["total_training_utf8_bytes"] == bpe["total_training_utf8_bytes"]
+              assert all(x["lexical_units"] <= p["bapl_max_phrase_units"] for x in p["initial_bapl_phrases"])
+              for item in p["results"]:
+                  assert item["old_embedding_rows_preserved"]
+                  assert item["tied_embedding_head_preserved"]
+                  assert item["optimizer_state_expanded"]
+                  assert item["new_rows_trainable"]
+                  assert item["new_embedding_gradient_norm"] > 0
+                  assert item["trained_validation_metrics"]["bits_per_byte"] > 0
+          PY
+      - name: Upload OASST1 tokenizer embedding pilot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oasst1-tokenizer-embedding-pilot
+          path: artifacts/oasst1-tokenizer-embedding/seed-*-units-*.json
+          if-no-files-found: error
