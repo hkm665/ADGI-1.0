@@ -135,3 +135,17 @@ Cloud run `52948209269` on commit `9242d55e0c777613aa1f875ee06dfcd446d660ce`:
 The checkpoint suite includes model/optimizer round-trip, routing-manifest mismatch rejection without live mutation, invalid manifest rejection, and bit-exact equality between a four-step uninterrupted AdamW run and a two-step save/restore/two-step continuation on identical fixed batches.
 
 This remains a small synthetic mechanics test. It does not prove equivalence of the full ADGI native trainer, native checkpoint store, data cursor, or distributed training resume. It does not authorize language-model training or NativeTransformer integration.
+
+
+## 11. Compact-forward dynamic-capacity FFN with ST-equivalent surrogate backward (2026-12-31)
+
+Added `adgi/experimental_compact_dynamic_capacity_ffn.py` as an isolated custom-autograd prototype. Its forward path gathers only hard-active coordinates and executes compact gate/up/down projections, then writes updates only to selected residual coordinates. It is checked against both the dense ST reference and the fixed-mask compact reference.
+
+For router learning, its backward recomputes the dense ST surrogate equation to obtain the same vector-Jacobian product for residual, FFN input, shared gate/up/down weights, and router logits. This is an explicit correctness-first compromise:
+
+- Forward FFN projections are compact.
+- Backward currently uses dense surrogate recomputation.
+- Therefore this prototype does not establish end-to-end training FLOP savings or a training speedup.
+- The Python per-position gather/compact loop is a correctness reference, not a fused accelerator kernel.
+
+Acceptance requires forward equality, gradient equality including router logits, exact inactive residual preservation, and safe zero-capacity behavior. A later optimized backward must reproduce these gradients without silently dropping the router surrogate term. No NativeTransformer integration or language-model training is authorized by this prototype.
