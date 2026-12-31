@@ -321,3 +321,20 @@ The `extend()` path now uses the existing dictionary as its true baseline and ch
 ### Extension scoring cloud gate
 
 [Run 52969378989](https://github.com/hkm665/ADGI-1.0/actions/runs/52969378989) completed successfully on exact HEAD `041b075fc11daceac813294f98c065a19db10fc5`; **168 tests passed**. Artifacts: `bapl-synthetic-memory-profile` ID `18331069347` and `bapl-synthetic-full-mining-profile` ID `18330898499`. The extension regression proves the first proposed child must pay both phrase metadata and parent/lineage snapshot overhead relative to the actual base tokenizer; the multi-extension test confirms the next extension uses the prior child fingerprint and preserves existing phrase IDs. This is synthetic CI evidence only.
+
+
+### Incremental affected-document scoring: final 169-test gate
+
+The exact scorer now caches each document's current uint64 token-stream byte cost. For a candidate phrase it identifies every raw document containing that phrase (including matches inside longer lexical spans), re-encodes only those affected documents under the proposed tokenizer, and combines their exact stream-byte delta with the exact canonical metadata delta. Documents without the candidate byte string cannot change under longest-match encoding and are left untouched. A safe upper bound is also used for branch-and-bound against the best exact gain found so far; ties preserve deterministic byte-lexicographic ordering. A separate brute-force greedy oracle still re-encodes the full corpus for every candidate and checks the selected phrase sequence.
+
+Additional extension regression: a 1,001-byte candidate that extends an existing 1,000-byte phrase and saves only one current token per occurrence is rejected; no new snapshot is created. Existing parent IDs and decode meanings remain unchanged.
+
+Final cloud gate: [Run 52969404312](https://github.com/hkm665/ADGI-1.0/actions/runs/52969404312), exact tested HEAD `07faa449f65461cfcdb35041a3de25b967e2bc61`, success; **169 tests passed**. Artifact `bapl-synthetic-full-mining-profile` ID `18331876414` was downloaded and all JSON records parsed.
+
+| Scenario (256 lexical items) | Baseline total | BAPL total | Reduction | Phrases | Elapsed | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| repetitive | 16,649 B | 1,935 B | 14,714 B | 3 | 2.614474 s | 776,769 B | 33,771,520 B |
+| high-cardinality | 30,985 B | 30,985 B | 0 B | 0 | 0.018312 s | 312,612 B | 32,522,240 B |
+| periodic | 12,545 B | 1,032 B | 11,513 B | 4 | 1.282775 s | 577,998 B | 33,378,304 B |
+
+This is one synthetic smoke-profile run, not a controlled repeated benchmark. Repeated-pattern cases still take seconds at only 256 lexical items. The 100,000,000-unit profile ceiling remains synthetic-only; the default 250,000 work guard is unchanged. These measurements do not establish OASST1 feasibility or superiority over byte-BPE. The next gate is sparse-document scaling and a larger adversarial runtime/RSS profile. No OASST1 fitting/held-out comparison, model training, sampler change, or weight update was performed; production eligibility remains `NOT_APPROVED`.
