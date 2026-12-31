@@ -140,5 +140,23 @@ jobs:
           name: bapl-byte-bpe-matched-vocabulary-profile
           path: artifacts/bapl-byte-bpe/*.json
           if-no-files-found: error
+      - name: Compare atomic-unit BAPL against matched byte-BPE and byte fallback
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bapl-atomic-unit
+          for seed in 0 1 2 3 4; do
+            for scenario in mixed-multilingual independent-mixed; do
+              output="artifacts/bapl-atomic-unit/$scenario-seed-$seed.json"
+              PYTHONPATH="$GITHUB_WORKSPACE" python scripts/compare_bapl_byte_bpe_matched_vocab.py --scenario "$scenario" --seed "$seed" --tokens 256 --max-new-tokens 8 --max-phrase-units 1 --max-mining-work 100000000 | tee "$output"
+              python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-byte-bpe-matched-vocab-v1"; assert d["requested_bapl_max_phrase_units"] == 1; assert d["matched_vocabulary"]; assert d["bapl_vocab_size"] == d["byte_bpe_vocab_size"]; assert d["bapl_phrase_count"] <= 8; assert all(p["lexical_units"] == 1 for p in d["bapl_phrases"]); assert d["byte_fallback_vocab_size"] == 260; assert d["byte_fallback_merge_count"] == 0; assert d["bapl_heldout"]["total_serialized_bytes"] > 0; assert d["byte_bpe_heldout"]["total_serialized_bytes"] > 0; assert d["byte_fallback_heldout"]["total_serialized_bytes"] > 0; assert d["heldout_total_cost_delta_bytes_bapl_minus_byte_fallback"] is not None' "$output"
+            done
+          done
+          test "$(find artifacts/bapl-atomic-unit -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 10
+      - name: Upload atomic-unit BAPL and byte-fallback profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: bapl-atomic-unit-byte-fallback-profile
+          path: artifacts/bapl-atomic-unit/*.json
+          if-no-files-found: error
       - name: Run pair-aware dialogue window tests
         run: python -m unittest tests.test_dialogue_windows tests.test_pair_aware_dialogue_windows tests.test_pair_aware_training_integration tests.test_dialogue_weight_audit tests.test_oasst1_message_spans tests.test_native_data tests.test_native_pretrain_cli tests.test_native_tokenizer tests.test_open_growth_tokenizer tests.test_native_provider_tokenizer_contract tests.test_native_multiturn_evaluation tests.test_native_generation_evaluation_identity tests.test_native_semantic_evaluation tests.test_nlp_model_benchmark -v
