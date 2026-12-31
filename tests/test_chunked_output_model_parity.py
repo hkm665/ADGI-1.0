@@ -84,6 +84,97 @@ class ChunkedOutputModelParityTests(unittest.TestCase):
                 dense_parameter, chunked_parameter, atol=2e-2, rtol=2e-2
             ), msg=f"autocast parameter mismatch: {dense_name}")
 
+    def test_native_transformer_fp16_autocast_grad_scaler_updates_match_dense(self):
+        if not hasattr(torch, "amp") or not hasattr(torch.amp, "GradScaler"):
+            self.skipTest("torch.amp.GradScaler is unavailable")
+        config = NativeTransformerConfig(
+            vocab_size=29,
+            d_model=16,
+            n_layers=1,
+            n_heads=2,
+            n_kv_heads=1,
+            d_ff=32,
+            max_seq_len=12,
+            dropout=0.0,
+            tie_embeddings=True,
+        )
+        input_ids = torch.tensor(
+            [[1, 3, 4, 5, 6], [1, 7, 8, 9, 10]], dtype=torch.long
+        )
+        labels = input_ids.clone()
+        attention_mask = torch.ones_like(input_ids)
+        torch.manual_seed(173205)
+        dense_model = build_model(config).eval()
+        chunked_model = build_model(config).eval()
+        chunked_model.load_state_dict(dense_model.state_dict())
+        dense_optimizer = torch.optim.AdamW(
+            dense_model.parameters(), lr=1e-3, foreach=False
+        )
+        chunked_optimizer = torch.optim.AdamW(
+            chunked_model.parameters(), lr=1e-3, foreach=False
+        )
+        dense_scaler = torch.amp.GradScaler("cpu", init_scale=128.0)
+        chunked_scaler = torch.amp.GradScaler("cpu", init_scale=128.0)
+
+        for step_index in range(3):
+            dense_optimizer.zero_grad(set_to_none=True)
+            chunked_optimizer.zero_grad(set_to_none=True)
+
+            with torch.autocast(device_type="cpu", dtype=torch.float16):
+                dense_output = dense_model(
+                    input_ids, labels=labels, attention_mask=attention_mask
+                )
+                dense_loss = dense_output["language_model_loss"]
+            dense_scaler.scale(dense_loss).backward()
+
+            with torch.autocast(device_type="cpu", dtype=torch.float16):
+                hidden_output = chunked_model(
+                    input_ids,
+                    compute_logits=False,
+                    return_hidden_states=True,
+                    attention_mask=attention_mask,
+                )
+                hidden = hidden_output["hidden_states"]
+                shifted_targets = labels[:, 1:].contiguous().view(-1)
+                chunked_loss = chunked_linear_cross_entropy(
+                    hidden[:, :-1, :].reshape(-1, config.d_model),
+                    chunked_model.lm_head.weight,
+                    shifted_targets,
+                    chunk_size=3,
+                )
+            chunked_scaler.scale(chunked_loss).backward()
+
+            dense_scaler.unscale_(dense_optimizer)
+            chunked_scaler.unscale_(chunked_optimizer)
+            self.assertTrue(torch.allclose(
+                dense_loss.float(), chunked_loss.float(), atol=2e-2, rtol=2e-2
+            ), msg=f"FP16 autocast loss mismatch at step {step_index}")
+            for (dense_name, dense_parameter), (chunked_name, chunked_parameter) in zip(
+                dense_model.named_parameters(), chunked_model.named_parameters()
+            ):
+                self.assertEqual(dense_name, chunked_name)
+                if dense_parameter.grad is not None:
+                    self.assertTrue(torch.allclose(
+                        dense_parameter.grad.float(),
+                        chunked_parameter.grad.float(),
+                        atol=3e-2,
+                        rtol=3e-2,
+                    ), msg=f"unscaled gradient mismatch: {dense_name}, step {step_index}")
+
+            dense_scaler.step(dense_optimizer)
+            chunked_scaler.step(chunked_optimizer)
+            dense_scaler.update()
+            chunked_scaler.update()
+            self.assertEqual(dense_scaler.get_scale(), chunked_scaler.get_scale())
+
+        for (dense_name, dense_parameter), (chunked_name, chunked_parameter) in zip(
+            dense_model.named_parameters(), chunked_model.named_parameters()
+        ):
+            self.assertEqual(dense_name, chunked_name)
+            self.assertTrue(torch.allclose(
+                dense_parameter, chunked_parameter, atol=3e-2, rtol=3e-2
+            ), msg=f"FP16 parameter mismatch: {dense_name}")
+
     def test_native_transformer_chunked_optimizer_updates_match_dense_for_multiple_steps(self):
         config = NativeTransformerConfig(
             vocab_size=29,
