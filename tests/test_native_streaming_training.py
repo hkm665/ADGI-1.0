@@ -295,6 +295,37 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"cannot resume cuda checkpoint on cpu"):
                 train_streaming(shard_dir,codec,resumed_dir,**common,resume_from=resumed_dir/"wrong_device.pt")
 
+    def test_streaming_unicode_ablation_is_configured_and_checkpointed(self):
+        codec = FixedWidthNaturalLanguageCodec([])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); shard_dir = root / "shards"; shard_dir.mkdir()
+            hashes = {}; counts = {}
+            for split, rows in {
+                "train": [("t1", "alpha beta"), ("t2", "beta alpha")],
+                "validation": [("v1", "alpha beta")],
+                "test": [("e1", "beta alpha")],
+            }.items():
+                path = shard_dir / f"{split}.jsonl"
+                path.write_text("".join(json.dumps({"document_id": key, "text": value}) + "\\n" for key, value in rows), encoding="utf-8")
+                hashes[split] = hashlib.sha256(path.read_bytes()).hexdigest(); counts[split] = len(rows)
+            (shard_dir / "manifest.json").write_text(json.dumps({"schema": "adgi-native-corpus-shards-v1", "shard_sha256": hashes, "document_counts": counts}), encoding="utf-8")
+            common = dict(d_model=8, n_heads=2, n_layers=1, ff_dim=16, dropout=0.0, max_sequence_length=8, batch_size=1, epochs=1, patience=1, shuffle_buffer_size=0, device="cpu", seed=17)
+            out = root / "independent"
+            report = train_streaming(shard_dir, codec, out, **common, conditional_unicode=False)
+            self.assertFalse(report["model_config"]["conditional_unicode"])
+            self.assertFalse(report["training_config"]["conditional_unicode"])
+            self.assertEqual(report["parameter_counts"]["total"], report["parameter_counts"]["trainable"] + report["parameter_counts"]["frozen"])
+            self.assertGreater(report["parameter_counts"]["frozen"], 0)
+            last = torch.load(out / "last_stream.pt", map_location="cpu", weights_only=False)
+            best = torch.load(out / "best.pt", map_location="cpu", weights_only=False)
+            self.assertFalse(last["model_config"]["conditional_unicode"])
+            self.assertFalse(best["model_config"]["conditional_unicode"])
+            self.assertEqual(last["parameter_counts"], report["parameter_counts"])
+            with self.assertRaisesRegex(ValueError, "resume model_config mismatch"):
+                train_streaming(shard_dir, codec, out, **common, conditional_unicode=True, resume_from=out / "last_stream.pt")
+            with self.assertRaisesRegex(TypeError, "conditional_unicode must be a bool"):
+                train_streaming(shard_dir, codec, root / "bad", **common, conditional_unicode="false")
+
     def test_manifest_hash_mismatch_fails_closed(self):
         codec=FixedWidthNaturalLanguageCodec([])
         with tempfile.TemporaryDirectory() as temp:
