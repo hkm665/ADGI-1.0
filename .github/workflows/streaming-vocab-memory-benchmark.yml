@@ -69,6 +69,30 @@ jobs:
             dtype: bf16
             vocab: 4096
             tile: 2048
+          - mode: dense
+            dtype: fp32
+            vocab: 16384
+            tile: 4096
+            positions: 512
+            repeats: 3
+          - mode: position-chunked
+            dtype: fp32
+            vocab: 16384
+            tile: 4096
+            positions: 512
+            repeats: 3
+          - mode: streaming
+            dtype: fp32
+            vocab: 16384
+            tile: 1024
+            positions: 512
+            repeats: 3
+          - mode: streaming
+            dtype: fp32
+            vocab: 16384
+            tile: 4096
+            positions: 512
+            repeats: 3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -85,10 +109,10 @@ jobs:
             --dtype "${{ matrix.dtype }}" \
             --vocab-size "${{ matrix.vocab }}" \
             --vocab-tile-size "${{ matrix.tile }}" \
-            --positions 256 --d-model 64 --position-chunk-size 32 \
-            --warmup 1 --repeats 2 --seed 1729 \
-            --output "artifacts/${{ matrix.mode }}-${{ matrix.dtype }}-v${{ matrix.vocab }}-t${{ matrix.tile }}.json"
+            --positions "${{ matrix.positions || 256 }}" --d-model 64 --position-chunk-size 32 \
+            --warmup 1 --repeats "${{ matrix.repeats || 2 }}" --seed 1729 \
+            --output "artifacts/${{ matrix.mode }}-${{ matrix.dtype }}-v${{ matrix.vocab }}-t${{ matrix.tile }}-p${{ matrix.positions || 256 }}.json"
       - uses: actions/upload-artifact@v4
         with:
-          name: streaming-vocab-${{ matrix.mode }}-${{ matrix.dtype }}-v${{ matrix.vocab }}-t${{ matrix.tile }}
+          name: streaming-vocab-${{ matrix.mode }}-${{ matrix.dtype }}-v${{ matrix.vocab }}-t${{ matrix.tile }}-p${{ matrix.positions || 256 }}
           path: artifacts/*.json
