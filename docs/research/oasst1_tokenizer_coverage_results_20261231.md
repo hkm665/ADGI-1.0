@@ -127,8 +127,8 @@ No production training was started. The audit workflow uploaded aggregate report
 
 1. The former equal language-bucket tokenizer sampler materially distorted the data distribution. The byte-proportional replacement corrected this measurable problem.
 2. The present OASST1 subset is a small, dialogue-dominated, English-heavy pilot. It is not a sufficient general-purpose pretraining corpus.
-3. The 200KB tokenizer sample is only 4.116% of training bytes. Its coarse byte proportions now match, but broader long-tail and genre coverage still need to be tested.
-4. The current BPE implementation repeatedly scans token sequences for each merge. A large vocabulary sweep should wait until this implementation is profiled and made computationally efficient.
+3. The historical 200KB tokenizer sample covered only 4.116% of training bytes. The current audit workflow can instead use the entire training partition; positive sample budgets remain available for larger corpora.
+4. The prior full-rescan BPE implementation has been replaced on this branch with incremental pair-count updates and rank-heap encoding. Randomized reference-equivalence tests and cloud regression suites passed; larger-capacity runtime and memory still require measurement.
 5. Vocabulary capacity must remain a measured variable. The next sweep must include candidates well beyond 512, but no fixed alternative size should be declared sufficient in advance.
 6. The 3-million-record MTC plan is a future task/capability-evaluation target, not an existing general-language pretraining corpus.
 
