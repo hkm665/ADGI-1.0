@@ -438,3 +438,14 @@ These results are synthetic CPU FP32 output-loss measurements, not full Transfor
 
 
 The no-host-branch backward change is committed as `cb6cfa5749428b271c32beba5269d8a893a02755`. Its CPU equivalence workflow [run 52953862018](https://github.com/hkm665/ADGI-1.0/actions/runs/52953862018) completed successfully: compilation passed and all 20 loss/gradient tests passed. CPU microbenchmark, randomized sweep, and replicated sweep workflows triggered by this code change are still running; their results will be kept separate from the completed stable-accumulation baseline above.
+
+
+### Backward full-weight conversion reuse
+
+The backward source review found that the rounded output-weight operand was being materialized inside every chunk iteration:
+
+`weight.to(compute_dtype).to(accumulation_dtype)`
+
+For FP32 master weights under BF16/FP16 autocast, this performs a full \([V,D]\) quantize-and-promote conversion repeatedly. It does not scale with chunk size and can add avoidable conversion work and allocator churn. The implementation now creates this operand once before the chunk loop and reuses it for all chunks (commit `e8db73d712e1d7c5d13803fafc98cc4ed785c848`).
+
+This is a reuse optimization, **not a reduction in the live full-size memory footprint**: the converted \([V,D]\) operand remains live throughout backward. It may reduce repeated allocation/copy overhead, but could extend that buffer's lifetime relative to the prior loop-local temporary. The correctness workflow and benchmark workflows triggered by this commit are pending; no performance benefit is claimed until their results are available. The optimization remains isolated from the production trainer.
