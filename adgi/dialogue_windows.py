@@ -74,15 +74,23 @@ def build_pair_aware_answer_windows(
     max_seq_len: int,
     history_cap: int,
     allocation: str = "balanced",
+    continuation_context_cap: int = 128,
 ) -> list[dict[str, list[int]]]:
-    """Build windows; labels supervise each assistant body token and final EOS once."""
+    """Build answer-only windows with prior-turn and rolling answer context.
+
+    Every assistant answer token is supervised exactly once. For chunks after
+    the first, the preceding answer suffix is replayed as context and masked
+    from loss; the final EOS is supervised exactly once on the final chunk.
+    """
     for name, value in (("bos_token_id", bos_token_id), ("eos_token_id", eos_token_id)):
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ValueError(f"{name} must be a non-negative integer")
     if isinstance(max_seq_len, bool) or not isinstance(max_seq_len, int) or max_seq_len < 4:
         raise ValueError("max_seq_len must be an integer >= 4")
-    if isinstance(history_cap, bool) or not isinstance(history_cap, int) or history_cap < 0:
-        raise ValueError("history_cap must be a non-negative integer")
+    for name, value in (("history_cap", history_cap),
+                        ("continuation_context_cap", continuation_context_cap)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"{name} must be a non-negative integer")
     user_header = _ids(user_header_ids, "user_header_ids")
     assistant_header = _ids(assistant_header_ids, "assistant_header_ids")
     if not user_header or not assistant_header:
@@ -112,20 +120,30 @@ def build_pair_aware_answer_windows(
             allocation=allocation,
         )
         prefix = [bos_token_id] + history + user_header + turn["user_ids"] + assistant_header
-        # Always reserve one answer token plus the final EOS position.
-        capacity = max_seq_len - len(prefix) - 1
-        if capacity < 1:
-            raise ValueError(
-                f"turn {turn_index} current question and history leave no answer capacity"
-            )
         answer = turn["assistant_ids"]
-        chunks = [answer[i:i + capacity] for i in range(0, len(answer), capacity)]
-        if not chunks:
-            chunks = [[]]
-        for chunk_index, chunk in enumerate(chunks):
-            final = chunk_index == len(chunks) - 1
-            input_ids = prefix + chunk + ([eos_token_id] if final else [])
-            labels = [-100] * len(prefix) + chunk + ([eos_token_id] if final else [])
+        consumed = 0
+        chunk_index = 0
+        while consumed < len(answer):
+            # Keep continuation context only when it fits alongside one new
+            # target token and the reserved final-EOS position.
+            available_context = max(0, max_seq_len - len(prefix) - 2)
+            context_count = min(continuation_context_cap, consumed, available_context)
+            continuation = answer[consumed - context_count:consumed]
+            capacity = max_seq_len - len(prefix) - len(continuation) - 1
+            if capacity < 1:
+                raise ValueError(
+                    f"turn {turn_index} current question/history leave no answer capacity"
+                )
+            chunk = answer[consumed:consumed + capacity]
+            if not chunk:
+                raise AssertionError("answer chunk must contain at least one target token")
+            consumed += len(chunk)
+            final = consumed == len(answer)
+            input_ids = prefix + continuation + chunk + ([eos_token_id] if final else [])
+            labels = (
+                [-100] * (len(prefix) + len(continuation))
+                + chunk + ([eos_token_id] if final else [])
+            )
             if len(input_ids) > max_seq_len or len(input_ids) != len(labels):
                 raise AssertionError("window length or label alignment invariant failed")
             windows.append({
@@ -134,5 +152,7 @@ def build_pair_aware_answer_windows(
                 "attention_mask": [1] * len(input_ids),
                 "turn_index": [turn_index],
                 "chunk_index": [chunk_index],
+                "continuation_context_tokens": [len(continuation)],
             })
+            chunk_index += 1
     return windows
