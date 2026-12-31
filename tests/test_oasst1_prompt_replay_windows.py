@@ -233,6 +233,16 @@ class PromptReplayWindowTests(unittest.TestCase):
         self.assertFalse(coverage["complete_pair"])
         self.assertEqual(result["total_model_input_tokens"], 15)
 
+    def test_pair_aware_history_drops_body_when_role_structure_cannot_fit(self):
+        result = _prompt_replay_turn_with_pair_history(
+            question_count=1, header_count=1, previous_user_tokens=10,
+            previous_assistant_tokens=10, answer_count=2, max_seq_len=16,
+            history_cap=3, previous_pair_structure_tokens=4,
+            same_answer_history_cap=0, min_answer_targets=2,
+        )
+        self.assertEqual(result["prior_pair_history_tokens_per_chunk_total"], 0)
+        self.assertFalse(result["prior_turn_pair_coverage_per_chunk"][0]["both_sides_present"])
+
     def test_pair_aware_history_preserves_all_answer_targets_and_rejects_bad_priority(self):
         result = _prompt_replay_turn_with_pair_history(
             question_count=3, header_count=2, previous_user_tokens=5,
