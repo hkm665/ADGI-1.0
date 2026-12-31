@@ -210,17 +210,17 @@ Consequently, the exact-cost measurements from Run 52966776776 (which used the e
 
 ### Fixed-width uint64 exact-cost profile
 
-The fixed-width implementation completed all three full-mining profile steps and uploaded non-empty JSON profiles in [Run 52967201553](https://github.com/hkm665/ADGI-1.0/actions/runs/52967201553), artifact ID `18328899963`. This run used the frozen uint64 stream protocol and exact canonical UTF-8 metadata:
+The fixed-width implementation completed all three full-mining profile steps and uploaded non-empty JSON profiles in [Run 52967271945](https://github.com/hkm665/ADGI-1.0/actions/runs/52967271945), artifact ID `18331180680`. The complete workflow is green: 161 tests passed. This run used the frozen uint64 stream protocol and exact canonical UTF-8 metadata:
 
 | Scenario | Byte-fallback stream | BAPL stream | Baseline total (incl. metadata) | BAPL total (incl. metadata) | Total cost reduction | Phrases | Time | tracemalloc peak | Process peak RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | high-cardinality | 30,688 B | 30,688 B | 30,985 B | 30,985 B | 0 B | 0 | 0.014576 s | 299,696 B | 32,210,944 B |
-| periodic | 12,248 B | 464 B | 12,545 B | 1,106 B | 11,439 B | 4 | 0.977534 s | 421,319 B | 32,837,632 B |
-| repetitive | 16,352 B | 736 B | 16,649 B | 2,061 B | 14,588 B | 3 | 1.720190 s | 510,243 B | 33,157,120 B |
+| periodic | 12,248 B | 464 B | 12,545 B | 1,106 B | 11,439 B | 4 | 1.485012 s | 421,319 B | 32,960,512 B |
+| repetitive | 16,352 B | 736 B | 16,649 B | 2,061 B | 14,588 B | 3 | 2.671658 s | 510,243 B | 32,972,800 B |
 
 All three inputs contain 256 lexical items across four synthetic documents; at most four phrases were allowed. These measurements are bounded synthetic evidence only. The periodic/repetitive cost reductions are specific to intentionally repeated patterns, not held-out language data. The high-cardinality case retains byte fallback and has zero cost regression.
 
-The profiling steps passed, but the enclosing workflow test step failed on an assertion that expected ensure_ascii=False metadata to be shorter than ensure_ascii=True. The metadata schema stores phrase payloads as hexadecimal strings, so the serialized metadata fields are currently ASCII-only and both JSON modes have equal size. The test was corrected to assert canonical byte equality instead; a fresh cloud workflow is pending. Do not describe Run 52967201553 as a fully green workflow until that follow-up passes.
+An initial run, 52967201553, exposed an invalid test assumption: it expected ensure_ascii=False metadata to be shorter than ensure_ascii=True. The metadata schema stores phrase payloads as hexadecimal strings, so the serialized metadata fields are currently ASCII-only and both JSON modes have equal size. The test was corrected to assert canonical byte equality. Follow-up [Run 52967271945](https://github.com/hkm665/ADGI-1.0/actions/runs/52967271945) then completed successfully with 161 tests passed. The profile numbers in the table are from this fully green run.
 
 The exact-cost scorer's per-candidate full-document rescans are still relatively expensive even on 256 lexical items (about 0.98–1.72 seconds in these runner scenarios). The explicit 100,000,000-unit budget was used only by this synthetic profiling job; the production/default 250,000 work guard remains unchanged. This performance cost is a blocker for any large-corpus fitting and should be reduced or bounded with a safe candidate-pruning strategy before scaling.
 
