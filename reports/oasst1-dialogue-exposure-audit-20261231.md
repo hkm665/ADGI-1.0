@@ -199,17 +199,22 @@ Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实�
 
 - 同一训练更新链路中来源 Token 数与 `loss_token_count` 一致。
 - 不同 optimizer updates 中对话 A/B 的 Token 贡献分别归属正确。
-- 来源 Token 数不匹配时拒绝训练。
+- 同一 accumulation group 的多个 microbatch 对同一 dialogue 的贡献正确合并。
+- 来源 Token 数不匹配时拒绝训练；验证失败发生在 backward 前时不产生梯度。
+- 若后续 microbatch 校验失败，清除此前 microbatch 已累积的梯度与该组计数，避免调用方复用不完整梯度组。
 - Pair-aware collate 保留 provenance，且批次来源 Token 总和等于监督 Token 数。
 - 验证数据包含 provenance 时，不会将该字段传入模型。
 
 ### 云端 exact-HEAD 验收
 
-代码/测试 HEAD：`62a56fe53deda7c17e3a10b543ac98e01855e1e7`。
+最新代码/测试 HEAD：`a36a0fdc816e43bc0b6720112dc12ff5536750e7`。
 
-- [Pair-aware workflow Run 52948522704](https://github.com/hkm665/ADGI-1.0/actions/runs/52948522704)：success；71 tests passed（2.827s），包括 pair-aware CLI、checkpoint/stateful loader integration。
-- [Native trainer workflow Run 52948522803](https://github.com/hkm665/ADGI-1.0/actions/runs/52948522803)：success；82 tests passed（1.400s），包括跨更新来源归属、来源 Token mismatch 拒绝、有界遥测及 partial accumulation 覆盖。
-- 两项 workflow 的 head SHA 均与上述代码/测试 HEAD 完全一致。
+- [Pair-aware workflow Run 52949364093](https://github.com/hkm665/ADGI-1.0/actions/runs/52949364093)：success；编译检查与 pair-aware dialogue 测试步骤通过。
+- [Native trainer workflow Run 52949364096](https://github.com/hkm665/ADGI-1.0/actions/runs/52949364096)：success；编译检查与 native trainer 测试步骤通过。
+- 两项 workflow 的 head SHA 均与最新代码/测试 HEAD 完全一致。
+- 前一精确 HEAD `629e336951c90201aa2c9c0e5de4eb0e1519636d` 的 pair-aware 与 trainer workflows（52949134396 / 52949134391）也均 success。
+
+上述 CI 证明所覆盖的代码路径通过测试，不代表完整 OASST1 全量训练的实际更新分布已经测量。
 
 ### 解释边界
 
