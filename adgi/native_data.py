@@ -726,6 +726,7 @@ if torch is not None:
             self.document_ids = []
             self.language_labels = []
             self.target_token_counts = []
+            self.language_token_contributions = []
             for document in documents:
                 document_language = _language_bucket(document.text)
                 encoded_context = encode_cognitive_context(document.context, tokenizer)
@@ -742,6 +743,7 @@ if torch is not None:
                     context_ids.extend(encoded_context["input_ids"][start:end])
                     context_types.extend(encoded_context["type_ids"][start:end])
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                token_contributions = _token_language_contributions(tokenizer, token_ids, document.text)
                 start = 0
                 while start < len(token_ids) - 1:
                     block = token_ids[start:start + max_seq_len]
@@ -756,6 +758,11 @@ if torch is not None:
                         # The context prefix conditions it but must not predict it;
                         # this also keeps the one-token block overlap context-only.
                         self.target_token_counts.append(len(block) - 1)
+                        block_contribution = {key: 0.0 for key in ("zh", "en", "other")}
+                        for token_contribution in token_contributions[start + 1:start + len(block)]:
+                            for key in block_contribution:
+                                block_contribution[key] += token_contribution[key]
+                        self.language_token_contributions.append(block_contribution)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
