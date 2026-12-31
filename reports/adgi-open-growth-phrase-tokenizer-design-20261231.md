@@ -458,3 +458,23 @@ The final green cloud workflow also ran separate sparse and adversarial profiles
 **Shared-prefix adversarial stop:** the separate 4,096-item, four-document shared-prefix fixture reached its explicit 10,000,000 work-unit profile cap at 10,015,150 units in 9.407 s; tracemalloc peak 10.52 MB and process peak RSS 59.1 MB. This is an intentional resource-gate result captured as structured JSON, not a green claim of completion. It shows that dense/repeated prefix candidate sets remain a worst-case cost risk even though sparse multi-document inputs scale well. The 10,000,000 cap applies only to this adversarial profile; the normal miner default remains 250,000 work units and was not raised.
 
 These synthetic profiles do not establish OASST1-scale feasibility. They isolate a useful distinction: many documents with sparse repeated phrases are handled efficiently, while concentrated shared-prefix candidate spaces can still hit a deterministic work guard. Before any real corpus fit, further work is required on candidate generation complexity and realistic distribution benchmarks. No OASST1 fit, held-out comparison, model training, sampler change, or weight update occurred; production eligibility remains `NOT_APPROVED`.
+
+
+### Candidate-scoring hotspot and extension-cost profiles (2026-12-31)
+
+The final green workflow [Run 52972513025](https://github.com/hkm665/ADGI-1.0/actions/runs/52972513025) completed with **173 tests passed**. It also uploaded and validated candidate-scoring hotspot artifact `bapl-candidate-scoring-hotspots` (ID `18331684052`) and extension-cost artifact `bapl-synthetic-extension-cost-profile` (ID `18331144820`); both archives were downloaded and parsed.
+
+**Hotspot result:** exact affected-document encoding, not suffix-automaton construction, dominates these synthetic fits.
+
+| Scenario | _mine_phrases cumulative | encode cumulative | per-document stream sizing | upper-bound helper | suffix automaton |
+|---|---:|---:|---:|---:|---:|
+| periodic | 1.075 s | 0.663 s | 0.579 s | 0.211 s | 0.002 s |
+| repetitive | 3.280 s | 2.180 s | 2.226 s | 0.428 s | 0.003 s |
+
+For repetitive data, 1,667 of 2,751 candidate descriptors were branch-bound pruned, but 1,078 exact candidates still triggered 4,148 document re-encodes. For periodic data, 1,275 of 1,725 descriptors were pruned; 444 exact candidates triggered 1,750 document re-encodes. The next optimization should therefore target exact re-encoding/tokenizer `encode()` cost while preserving exact longest-match decisions, not prematurely replace the suffix automaton.
+
+**Extension accounting:**
+- `parent-dictionary-growth`: parent total 807 B; proposed child total 607 B; one phrase appended; lineage length 1 → 2; accepted, net reduction 200 B.
+- `lineage-overhead-blocks-growth`: parent total 417 B; proposed child total 465 B; no phrase appended; `extend()` returned the original parent snapshot. This confirms the first extension must pay the full parent-to-child lineage metadata cost.
+
+These remain synthetic-only microprofiles. No OASST1 fit, held-out evaluation on real dialogue data, model training, sampler change, or weight update occurred. Production eligibility remains `NOT_APPROVED`.
