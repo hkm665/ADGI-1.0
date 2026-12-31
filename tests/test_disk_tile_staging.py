@@ -12,6 +12,12 @@ from adgi.disk_tile_staging import DiskTileStagingArea
 
 
 class DiskTileStagingAreaTests(unittest.TestCase):
+    def test_initial_index_must_fit_staging_quota(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(OSError, "quota exceeded"):
+                DiskTileStagingArea(directory, base_generation=0, max_bytes=1)
+            self.assertFalse((Path(directory) / "STAGING.json").exists())
+
     def test_restart_preserves_tiles_and_generation_owner(self):
         with tempfile.TemporaryDirectory() as directory:
             area = DiskTileStagingArea(directory, base_generation=7, max_bytes=100_000)
@@ -57,9 +63,12 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             key = cache_tile_key("moment_m", 0)
             original = torch.tensor([1.0, 2.0])
             area[key] = original
+            prior_total = area.total_bytes
             with patch("adgi.disk_tile_staging._atomic_json", side_effect=OSError("injected index failure")):
                 with self.assertRaisesRegex(OSError, "index failure"):
                     area[key] = torch.tensor([8.0, 9.0])
+            self.assertEqual(area.total_bytes, prior_total)
+            self.assertEqual(len(list(Path(directory).glob("*.tile"))), 1)
             reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
             self.assertTrue(torch.equal(reopened[key], original))
     def test_eviction_writer_failure_keeps_tile_dirty_and_retryable(self):
