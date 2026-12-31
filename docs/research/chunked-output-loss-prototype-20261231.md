@@ -1001,3 +1001,10 @@ Implementation commit: `46e9435c4fc5657d536cf889ba570f3465857bf7`. Test commit: 
 
 
 A checkpoint-specific issue was found during this implementation: the generic PyTorch optimizer state loader can cast floating optimizer state to the parameter dtype. For FP32 parameters with BF16 moments, that would silently expand restored moments back to FP32 and erase the intended storage saving. `TiledAdamW.load_state_dict` now reapplies the configured moment dtype after the generic restore. A regression test verifies BF16 moment dtypes survive checkpoint restore and that four subsequent updates are bitwise identical between uninterrupted and resumed compressed-state runs. Cloud CI for this regression is tracked by the latest push-triggered equivalence workflow; do not treat it as passed until the workflow completes.
+
+
+### Mixed moment dtype scope guard and gradient-scale stress characterization
+
+A source audit found that the first `state_dtype` implementation accepted combinations it did not implement correctly (for example FP64 parameters with BF16 moments, or BF16 parameters with FP32 moments). The optimizer now rejects mismatched state/parameter dtypes except the deliberately implemented FP32-parameter + FP16/BF16-moment mode. Matching dtypes and the unchanged default remain supported. Regression tests assert unsupported combinations fail before optimizer state is allocated.
+
+Added a 200-step deterministic gradient-scale characterization for magnitudes 1, 1e-3, 1e-6, and 1e-9. It records parameter maximum absolute deviation, first/second-moment relative L2 deviation, and zero counts against FP32 AdamW. These are diagnostic measurements rather than a parity gate: the experiment is intended to expose precision sensitivity, not to force quantized state to imitate FP32 exactly. Await the cloud workflow logs before recording measured values. The implementation remains opt-in and unintegrated with the native trainer.
