@@ -13,7 +13,8 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(directory, tile_numel=4)
             first = {"moment_m": torch.arange(11, dtype=torch.float32).reshape(1, 11),
-                     "moment_v": torch.arange(6, dtype=torch.float64)}
+                     "moment_v": torch.arange(6, dtype=torch.float64),
+                     "scalar": torch.tensor(2.5, dtype=torch.float32)}
             self.assertEqual(store.publish(first, step=12, expected_parent=None), 0)
             restored, manifest = store.load_current()
             self.assertEqual(manifest["step"], 12)
@@ -116,6 +117,8 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
                 store.publish({"../escape": torch.ones(2)}, step=0, expected_parent=None)
             with self.assertRaises(ValueError):
                 store.publish({"m": torch.ones(2)}, step=True, expected_parent=None)
+            with self.assertRaises(ValueError):
+                store.publish({"m": torch.empty(0)}, step=0, expected_parent=None)
 
 
 if __name__ == "__main__":
