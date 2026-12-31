@@ -648,3 +648,17 @@ The initial implementation compared the raw incoming checksum to the parent's se
 
 This validates the tested local-filesystem hard-link behavior and the checksum separation. It does not yet quantify wall-clock savings, write amplification, storage consumption across long generation histories, or behavior on filesystems without hard-link support. It also does not introduce generation garbage collection: old generation directories remain present, and hard links do not replace a deliberate retention/GC policy. The feature remains experimental and is not integrated into the optimizer or native trainer.
 
+#### Incremental publication measurement
+
+The follow-up benchmark commit `b6c416a23661920c524225b1fd8da0b5c23bbf1b` extends the synthetic CPU checkpoint benchmark: after the initial 32 MiB generation (two FP32 moment tensors, 4,194,304 elements each, 4 MiB tiles), it changes exactly one tile and publishes generation 1. The complete workflow [52970708761](https://github.com/hkm665/ADGI-1.0/actions/runs/52970708761) passed, including restore and exact validation of all eight tiles.
+
+Observed in this single CI run:
+- initial full-generation publish: 0.254308 s;
+- one-tile incremental publish: 0.110726 s;
+- incremental storage summary: 7 parent shards reused, 1 shard written;
+- all 8 restored tiles validated;
+- summed file sizes across both generation directories: 67,132,834 bytes;
+- unique-inode file bytes across both generations: 37,764,446 bytes.
+
+The summed path size counts hard-linked data once per generation path; the unique-inode figure counts each inode once and is the more relevant estimate of file payload bytes retained by this two-generation test. Neither is a direct measurement of filesystem allocated blocks, and the result is one synthetic CPU run rather than a general speedup guarantee. The timing comparison also differs in work performed (one tile versus all eight), so it should not be read as a like-for-like throughput comparison. There is still no generation garbage collection or long-history storage benchmark.
+
