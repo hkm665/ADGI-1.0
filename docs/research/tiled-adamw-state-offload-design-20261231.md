@@ -703,8 +703,22 @@ The benchmark used 33,554,432 bytes of source FP32 optimizer state (two tensors,
 The benchmark validates all 8 tiles after full, incremental, and half-update restore. Timings are single-run CI observations, not stable performance claims. RSS includes source and restored candidate stores and is not a bound on total host memory. No CUDA execution or GPU-memory result is implied.
 
 
-### Staging concurrency audit finding — single-writer restriction
+### Staging concurrency audit finding — superseded
 
-A source audit of `DiskTileStagingArea` confirms that the store-level `.publish.lock` does **not** serialize independent staging-area instances. The staging index is read into each instance's in-memory `_index`; updates replace `STAGING.json` without a staging-specific inter-process lock or reload-under-lock protocol. In addition, constructor orphan cleanup removes unindexed `*.tile` and `.tile.*.tmp` files, so opening a second instance while another writer is staging can interfere with an in-flight write. Two independent writers can also overwrite each other's index updates.
+The single-writer restriction recorded below was accurate before the staging-specific lock was added. It is superseded by **Staging process-lock implementation and validation** at the end of this document. The newer implementation and tests establish cooperating independent-instance and multi-process writer serialization on a local POSIX filesystem; the caveats in that later section remain authoritative.
 
-Therefore, the supported experimental usage must remain **one process and one active `DiskTileStagingArea` instance per staging directory**. Do not share a staging root across processes or independently constructed concurrent instances. This is an identified unsupported concurrency mode, not a passing safety property. A future fix needs a dedicated staging lock covering index refresh, data-file publication, index replacement, deletion/rebase/clear, and orphan cleanup; it also needs multi-process tests for competing updates, constructor cleanup races, and reader/writer consistency. No lock patch is included in this audit-only change.
+
+### Staging process-lock implementation and validation (2026-12-31)
+
+Added a dedicated per-directory `.staging.lock` using POSIX `fcntl.flock(LOCK_EX)`. Each public staging operation now acquires the lock and refreshes `STAGING.json` while holding it. The lock covers construction and orphan cleanup, index reads, tile reads and writes, deletion, clear, rebase, validation, key snapshots, membership/length queries, and byte accounting. A per-instance `threading.RLock` also serializes threads using the same object. `__iter__` and `keys()` return sorted key snapshots rather than exposing a live unlocked dictionary view.
+
+The CPU safety workflow [52972441768](https://github.com/hkm665/ADGI-1.0/actions/runs/52972441768) passed all 12 steps on commit `63b38fec7fa9460b3e713903dbe9779c3ae66d1e`. In particular, the disk-staging validation step passed:
+- independent instances refreshing stale indexes before mutation without losing either tile;
+- two spawned processes writing distinct tiles concurrently while preserving both index updates;
+- restart, quota, corruption, and staging-owner checks;
+- pre-index-replacement failure cleanup and post-index-replacement directory-fsync recovery;
+- multi-round one-tile-cache eviction, generation commit, and retry after injected publication faults.
+
+The final synthetic CPU checkpoint benchmark used two FP32 moment tensors with 4,194,304 elements each (33,554,432 source-state bytes), 1,048,576 elements per tile (4 MiB), and eight shard files. This run observed: full publish 0.300043 s; streamed restore 0.076187 s; one-tile incremental publish 0.107296 s with 7 shards reused and 1 written; half-update publish 0.167923 s with 4 reused and 4 written. All 8 tiles were validated after each restore. Disk bytes for the initial generation were 33,566,463; unique-inode bytes across two generations were 37,764,446 and across three generations 54,548,905. RSS was 340,996 KiB before publish, 365,608 KiB after publish, and 408,652 KiB after restore. These are single-run CI observations, not stable performance claims or evidence of bounded total host memory.
+
+**Concurrency boundary:** the lock is advisory and only coordinates cooperating processes on a local POSIX filesystem with compatible `flock` semantics. It is not a distributed lock and does not establish correctness on NFS, object storage, Windows, or multi-host deployments. Individual public methods are serialized, but a multi-method sequence such as iterating staged keys and loading their values is not one atomic snapshot against a concurrent writer. Therefore callers must still prevent staging mutations for the full duration of `publish_cached_tiles`; this adapter-level transaction is not made atomic merely by the per-method lock. The process lock also does not coordinate optimizer parameter updates or model-weight checkpoints. The feature remains experimental and is not integrated into CPUShardAdamW or the native trainer; no CUDA offload or GPU-memory savings are established.
