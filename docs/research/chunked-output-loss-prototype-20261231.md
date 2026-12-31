@@ -549,3 +549,8 @@ These fixes correct test validity and reproducibility; they do not change the ex
 Optimizer parity scope correction: the first attempt to make direct-FP16 AdamW pass by changing epsilon did not resolve the NaN; the next failure showed the FP16 optimizer-state path itself was not a representative stable comparison. The test was narrowed to three-step direct-BF16 AdamW parity, while FP16 remains covered by loss/gradient parity. This avoids claiming validation of direct-FP16 optimizer updates. The corrected equivalence workflow passed on commit `8fa799af606e8d889fbb81346793fba8e9160c3f`. Standard AMP with FP32 master parameters continues to be covered separately by the existing model-level multi-step and GradScaler tests.
 
 The benchmark workflow's initial attempt also failed because the script import path was not set. A script-level repository-root path fix was committed as `ae2c7dc547afbb5c7c3b8dfe0206a3b8db51df33`; its rerun is queued/pending, so no vocabulary-tiled memory or timing conclusion is available yet.
+
+
+#### Corrected BF16 optimizer test result
+
+The corrected equivalence workflow [run 52955797206](https://github.com/hkm665/ADGI-1.0/actions/runs/52955797206) completed successfully on commit `8fa799af606e8d889fbb81346793fba8e9160c3f`: compilation passed and all 26 tests passed. The new three-step BF16 direct-parameter AdamW test passed with matched optimizer hyperparameters and finite-parameter assertions. This is a narrow CPU test; it does not validate FP16 optimizer updates, FP32-master AMP, CUDA behavior, or large-model optimizer state.
