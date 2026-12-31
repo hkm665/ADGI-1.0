@@ -1,0 +1,104 @@
+"""Experimental tile-wise AdamW update with bounded temporary tensors.
+
+This optimizer preserves AdamW's per-parameter update equations while applying
+them to flattened parameter slices. Moment tensors remain full-sized; only
+per-step arithmetic temporaries are bounded by tile_size. It is not a
+drop-in replacement for every torch.optim.AdamW option.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable
+
+import torch
+from torch.optim import Optimizer
+
+
+class TiledAdamW(Optimizer):
+    """AdamW research optimizer whose elementwise update is performed by tiles.
+
+    Supported: dense gradients, decoupled weight decay, scalar step per tensor,
+    optional maximize=False. AMSGrad, capturable/fused/foreach modes, sparse
+    gradients, differentiable steps, and closures are intentionally unsupported.
+    State tensors use the parameter dtype, matching ordinary non-AMP AdamW
+    state initialization for direct low-precision parameters.
+    """
+
+    def __init__(
+        self,
+        params: Iterable,
+        *,
+        lr: float = 1e-3,
+        betas: tuple[float, float] = (0.9, 0.999),
+        eps: float = 1e-8,
+        weight_decay: float = 1e-2,
+        tile_size: int = 65536,
+    ) -> None:
+        if lr < 0:
+            raise ValueError("lr must be non-negative")
+        if eps < 0:
+            raise ValueError("eps must be non-negative")
+        if weight_decay < 0:
+            raise ValueError("weight_decay must be non-negative")
+        if (not isinstance(tile_size, int)) or tile_size <= 0:
+            raise ValueError("tile_size must be a positive integer")
+        if len(betas) != 2 or not all(0 <= b < 1 for b in betas):
+            raise ValueError("betas must contain two values in [0, 1)")
+        defaults = dict(
+            lr=float(lr), betas=tuple(float(b) for b in betas),
+            eps=float(eps), weight_decay=float(weight_decay),
+            tile_size=tile_size,
+        )
+        super().__init__(params, defaults)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        if closure is not None:
+            raise RuntimeError("TiledAdamW does not support closures")
+        for group in self.param_groups:
+            lr = group["lr"]
+            beta1, beta2 = group["betas"]
+            eps = group["eps"]
+            weight_decay = group["weight_decay"]
+            tile_size = group["tile_size"]
+            for parameter in group["params"]:
+                grad = parameter.grad
+                if grad is None:
+                    continue
+                if grad.is_sparse:
+                    raise RuntimeError("TiledAdamW does not support sparse gradients")
+                if grad.shape != parameter.shape:
+                    raise RuntimeError("gradient shape must match parameter shape")
+                if not parameter.is_floating_point():
+                    raise TypeError("TiledAdamW parameters must be floating point")
+                state = self.state[parameter]
+                if not state:
+                    state["step"] = 0
+                    state["exp_avg"] = torch.zeros_like(parameter)
+                    state["exp_avg_sq"] = torch.zeros_like(parameter)
+                state["step"] += 1
+                step = state["step"]
+                bias_correction1 = 1.0 - beta1 ** step
+                bias_correction2 = 1.0 - beta2 ** step
+                step_size = lr / bias_correction1
+                decay_factor = 1.0 - lr * weight_decay
+
+                flat_parameter = parameter.view(-1)
+                flat_grad = grad.view(-1)
+                flat_avg = state["exp_avg"].view(-1)
+                flat_avg_sq = state["exp_avg_sq"].view(-1)
+                for start in range(0, flat_parameter.numel(), tile_size):
+                    end = min(start + tile_size, flat_parameter.numel())
+                    p = flat_parameter[start:end]
+                    g = flat_grad[start:end]
+                    m = flat_avg[start:end]
+                    v = flat_avg_sq[start:end]
+
+                    # Keep every temporary at most tile_size elements.
+                    p.mul_(decay_factor)
+                    m.mul_(beta1).add_(g, alpha=1.0 - beta1)
+                    v.mul_(beta2).addcmul_(g, g, value=1.0 - beta2)
+                    denominator = v.sqrt()
+                    denominator.div_(math.sqrt(bias_correction2)).add_(eps)
+                    p.addcdiv_(m, denominator, value=-step_size)
+        return None
