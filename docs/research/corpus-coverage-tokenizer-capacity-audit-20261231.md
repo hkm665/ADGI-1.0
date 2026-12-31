@@ -357,3 +357,19 @@ Within this specific CPU microbenchmark:
 The process RSS includes Python/PyTorch runtime and model/optimizer allocations; it is not a direct measurement of accelerator peak memory. This test uses batch 1 and sequence length 128, whereas the native pretraining CLI baseline uses batch 8 and sequence length 768. It is therefore a controlled directional comparison, not a production memory forecast. Three repeats per capacity are sufficient for an initial systems signal but not a high-confidence performance characterization. The small CPU-only run does not establish GPU scaling, mixed-precision behavior, activation-memory behavior at the production sequence length, or model learning quality.
 
 **Decision:** this benchmark confirms that enlarging the vocabulary materially increases the cost of the current dense full-vocabulary output path, even with tied embeddings. It does not prove that 32K is the best tokenizer: larger vocabularies also shorten sequences, and the tokenizer pilot measured that benefit. The next fair comparison must measure full training steps at realistic batch/sequence settings (including actual accelerator memory if available), then compare held-out bits per byte/character and generation quality under a fixed compute budget. Keep 32K/64K/128K as experimental points; do not hard-code a final capacity from this microbenchmark. OASST1 remains `INTERNAL_RESEARCH_PILOT_ONLY`, and production training remains `NOT_APPROVED`.
+
+
+## 14. Tokenizer sampling provenance metadata correction
+
+A code review found that the actual tokenizer sample builder uses deterministic document-level UTF-8 byte-proportional allocation. It does not impose per-language quotas. However, the checkpoint metadata incorrectly named the strategy `deterministic_document_language_stratified_byte_budget_v1`. This was a provenance-label defect: it did not change the selected sample bytes, tokenizer merges, or the capacity results above, but it could mislead future checkpoint audits and experiment reproduction.
+
+The metadata identifier is now `deterministic_document_proportional_utf8_byte_budget_v1`. The `sample_bytes_by_language` field remains a coarse diagnostic breakdown only; it is explicitly not a sampling quota or a language-identification claim.
+
+Cloud verification:
+- Code commit: `74cfaa16c457b24f36e059e794a10c180817901b`.
+- Regression test commit: `6dd1cc3597d9a3f87cc4b68fbba291b451d060cd`.
+- Focused CI workflow: [52945060680](https://github.com/hkm665/ADGI-1.0/actions/runs/52945060680), completed successfully.
+- Syntax compilation, all `tests.test_native_pretraining_quality` tests, and all `tests.test_native_pretrain_cli` tests passed.
+- The existing full tokenizer corpus audit was also triggered by its path filters and is tracked separately; it is not needed to establish the focused metadata-contract result.
+
+No tokenizer sampling algorithm or training behavior was changed in this correction. Existing checkpoints retain their original recorded metadata; this change corrects metadata for newly created checkpoints and does not rewrite historical checkpoint provenance.
