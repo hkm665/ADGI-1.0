@@ -86,5 +86,53 @@ class VocabularyTiledGradientTests(unittest.TestCase):
             )
 
 
+    def test_tile_sizes_and_upstream_gradient_scale_match_dense(self):
+        torch.manual_seed(271828)
+        positions, width, vocab = 17, 9, 29
+        upstream = torch.tensor(0.375)
+        for dtype, tolerance in (
+            (torch.bfloat16, 4e-2),
+            (torch.float16, 1e-2),
+        ):
+            with self.subTest(dtype=dtype):
+                hidden_ref = torch.randn(positions, width, dtype=dtype, requires_grad=True)
+                weight_ref = torch.randn(vocab, width, dtype=dtype, requires_grad=True)
+                targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+                # The first position chunk is entirely ignored; later chunks mix labels.
+                targets[:3] = -100
+                targets[[5, 11, 16]] = -100
+                dense_loss = F.cross_entropy(
+                    F.linear(hidden_ref, weight_ref), targets, ignore_index=-100
+                )
+                dense_loss.backward(upstream.to(dtype))
+
+                for tile_size in (1, 5, 23, 29, 37):
+                    hidden = hidden_ref.detach().clone().requires_grad_(True)
+                    weight = weight_ref.detach().clone().requires_grad_(True)
+                    tiled_loss = chunked_linear_cross_entropy(
+                        hidden,
+                        weight,
+                        targets,
+                        chunk_size=3,
+                        vocab_chunk_size=tile_size,
+                    )
+                    tiled_loss.backward(upstream.to(tiled_loss.dtype))
+                    self.assertTrue(torch.allclose(
+                        dense_loss.float(), tiled_loss.float(), atol=tolerance, rtol=tolerance
+                    ))
+                    for expected, actual, label in (
+                        (hidden_ref.grad, hidden.grad, "hidden"),
+                        (weight_ref.grad, weight.grad, "weight"),
+                    ):
+                        relative_error = (
+                            (expected.float() - actual.float()).norm()
+                            / expected.float().norm().clamp_min(1e-12)
+                        )
+                        self.assertLess(
+                            float(relative_error), tolerance,
+                            msg=f"{dtype} tile={tile_size} {label}: {relative_error}",
+                        )
+
+
 if __name__ == "__main__":
     unittest.main()
