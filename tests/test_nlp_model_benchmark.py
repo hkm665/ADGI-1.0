@@ -1,6 +1,10 @@
 import unittest
 
-from scripts.evaluate_nlp_model import _check_semantic_assertions, _evaluate_case
+from scripts.evaluate_nlp_model import (
+    _checkpoint_manifest_from_audit,
+    _check_semantic_assertions,
+    _evaluate_case,
+)
 
 
 class FakeSystem:
@@ -34,6 +38,42 @@ class SequencedSystem:
 
 
 class NLPModelBenchmarkTests(unittest.TestCase):
+    def test_checkpoint_manifest_is_extracted_from_nested_audit_response(self):
+        manifest = {
+            "schema": "adgi-native-inference-manifest-v1",
+            "checkpoint_sha256": "digest",
+            "tokenizer_fingerprint": "a" * 64,
+            "vocab_size": 260,
+        }
+        audit = {"response_body": {"raw_response": {"checkpoint_manifest": manifest}}}
+        self.assertEqual(_checkpoint_manifest_from_audit(audit), manifest)
+
+    def test_checkpoint_manifest_is_optional_for_other_provider_types(self):
+        self.assertIsNone(_checkpoint_manifest_from_audit({"provider": "external"}))
+        self.assertIsNone(_checkpoint_manifest_from_audit(None))
+
+    def test_case_and_turn_trace_retain_native_checkpoint_manifest(self):
+        manifest = {
+            "schema": "adgi-native-inference-manifest-v1",
+            "checkpoint_sha256": "digest",
+            "tokenizer_fingerprint": "b" * 64,
+            "vocab_size": 260,
+        }
+        system = FakeSystem({
+            "status": "semantic_frame_drafted",
+            "semantic_frame": {"operation_hint": "查询"},
+            "dispatch_authority": "none",
+            "world_state_mutated": False,
+            "audit": {
+                "provider": "native",
+                "model": "adgi",
+                "response_body": {"raw_response": {"checkpoint_manifest": manifest}},
+            },
+        })
+        result = _evaluate_case(system, {"id": "manifest", "turns": ["查询员工信息"]})
+        self.assertEqual(result["checkpoint_manifest"], manifest)
+        self.assertEqual(result["turn_trace"][0]["checkpoint_manifest"], manifest)
+
     def test_relation_assertions_check_subject_predicate_and_object_separately(self):
         frame = {"relations": [{"subject": "E-100", "predicate": "belongs_to",
                                "object": "current_department", "temporal": "current"}]}
