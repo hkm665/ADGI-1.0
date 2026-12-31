@@ -80,7 +80,8 @@ jobs:
                 --documents "${DATA_DIR}/documents.jsonl" \
                 --manifest "${DATA_DIR}/source-manifest.json" \
                 --seed "${seed}" --steps 16 --phrase-units "${phrase_units}" \
-                --max-new-tokens 8 --max-mining-work 1000000 --max-bytes 120 > "${output}"
+                --max-new-tokens 8 --max-mining-work 1000000 --max-bytes 120 \
+                --tokenizer-fit-docs 4 --tokenizer-fit-bytes 64 > "${output}"
             done
           done
           python - <<'PY'
@@ -96,6 +97,8 @@ jobs:
               assert 80 <= p["selected_tree_count"] <= 96
               assert sum(p["split_tree_counts"].values()) == p["selected_tree_count"]
               assert p["max_document_utf8_bytes"] == 120
+              assert p["tokenizer_fit_examples"] == 4
+              assert p["tokenizer_fit_utf8_bytes"] <= 256
               assert set(p["split_tree_counts"]) == {"train", "validation", "growth"}
               assert min(p["split_tree_counts"].values()) >= 5
               assert len(p["results"]) == 2
