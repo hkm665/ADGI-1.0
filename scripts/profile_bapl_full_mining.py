@@ -44,7 +44,7 @@ def make_documents(scenario: str, size: int) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=("repetitive", "high-cardinality", "periodic"), required=True)
+    parser.add_argument("--scenario", choices=("repetitive", "high-cardinality", "periodic", "sparse-docs"), required=True)
     parser.add_argument("--tokens", type=int, default=256)
     parser.add_argument("--max-new-tokens", type=int, default=4)
     parser.add_argument("--max-mining-work", type=int, default=100_000_000)
