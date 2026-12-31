@@ -661,7 +661,7 @@ class TiledAdamWTests(unittest.TestCase):
         )
         first = TiledAdamW(
             [first_param], tile_size=7, state_dtype=torch.bfloat16,
-            second_moment_error_feedback=True, **kwargs
+            second_moment_error_feedback=True, first_moment_error_feedback=True, **kwargs
         )
         for _ in range(20):
             first_param.grad = torch.randn_like(initial)
@@ -670,9 +670,13 @@ class TiledAdamWTests(unittest.TestCase):
         resumed_param.data.copy_(first_param.detach())
         resumed = TiledAdamW(
             [resumed_param], tile_size=5, state_dtype=torch.bfloat16,
-            second_moment_error_feedback=True, **kwargs
+            second_moment_error_feedback=True, first_moment_error_feedback=True, **kwargs
         )
         resumed.load_state_dict(first.state_dict())
+        self.assertEqual(
+            resumed.state[resumed_param]["exp_avg_residual"].dtype,
+            torch.float16,
+        )
         self.assertEqual(
             resumed.state[resumed_param]["exp_avg_sq_residual"].dtype,
             torch.float16,
@@ -686,7 +690,7 @@ class TiledAdamWTests(unittest.TestCase):
             first.zero_grad(set_to_none=True)
             resumed.zero_grad(set_to_none=True)
         self.assertTrue(torch.equal(first_param, resumed_param))
-        for key in ("exp_avg", "exp_avg_sq", "exp_avg_sq_residual"):
+        for key in ("exp_avg", "exp_avg_residual", "exp_avg_sq", "exp_avg_sq_residual"):
             self.assertTrue(torch.equal(
                 first.state[first_param][key], resumed.state[resumed_param][key]
             ))
