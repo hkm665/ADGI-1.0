@@ -219,7 +219,7 @@ class PromptReplayWindowTests(unittest.TestCase):
         result = _prompt_replay_turn_with_pair_history(
             question_count=2, header_count=2, previous_user_tokens=6,
             previous_assistant_tokens=12, answer_count=4, max_seq_len=20,
-            history_cap=8, pair_priority="balanced",
+            history_cap=8, previous_pair_structure_tokens=4, pair_priority="balanced",
             same_answer_history_cap=0, min_answer_targets=4,
         )
         self.assertEqual(result["answer_target_tokens"], 4)
@@ -227,8 +227,9 @@ class PromptReplayWindowTests(unittest.TestCase):
         self.assertEqual(result["prior_pair_history_tokens_per_chunk_total"], 8)
         coverage = result["prior_turn_pair_coverage_per_chunk"][0]
         self.assertTrue(coverage["both_sides_present"])
-        self.assertAlmostEqual(coverage["previous_user"]["retained_fraction"], 4 / 6)
-        self.assertAlmostEqual(coverage["previous_assistant"]["retained_fraction"], 4 / 12)
+        self.assertAlmostEqual(coverage["previous_user"]["retained_fraction"], 2 / 6)
+        self.assertAlmostEqual(coverage["previous_assistant"]["retained_fraction"], 2 / 12)
+        self.assertEqual(result["previous_pair_structure_tokens_per_chunk_total"], 4)
         self.assertFalse(coverage["complete_pair"])
         self.assertEqual(result["total_model_input_tokens"], 15)
 
