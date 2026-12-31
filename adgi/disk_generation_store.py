@@ -249,6 +249,29 @@ class DiskTensorGenerationStore:
             parent = current[0] if current else None
             if expected_parent != parent:
                 raise RuntimeError(f"generation conflict: expected parent {expected_parent}, current {parent}")
+            parent_manifest = None
+            if current is not None:
+                parent_manifest_path = self.generations / f"gen-{parent:020d}" / "manifest.json"
+                if (not parent_manifest_path.is_file()
+                        or _sha256(parent_manifest_path) != current[1]):
+                    raise RuntimeError("parent generation manifest is missing or corrupt")
+                try:
+                    parent_manifest = json.loads(parent_manifest_path.read_text("utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("parent generation manifest is unreadable") from exc
+                if (not isinstance(parent_manifest, dict)
+                        or parent_manifest.get("generation") != parent
+                        or not isinstance(parent_manifest.get("tensors"), dict)):
+                    raise RuntimeError("parent generation manifest metadata is invalid")
+            parent_shards = {}
+            if parent_manifest is not None:
+                for old_key, old_record in parent_manifest["tensors"].items():
+                    if not isinstance(old_record, dict) or not isinstance(old_record.get("shards"), list):
+                        raise RuntimeError("parent generation shard metadata is invalid")
+                    for old_shard in old_record["shards"]:
+                        if not isinstance(old_shard, dict):
+                            raise RuntimeError("parent generation shard record is invalid")
+                        parent_shards[(old_key, old_shard.get("start"))] = (old_record, old_shard)
             existing_ids = [int(m.group(1)) for child in self.generations.iterdir()
                             if (m := _GENERATION_RE.fullmatch(child.name)) and child.is_dir()]
             generation = max(existing_ids, default=-1) + 1
@@ -312,12 +335,39 @@ class DiskTensorGenerationStore:
                     index = len(records[key])
                     filename = f"{key}.{index:08d}.pt"
                     target = temp_dir / filename
-                    with target.open("wb") as stream:
-                        torch.save(tensor.detach(), stream)
-                        stream.flush()
-                        os.fsync(stream.fileno())
+                    reused = False
+                    old_pair = parent_shards.get((key, start))
+                    if old_pair is not None:
+                        old_record, old_shard = old_pair
+                        same_tensor = (
+                            old_record.get("shape") == metadata[key]["shape"]
+                            and old_record.get("dtype") == metadata[key]["dtype"]
+                            and old_record.get("numel") == metadata[key]["numel"]
+                        )
+                        same_tile = (
+                            old_shard.get("end") == end
+                            and old_shard.get("sha256") == source_checksum
+                        )
+                        old_file = old_shard.get("file")
+                        if same_tensor and same_tile:
+                            if (not isinstance(old_file, str) or Path(old_file).name != old_file
+                                    or old_file in ("", ".", "..")):
+                                raise RuntimeError("parent generation shard filename is invalid")
+                            old_path = self.generations / f"gen-{parent:020d}" / old_file
+                            if (not old_path.is_file()
+                                    or old_path.stat().st_size != old_shard.get("bytes")
+                                    or _sha256(old_path) != old_shard.get("sha256")):
+                                raise RuntimeError("parent generation shard is corrupt")
+                            os.link(old_path, target)
+                            reused = True
+                    if not reused:
+                        with target.open("wb") as stream:
+                            torch.save(tensor.detach(), stream)
+                            stream.flush()
+                            os.fsync(stream.fileno())
                     records[key].append({"file": filename, "start": start, "end": end,
-                                         "bytes": target.stat().st_size, "sha256": _sha256(target)})
+                                         "bytes": target.stat().st_size, "sha256": _sha256(target),
+                                         "reused_from_parent": reused})
                     cursors[key] = end
                     if stage_hook is not None:
                         stage_hook("after_shard")
@@ -330,7 +380,19 @@ class DiskTensorGenerationStore:
                 manifest = {"format_version": _FORMAT_VERSION, "generation": generation,
                             "parent_generation": parent, "step": step,
                             "tile_numel": self.tile_numel, "tensors": tensor_records,
-                            "generation_metadata": dict(generation_metadata or {})}
+                            "generation_metadata": dict(generation_metadata or {}),
+                            "storage_summary": {
+                                "reused_parent_shards": sum(
+                                    1 for tensor_record in tensor_records.values()
+                                    for shard_record in tensor_record["shards"]
+                                    if shard_record.get("reused_from_parent") is True
+                                ),
+                                "written_shards": sum(
+                                    1 for tensor_record in tensor_records.values()
+                                    for shard_record in tensor_record["shards"]
+                                    if shard_record.get("reused_from_parent") is not True
+                                ),
+                            }}
                 manifest_path = temp_dir / "manifest.json"
                 manifest_path.write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")), "utf-8")
                 with manifest_path.open("rb") as stream:
