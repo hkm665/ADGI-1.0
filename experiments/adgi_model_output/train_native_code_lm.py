@@ -890,7 +890,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         activate_dictionary_codes=args.activate_dictionary_code,
         conditional_unicode=args.conditional_unicode,
         tie_embeddings=args.tie_embeddings,
-        tie_embeddings=args.tie_embeddings,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
