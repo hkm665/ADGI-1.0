@@ -64,3 +64,25 @@ An interrupted write must leave the previous committed generation usable. A part
 ## Decision
 
 Do not implement disk-backed state or integrate an offloaded optimizer yet. First validate the state-dict resume test and build a small CPU in-memory shard-store contract. Only proceed to CUDA offload when a real GPU runner is available. Keep this work isolated from the formal ADGI training path.
+
+
+## First CPU shard-store prototype
+
+Added `adgi/optimizer_state_shards.py` with `InMemoryCPUShardStore`. This is a storage primitive, not an optimizer and not a disk-backed store.
+
+- Initializes first/second-moment-like tensors as fixed-size CPU shards.
+- Reads and writes exact shard intervals; rejects non-boundary intervals.
+- Preserves tensor shape and dtype metadata.
+- Computes SHA-256 per shard and verifies it on read and restore.
+- Exports/imports a versioned state dictionary.
+- Restore rejects missing/extra shards, invalid intervals, wrong tensor metadata, and checksum mismatch.
+
+Tests are in `tests/test_optimizer_state_shards.py`; the cloud equivalence workflow now compiles and runs them. The current validation run is [52960422069](https://github.com/hkm665/ADGI-1.0/actions/runs/52960422069). Its result must be checked before treating this prototype as validated.
+
+Limitations:
+- All shards remain resident in host RAM; this is not disk-backed paging.
+- No optimizer update currently consumes this store.
+- CPU-only tests do not establish GPU memory savings or transfer performance.
+- The state dictionary is an in-memory Python structure; atomic disk checkpoint publication and crash recovery are not implemented.
+
+**Decision:** keep this as an isolated storage-contract experiment. The next implementation step, only after its tests pass, is a CPU reference optimizer adapter that reads/writes moment tiles through this interface and compares each step against standard AdamW.
