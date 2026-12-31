@@ -346,7 +346,7 @@ class DiskTensorGenerationStore:
                         )
                         same_tile = (
                             old_shard.get("end") == end
-                            and old_shard.get("sha256") == source_checksum
+                            and old_shard.get("tensor_sha256") == source_checksum
                         )
                         old_file = old_shard.get("file")
                         if same_tensor and same_tile:
@@ -367,6 +367,7 @@ class DiskTensorGenerationStore:
                             os.fsync(stream.fileno())
                     records[key].append({"file": filename, "start": start, "end": end,
                                          "bytes": target.stat().st_size, "sha256": _sha256(target),
+                                         "tensor_sha256": source_checksum,
                                          "reused_from_parent": reused})
                     cursors[key] = end
                     if stage_hook is not None:
