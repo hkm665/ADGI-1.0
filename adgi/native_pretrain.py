@@ -75,8 +75,8 @@ def _build_tokenizer_corpus(
     """
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
         raise TypeError("tokenizer-sample-bytes must be an integer")
-    if max_bytes <= 0:
-        raise ValueError("tokenizer-sample-bytes must be positive")
+    if max_bytes < 0:
+        raise ValueError("tokenizer-sample-bytes must be non-negative; zero means use the full training partition")
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise TypeError("tokenizer sample seed must be an integer")
     if seed < 0:
@@ -98,7 +98,7 @@ def _build_tokenizer_corpus(
         raise ValueError("training partition contains no tokenizer training text")
 
     total_bytes = sum(len(item[3]) for item in candidates)
-    if total_bytes <= max_bytes:
+    if max_bytes == 0 or total_bytes <= max_bytes:
         return [item[2] for item in candidates]
 
     allocations = []
