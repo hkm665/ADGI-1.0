@@ -270,13 +270,13 @@ def main(argv=None) -> int:
 
     selected_language_counts = Counter()
     selected_tree_counts_by_language = Counter()
-    for _rank, _tree_id, _text, languages, _assistant_turn_end_offsets in selected:
+    for _rank, _tree_id, _text, languages, _assistant_turn_end_offsets, _message_spans in selected:
         selected_language_counts.update(languages)
         for language in ("zh", "en"):
             if languages.get(language, 0) > 0:
                 selected_tree_counts_by_language[language] += 1
     manifest = {
-        "schema": "adgi-oasst1-causal-pretraining-corpus-v1",
+        "schema": "adgi-oasst1-causal-pretraining-corpus-v2",
         "source": "OpenAssistant/oasst1",
         "source_revision": SOURCE_REVISION,
         "source_archive_sha256": sha256_file(archive),
