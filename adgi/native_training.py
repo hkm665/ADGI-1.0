@@ -1624,8 +1624,8 @@ def train_native_transformer(
             epoch_language_model_loss_sum += float(language_model_loss.detach().item()) * target_tokens
             epoch_target_tokens += target_tokens
             if moe_aux_loss is not None:
-                epoch_moe_aux_loss += float(moe_aux_loss.detach().item())
-            epoch_ewc_penalty += float(penalty.detach().item())
+                epoch_moe_aux_loss += float(moe_aux_loss.detach().item()) * target_tokens
+            epoch_ewc_penalty += float(penalty.detach().item()) * target_tokens
             if pending == config.gradient_accumulation_steps:
                 for parameter in model.parameters():
                     if parameter.grad is not None:
@@ -1681,8 +1681,10 @@ def train_native_transformer(
             "train_loss": epoch_loss_sum / epoch_target_tokens,
             "language_model_loss": epoch_language_model_loss_sum / epoch_target_tokens,
             "target_token_count": epoch_target_tokens,
-            "moe_aux_loss": epoch_moe_aux_loss / batch_count,
-            "ewc_penalty": epoch_ewc_penalty / batch_count,
+            # Keep auxiliary objective metrics on the same valid-target-token
+            # weighting basis as train_loss/language_model_loss.
+            "moe_aux_loss": epoch_moe_aux_loss / epoch_target_tokens,
+            "ewc_penalty": epoch_ewc_penalty / epoch_target_tokens,
             "batch_count": batch_count,
             "current_batch_count": current_batch_count,
             "replay_batch_count": replay_batch_count,
