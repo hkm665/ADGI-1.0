@@ -8,7 +8,7 @@ from adgi.native_language_provider import (
     NativeLanguageProviderError,
     NativeTransformerLanguageProvider,
 )
-from adgi.language_provider import LanguageRequest
+from adgi.language_provider import LanguageRequest, invoke_language_provider
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import ByteTokenizer
 
@@ -88,6 +88,17 @@ class NativeProviderTokenizerContractTests(unittest.TestCase):
         self.assertEqual(
             response.raw_response["checkpoint_manifest"]["tokenizer_fingerprint"],
             first.tokenizer_fingerprint,
+        )
+        audited = invoke_language_provider(first, LanguageRequest(
+            request_id="manifest-audit-record",
+            text="test",
+            context={},
+            max_tokens=32,
+        ))
+        self.assertEqual(audited["status"], "drafted")
+        self.assertEqual(
+            audited["audit"]["response_body"]["raw_response"]["checkpoint_manifest"],
+            first.checkpoint_manifest,
         )
 
 
