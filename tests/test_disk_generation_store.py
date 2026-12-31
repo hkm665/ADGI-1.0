@@ -573,5 +573,38 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             self.assertTrue(torch.equal(loaded_again["m"], torch.full((4,), 5.0)))
 
 
+    def test_collect_garbage_recovers_after_lock_holder_process_exits(self):
+        import multiprocessing
+        import fcntl
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(4)}, step=1, expected_parent=None)
+            store.publish({"m": torch.zeros(4)}, step=2, expected_parent=0)
+            lock_path = str(Path(directory) / ".publish.lock")
+            acquired = multiprocessing.Event()
+
+            def hold_lock_then_exit(path, signal):
+                with open(path, "a+b") as lock:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                    signal.set()
+                    # Returning closes the descriptor and the kernel releases flock.
+
+            process = multiprocessing.Process(
+                target=hold_lock_then_exit, args=(lock_path, acquired)
+            )
+            process.start()
+            self.assertTrue(acquired.wait(2.0))
+            process.join(2.0)
+            self.assertFalse(process.is_alive())
+            self.assertEqual(process.exitcode, 0)
+
+            # A dead process must not leave a stale lease that blocks GC.
+            self.assertEqual(store.collect_garbage(keep_latest=1), (0,))
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(loaded["m"], torch.zeros(4)))
+
+
 if __name__ == "__main__":
     unittest.main()
