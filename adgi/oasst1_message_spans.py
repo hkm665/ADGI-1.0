@@ -34,7 +34,7 @@ def message_spans_to_tokenized_turns(text, message_spans, tokenizer):
             offsets["header_start"], offsets["body_start"],
             offsets["body_end"], offsets["message_end"],
         )
-        header = role + ":\\n"
+        header = role + ":\n"
         if start != cursor or body_start != start + len(header):
             raise ValueError("message spans must be contiguous and header offsets exact")
         if text[start:body_start] != header:
@@ -47,7 +47,7 @@ def message_spans_to_tokenized_turns(text, message_spans, tokenizer):
         parsed.append((role, body))
         cursor = end
         if index + 1 < len(message_spans):
-            if text[cursor:cursor + 2] != "\\n\\n":
+            if text[cursor:cursor + 2] != "\n\n":
                 raise ValueError("messages must use the declared two-newline separator")
             cursor += 2
     if cursor != len(text):
