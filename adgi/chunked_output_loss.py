@@ -66,6 +66,7 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
             if valid.any():
                 rows = torch.arange(end - start, device=target.device)[valid]
                 probabilities[rows, target[valid]] -= 1
+            probabilities[~valid] = 0
             probabilities.mul_(scale)
             grad_hidden[start:end] = probabilities @ weight
             grad_weight.add_(probabilities.transpose(0, 1) @ hidden)
