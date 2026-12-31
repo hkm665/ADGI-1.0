@@ -170,7 +170,10 @@ def build_pair_aware_answer_windows(
                 "turn_index": [turn_index],
                 "chunk_index": [chunk_index],
                 "supervised_target_tokens": [sum(label != -100 for label in labels[1:])],
-                "continuation_context_tokens": [len(continuation)],\n                "user_tokens_original": [len(user_ids_original)],\n                "user_tokens_retained": [len(user_ids)],\n                "user_truncated": [user_truncated],
+                "continuation_context_tokens": [len(continuation)],
+                "user_tokens_original": [len(user_ids_original)],
+                "user_tokens_retained": [len(user_ids)],
+                "user_truncated": [user_truncated],
             })
             chunk_index += 1
     return windows
