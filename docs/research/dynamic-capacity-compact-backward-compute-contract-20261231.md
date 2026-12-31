@@ -9,14 +9,14 @@
 - manually derived first-order backward;
 - compact parameter-gradient accumulation for gate/up active columns and down active rows;
 - compact FFN-input gradient when the mask is fixed and has no gradient path;
-- exact straight-through (ST) mask VJP when the mask requires a gradient.
+- exact straight-through (ST) mask VJP within the router's declared maximum 3R/4 nested-prefix support when the mask requires a gradient.
 
-For a learned router, exact ST mask gradients require derivatives for inactive coordinates too. The current implementation therefore computes:
-- `delta_all = W_down @ hidden` across all R output coordinates;
-- `vjp_all = W_gate.T @ grad_gate + W_up.T @ grad_up` across all R input coordinates;
-- `grad_mask = grad_output * delta_all + ffn_input * vjp_all`.
+For a learned router, exact ST mask gradients require derivatives for inactive-but-eligible coordinates too. The router's three soft prefix masks have maximum support 3R/4, so coordinates beyond that boundary have identically zero mask derivative. The implementation computes:
+- `delta_support = W_down[:3R/4, :] @ hidden`;
+- `vjp_support = W_gate[:, :3R/4].T @ grad_gate + W_up[:, :3R/4].T @ grad_up`;
+- `grad_mask[:3R/4] = grad_output[:3R/4] * delta_support + ffn_input[:3R/4] * vjp_support`, with the remaining coordinates exactly zero.
 
-The active FFN-input gradient is selected from `vjp_all`. Thus the router path is not fully sparse in backward. This is intentional: preserve the exact dense-ST surrogate gradient rather than silently dropping inactive-coordinate router gradients.
+The active FFN-input gradient is selected from `vjp_support`. This preserves the exact dense-ST router gradient while omitting coordinates whose soft-mask derivative is mathematically zero.
 
 ## 2. Linear-projection MAC accounting
 
@@ -51,9 +51,9 @@ Backward:
 - recompute gate/up activations: 2 H K;
 - hidden gradient through active down rows: H K;
 - gate/up/down parameter gradients: 3 H K;
-- exact full-width ST mask VJP: 3 H N R (one down projection plus two gate/up transposes).
+- exact support-limited ST mask VJP: (9/4) H N R (one down projection plus two gate/up transposes, each restricted to the 3R/4 support).
 
-The active input gradient is selected from the full-width VJP and is not counted again.
+The active input gradient is selected from the support-limited VJP and is not counted again.
 
 Total forward + backward: **9 H K + 3 H N R**, plus router projection and routing overhead.
 
@@ -75,10 +75,10 @@ These formulas describe this reference implementation's explicit matrix operatio
 At mean active width R/2, K = N R/2:
 
 - A1 fixed compact: 5.5 H N R;
-- A2 learned dynamic compact with exact ST router VJP: 7.5 H N R, plus router projection/sort/index/gather/scatter;
+- A2 learned dynamic compact with exact ST router VJP: 6.75 H N R, plus router projection/sort/index/gather/scatter;
 - dense ST reference: 10 H N R.
 
-Under this analytical count, A2 uses 25% fewer FFN linear MACs than dense ST, but **36.36% more than A1 fixed compact**, before router overhead. This is a meaningful cost of preserving the exact dense-ST router gradient. It means the dynamic router has not yet demonstrated a compute advantage over the matched fixed-capacity baseline.
+Under this analytical count, A2 uses 32.5% fewer FFN linear MACs than dense ST, but **22.73% more than A1 fixed compact**, before router overhead. This is a meaningful cost of preserving the exact dense-ST router gradient. It means the dynamic router has not yet demonstrated a compute advantage over the matched fixed-capacity baseline.
 
 Do not use these analytical ratios as measured speedup claims. A target-hardware profiler is required.
 
