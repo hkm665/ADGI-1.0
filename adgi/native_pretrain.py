@@ -63,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--kv-heads", type=int, default=2)
     parser.add_argument("--d-ff", type=int, default=352)
-    parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
+    parser.add_argument("--tokenizer-vocab-size", type=int, default=None, help="optional vocabulary cap; omitted means grow until min-frequency stopping criterion")
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
