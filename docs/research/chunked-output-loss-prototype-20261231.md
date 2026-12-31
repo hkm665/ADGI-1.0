@@ -1094,3 +1094,10 @@ Cloud run `52962231752` passed compilation and all 62 tests. In the 5,000-step s
 For this recurrence, residual feedback reduced relative L2 error by roughly 426 times. Persistent storage for the compared second-moment state is 2 bytes/element for plain BF16 and 4 bytes/element for BF16+FP16 residual. In the full two-moment configuration, retaining BF16 first moment, BF16 second moment, and one FP16 second-moment residual costs 6 bytes/parameter versus 8 bytes for two FP32 moments: a theoretical 25% reduction in moment-state bytes.
 
 This is a promising numerical result, but it is not yet an optimizer result. The probe isolates the second-moment recurrence and does not apply parameter updates, bias correction, epsilon, weight decay, or coupled first-moment error. The next validation step is to put residual feedback into an isolated optimizer variant and compare complete parameter trajectories and both moments against FP32 AdamW under the same 5,000-step mixed-scale/sparse schedule, including checkpoint save/restore. Do not change the existing TiledAdamW default or connect this variant to the native trainer.
+
+
+### Isolated optimizer implementation with second-moment error feedback
+
+Based on the recurrence probe, an opt-in `second_moment_error_feedback=True` mode has now been added to `TiledAdamW`. It is restricted to FP32 parameters with BF16 moment storage. The second-moment update reconstructs the prior state from BF16 storage plus an FP16 residual, performs the recurrence in FP32, stores the rounded BF16 value, and saves the rounding residual in FP16. The default path is unchanged; no native trainer integration was made.
+
+The new cloud tests compare ordinary BF16 state, BF16+FP16 residual state, and stock FP32 AdamW for 5,000 identical mixed-scale/sparse-gradient updates, and test checkpoint restoration of the residual followed by exact continuation. The integrated test reports both second-moment error and parameter deviation. This is the first test of the compensation mechanism inside the optimizer update rather than only the isolated recurrence. Await workflow `52962552028` before treating the implementation as validated.
