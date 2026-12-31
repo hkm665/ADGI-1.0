@@ -208,8 +208,13 @@ class DiskTensorGenerationStore:
             raise ValueError("expected_parent must be a non-negative integer or None")
         if stage_hook is not None and not callable(stage_hook):
             raise TypeError("stage_hook must be callable")
-        if not isinstance(tensor_metadata, Mapping) or not tensor_metadata:
-            raise ValueError("tensor_metadata must be a non-empty mapping")
+        if tensor_metadata is not None and (not isinstance(tensor_metadata, Mapping) or not tensor_metadata):
+            raise ValueError("tensor_metadata must be a non-empty mapping or None")
+        if generation_metadata is not None:
+            try:
+                json.dumps(generation_metadata, sort_keys=True)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("generation_metadata must be JSON serializable") from exc
 
         dtype_map = {"torch.float16": torch.float16, "torch.bfloat16": torch.bfloat16,
                      "torch.float32": torch.float32, "torch.float64": torch.float64}
@@ -221,22 +226,23 @@ class DiskTensorGenerationStore:
             except (TypeError, ValueError) as exc:
                 raise ValueError("generation_metadata must be JSON serializable") from exc
         metadata = {}
-        for key, record in tensor_metadata.items():
-            if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key) or not isinstance(record, Mapping):
-                raise ValueError("invalid stable tensor metadata")
-            shape, dtype, numel = record.get("shape"), record.get("dtype"), record.get("numel")
-            if (not isinstance(shape, (tuple, list)) or not shape
-                    or any(isinstance(d, bool) or not isinstance(d, int) or d <= 0 for d in shape)):
-                raise ValueError("invalid tensor shape metadata")
-            expected_numel = 1
-            for dim in shape:
-                expected_numel *= dim
-            dtype_name = str(dtype)
-            if dtype_name not in dtype_map:
-                raise TypeError("unsupported tensor dtype metadata")
-            if isinstance(numel, bool) or not isinstance(numel, int) or numel != expected_numel:
-                raise ValueError("tensor numel metadata mismatch")
-            metadata[key] = {"shape": list(shape), "dtype": dtype_name, "numel": numel}
+        if tensor_metadata is not None:
+            for key, record in tensor_metadata.items():
+                if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key) or not isinstance(record, Mapping):
+                    raise ValueError("invalid stable tensor metadata")
+                shape, dtype, numel = record.get("shape"), record.get("dtype"), record.get("numel")
+                if (not isinstance(shape, (tuple, list)) or not shape
+                        or any(isinstance(d, bool) or not isinstance(d, int) or d <= 0 for d in shape)):
+                    raise ValueError("invalid tensor shape metadata")
+                expected_numel = 1
+                for dim in shape:
+                    expected_numel *= dim
+                dtype_name = str(dtype)
+                if dtype_name not in dtype_map:
+                    raise TypeError("unsupported tensor dtype metadata")
+                if isinstance(numel, bool) or not isinstance(numel, int) or numel != expected_numel:
+                    raise ValueError("tensor numel metadata mismatch")
+                metadata[key] = {"shape": list(shape), "dtype": dtype_name, "numel": numel}
 
         lock_path = self.root / ".publish.lock"
         with lock_path.open("a+b") as lock:
@@ -261,7 +267,30 @@ class DiskTensorGenerationStore:
                     if not isinstance(tile, Mapping):
                         raise ValueError("tile stream record must be a mapping")
                     key = tile.get("key")
-                    if key not in metadata or key in seen_done or (last_key is not None and key < last_key):
+                    if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key):
+                        raise ValueError("tile key must be a safe stable identifier")
+                    if key not in metadata:
+                        if tensor_metadata is not None:
+                            raise ValueError("tile key is absent from declared tensor metadata")
+                        shape, dtype, numel = tile.get("shape"), tile.get("dtype"), tile.get("numel")
+                        if (not isinstance(shape, (tuple, list)) or not shape
+                                or any(isinstance(d, bool) or not isinstance(d, int) or d <= 0 for d in shape)):
+                            raise ValueError("invalid tile tensor shape metadata")
+                        expected_numel = 1
+                        for dim in shape:
+                            expected_numel *= dim
+                        dtype_name = str(dtype)
+                        if dtype_name not in dtype_map or isinstance(numel, bool) or not isinstance(numel, int) or numel != expected_numel:
+                            raise ValueError("invalid tile tensor dtype or element count metadata")
+                        metadata[key] = {"shape": list(shape), "dtype": dtype_name, "numel": numel}
+                        records[key] = []
+                        cursors[key] = 0
+                    elif tensor_metadata is None:
+                        if (list(tile.get("shape", ())) != metadata[key]["shape"]
+                                or str(tile.get("dtype")) != metadata[key]["dtype"]
+                                or tile.get("numel") != metadata[key]["numel"]):
+                            raise ValueError("inconsistent tile tensor metadata")
+                    if key in seen_done or (last_key is not None and key < last_key):
                         raise ValueError("tile keys must be known, unique, and sorted")
                     if key != last_key:
                         if last_key is not None:
