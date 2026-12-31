@@ -223,11 +223,23 @@ class DiskTileStagingArea(MutableMapping):
                 try:
                     _atomic_json(self.index_path, candidate)
                 except Exception:
-                    # _atomic_json can fail after os.replace (for example, if
-                    # the directory fsync fails). In that case the new index
-                    # may already reference this payload. Leave a possible
-                    # orphan for constructor reconciliation rather than risk
-                    # deleting a payload referenced by the committed index.
+                    # The index replacement may have happened before a later
+                    # durability step failed. Re-read the authoritative on-disk
+                    # index while still holding the staging lock: remove the
+                    # new payload only when a readable index proves it is not
+                    # referenced. If the index cannot be read, preserve the
+                    # payload and let restart reconciliation decide.
+                    try:
+                        committed = self._read_index()
+                    except Exception:
+                        pass
+                    else:
+                        self._index = committed
+                        referenced = {
+                            item["file"] for item in committed["tiles"].values()
+                        }
+                        if target_created and filename not in referenced and target.exists():
+                            target.unlink()
                     raise
                 self._index = candidate
                 if old and old["file"] != filename:
