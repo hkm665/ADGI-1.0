@@ -70,7 +70,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
 
     def test_candidate_token_count_fast_path_matches_encode(self):
         tokenizer = BoundaryAwarePhraseTokenizer(
-            [b"abcdef", b"ab", "中文".encode("utf-8"), b"🙂"]
+            [b"abcdef", b"ab", "中文".encode("utf-8"), "🙂".encode("utf-8")]
         )
         for text in ("abc abcdef xabc", "中文文本🙂", "abcc abc", ""):
             data = text.encode("utf-8")
