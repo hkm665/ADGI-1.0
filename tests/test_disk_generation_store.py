@@ -119,6 +119,10 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
                 store.publish({"m": torch.ones(2)}, step=True, expected_parent=None)
             with self.assertRaises(ValueError):
                 store.publish({"m": torch.empty(0)}, step=0, expected_parent=None)
+            with self.assertRaises(ValueError):
+                store.publish({"m": torch.ones(2)}, step=0, expected_parent=True)
+            with self.assertRaises(ValueError):
+                store.publish({"m": torch.ones(2)[::2]}, step=0, expected_parent=None)
 
 
 if __name__ == "__main__":
