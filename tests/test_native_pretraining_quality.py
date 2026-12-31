@@ -357,9 +357,23 @@ class NativePretrainingQualityTests(unittest.TestCase):
         self.assertEqual(_language_bucket("English words"), "en")
         self.assertEqual(_language_bucket("🙂 123"), "other")
 
+    def test_zero_tokenizer_sample_budget_uses_full_training_partition(self):
+        documents = [
+            TextDocument("full-zh", "中文完整训练语料", "fixture"),
+            TextDocument("full-en", "Full English training corpus", "fixture"),
+        ]
+        samples = _build_tokenizer_corpus(
+            documents, include_context=False, max_bytes=0, seed=17
+        )
+        self.assertEqual(samples, [item.text for item in documents])
+        self.assertEqual(
+            sum(len(sample.encode("utf-8")) for sample in samples),
+            sum(len(item.text.encode("utf-8")) for item in documents),
+        )
+
     def test_tokenizer_sample_rejects_invalid_budget_seed_and_context_flag(self):
         documents = [TextDocument("sample", "中文 English", "fixture")]
-        for bad_budget in (True, 12.5):
+        for bad_budget in (True, 12.5, -1):
             with self.assertRaises(TypeError):
                 _build_tokenizer_corpus(documents, include_context=False, max_bytes=bad_budget)
         with self.assertRaises(TypeError):
