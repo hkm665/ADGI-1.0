@@ -11,6 +11,12 @@ on:
         description: "Full training epochs per vocabulary"
         required: true
         default: "1"
+  pull_request:
+    branches:
+      - chatgpt/tokenizer-capacity-diagnostic-20261231
+    paths:
+      - "scripts/run_tokenizer_model_ablation.py"
+      - ".github/workflows/native-tokenizer-model-ablation.yml"
   push:
     branches:
       - chatgpt/tokenizer-model-ablation-20261231
