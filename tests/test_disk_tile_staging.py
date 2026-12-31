@@ -11,12 +11,70 @@ from adgi.disk_tile_cache_adapter import cache_tile_key, publish_cached_tiles
 from adgi.disk_tile_staging import DiskTileStagingArea
 
 
+
+import multiprocessing
+
+
+def _write_staging_tile_in_process(root, key, value, ready, start):
+    area = DiskTileStagingArea(root, base_generation=0, max_bytes=100_000)
+    ready.put(key)
+    start.wait(5)
+    area[key] = torch.tensor([value, value + 1.0], dtype=torch.float32)
+
+
 class DiskTileStagingAreaTests(unittest.TestCase):
     def test_initial_index_must_fit_staging_quota(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(OSError, "quota exceeded"):
                 DiskTileStagingArea(directory, base_generation=0, max_bytes=1)
             self.assertFalse((Path(directory) / "STAGING.json").exists())
+
+
+    def test_independent_instances_refresh_index_before_each_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            second = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            key_a = cache_tile_key("moment_m", 0)
+            key_b = cache_tile_key("moment_m", 2)
+            first[key_a] = torch.tensor([1.0, 2.0])
+            second[key_b] = torch.tensor([3.0, 4.0])
+            self.assertEqual(set(first.keys()), {key_a, key_b})
+            self.assertTrue(torch.equal(first[key_a], torch.tensor([1.0, 2.0])))
+            self.assertTrue(torch.equal(second[key_b], torch.tensor([3.0, 4.0])))
+            self.assertEqual(len(list(Path(directory).glob("*.tile"))), 2)
+
+    def test_concurrent_process_writers_preserve_both_index_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            ctx = multiprocessing.get_context("spawn")
+            ready = ctx.Queue()
+            start = ctx.Event()
+            keys = [cache_tile_key("moment_m", 0), cache_tile_key("moment_m", 2)]
+            workers = [
+                ctx.Process(target=_write_staging_tile_in_process,
+                            args=(directory, key, float(index + 1), ready, start))
+                for index, key in enumerate(keys)
+            ]
+            for worker in workers:
+                worker.start()
+            try:
+                announced = {ready.get(timeout=10) for _ in workers}
+                self.assertEqual(announced, set(keys))
+                start.set()
+                for worker in workers:
+                    worker.join(15)
+                    self.assertEqual(worker.exitcode, 0)
+            finally:
+                start.set()
+                for worker in workers:
+                    if worker.is_alive():
+                        worker.terminate()
+                        worker.join(5)
+            reopened = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            self.assertEqual(set(reopened.keys()), set(keys))
+            self.assertTrue(torch.equal(reopened[keys[0]], torch.tensor([1.0, 2.0])))
+            self.assertTrue(torch.equal(reopened[keys[1]], torch.tensor([2.0, 3.0])))
+            self.assertEqual(len(list(Path(directory).glob("*.tile"))), 2)
 
     def test_restart_preserves_tiles_and_generation_owner(self):
         with tempfile.TemporaryDirectory() as directory:
