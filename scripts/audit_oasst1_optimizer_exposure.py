@@ -104,6 +104,7 @@ def main():
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--dialogue-history-cap", type=int, default=256)
     parser.add_argument("--dialogue-continuation-context-cap", type=int, default=128)
+    parser.add_argument("--dialogue-min-answer-tokens-per-window", type=int, default=128)
     parser.add_argument("--language-sampling", choices=("none", "token_balanced"),
                         default="none")
     args = parser.parse_args()
@@ -119,6 +120,7 @@ def main():
         pair_aware_dialogue=True,
         dialogue_history_cap=args.dialogue_history_cap,
         dialogue_continuation_context_cap=args.dialogue_continuation_context_cap,
+        dialogue_min_answer_tokens_per_window=args.dialogue_min_answer_tokens_per_window,
         language_sampling=args.language_sampling,
     )
 
@@ -237,6 +239,7 @@ def main():
             "validation_fraction": args.validation_fraction,
             "dialogue_history_cap": args.dialogue_history_cap,
             "dialogue_continuation_context_cap": args.dialogue_continuation_context_cap,
+            "dialogue_min_answer_tokens_per_window": args.dialogue_min_answer_tokens_per_window,
             "language_sampling": args.language_sampling,
         },
         "manifest": manifest,
