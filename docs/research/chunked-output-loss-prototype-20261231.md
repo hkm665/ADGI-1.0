@@ -40,3 +40,14 @@ The initial equivalence run [52945493917](https://github.com/hkm665/ADGI-1.0/act
 Corrective code commit: `f674220d5e32611c3473c3ac6b9167d3db2241f1`.
 Corrective test commit: `75c9a39b725e050dde948b970031583b3b1eba2f`.
 The corrected CI rerun is [52945626557](https://github.com/hkm665/ADGI-1.0/actions/runs/52945626557); its result must be checked before claiming parity.
+
+
+## Corrected equivalence CI result
+
+The first corrective run `52945626557` checked out the code-fix commit before the separate test-fixture correction had landed, so its tied-weight fixture still had a target-count mismatch. The subsequent run checked out the corrected test commit and passed:
+- [Successful run 52945632335](https://github.com/hkm665/ADGI-1.0/actions/runs/52945632335)
+- Exact tested HEAD: `75c9a39b725e050dde948b970031583b3b1eba2f`.
+- Compilation passed.
+- All 7 tests passed, including dense-vs-chunked loss and hidden/weight gradient comparisons for chunk sizes 1, 4, and 32; ignored-target behavior; invalid-input checks; and tied embedding/output-weight gradient accumulation.
+
+This establishes CPU float64 parity for the tested cases only. It does not validate BF16/FP16/autocast, accelerator kernels, full model integration, or any performance improvement. The prototype remains isolated from production training.
