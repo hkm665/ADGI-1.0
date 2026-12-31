@@ -88,7 +88,7 @@ def run_case(scenario,size,max_new_tokens,work_budget,seed,max_phrase_units=None
     training=_documents(scenario,size,False,seed); heldout=_documents(scenario,size,True,seed)
     bapl,bapl_seconds,bapl_peak=_train_bapl(training,max_new_tokens,work_budget,max_phrase_units)
     bpe,bpe_seconds,bpe_peak=_train_bpe(training,bapl.vocab_size)
-    byte_fallback=_train_bpe(training,ByteBPETokenizer.BASE_VOCAB_SIZE)[0]
+    byte_fallback,fallback_seconds,fallback_peak=_train_bpe(training,ByteBPETokenizer.BASE_VOCAB_SIZE)
     bapl_train,bpe_train=_measure(bapl,training),_measure(bpe,training)
     bapl_holdout,bpe_holdout=_measure(bapl,heldout),_measure(bpe,heldout)
     fallback_train,fallback_holdout=_measure(byte_fallback,training),_measure(byte_fallback,heldout)
@@ -100,8 +100,8 @@ def run_case(scenario,size,max_new_tokens,work_budget,seed,max_phrase_units=None
       "bapl_phrase_count":len(bapl.phrases),"byte_bpe_merge_count":len(bpe.merges),
       "bapl_phrases":[{"text":phrase.decode("utf-8"),"utf8_bytes":len(phrase),"lexical_units":len(_lexical_spans(phrase.decode("utf-8")))} for phrase in bapl.phrases],
       "byte_fallback_vocab_size":byte_fallback.vocab_size,"byte_fallback_merge_count":len(byte_fallback.merges),
-      "bapl_training_seconds":round(bapl_seconds,6),"byte_bpe_training_seconds":round(bpe_seconds,6),
-      "bapl_tracemalloc_peak_bytes":bapl_peak,"byte_bpe_tracemalloc_peak_bytes":bpe_peak,
+      "bapl_training_seconds":round(bapl_seconds,6),"byte_bpe_training_seconds":round(bpe_seconds,6),"byte_fallback_training_seconds":round(fallback_seconds,6),
+      "bapl_tracemalloc_peak_bytes":bapl_peak,"byte_bpe_tracemalloc_peak_bytes":bpe_peak,"byte_fallback_tracemalloc_peak_bytes":fallback_peak,
       "bapl_training":bapl_train,"byte_bpe_training":bpe_train,"bapl_heldout":bapl_holdout,"byte_bpe_heldout":bpe_holdout,
       "byte_fallback_training":fallback_train,"byte_fallback_heldout":fallback_holdout,
       "heldout_total_cost_delta_bytes_bapl_minus_bpe":bapl_holdout["total_serialized_bytes"]-bpe_holdout["total_serialized_bytes"] if matched else None,
