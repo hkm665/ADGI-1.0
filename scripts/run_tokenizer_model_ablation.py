@@ -33,6 +33,16 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
+def _document_language_bucket(text: str) -> str:
+    cjk = sum(1 for char in text if "\\u3400" <= char <= "\\u9fff")
+    latin = sum(1 for char in text if char.isascii() and char.isalpha())
+    if cjk == 0 and latin == 0:
+        return "other"
+    if cjk and latin and max(cjk, latin) < 2 * min(cjk, latin):
+        return "mixed"
+    return "zh" if cjk > latin else "en"
+
+
 def _evaluate_bpb(checkpoint: Path, data_path: str, *, seed: int, validation_fraction: float, max_seq_len: int) -> dict:
     payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
     tokenizer = ByteBPETokenizer.from_metadata(payload["tokenizer_metadata"])
@@ -47,13 +57,19 @@ def _evaluate_bpb(checkpoint: Path, data_path: str, *, seed: int, validation_fra
     dataset = TokenBlockDataset(
         validation_documents, tokenizer=tokenizer, max_seq_len=max_seq_len
     )
+    language_by_document = {
+        document.document_id: _document_language_bucket(document.text)
+        for document in validation_documents
+    }
     totals = {
         key: {"nll_nats": 0.0, "utf8_bytes": 0, "target_tokens": 0, "blocks": 0}
         for key in ("zh", "en", "mixed", "other")
     }
     with torch.no_grad():
         for index, block in enumerate(dataset.blocks):
-            bucket = dataset.block_language_buckets[index]
+            # Classify the complete source document, not a token block that may
+            # begin/end inside a multi-byte UTF-8 code point.
+            bucket = language_by_document[dataset.document_ids[index]]
             ids = torch.tensor([block], dtype=torch.long)
             labels = ids.clone()
             # EOS is a document boundary marker, not a UTF-8 byte. Exclude its
