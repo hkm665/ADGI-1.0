@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_width_token_id_stream_size
+from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_width_token_id_stream_size, _mine_phrases
 
 
 def make_documents(scenario: str, size: int) -> list[str]:
@@ -55,11 +55,14 @@ def main() -> int:
     documents = make_documents(args.scenario, args.tokens)
     tracemalloc.start()
     started = time.perf_counter()
-    tokenizer = BoundaryAwarePhraseTokenizer.train(
+    scoring_stats = {}
+    mined_phrases = _mine_phrases(
         documents,
         max_mining_work=args.max_mining_work,
         max_new_tokens=args.max_new_tokens,
+        stats=scoring_stats,
     )
+    tokenizer = BoundaryAwarePhraseTokenizer(mined_phrases)
     elapsed = time.perf_counter() - started
     _, python_peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
@@ -95,6 +98,7 @@ def main() -> int:
         "input_payload_bytes": raw_byte_tokens,
         "max_new_tokens": args.max_new_tokens,
         "max_mining_work_budget": args.max_mining_work,
+        "scoring_stats": scoring_stats,
         "mined_phrase_count": len(tokenizer.phrases),
         "phrase_dictionary_payload_bytes": sum(map(len, tokenizer.phrases)),
         "serialized_metadata_bytes": len(metadata_bytes),
