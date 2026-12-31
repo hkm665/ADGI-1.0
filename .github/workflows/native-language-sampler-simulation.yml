@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: adgi-native-language-sampler-simulation
+  cancel-in-progress: true
+
 jobs:
   sampler-simulation:
     runs-on: ubuntu-latest
