@@ -12,7 +12,7 @@ from pathlib import Path
 from collections import Counter
 
 from scripts.audit_oasst1_training_windows import (
-    ROLE_RE, _encode_document_fast, _token_byte_spans,
+    _encode_document_fast, _token_byte_spans,
 )
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_data import (
@@ -378,7 +378,6 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             if not a_ids:
                 last_turn_user = user
                 last_turn_assistant = assistant
-                previous_end = turn_end
                 continue
             q_set = set(q_ids)
             for target in a_ids:
@@ -461,7 +460,6 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             })
             last_turn_user = user
             last_turn_assistant = assistant
-            previous_end = turn_end
 
     def summarize(items):
         total_targets = sum(x["answer_target_tokens"] for x in items)
