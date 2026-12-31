@@ -69,7 +69,9 @@ def _checkpoint_identity_manifest(checkpoint_path, restored, tokenizer):
         "tokenizer": tokenizer_id,
         "tokenizer_fingerprint": tokenizer_fingerprint,
         "vocab_size": tokenizer.vocab_size,
-        "prompt_contract_version": tokenizer_metadata.get("prompt_contract_version"),
+        "prompt_contract_version": tokenizer_metadata.get(
+            "prompt_contract_version", "adgi-semantic-frame-v1"
+        ),
     }
 
 
