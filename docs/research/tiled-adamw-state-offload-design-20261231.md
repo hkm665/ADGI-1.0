@@ -214,7 +214,7 @@ For FP32, the explicit candidate working set is now bounded by a small constant 
 
 **Failure contract is intentionally narrower:** failures during the complete preflight pass leave live parameters, moments, and step metadata unchanged. An unexpected failure during the second/commit pass can still leave a partially committed step. This is not whole-step transactional atomicity or crash consistency. The training/checkpoint owner must only publish checkpoints at completed-step boundaries; a future durable generation/rollback protocol is separate work.
 
-The existing injected mid-computation read failure test fails during preflight and continues to assert non-mutation. The dedicated workflow is triggered by the code change; its result is pending. Do not claim the new two-pass implementation is validated until that run completes.
+The existing injected mid-computation read failure test fails during preflight and continues to assert non-mutation. The dedicated workflow subsequently completed successfully; see the validation result below. The validated scope remains CPU-only and covers preflight failures, not arbitrary commit-pass interruption.
 
 
 ### Two-pass bounded-memory CPU validation result
@@ -231,3 +231,71 @@ A source review of `adgi/native_training.py` confirms that `save_native_checkpoi
 This suggests a practical recovery boundary for a future bounded-memory optimizer: on any exception during the optimizer commit pass, treat the in-memory training process as tainted, discard its model/optimizer/data-source objects, and reconstruct them from the last successfully published checkpoint. The amount of lost work is the number of optimizer steps since that checkpoint. A checkpoint written only every N steps cannot roll back just the current step; it rolls back to the previous checkpoint boundary. This strategy avoids retaining an O(P) duplicate of all moments in RAM, but recovery is process-level restart/restore, not in-place rollback.
 
 Two integration blockers remain explicit: (1) `_validate_training_optimizer()` requires `torch.optim.AdamW`, so `CPUShardAdamW` is not accepted by the native trainer; do not weaken that guard as part of this experiment; (2) the current shard store is in-memory and its state_dict clones shard tensors, so it is not yet a disk-backed/offloaded checkpoint representation. A future integration needs a versioned external shard manifest, durable shard publication, integrity validation, and a checkpoint pointer/generation that is switched only after all shard data is safely published. The existing atomic monolithic checkpoint path is useful precedent, not proof that this protocol already exists.
+
+
+## Proposed durable shard-generation protocol (design only; not implemented)
+
+The next storage layer should be separate from `InMemoryCPUShardStore`. The in-memory store remains the small CPU correctness reference. The disk-backed protocol should publish immutable generations and use a small manifest as the sole commit point.
+
+### On-disk layout
+
+```text
+optimizer_state/
+  generations/
+    gen-00000041/
+      manifest.json
+      shard-<stable-key>-m-000000.bin
+      shard-<stable-key>-v-000000.bin
+    gen-00000042.tmp/
+      ...
+  CURRENT
+```
+
+- Generation IDs are monotonically increasing integers; never overwrite a published generation.
+- Stable parameter keys must be derived from the model/optimizer parameter manifest, not Python object IDs or iteration order alone.
+- Each generation manifest records schema/version, generation ID, parent generation, optimizer algorithm and hyperparameters, parameter-manifest digest, tensor shape/dtype/numel, tile boundaries, per-shard byte length and SHA-256, and completed optimizer step.
+- `CURRENT` contains only the selected complete generation ID plus the manifest digest. It is not a directory scan heuristic.
+
+### Publication protocol
+
+1. Read and validate the current generation; leave it untouched.
+2. Create a unique temporary generation directory on the same filesystem as the final generation directory.
+3. Write each immutable shard file; flush and `fsync` each file after its contents are complete.
+4. Write the generation manifest last; flush and `fsync` it.
+5. `fsync` the temporary generation directory, then rename it to its immutable final generation name.
+6. `fsync` the parent `generations/` directory so the rename is persisted.
+7. Write a temporary `CURRENT` file containing the new generation ID and manifest digest; flush and `fsync` it.
+8. Atomically replace `CURRENT` with the temporary pointer file, then `fsync` the containing `optimizer_state/` directory.
+9. Only after step 8 reports success may the caller report the generation as committed.
+
+This protocol assumes local filesystem semantics that support same-filesystem atomic rename and meaningful file/directory `fsync`. Network filesystems and object stores require a different conditional-write/consistency contract; do not assume POSIX guarantees transfer to them.
+
+### Recovery rules
+
+- If a crash occurs before the `CURRENT` replacement, the previous generation remains authoritative. Temporary or newly renamed but unreferenced generations are orphans and may be garbage-collected later.
+- If `CURRENT` points to a generation whose manifest or any shard fails validation, fail closed. Do not silently fall back to an older generation unless an explicit operator recovery mode is invoked and records the rollback.
+- A valid `CURRENT` must match the generation ID and manifest digest; every shard must match declared length, dtype/shape metadata, and checksum before it is admitted.
+- Retain at least the current and its parent generation until a later generation is fully committed and verified. Garbage collection must never delete a generation referenced by `CURRENT` or needed by an in-progress reader.
+- A partially written generation is never loadable, even if its directory exists.
+
+### Required tests before implementation can be called safe
+
+1. Round-trip generation write/read with multiple parameters, uneven final tiles, and both Adam moments.
+2. Corrupt/truncate a shard; load rejects it without mutating any live optimizer state.
+3. Corrupt manifest fields, duplicate/missing tile ranges, wrong digest, wrong parent, wrong step, and unknown schema; all fail closed.
+4. Inject failure after each publication stage (shard write, manifest write, generation rename, CURRENT temp write, CURRENT replace); after restart, either the old generation is selected or the new fully validated generation is selected—never a partial generation.
+5. Simulate orphan temporary and renamed-but-unreferenced generations; recovery selects only `CURRENT`.
+6. Verify stale writers cannot overwrite a newer generation: publication must compare the expected parent/current generation immediately before pointer replacement or use an exclusive lock/conditional update.
+7. Verify two concurrent writers cannot both publish from the same parent without an explicit conflict.
+8. Verify process restart reconstructs optimizer state and next-step trajectory matches uninterrupted reference within defined numeric tolerances.
+9. Run filesystem-specific crash/power-loss tests on the actual deployment filesystem; mocked exceptions alone do not establish durability.
+
+### Deliberate non-goals for the first disk-backed prototype
+
+- No asynchronous GPU transfer, pinned-memory staging, or overlap.
+- No direct integration into the native trainer and no weakening of its AdamW type guard.
+- No claim of machine-loss durability on untested filesystems.
+- No automatic fallback to older checkpoints after checksum failure.
+- No deletion/compaction of old generations until publication and recovery tests pass.
+
+The next implementation slice should be a standalone CPU-only generation store with these contracts, then fault-injection tests. Only after that should it be adapted to hold optimizer moment shards. This avoids conflating storage correctness, optimizer arithmetic, and CUDA transport in one change.
