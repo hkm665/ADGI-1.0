@@ -37,9 +37,10 @@ class CPUShardAdamWTests(unittest.TestCase):
                     key = actual._keys[p_actual]
                     for suffix, state_name in ((".exp_avg", "exp_avg"), (".exp_avg_sq", "exp_avg_sq")):
                         flat_expected = reference.state[p_ref][state_name].reshape(-1)
+                        flat_actual_numel = p_actual.numel()
                         flat_actual = torch.cat([
                             actual.store.read_tile(key + suffix, start, min(start + tile_size, flat_actual_numel))
-                            for start in range(0, flat_actual_numel := p_actual.numel(), tile_size)
+                            for start in range(0, flat_actual_numel, tile_size)
                         ])
                         self.assertTrue(torch.allclose(flat_expected, flat_actual, atol=2e-6, rtol=2e-6))
 
