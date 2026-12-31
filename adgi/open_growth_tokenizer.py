@@ -257,21 +257,38 @@ def _serialized_document_stream_size(
     return 8 * len(token_ids)
 
 
-def _serialized_document_stream_size_with_candidate_phrase(
-    document: str,
+def _trie_with_candidate_phrase(
     tokenizer: "BoundaryAwarePhraseTokenizer",
     phrase: bytes,
+) -> dict:
+    """Copy only the trie path needed to append one phrase without changing the parent."""
+    if not phrase:
+        raise ValueError("candidate phrase cannot be empty")
+    root = tokenizer._trie.copy()
+    old_node = tokenizer._trie
+    new_node = root
+    for byte in phrase:
+        old_child = old_node.get(byte)
+        new_child = old_child.copy() if old_child is not None else {}
+        new_node[byte] = new_child
+        old_node = old_child if old_child is not None else {}
+        new_node = new_child
+    new_node[None] = tokenizer.vocab_size
+    return root
+
+
+def _serialized_document_stream_size_with_trie(
+    document: str,
+    trie: dict,
     *,
     consume_work,
 ) -> int:
-    """Measure exact longest-match stream size without rebuilding a candidate trie."""
+    """Measure exact longest-match stream size using a prepared trie."""
     data = document.encode("utf-8")
-    if not phrase:
-        raise ValueError("candidate phrase cannot be empty")
     index = 0
     token_count = 0
     while index < len(data):
-        node = tokenizer._trie
+        node = trie
         cursor = index
         best_end = index
         while cursor < len(data) and data[cursor] in node:
@@ -279,17 +296,24 @@ def _serialized_document_stream_size_with_candidate_phrase(
             cursor += 1
             if node.get(None) is not None:
                 best_end = cursor
-        candidate_end = index + len(phrase)
-        if (
-            candidate_end <= len(data)
-            and candidate_end > best_end
-            and data.startswith(phrase, index)
-        ):
-            best_end = candidate_end
         index = best_end if best_end > index else index + 1
         token_count += 1
     consume_work(max(1, len(data) + token_count))
     return 8 * token_count
+
+
+def _serialized_document_stream_size_with_candidate_phrase(
+    document: str,
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    phrase: bytes,
+    *,
+    consume_work,
+) -> int:
+    """Convenience wrapper for testing a candidate against the current trie."""
+    candidate_trie = _trie_with_candidate_phrase(tokenizer, phrase)
+    return _serialized_document_stream_size_with_trie(
+        document, candidate_trie, consume_work=consume_work
+    )
 
 
 def _metadata_size_after_appending_phrase(
@@ -537,11 +561,13 @@ def _mine_phrases(
                     stats["max_affected_documents_per_candidate"],
                     len(affected_documents),
                 )
+            candidate_trie = _trie_with_candidate_phrase(
+                current_tokenizer, phrase
+            )
             candidate_document_stream_bytes = {
-                index: _serialized_document_stream_size_with_candidate_phrase(
+                index: _serialized_document_stream_size_with_trie(
                     documents_text[index],
-                    current_tokenizer,
-                    phrase,
+                    candidate_trie,
                     consume_work=consume_work,
                 )
                 for index in sorted(affected_documents)
