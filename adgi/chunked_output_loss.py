@@ -34,10 +34,20 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
         if not isinstance(chunk_size, int) or chunk_size <= 0:
             raise ValueError("chunk_size must be a positive integer")
         valid = targets != int(ignore_index)
-        count = int(valid.sum().item())
+        valid_count_tensor = valid.sum()
+        invalid_target_tensor = (
+            valid & ((targets < 0) | (targets >= weight.shape[0]))
+        ).any()
+        # Combine both scalar validations into one device-to-host transfer.
+        # Separate .item()/bool conversions would synchronize CUDA twice.
+        validation = torch.stack((
+            valid_count_tensor,
+            invalid_target_tensor.to(dtype=valid_count_tensor.dtype),
+        )).tolist()
+        count = int(validation[0])
         if count == 0:
             raise ValueError("targets must contain at least one non-ignored label")
-        if torch.any(valid & ((targets < 0) | (targets >= weight.shape[0]))):
+        if validation[1]:
             raise ValueError("target outside output vocabulary")
         accumulation_dtype = (
             torch.float64
