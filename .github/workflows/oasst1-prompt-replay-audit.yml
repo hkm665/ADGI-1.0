@@ -1,0 +1,107 @@
+name: ADGI OASST1 prompt replay window audit
+
+on:
+  push:
+    branches:
+      - research/oasst1-prompt-replay-windows-20261230
+    paths:
+      - scripts/audit_oasst1_prompt_replay_windows.py
+      - scripts/prepare_oasst1_causal_corpus.py
+      - tests/test_oasst1_prompt_replay_windows.py
+      - .github/workflows/oasst1-prompt-replay-audit.yml
+  workflow_dispatch:
+
+concurrency:
+  group: oasst1-prompt-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prompt-replay-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and test prompt replay audit
+        run: |
+          python -m compileall -q scripts/audit_oasst1_prompt_replay_windows.py tests/test_oasst1_prompt_replay_windows.py
+          python -m unittest tests.test_oasst1_prompt_replay_windows tests.test_oasst1_training_window_audit -v
+      - name: Download existing from-scratch pilot artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-turn-eos-pretraining-03c000f0a78317939db186a6042160546588e5f6
+          path: build/oasst1-turn-eos
+          repository: hkm665/ADGI-1.0
+          run-id: 52418373500
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Regenerate exact pinned corpus with authoritative message spans
+        run: |
+          curl --fail --location --retry 3 \\
+            https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz \\
+            --output /tmp/oasst1-ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
+          python scripts/prepare_oasst1_causal_corpus.py \\
+            --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-turn-eos \\
+            --max-trees 3000 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/oasst1-turn-eos")
+          rows = [json.loads(line) for line in (root / "documents.jsonl").read_text().splitlines() if line]
+          manifest = json.loads((root / "source-manifest.json").read_text())
+          assert rows and all(len(row["message_spans"]) == 2 * len(row["assistant_turn_end_offsets"]) for row in rows)
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          print(f"Regenerated {len(rows)} documents with authoritative message spans.")
+          PY
+      - name: Audit prompt replay at matched context lengths
+        run: |
+          for seq_len in 128 256 512 1024; do
+            python scripts/audit_oasst1_prompt_replay_windows.py \
+              --documents build/oasst1-turn-eos/documents.jsonl \
+              --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
+              --max-seq-len "$seq_len" --validation-fraction 0.1 --seed 17 \
+              --output "build/oasst1-turn-eos/prompt-replay-seq-${seq_len}.json"
+          done
+      - name: Download exact context-length audit for split fingerprint comparison
+        uses: actions/download-artifact@v4
+        with:
+          name: adgi-oasst1-context-length-comparison-c606c6b595a8338539451902852a80de9fbd5e80
+          path: build/context-length-audit
+          repository: hkm665/ADGI-1.0
+          run-id: 52717191922
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify split fingerprints match the prior exact-split audit
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/oasst1-turn-eos")
+          base = json.loads((Path("build/context-length-audit") / "conditioning-audit-seq-128.json").read_text())
+          for seq_len in (128, 256, 512, 1024):
+              report = json.loads((root / f"prompt-replay-seq-{seq_len}.json").read_text())
+              assert report["split"]["train_document_count"] == base["documents"]
+              assert report["split"]["validation_document_count"] == base["split"]["validation_document_count"]
+              for key in ("train_document_ids_sha256", "train_document_order_sha256",
+                          "validation_document_ids_sha256", "validation_document_order_sha256"):
+                  assert report["split"][key] == base["split"][key], (seq_len, key)
+          print("Prompt-replay reports use the same deterministic document split settings.")
+          PY
+      - name: Upload prompt replay audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-prompt-replay-audit-${{ github.sha }}
+          path: build/oasst1-turn-eos/prompt-replay-seq-*.json
+          if-no-files-found: error
