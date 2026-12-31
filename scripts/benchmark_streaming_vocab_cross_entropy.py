@@ -116,3 +116,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# Input identity is emitted with each result so separate processes can be paired
+# by exact hidden/weight/target tensor bytes, not merely by matching RNG seeds.
