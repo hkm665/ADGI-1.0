@@ -28,24 +28,29 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/tokenizer-embedding
-          PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed 1729 --steps 32 --device cpu > artifacts/tokenizer-embedding/result.json
+          for seed in 1729 2718 31415 42424 65537; do
+            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --device cpu > "artifacts/tokenizer-embedding/seed-$seed.json"
+          done
           python - <<'PY'
-          import json
-          p = json.load(open("artifacts/tokenizer-embedding/result.json", encoding="utf-8"))
-          assert p["schema"] == "adgi-tokenizer-embedding-transformer-v1"
-          assert p["synthetic_only"] and not p["pretrained_weights_used"]
-          assert p["initial_vocab_matched"]
-          assert len(p["results"]) == 2
-          for item in p["results"]:
-              assert item["old_embedding_rows_preserved"]
-              assert item["tied_embedding_head_preserved"]
-              assert item["optimizer_state_expanded"]
-              assert item["new_rows_trainable"]
-              assert item["new_embedding_gradient_norm"] > 0
+          import glob, json
+          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*.json"))
+          assert len(paths) == 5
+          for path in paths:
+              p = json.load(open(path, encoding="utf-8"))
+              assert p["schema"] == "adgi-tokenizer-embedding-transformer-v1"
+              assert p["synthetic_only"] and not p["pretrained_weights_used"]
+              assert p["initial_vocab_matched"]
+              assert len(p["results"]) == 2
+              for item in p["results"]:
+                  assert item["old_embedding_rows_preserved"]
+                  assert item["tied_embedding_head_preserved"]
+                  assert item["optimizer_state_expanded"]
+                  assert item["new_rows_trainable"]
+                  assert item["new_embedding_gradient_norm"] > 0
           PY
       - name: Upload tokenizer embedding experiment result
         uses: actions/upload-artifact@v4
         with:
           name: tokenizer-embedding-transformer-experiment
-          path: artifacts/tokenizer-embedding/result.json
+          path: artifacts/tokenizer-embedding/seed-*.json
           if-no-files-found: error
