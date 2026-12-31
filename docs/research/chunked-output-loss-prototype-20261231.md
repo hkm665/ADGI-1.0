@@ -916,3 +916,19 @@ Paired per-seed step-time ratios versus dense:
 Interpretation is deliberately limited: on this CPU-only synthetic workload, position-chunked was faster than dense for all three seeds and had lower process RSS. Streaming-4096 was faster than dense in two seeds but slower in one; streaming-1024 had highly variable timing and no median speed advantage. The RSS difference between the two streaming tile sizes is negligible. Therefore, retain position-chunking as the better-supported CPU reference path; keep vocabulary streaming as an experimental memory strategy, not a default or claimed speed optimization.
 
 The benchmark measures forward+backward loss computation and gradient materialization in isolated CPU processes. It does not include optimizer updates, Transformer layers, CUDA memory, or realistic corpus distributions. The seven-repeat median is more informative than the earlier screen, but three seeds on one CI CPU class are still not a hardware-general performance result. No GPU speed or peak-memory claim follows from it.
+
+### Experimental tile-wise AdamW update
+
+Added `adgi/tiled_adamw.py` with a deliberately narrow `TiledAdamW` research optimizer. It applies decoupled weight decay, first/second moment updates, bias correction, denominator construction, and parameter update to flattened parameter slices of at most `tile_size` elements. The implementation keeps the moment tensors in full-sized state buffers but bounds its explicit elementwise arithmetic temporary (notably the square-root/denominator tensor) to one tile.
+
+For a parameter element (i), the update follows ordinary AdamW:
+`m_i = beta1*m_i + (1-beta1)*g_i`,
+`v_i = beta2*v_i + (1-beta2)*g_i*g_i`,
+`p_i = p_i*(1-lr*weight_decay) - (lr/(1-beta1^t))*m_i/(sqrt(v_i)/sqrt(1-beta2^t)+eps)`.
+The same scalar step and bias corrections are used for every tile of a parameter. The order of operations follows the usual non-fused AdamW sequence; floating-point backend differences still need measured tolerance.
+
+Important scope limits: this does not reduce the persistent `[V,D]` first/second moment tensors, the full parameter, or the full gradient. It only bounds additional update temporaries. It is not a universal drop-in replacement: sparse gradients, closures, AMSGrad, foreach/fused/capturable modes, differentiable steps, and non-contiguous parameters/gradients are rejected or unsupported. The state step is stored as a Python integer, so checkpoint compatibility with stock AdamW is not promised. Direct FP16 optimizer parity is not included because the earlier direct-FP16 AdamW tests exposed epsilon/state underflow behavior; BF16 uses a safe explicit epsilon in its parity gate.
+
+The cloud equivalence workflow now includes `tests/test_tiled_adamw.py`, which compares five consecutive updates and both moment tensors against PyTorch AdamW for FP32 and direct BF16 across tile sizes that include single-element, partial-tail, and larger-than-parameter cases. These tests establish only CPU functional parity. No GPU memory or throughput claim is made until a CUDA benchmark is available.
+
+This distinction guides the next decision: if the target bottleneck is persistent AdamW state, tile-wise arithmetic alone cannot solve it. State offload, lower-precision state, or optimizer-state sharding would be separate research directions and each changes transfer costs, numerical behavior, or distributed requirements.
