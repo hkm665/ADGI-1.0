@@ -140,6 +140,99 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             )
             self.assertEqual(pruned, exhaustive)
 
+    def test_greedy_selection_matches_bruteforce_suffix_oracle(self):
+        from adgi.open_growth_tokenizer import _candidate_occurrences, _lexical_spans
+
+        prefix = "a" * 1000
+        suffix = "b" * 100
+        corpus = [prefix] * 12 + [f"{prefix} {suffix}"] * 2
+
+        def brute_force_greedy(max_new_tokens):
+            sequences = sorted(
+                (list(_lexical_spans(text)) for text in corpus if text),
+                key=lambda item: tuple(item),
+            )
+            selected = []
+            selected_set = set()
+            current_tokenizer = BoundaryAwarePhraseTokenizer()
+            current_cost = _serialized_corpus_cost(
+                corpus, current_tokenizer, consume_work=lambda amount=1: None
+            )
+
+            while len(selected) < max_new_tokens:
+                best = None
+                seen_phrases = set()
+                for sequence in sequences:
+                    for left in range(len(sequence)):
+                        for right in range(left + 1, len(sequence) + 1):
+                            candidate = tuple(sequence[left:right])
+                            phrase = b"".join(candidate)
+                            if phrase in selected_set or phrase in seen_phrases:
+                                continue
+                            seen_phrases.add(phrase)
+                            occurrences = _candidate_occurrences(
+                                candidate, sequences, lambda amount=1: None
+                            )
+                            accepted = {}
+                            occurrence_count = 0
+                            for doc_index, positions in occurrences.items():
+                                last_end = -1
+                                starts = []
+                                for start in positions:
+                                    if start >= last_end:
+                                        starts.append(start)
+                                        last_end = start + len(candidate)
+                                if starts:
+                                    accepted[doc_index] = starts
+                                    occurrence_count += len(starts)
+                            if occurrence_count < 2:
+                                continue
+
+                            proposed = BoundaryAwarePhraseTokenizer((*selected, phrase))
+                            proposed_cost = _serialized_corpus_cost(
+                                corpus, proposed, consume_work=lambda amount=1: None
+                            )
+                            if proposed_cost < current_cost:
+                                rank = (proposed_cost - current_cost, phrase)
+                                if best is None or rank < best[0]:
+                                    best = (
+                                        rank, phrase, candidate, accepted,
+                                        proposed_cost, proposed,
+                                    )
+                if best is None:
+                    break
+
+                _, phrase, candidate, accepted, current_cost, current_tokenizer = best
+                selected.append(phrase)
+                selected_set.add(phrase)
+                updated = []
+                for doc_index, sequence in enumerate(sequences):
+                    starts = set(accepted.get(doc_index, ()))
+                    merged = []
+                    index = 0
+                    while index < len(sequence):
+                        if index in starts:
+                            merged.append(phrase)
+                            index += len(candidate)
+                        else:
+                            merged.append(sequence[index])
+                            index += 1
+                    updated.append(merged)
+                sequences = updated
+            return tuple(selected)
+
+        expected = brute_force_greedy(max_new_tokens=3)
+        actual = _mine_phrases(
+            corpus,
+            max_mining_work=5_000_000,
+            max_new_tokens=3,
+            enable_pruning=False,
+        )
+        self.assertEqual(actual, expected)
+        self.assertIn(prefix.encode("utf-8"), actual)
+        self.assertIn((" " + suffix).encode("utf-8"), actual)
+        self.assertNotIn((prefix + " " + suffix).encode("utf-8"), actual)
+
     def test_phrase_discovery_reduces_repeated_english_and_chinese_text(self):
         corpus = [
             "hello world, hello world!",
