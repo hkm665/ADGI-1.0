@@ -68,3 +68,19 @@ From 32K to 128K, median step time rose about 4.36x, valid-target throughput fel
 The corresponding chunked jobs are still pending/running in this workflow. Do not claim a memory saving or speed penalty until matching chunked results complete. The benchmark script was corrected to store the final loss from each measured step; the successful dense jobs include the corrected JSON fields.
 
 A separate earlier run `52945811413` failed because it checked out an intermediate benchmark-script revision that referenced a local variable outside its scope. That run is excluded from the measurements. The successful dense measurements above come from `52945824569`.
+
+
+## Chunked-path benchmark measurements (partial matrix)
+
+Within the same workflow `52945824569`, chunked output completed for 32K and 64K. The dense and chunked runs used the same synthetic tensors, seed, dimensions, and valid-label count; the final scalar losses matched exactly at the printed precision:
+
+| Vocabulary | Path | Median step seconds | Valid target tokens/s | Peak process RSS | Final loss |
+|---:|---|---:|---:|---:|---:|
+| 32,768 | Dense | 0.15378 | 3,140.8 | 521.8 MiB | 46.70988 |
+| 32,768 | Chunked (64 positions) | 0.12655 | 3,816.6 | 370.5 MiB | 46.70988 |
+| 65,536 | Dense | 0.27588 | 1,750.8 | 713.3 MiB | 48.84821 |
+| 65,536 | Chunked (64 positions) | 0.34927 | 1,382.9 | 452.3 MiB | 48.84821 |
+
+At 32K, the chunked run used about 29.0% less process RSS and was about 17.7% faster in this measurement. At 64K, it used about 36.6% less process RSS but was about 26.6% slower. Thus the speed result is not consistent across capacities; the memory result is directionally consistent so far.
+
+These are isolated CPU FP32 process-RSS measurements with one warmup and three timed steps, not accelerator peak-memory measurements. They include runtime overhead and are not a substitute for a matched GPU training run. 128K chunked is still pending. Do not generalize the 32K speedup to larger vocabularies.
