@@ -376,6 +376,65 @@ class TiledAdamWTests(unittest.TestCase):
 
 
 
+    def test_bf16_moment_storage_long_run_mixed_scale_sparse_gradients(self):
+        torch.manual_seed(20261234)
+        initial = torch.randn(512, dtype=torch.float32) * 0.1
+        reference_param = torch.nn.Parameter(initial.clone())
+        compressed_param = torch.nn.Parameter(initial.clone())
+        kwargs = dict(lr=2e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01)
+        reference = torch.optim.AdamW([reference_param], **kwargs)
+        compressed = TiledAdamW(
+            [compressed_param], tile_size=64, state_dtype=torch.bfloat16, **kwargs
+        )
+        scales = torch.pow(
+            torch.tensor(10.0),
+            torch.linspace(-8.0, 0.0, initial.numel()),
+        )
+        for step in range(5000):
+            grad = torch.randn_like(initial) * scales
+            # Emulate sparse row/feature activity with deterministic masking.
+            if step % 4 != 0:
+                grad[step % 4::4] = 0
+            if step % 97 == 0:
+                grad.mul_(1e-2)
+            reference_param.grad = grad.clone()
+            compressed_param.grad = grad.clone()
+            reference.step()
+            compressed.step()
+            reference.zero_grad(set_to_none=True)
+            compressed.zero_grad(set_to_none=True)
+
+        reference_state = reference.state[reference_param]
+        compressed_state = compressed.state[compressed_param]
+        for name in ("exp_avg", "exp_avg_sq"):
+            actual = compressed_state[name].float()
+            expected = reference_state[name]
+            relative_l2 = (actual - expected).norm() / expected.norm().clamp_min(1e-30)
+            cosine = torch.nn.functional.cosine_similarity(
+                actual.reshape(1, -1), expected.reshape(1, -1)
+            ).item()
+            self.assertTrue(torch.isfinite(actual).all())
+            print(
+                f"BF16 long-run {name}: relative_l2={relative_l2.item():.6g}, "
+                f"cosine={cosine:.8f}, "
+                f"max_abs={(actual-expected).abs().max().item():.6g}"
+            )
+        update_ref = reference_param.detach() - initial
+        update_compressed = compressed_param.detach() - initial
+        update_cosine = torch.nn.functional.cosine_similarity(
+            update_ref.reshape(1, -1), update_compressed.reshape(1, -1)
+        ).item()
+        self.assertTrue(torch.isfinite(compressed_param).all())
+        self.assertTrue(torch.isfinite(compressed_state["exp_avg"]).all())
+        self.assertTrue(torch.isfinite(compressed_state["exp_avg_sq"]).all())
+        print(
+            f"BF16 long-run parameters: max_abs="
+            f"{(compressed_param-reference_param).abs().max().item():.6g}, "
+            f"update_cosine={update_cosine:.8f}"
+        )
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
