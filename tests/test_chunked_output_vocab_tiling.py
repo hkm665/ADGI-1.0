@@ -192,7 +192,7 @@ class VocabularyTiledGradientTests(unittest.TestCase):
                 hidden_tiled = torch.nn.Parameter(initial_hidden.clone())
                 weight_tiled = torch.nn.Parameter(initial_weight.clone())
                 optimizer_dense = torch.optim.AdamW(
-                    [hidden_dense, weight_dense], lr=2e-3, weight_decay=0.01
+                    [hidden_dense, weight_dense], lr=2e-3, weight_decay=0.01, eps=1e-4
                 )
                 optimizer_tiled = torch.optim.AdamW(
                     [hidden_tiled, weight_tiled], lr=2e-3, weight_decay=0.01
