@@ -131,7 +131,7 @@ jobs:
               python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-byte-bpe-matched-vocab-v1"; assert d["matched_vocabulary"]; assert d["bapl_vocab_size"] == d["byte_bpe_vocab_size"]; assert d["bapl_training"]["total_serialized_bytes"] > 0; assert d["byte_bpe_training"]["total_serialized_bytes"] > 0; assert d["bapl_heldout"]["total_serialized_bytes"] > 0; assert d["byte_bpe_heldout"]["total_serialized_bytes"] > 0; assert d["heldout_total_cost_delta_bytes_bapl_minus_bpe"] is not None; assert d["seed"] >= 0' "$output"
             done
           done
-          test "$(find artifacts/bapl-byte-bpe -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 25
+          test "$(find artifacts/bapl-byte-bpe -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 30
       - name: Upload matched-vocabulary BAPL and byte-BPE profiles
         uses: actions/upload-artifact@v4
         with:
