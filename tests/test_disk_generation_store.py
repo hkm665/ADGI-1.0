@@ -302,6 +302,52 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
 
 
 
+    def test_streaming_reader_releases_shared_lease_when_iteration_raises(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.arange(4, dtype=torch.float32)},
+                          step=1, expected_parent=None)
+
+            def broken_reader():
+                yield {
+                    "key": "m", "shape": (4,), "dtype": torch.float32,
+                    "numel": 4, "start": 0, "end": 2,
+                    "tensor": torch.tensor([0.0, 1.0]),
+                }
+                raise RuntimeError("injected reader failure")
+
+            store._iter_current_tiles_unlocked = broken_reader
+            reader = store.iter_current_tiles()
+            self.assertEqual(next(reader)["start"], 0)
+            with self.assertRaisesRegex(RuntimeError, "injected reader failure"):
+                next(reader)
+
+            # The wrapper's finally block must release the shared flock even
+            # when the underlying tile iterator raises.
+            errors = []
+            finished = threading.Event()
+
+            def publish_next():
+                try:
+                    store.publish({"m": torch.full((4,), 7.0)},
+                                  step=2, expected_parent=0)
+                except BaseException as exc:
+                    errors.append(exc)
+                finally:
+                    finished.set()
+
+            worker = threading.Thread(target=publish_next)
+            worker.start()
+            worker.join(2.0)
+            self.assertFalse(worker.is_alive(), "writer blocked by leaked reader lease")
+            self.assertTrue(finished.is_set())
+            self.assertEqual(errors, [])
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(loaded["m"], torch.full((4,), 7.0)))
+
     def test_streaming_reader_holds_shared_generation_lease_until_closed(self):
         import threading
 
