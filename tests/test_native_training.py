@@ -2299,6 +2299,37 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(payload["data_source_state"]["epoch"], 1)
             self.assertEqual(payload["data_source_state"]["cursor"], 0)
 
+    def test_update_telemetry_records_partial_accumulation_and_sampled_parameter_delta(self):
+        model = build_model(self.config())
+        result = train_native_transformer(
+            model,
+            self.batches()[:1],
+            config=NativeTrainingConfig(
+                epochs=1, gradient_accumulation_steps=2,
+                track_update_telemetry=True, seed=311,
+            ),
+        )
+        records = result["history"][0]["update_telemetry"]
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record["global_step"], 1)
+        self.assertEqual(record["microbatch_count"], 1)
+        self.assertTrue(record["partial_accumulation_group"])
+        self.assertGreater(record["effective_target_tokens"], 0)
+        self.assertGreater(record["sampled_parameter_values"], 0)
+        self.assertGreater(record["sampled_delta_norm"], 0.0)
+        self.assertGreater(record["grad_norm_pre_clip"], 0.0)
+        self.assertLessEqual(record["grad_norm_post_clip"], 1.00001)
+        self.assertGreaterEqual(record["sampled_relative_update"], 0.0)
+
+    def test_update_telemetry_is_opt_in(self):
+        model = build_model(self.config())
+        result = train_native_transformer(
+            model, self.batches()[:1],
+            config=NativeTrainingConfig(epochs=1, seed=313),
+        )
+        self.assertNotIn("update_telemetry", result["history"][0])
+
     def test_partial_epoch_stop_skips_checkpoint_callback_and_marks_store_stale(self):
         model = build_model(self.config())
         committed = []
