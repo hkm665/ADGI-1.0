@@ -224,11 +224,17 @@ def _prompt_replay_turn_with_pair_history(
         # Keep the prior User/Assistant headers and inter-message delimiter as
         # an indivisible structure. Never expose selected body fragments without
         # the role markers that tell the model which side each fragment belongs to.
-        structure_kept = previous_pair_structure_tokens if pair_budget >= previous_pair_structure_tokens else 0
-        body_budget = pair_budget - structure_kept
-        user_kept, assistant_kept = _allocate_previous_pair_budget(
-            previous_user_tokens, previous_assistant_tokens, body_budget, pair_priority
-        )
+        if pair_budget < previous_pair_structure_tokens:
+            # A partial header/delimiter budget is not a valid prior turn. Drop
+            # the whole pair rather than retaining unlabelled body fragments.
+            structure_kept = 0
+            user_kept = assistant_kept = 0
+        else:
+            structure_kept = previous_pair_structure_tokens
+            body_budget = pair_budget - structure_kept
+            user_kept, assistant_kept = _allocate_previous_pair_budget(
+                previous_user_tokens, previous_assistant_tokens, body_budget, pair_priority
+            )
         pair_tokens = structure_kept + user_kept + assistant_kept
         remaining -= pair_tokens
         same_answer_history = min(same_answer_history_cap, consumed, remaining)
