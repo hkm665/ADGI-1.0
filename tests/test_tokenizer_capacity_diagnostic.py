@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +9,30 @@ from scripts.diagnose_tokenizer_capacity import run_diagnostic
 
 
 class TokenizerCapacityDiagnosticTests(unittest.TestCase):
+    def test_cli_resolves_repository_package_when_called_by_script_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            data = root / "corpus.jsonl"
+            rows = [
+                {"id": "zh-1", "text": "中文对话样本。"},
+                {"id": "en-1", "text": "English dialogue sample."},
+                {"id": "zh-2", "text": "中文天气问题。"},
+                {"id": "en-2", "text": "English weather question."},
+            ]
+            data.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            output = root / "cli-report.json"
+            script = Path(__file__).resolve().parents[1] / "scripts" / "diagnose_tokenizer_capacity.py"
+            completed = subprocess.run(
+                [sys.executable, str(script), "--data", str(data), "--output", str(output),
+                 "--vocab-sizes", "280", "--sample-bytes", "128", "--seed", "17"],
+                cwd=temp, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(0, completed.returncode, completed.stderr)
+            self.assertTrue(output.exists())
+
     def test_vocab_comparison_fits_train_only_and_roundtrips_validation(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
