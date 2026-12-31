@@ -82,7 +82,7 @@ python test_adgi_factorized_hierarchical_head.py
 ## 原生固定宽度模型的直接权重共享消融（2026-12-31）
 
 已将 exact weight tying 接入 `ADGINativeCodeLanguageModel`，训练参数为
-`tie_embeddings`，CLI 对应 `--tie-embeddings`。默认关闭，保持旧模型结构与
+`tie_embeddings`，常规与流式训练 CLI 均提供 `--tie-embeddings`。默认关闭，保持旧模型结构与
 旧 checkpoint 配置兼容。
 
 开启后，以下输入表与输出分类器权重引用同一 Parameter，而不是初始化相同的两份参数：
