@@ -160,10 +160,44 @@ Do not change the production training pipeline or start formal training based on
 
 Corpus legal eligibility and independent dialogue evaluation remain separate gates.
 
-## Newly identified limitation: prior-turn role pairing is not measured
+## Follow-up: latest prior-turn question/answer pairing coverage
 
-A source review after the multi-turn audit found that `prior_dialogue_count` is currently computed as the number of tokenizer spans overlapping the entire byte range before the current User marker (excluding token index 0). The estimator then retains a suffix of that undifferentiated token count. It does not separately count the previous User message and previous Assistant response, nor report whether either side of the latest prior turn survives the suffix budget.
+The prior-turn pairing measurement gap has now been addressed in the audit estimator. For each assistant-turn segment, the script resolves the preceding user and assistant markers once, then carries those exact marker boundaries forward to the next turn. It no longer rediscovers historical roles by scanning the full document, which could confuse quoted role-like text in earlier assistant bodies with serialized turn boundaries. The latest prior user-body and assistant-body token ranges are measured separately against each retained prior-dialogue suffix.
 
-Consequently, the reported prior-history tokens/chunk and question-retention metrics cannot establish that a previous user question remains paired with its corresponding assistant answer. A suffix may contain mostly the end of the previous assistant response while omitting the question that elicited it. This is a measurement gap, not evidence that the actual audit output necessarily loses every prior question.
+Exact-HEAD verification:
+- Run `52892233913`, commit `1bfdc7450a4e9086d2aa3990535c4013871815d8`, conclusion `success`.
+- Artifact `18299317849`, SHA-256 `225a0dcf5e92f5655eb8da6382cdae2e7f403787233c531ab6e52d27eca20b5a`.
+- Compile and targeted unit tests: 24 passed.
+- Four context-length reports completed and matched all four prior split fingerprints exactly.
+- 5,074 assistant turns and 1,927,823 answer-body target tokens were audited.
 
-Before treating any multi-turn configuration as a dataset design, extend the audit to classify the latest prior turn into user-question and assistant-answer spans, measure retained tokens for each separately, and report complete/partial/absent coverage of both. Add synthetic tests for suffix boundaries that retain only the previous answer, only a tail of the previous question, or the complete pair. Keep all conclusions at the data-geometry level until a real dataset prototype and controlled training/evaluation exist.
+### Pair coverage results
+
+The table reports target-weighted retention of the previous user's message, target fraction with any tokens from both sides of the previous turn, target fraction retaining the complete previous question/answer pair, and input positions per supervised target. Caps are maximum prior-dialogue suffix lengths; current-question tokens remain higher priority. Values are measured geometry, not model quality.
+
+| Context | Prior-history cap | Previous user tokens retained | Both sides present | Complete prior pair | Input positions / target |
+|---:|---:|---:|---:|---:|---:|
+| 128 | 32 | 1.28% | 1.93% | 0.94% | 4.604 |
+| 128 | 64 | 2.91% | 3.98% | 2.31% | 5.572 |
+| 128 | 128 | 3.75% | 4.71% | 2.98% | 5.722 |
+| 128 | 256 | 3.75% | 4.71% | 2.98% | 5.722 |
+| 256 | 32 | 1.39% | 2.09% | 1.00% | 2.520 |
+| 256 | 64 | 3.29% | 4.63% | 2.57% | 2.825 |
+| 256 | 128 | 7.78% | 9.11% | 6.28% | 4.360 |
+| 256 | 256 | 11.36% | 12.70% | 10.30% | 7.609 |
+| 512 | 32 | 1.39% | 2.10% | 1.00% | 1.902 |
+| 512 | 64 | 3.34% | 4.73% | 2.59% | 1.992 |
+| 512 | 128 | 7.97% | 9.41% | 6.44% | 2.169 |
+| 512 | 256 | 14.54% | 16.14% | 13.43% | 2.802 |
+| 1024 | 32 | 1.39% | 2.10% | 1.00% | 1.669 |
+| 1024 | 64 | 3.34% | 4.74% | 2.60% | 1.711 |
+| 1024 | 128 | 7.99% | 9.42% | 6.44% | 1.792 |
+| 1024 | 256 | 14.64% | 16.22% | 13.52% | 1.953 |
+
+The results reveal a major constraint that was hidden by the earlier aggregate history-token count: even when the estimator includes a substantial suffix of prior dialogue, the *complete latest question/answer pair* is present for only about 1%–13.5% of answer targets in these settings. Increasing the cap improves pair coverage, but it is still far from making multi-turn context consistently available. At 512 tokens, cap 32 is computationally economical but almost never preserves the prior question; cap 256 raises complete-pair coverage to 13.43% at a higher input cost. This is not a reason to select cap 256: the best setting must be tested for actual learning and dialogue outcomes.
+
+### Remaining boundary limitation
+
+The historical-pair fix uses the already-resolved marker boundaries, but the current turn's user/assistant header locations are still inferred from role-marker text within each authoritative assistant-end segment. The assistant-end offsets prevent a quoted `Assistant:` line in a prior assistant answer from becoming a later turn, but they do not independently disambiguate a literal `Assistant:\n` sequence embedded inside the *current user message*. The source document schema currently records assistant-turn end offsets, not explicit user-body and assistant-body start/end offsets. Add authoritative per-message spans (or an unambiguous escaped serialization) and an adversarial regression test before using these pair-coverage figures as a definitive dataset-level measurement.
+
+This remains a data-geometry audit only. It does not create training windows, train a model, measure loss, or establish improved dialogue quality.
