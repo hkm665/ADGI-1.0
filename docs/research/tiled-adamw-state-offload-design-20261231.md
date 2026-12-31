@@ -582,3 +582,19 @@ Recovery also handles the ambiguous post-publication error case: if CURRENT adva
 The CPU workflow [52969044949](https://github.com/hkm665/ADGI-1.0/actions/runs/52969044949) passed all 12 steps, including staging restart/ownership, quota overflow, duplicate replacement, corruption detection, generation publication, failed-publication retention, and post-CURRENT-replacement reconciliation. A subsequent code review removed whole-file `read_bytes()` checksum copies: staging file hashes now stream in 1 MiB blocks, so checksum verification does not allocate an additional serialized-tile-sized bytes object.
 
 **Limitations remain:** this is a local POSIX filesystem prototype; it is not a complete optimizer step journal, does not coordinate model-weight and optimizer-state checkpoints, does not bound total process memory, and is not integrated into `CPUShardAdamW` or the native trainer. No CUDA or production offload claim is made.
+
+### Shared optimizer-step / checkpoint exclusion lock
+
+The cache-only concurrency test showed that cache API writes are serialized during flush, but it could not protect parameter updates performed outside the cache. The adapter now accepts an optional context-manager step_lock. If supplied, the entire generation publication runs while holding that lock; every optimizer-state and model-parameter update must acquire the same lock. Two threaded tests cover both directions: publication waits for an active optimizer step, and a new optimizer step waits until publication completes. A later update remains dirty for the next generation.
+
+The full CPU safety workflow passed for commit 5a644406bd812c59f9e5ce2422f3468d7ef50f47: https://github.com/hkm665/ADGI-1.0/actions/runs/52969044949. The adapter suite ran 9 tests, including both shared-lock cases; disk-staging tests ran 8 tests, including restart reconciliation after CURRENT replacement. Compilation, all other CPU correctness suites, and the synthetic checkpoint benchmark passed.
+
+Benchmark configuration remained two FP32 moment tensors with 4,194,304 elements each (32 MiB source state), 1,048,576 elements per tile (4 MiB), and eight shard files:
+- publish: 0.251389 s;
+- streamed restore: 0.073963 s;
+- disk footprint: 33,565,519 bytes;
+- RSS before publish: 340,776 KiB;
+- RSS after publish: 365,376 KiB;
+- RSS after restore: 408,420 KiB.
+
+The lock is opt-in and only provides exclusion if all relevant update paths use the exact same lock. It is not wired into CPUShardAdamW or the native trainer. The run still does not establish lower total host memory or CUDA offload; it restores into a full in-memory candidate store. The latest follow-up commit also replaces whole-file byte copies in disk-stage checksum calculation; that newer checksum change has a separate workflow run pending and is not covered by the passing run cited above.
