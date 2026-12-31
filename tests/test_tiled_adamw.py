@@ -515,6 +515,7 @@ class TiledAdamWTests(unittest.TestCase):
             )
             self.assertTrue(torch.isfinite(actual.float()).all())
             self.assertTrue(torch.isfinite(relative_l2))
+            return relative_l2.item()
 
         plain_error = report("plain", plain)
         compensated_error = report("BF16+FP16 residual", compensated)
