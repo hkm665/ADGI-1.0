@@ -2075,6 +2075,42 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed_provider.cursor, 6)
             self.assertEqual(result["history"][-1]["current_batch_count"], 2)
 
+    def test_gradient_accumulation_weights_batches_by_valid_target_token_count(self):
+        class UnequalTargetModel(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.tensor(0.0))
+
+            def forward(self, input_ids, labels=None, attention_mask=None):
+                target = input_ids[0, 0].to(dtype=self.weight.dtype)
+                target_count = int(input_ids[0, 1].item())
+                loss = (self.weight - target).square()
+                return {
+                    "loss": loss,
+                    "language_model_loss": loss,
+                    "loss_token_count": target_count,
+                }
+
+        model = UnequalTargetModel()
+        optimizer = torch.optim.AdamW(
+            model.parameters(), lr=0.1, betas=(0.0, 0.0),
+            eps=1e-8, weight_decay=0.0,
+        )
+        batches = [
+            {"input_ids": torch.tensor([[1, 1]])},
+            {"input_ids": torch.tensor([[-1, 9]])},
+        ]
+        train_native_transformer(
+            model, batches, optimizer=optimizer,
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=0.1, weight_decay=0.0,
+                gradient_accumulation_steps=2, grad_clip_norm=100.0, seed=109,
+            ),
+        )
+        # Per-batch mean gradients are -2 and +2. Token weighting (1 vs 9)
+        # gives +1.6, whereas incorrectly averaging batches gives zero.
+        self.assertLess(float(model.weight.detach().item()), -0.099)
+
     def test_non_finite_gradients_are_rejected_in_both_optimizer_step_paths(self):
         class NonFiniteGradientModel(torch.nn.Module):
             def __init__(self):
