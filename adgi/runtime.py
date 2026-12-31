@@ -8,22 +8,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .adaptive_representation import discover_adaptive_representation
+from .adaptive_representation import (
+    discover_adaptive_representation, discover_adaptive_with_sealed_protocol,
+)
 from .autonomous_discovery import run_discovery_mission
 from .cognition import CognitiveStateStore
 from .context_transfer import assess_context_transfer
-from .discovery import discover as discover_exact_law
+from .discovery import discover as discover_exact_law, discover_with_sealed_protocol
 from .dsl import compile_spec
 from .executor import execute_plan
 from .model_diagnostics import analyze_competitors
 from .problem_engine import solve_problem
 from .text_formulation import formulate_from_text
-from .synthesis import generate_candidates
+from .synthesis import generate_candidates_report
 from .verifier import verify_plan
 from .capability_registry import handlers as _registered_handlers
 
@@ -40,6 +43,11 @@ def _json_copy(value: Any) -> Any:
     return json.loads(json.dumps(value, ensure_ascii=False))
 
 
+def _json_digest(value: Any) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
     spec = payload.get("problem")
     if not isinstance(spec, dict):
@@ -48,7 +56,17 @@ def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
     if type(limit) is not int or not 1 <= limit <= 100:
         raise RuntimeErrorADGI("candidate_limit must be an integer in 1..100")
     problem = compile_spec(_json_copy(spec))
-    plans = generate_candidates(problem, limit=limit)
+    search_report = generate_candidates_report(problem, limit=limit)
+    plans = list(search_report.candidates)
+    if not plans:
+        return {
+            "status": "no_candidate_within_bounds" if search_report.search_complete else "search_incomplete_no_candidate",
+            "problem_id": problem.problem_id, "candidate_count": 0, "verified_count": 0,
+            "candidates": [], "search_report": search_report.to_dict(),
+            "search_complete": search_report.search_complete,
+            "candidate_validity": "NOT_APPLICABLE",
+            "claim_scope": "No candidate was returned within the declared search bounds. This is not a proof of global impossibility when the search was bounded or resource-limited."
+        }
     results = []
     for plan in plans:
         verification = verify_plan(problem, plan)
@@ -63,23 +81,53 @@ def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
             "final_state": dict(zip(problem.metadata["state_variables"], final_state.values)) if final_state else None,
         })
     valid = [item for item in results if item["verification"]["valid"]]
-    return {"status": "verified_candidates_found" if valid else "no_verified_candidate",
+    return {"status": (
+                "no_verified_candidate" if not valid
+                else "verified_candidates_found" if search_report.search_complete
+                else "verified_candidates_found_incomplete_search"
+            ),
             "problem_id": problem.problem_id, "candidate_count": len(results),
             "verified_count": len(valid), "candidates": results,
-            "claim_scope": "A plan was verified against the declared DSL semantics; this does not authenticate whether the DSL models a real-world process."}
+            "search_report": search_report.to_dict(),
+            "search_complete": search_report.search_complete,
+            "candidate_validity": ("INDEPENDENTLY_VERIFIED" if len(valid) == len(results) else "MIXED" if valid else "ALL_REJECTED_BY_VERIFIER"),
+            "claim_scope": "Returned plans were independently replay-verified against the declared DSL semantics. Search completeness and objective-specific optimality are reported separately; this does not authenticate whether the DSL models a real-world process."}
 
 
 def _run_representation(payload: dict[str, Any]) -> dict[str, Any]:
     dataset = payload.get("dataset")
     if not isinstance(dataset, dict):
         raise RuntimeErrorADGI("adaptive_representation requires dataset object")
+    split_ids = (dataset.get("train_ids"), dataset.get("validation_ids"), dataset.get("sealed_test_ids"))
+    if any(value is not None for value in split_ids):
+        if any(value is None for value in split_ids):
+            raise RuntimeErrorADGI("three-way adaptive representation requires train_ids, validation_ids, and sealed_test_ids")
+        for required in ("freeze_path", "unseal_path", "code_commit"):
+            if not isinstance(payload.get(required), str) or not payload[required].strip():
+                raise RuntimeErrorADGI(f"three-way adaptive representation requires {required}")
+        return discover_adaptive_with_sealed_protocol(
+            dataset, split_ids[0], split_ids[1], split_ids[2],
+            payload["freeze_path"], payload["unseal_path"], payload["code_commit"],
+            max_features=payload.get("max_features", 2),
+            max_candidates=payload.get("max_candidates", 300),
+            allow_ratio=payload.get("allow_ratio", True),
+        )
     result = discover_adaptive_representation(
         dataset,
         max_features=payload.get("max_features", 2),
         max_candidates=payload.get("max_candidates", 300),
         allow_ratio=payload.get("allow_ratio", True),
     )
-    return result
+    return {
+        **result,
+        "validation_role": "VALIDATION_ONLY_NOT_SEALED_TEST",
+        "sealed_test_evaluation": {
+            "status": "NOT_CONFIGURED_LEGACY_TWO_WAY_SPLIT",
+            "role": "VALIDATION_ONLY",
+            "used_for_candidate_generation": False,
+            "used_for_candidate_selection": True,
+        },
+    }
 
 
 def _run_competition(payload: dict[str, Any]) -> dict[str, Any]:
@@ -111,6 +159,20 @@ def _run_exact_symbolic_discovery(payload: dict[str, Any]) -> dict[str, Any]:
     dataset = payload.get("dataset")
     if not isinstance(dataset, dict):
         raise RuntimeErrorADGI("exact_symbolic_discovery requires dataset object")
+    split_ids = (dataset.get("train_ids"), dataset.get("validation_ids"), dataset.get("sealed_test_ids"))
+    if any(value is not None for value in split_ids):
+        if any(value is None for value in split_ids):
+            raise RuntimeErrorADGI("three-way discovery requires train_ids, validation_ids, and sealed_test_ids")
+        for required in ("freeze_path", "unseal_path", "code_commit"):
+            if not isinstance(payload.get(required), str) or not payload[required].strip():
+                raise RuntimeErrorADGI(f"three-way discovery requires {required}")
+        return discover_with_sealed_protocol(
+            dataset, split_ids[0], split_ids[1], split_ids[2],
+            payload["freeze_path"], payload["unseal_path"], payload["code_commit"],
+            max_features=payload.get("max_features", 3),
+            max_candidates=payload.get("max_candidates", 3000),
+            max_depth=payload.get("max_depth", 2),
+        )
     holdout_ids = dataset.get("holdout_ids")
     if not isinstance(holdout_ids, list) or not holdout_ids:
         raise RuntimeErrorADGI("exact_symbolic_discovery requires a non-empty predeclared holdout_ids list")
@@ -141,7 +203,8 @@ def _run_exact_symbolic_discovery(payload: dict[str, Any]) -> dict[str, Any]:
              "status": "passed" if any(x.get("holdout_pass") for x in candidates) else "no_candidate_passed",
              "candidate_checks": holdout_checks},
         ],
-        "claim_scope": "A bounded exact symbolic candidate fits the declared training observations and, when reported as a survivor, passes the supplied finite holdout. This does not establish a universal law, causal relation, or real-world data authenticity.",
+        "validation_role": "VALIDATION_ONLY_NOT_SEALED_TEST",
+        "claim_scope": "A bounded exact symbolic candidate fits the declared training observations and, when reported as a survivor, passes the supplied finite validation set. This does not establish a universal law, causal relation, or real-world data authenticity.",
     }
 
 
@@ -190,6 +253,26 @@ def _validate_workflow(workflow: dict[str, Any]) -> list[dict[str, Any]]:
             raise RuntimeErrorADGI(f"tasks[{index}] dependencies must reference unique earlier tasks")
         if not isinstance(task.get("input", {}), dict):
             raise RuntimeErrorADGI(f"tasks[{index}].input must be an object")
+        if "dependency_results" in task.get("input", {}):
+            raise RuntimeErrorADGI(
+                f"tasks[{index}].input.dependency_results is runtime-reserved; use depends_on"
+            )
+        if type(task.get("accept_partial_dependencies", False)) is not bool:
+            raise RuntimeErrorADGI(f"tasks[{index}].accept_partial_dependencies must be boolean")
+        if type(task.get("accept_incomplete_search", False)) is not bool:
+            raise RuntimeErrorADGI(f"tasks[{index}].accept_incomplete_search must be boolean")
+        if task.get("accept_incomplete_search", False) and task_type != "finite_state_planning":
+            raise RuntimeErrorADGI("accept_incomplete_search is only valid for finite_state_planning tasks")
+        incomplete_scope = task.get("incomplete_search_acceptance_scope")
+        if task.get("accept_incomplete_search", False):
+            if incomplete_scope != "VERIFIED_PLAN_EXISTS":
+                raise RuntimeErrorADGI(
+                    "accept_incomplete_search requires incomplete_search_acceptance_scope='VERIFIED_PLAN_EXISTS'"
+                )
+        elif incomplete_scope is not None:
+            raise RuntimeErrorADGI(
+                "incomplete_search_acceptance_scope requires accept_incomplete_search=true"
+            )
         seen.add(task_id)
     return tasks
 
@@ -211,23 +294,83 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
 
     for task in tasks:
         task_id = task["id"]
-        blocked = [dep for dep in task.get("depends_on", [])
-                   if results.get(dep, {}).get("status") != "succeeded"]
+        accepted_partial_dependencies = []
+        blocked = []
+        dependency_results = {}
+        for dep in task.get("depends_on", []):
+            dependency = results.get(dep, {})
+            dependency_status = dependency.get("status")
+            dependency_output = dependency.get("output", {})
+            if dependency_status == "succeeded":
+                dependency_results[dep] = {
+                    "task_status": dependency_status,
+                    "accepted_as_partial": False,
+                    "output": _json_copy(dependency_output),
+                    "output_sha256": _json_digest(dependency_output),
+                }
+                continue
+            safely_usable_partial = (
+                task.get("accept_partial_dependencies", False)
+                and dependency_status == "completed_with_negative_result"
+                and dependency_output.get("candidate_validity") == "INDEPENDENTLY_VERIFIED"
+                and dependency_output.get("verified_count", 0) > 0
+            )
+            if safely_usable_partial:
+                accepted_partial_dependencies.append(dep)
+                dependency_results[dep] = {
+                    "task_status": dependency_status,
+                    "accepted_as_partial": True,
+                    "output": _json_copy(dependency_output),
+                    "output_sha256": _json_digest(dependency_output),
+                }
+            else:
+                blocked.append(dep)
         started = _now()
         if blocked:
             record = {"task_id": task_id, "type": task["type"], "status": "skipped",
                       "reason": "dependency_failed_or_skipped", "blocked_by": blocked,
+                      "accepted_partial_dependencies": accepted_partial_dependencies,
                       "started_at": started, "finished_at": _now()}
             results[task_id] = record
             records.append(record)
             continue
         try:
-            output = _HANDLERS[task["type"]](task.get("input", {}))
+            handler_input = _json_copy(task.get("input", {}))
+            dependency_results_sha256 = _json_digest(dependency_results)
+            if dependency_results:
+                handler_input["dependency_results"] = dependency_results
+            output = _HANDLERS[task["type"]](handler_input)
+            if dependency_results and _json_digest(handler_input["dependency_results"]) != dependency_results_sha256:
+                raise RuntimeErrorADGI("task handler mutated dependency_results; dependency inputs are read-only")
             task_success = output.get("status") not in {
                 "no_adaptive_representation_survives", "rejected", "insufficient_evidence",
                 "no_plan_found", "failed", "unsatisfiable", "unknown_resource_limit", "verification_failed",
+                "no_verified_candidate", "verified_candidates_found_incomplete_search",
+                "no_candidate_within_bounds", "search_incomplete_no_candidate",
+                "no_candidate_to_evaluate", "sealed_test_blocked_incomplete_candidate_manifest", "sealed_test_failed",
+                "discovery_found_in_incomplete_search", "discovery_found_with_truncated_candidate_manifest",
+                "incomplete_search_no_reliable_candidate",
+                "sealed_test_no_pass_incomplete_candidate_manifest",
+                "sealed_test_passed_incomplete_candidate_manifest",
                 "no_consistent_candidate", "only_degenerate_or_underdetermined_fits", "no_surviving_hypothesis"
             }
+            # An explicitly incomplete search cannot be a complete task success.
+            # Only the finite-state planner's claim-scoped existence opt-in below
+            # may accept a verified witness while retaining the incomplete report.
+            if output.get("search_complete") is False:
+                task_success = False
+            # Candidate enumeration can be incomplete while an existential
+            # claim ("at least one verified plan exists") is already established.
+            # This opt-in never certifies enumeration completeness or optimality.
+            accepted_incomplete_search = (
+                task["type"] == "finite_state_planning"
+                and task.get("accept_incomplete_search", False) is True
+                and task.get("incomplete_search_acceptance_scope") == "VERIFIED_PLAN_EXISTS"
+                and output.get("status") == "verified_candidates_found_incomplete_search"
+                and output.get("verified_count", 0) > 0
+            )
+            if accepted_incomplete_search:
+                task_success = True
             status = "succeeded" if task_success else "completed_with_negative_result"
             evidence_id = f"{run_id}:{task_id}:output"
             claim_id = f"{run_id}:{task_id}:claim"
@@ -240,6 +383,16 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                                    "bounded computational result recorded; external truth and source authenticity are not established")
             record = {"task_id": task_id, "type": task["type"], "status": status,
                       "started_at": started, "finished_at": _now(), "output": output,
+                      "accepted_partial_dependencies": accepted_partial_dependencies,
+                      "accepted_incomplete_search": accepted_incomplete_search,
+                      "incomplete_search_acceptance_scope": (
+                          task.get("incomplete_search_acceptance_scope") if accepted_incomplete_search else None
+                      ),
+                      "dependency_task_ids": list(dependency_results),
+                      "dependency_results_sha256": dependency_results_sha256,
+                      "dependency_output_sha256": {
+                          dep: item["output_sha256"] for dep, item in dependency_results.items()
+                      },
                       "evidence_id": evidence_id, "claim_id": claim_id}
         except Exception as exc:
             record = {"task_id": task_id, "type": task["type"], "status": "failed",

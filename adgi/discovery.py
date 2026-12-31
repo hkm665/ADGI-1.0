@@ -3,10 +3,12 @@
 This is a bounded symbolic-regression experiment, not open-ended theorem discovery.
 """
 from __future__ import annotations
-import argparse, itertools, json
+import argparse, itertools, json, hashlib, math
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+
+from .experiment_protocol import build_split_manifest, freeze_experiment, unseal_sealed_test
 
 class DiscoveryError(ValueError): pass
 
@@ -83,10 +85,18 @@ def discover(data: dict[str,Any], max_features=3, max_candidates=3000, max_depth
         signatures.add(col); columns.append(col); names.append(name); costs.append(cost)
     results=[]; rejected=[]; tested=0
     # Include intercept as a feature, and enumerate subsets of generated terms.
+    # Count only subsets actually evaluated; do not report the first over-budget
+    # subset as if it had been tested.
+    candidate_space_size = sum(
+        math.comb(len(columns), k) for k in range(0, min(max_features, len(columns)) + 1)
+    )
+    candidate_limit_reached = False
     for k in range(0,min(max_features,len(columns))+1):
         for ix in itertools.combinations(range(len(columns)),k):
-            tested+=1
-            if tested>max_candidates: break
+            if tested >= max_candidates:
+                candidate_limit_reached = True
+                break
+            tested += 1
             fs=[columns[j] for j in ix]+[tuple(Fraction(1) for _ in train)]
             fnames=[names[j] for j in ix]+['1']; n=len(fs)
             mat=[[fs[j][i] for j in range(n)] for i in range(len(train))]
@@ -111,11 +121,11 @@ def discover(data: dict[str,Any], max_features=3, max_candidates=3000, max_depth
                 if y!=o['y']: failures.append(o['id'])
             ident='unique_with_redundancy' if len(train)>rank else 'degenerate_fit_no_residual_dof'
             results.append({'features':fnames,'coefficients':{fnames[j]:str(coeff[j]) for j in range(n)},'status':ident,'rank':rank,'parameter_count':n,'free_parameters':0,'training_count':len(train),'redundancy':len(train)-rank,'holdout':pred,'holdout_pass':not failures,'complexity':sum(costs[j] for j in ix)+k+1})
-        if tested>max_candidates: break
+        if candidate_limit_reached: break
     reliable=[x for x in results if x['status']=='unique_with_redundancy' and x.get('holdout_pass',True)]
     reliable.sort(key=lambda x:(x['complexity'],x['parameter_count'],tuple(x['features'])))
     status='discovery_found' if reliable else ('only_degenerate_or_underdetermined_fits' if results else 'no_consistent_candidate')
-    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_limit_reached':tested>max_candidates,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
+    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_space_size':candidate_space_size,'candidate_limit_reached':candidate_limit_reached,'search_complete':not candidate_limit_reached,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':len(reliable)>50,'candidate_manifest_complete':(not candidate_limit_reached and len(reliable)<=50),'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
 
 def discover_piecewise(data: dict[str,Any], x_variable: str, min_points=2):
     """Minimum-segment exact piecewise-affine fit via dynamic programming."""
@@ -192,10 +202,14 @@ def discover_noisy(data: dict[str,Any], tolerance, max_features=3, max_candidate
         if col in signatures: continue
         signatures.add(col); columns.append(col); names.append(name); costs.append(cost)
     accepted=[]; under=[]; tested=0
+    candidate_space_size = sum(math.comb(len(columns), k) for k in range(0, min(max_features, len(columns)) + 1))
+    candidate_limit_reached = False
     for k in range(0,min(max_features,len(columns))+1):
         for ix in itertools.combinations(range(len(columns)),k):
-            tested+=1
-            if tested>max_candidates: break
+            if tested >= max_candidates:
+                candidate_limit_reached = True
+                break
+            tested += 1
             fs=[columns[j] for j in ix]+[tuple(Fraction(1) for _ in train)]
             fnames=[names[j] for j in ix]+['1']; n=len(fs)
             mat=[[fs[j][i] for j in range(n)] for i in range(len(train))]
@@ -214,14 +228,27 @@ def discover_noisy(data: dict[str,Any], tolerance, max_features=3, max_candidate
                 err=abs(pred-o['y']) if pred is not None else None
                 ok=err is not None and err<=tol; hold_ok=hold_ok and ok
                 hold_rows.append({'id':o['id'],'predicted':str(pred) if pred is not None else None,'observed':str(o['y']),'absolute_error':str(err) if err is not None else None,'within_tolerance':ok})
-            # Residual degrees of freedom are measured against design rank, not parameter count.
             dof=len(train)-rank
             accepted.append({'features':fnames,'coefficients':{fnames[j]:str(coeff[j]) for j in range(n)},'status':'tolerance_fit_with_redundancy' if dof>0 else 'degenerate_tolerance_fit','rank':rank,'parameter_count':n,'free_parameters':0,'training_count':len(train),'residual_degrees_of_freedom':dof,'max_absolute_residual':str(max_res),'sum_squared_residual':str(sum(x*x for x in residuals)),'tolerance':str(tol),'holdout':hold_rows,'holdout_pass':hold_ok,'complexity':sum(costs[j] for j in ix)+k+1})
-        if tested>max_candidates: break
+        if candidate_limit_reached: break
     reliable=[m for m in accepted if m['status']=='tolerance_fit_with_redundancy' and m['holdout_pass'] and len(m['features'])>1]
     reliable.sort(key=lambda m:(m['complexity'],Fraction(m['sum_squared_residual']),m['parameter_count'],tuple(m['features'])))
-    return {'status':'noisy_discovery_found' if reliable else ('fits_failed_holdout' if any(not m['holdout_pass'] for m in accepted) else ('tolerance_fit_without_independent_support' if accepted else 'no_candidate_within_tolerance')),'variables':vs,'candidate_count':tested,'candidate_limit_reached':tested>max_candidates,'results':reliable[:50],'diagnostics':accepted[:50],'non_identifiable':under[:50],'tolerance':str(tol),'tolerance_semantics':'absolute error in the target variable units; same tolerance applied to training and holdout','method':'exact_rational_normal_equations_least_squares','provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Bounded generated feature grammar; not open-ended symbolic regression.','Normal equations can be ill-conditioned in floating-point implementations; this implementation is exact rational but may grow very large.','A single absolute tolerance is not a heteroscedastic noise model.','No automatic outlier rejection, confidence intervals, causal inference, or universal-law proof.','Holdout success is finite-sample evidence only.']}
-
+    manifest_truncated = len(reliable) > 50
+    search_complete = not candidate_limit_reached
+    if reliable: status = 'noisy_discovery_found' if search_complete else 'noisy_discovery_found_in_incomplete_search'
+    elif any(not m['holdout_pass'] for m in accepted): status = 'fits_failed_holdout' if search_complete else 'fits_failed_holdout_in_incomplete_search'
+    elif accepted: status = 'tolerance_fit_without_independent_support' if search_complete else 'tolerance_fit_without_independent_support_in_incomplete_search'
+    else: status = 'no_candidate_within_tolerance' if search_complete else 'no_candidate_within_tolerance_in_incomplete_search'
+    return {'status':status,'variables':vs,'candidate_count':tested,'candidate_space_size':candidate_space_size,
+            'candidate_limit_reached':candidate_limit_reached,'search_complete':search_complete,
+            'candidate_manifest_limit':50,'candidate_manifest_truncated':manifest_truncated,
+            'candidate_manifest_complete':search_complete and not manifest_truncated,
+            'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),
+            'results':reliable[:50],'diagnostics':accepted[:50],'non_identifiable':under[:50],
+            'tolerance':str(tol),'tolerance_semantics':'absolute error in the target variable units; same tolerance applied to training and holdout',
+            'method':'exact_rational_normal_equations_least_squares',
+            'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},
+            'limitations':['Bounded generated feature grammar; not open-ended symbolic regression.','Normal equations can be ill-conditioned in floating-point implementations; this implementation is exact rational but may grow very large.','A single absolute tolerance is not a heteroscedastic noise model.','No automatic outlier rejection, confidence intervals, causal inference, or universal-law proof.','Holdout success is finite-sample evidence only.']}
 
 def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=100, max_features=3, max_candidates=3000, max_depth=2):
     """Diagnose bounded outlier hypotheses without silently deleting observations.
@@ -241,16 +268,25 @@ def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=
     # one residual degree of freedom; this is a conservative global floor.
     if len(train) < 4: raise DiscoveryError('robust diagnosis requires at least four training observations')
     base=discover_noisy(data,tol,max_features,max_candidates,max_depth)
-    candidates=[]; tested=0; truncated=False
+    candidates=[]; tested=0; subset_limit_reached=False
+    unscorable_hypothesis_count=0
+    unscorable_hypotheses=[]
+    unscorable_hypothesis_manifest_limit=100
+    subset_space_size = sum(math.comb(len(train), n_remove)
+                            for n_remove in range(1, min(max_outliers, len(train)-3) + 1))
+    candidate_limit_reached = bool(base.get("candidate_limit_reached", False))
+    candidate_manifest_truncated = bool(base.get("candidate_manifest_truncated", False))
     for n_remove in range(1,min(max_outliers,len(train)-3)+1):
         for removed in itertools.combinations(train,n_remove):
+            if tested >= max_subsets:
+                subset_limit_reached=True; break
             tested+=1
-            if tested>max_subsets:
-                truncated=True; break
             removed_ids={o['id'] for o in removed}
             subset={**data,'observations':[o for o in data['observations'] if o.get('id') not in removed_ids]}
             # Keep holdout ids untouched. discover_noisy re-parses the subset.
             fit=discover_noisy(subset,tol,max_features,max_candidates,max_depth)
+            candidate_limit_reached = candidate_limit_reached or fit.get("candidate_limit_reached", False)
+            candidate_manifest_truncated = candidate_manifest_truncated or fit.get("candidate_manifest_truncated", False)
             for model in fit.get('results',[]):
                 # Reconstruct the discovered feature expression on original data.
                 names=model['features']; coeff=[q(model['coefficients'][name]) for name in names]
@@ -266,19 +302,59 @@ def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=
                         pred=predict(o); err=abs(pred-o['y'])
                         excluded.append({'id':o['id'],'predicted':str(pred),'observed':str(o['y']),'absolute_error':str(err),'outside_tolerance':err>tol})
                         all_flagged=all_flagged and err>tol
-                except (ZeroDivisionError,KeyError):
+                except ZeroDivisionError as exc:
+                    unscorable_hypothesis_count += 1
+                    if len(unscorable_hypotheses) < unscorable_hypothesis_manifest_limit:
+                        unscorable_hypotheses.append({
+                            'removed_observation_ids': sorted(removed_ids),
+                            'features': list(names),
+                            'reason_code': 'UNDEFINED_FEATURE_VALUE',
+                            'exception_type': type(exc).__name__,
+                        })
+                    continue
+                except KeyError as exc:
+                    unscorable_hypothesis_count += 1
+                    if len(unscorable_hypotheses) < unscorable_hypothesis_manifest_limit:
+                        unscorable_hypotheses.append({
+                            'removed_observation_ids': sorted(removed_ids),
+                            'features': list(names),
+                            'reason_code': 'MISSING_FEATURE_OR_STATE_KEY',
+                            'missing_key': str(exc.args[0]) if exc.args else None,
+                            'exception_type': type(exc).__name__,
+                        })
                     continue
                 if not all_flagged or model['status']!='tolerance_fit_with_redundancy' or not model['holdout_pass']:
                     continue
                 candidates.append({'excluded_observations':excluded,'model':model,'retained_training_ids':[o['id'] for o in train if o['id'] not in removed_ids],'selection_basis':'training residual only; excluded points must remain outside tolerance','holdout_ids':[o['id'] for o in hold]})
-        if truncated: break
+        if subset_limit_reached: break
     # Deduplicate identical model/exclusion explanations; retain competing hypotheses.
     seen=set(); unique=[]
     for c in candidates:
         key=(tuple(x['id'] for x in c['excluded_observations']),tuple(c['model']['features']),tuple(sorted(c['model']['coefficients'].items())))
         if key not in seen: seen.add(key); unique.append(c)
     unique.sort(key=lambda c:(len(c['excluded_observations']),c['model']['complexity'],Fraction(c['model']['sum_squared_residual']),tuple(x['id'] for x in c['excluded_observations'])))
-    return {'status':'outlier_hypotheses_found' if unique else 'no_supported_outlier_hypothesis','baseline_status':base['status'],'baseline_models':base.get('results',[])[:20],'hypotheses':unique[:50],'subset_count':min(tested,max_subsets),'subset_limit_reached':truncated,'max_outliers':max_outliers,'tolerance':str(tol),'holdout_ids':[o['id'] for o in hold],'provenance':{'training_ids':[o['id'] for o in train],'sources':sorted({o['source'] for o in all_obs})},'interpretation':'These are competing data-quality hypotheses, not confirmed bad measurements. No observation is deleted from the source dataset.','limitations':['Only one- or two-point exclusion hypotheses are enumerated.','Outlier selection is performed on training data; untouched holdout is used only for model checking.','A point outside tolerance is not proof of measurement error; an omitted mechanism or regime change may explain it.','No automatic data deletion, robust probability model, heteroscedastic noise model, or causal diagnosis.','Search is bounded by the generated feature grammar and subset/candidate limits.']}
+    hypothesis_manifest_truncated = len(unique) > 50
+    unscorable_hypothesis_manifest_truncated = unscorable_hypothesis_count > len(unscorable_hypotheses)
+    # A hypothesis that cannot be scored is unresolved evidence, not a negative
+    # result. Keep the overall search explicitly incomplete.
+    search_complete = (not subset_limit_reached and not candidate_limit_reached
+                       and not candidate_manifest_truncated and not hypothesis_manifest_truncated
+                       and unscorable_hypothesis_count == 0)
+    status = ('outlier_hypotheses_found' if search_complete else 'outlier_hypotheses_found_in_incomplete_search') if unique else ('no_supported_outlier_hypothesis' if search_complete else 'no_supported_outlier_hypothesis_in_incomplete_search')
+    return {'status':status,'search_complete':search_complete,'subset_space_size':subset_space_size,
+            'subset_count':tested,'subset_limit_reached':subset_limit_reached,
+            'candidate_limit_reached':candidate_limit_reached,'candidate_manifest_truncated':candidate_manifest_truncated,
+            'hypothesis_manifest_truncated':hypothesis_manifest_truncated,'hypothesis_count':len(unique),
+            'unscorable_hypothesis_count':unscorable_hypothesis_count,
+            'unscorable_hypotheses':unscorable_hypotheses,
+            'unscorable_hypothesis_manifest_limit':unscorable_hypothesis_manifest_limit,
+            'unscorable_hypothesis_manifest_truncated':unscorable_hypothesis_manifest_truncated,
+            'baseline_status':base['status'],'baseline_models':base.get('results',[])[:20],
+            'hypotheses':unique[:50],'max_outliers':max_outliers,'tolerance':str(tol),
+            'holdout_ids':[o['id'] for o in hold],
+            'provenance':{'training_ids':[o['id'] for o in train],'sources':sorted({o['source'] for o in all_obs})},
+            'interpretation':'These are competing data-quality hypotheses, not confirmed bad measurements. No observation is deleted from the source dataset.',
+            'limitations':['Only one- or two-point exclusion hypotheses are enumerated.','Outlier selection is performed on training data; untouched holdout is used only for model checking.','A point outside tolerance is not proof of measurement error; an omitted mechanism or regime change may explain it.','No automatic data deletion, robust probability model, heteroscedastic noise model, or causal diagnosis.','Search is bounded by the generated feature grammar and subset/candidate limits.']}
 
 
 def _clip_constraints_for_affine(obs, x_variable, tolerance):
@@ -344,3 +420,178 @@ def main():
     if a.output: Path(a.output).write_text(s,encoding='utf-8')
     print(json.dumps({k:out[k] for k in tuple(k for k in ('status','generated_feature_count','candidate_count','candidate_limit_reached','segment_count') if k in out)},indent=2))
 if __name__=='__main__': main()
+
+
+def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
+                                  validation_ids: list[str], sealed_test_ids: list[str],
+                                  freeze_path: str | Path, unseal_path: str | Path,
+                                  code_commit: str, max_features: int = 3,
+                                  max_candidates: int = 3000, max_depth: int = 2) -> dict[str, Any]:
+    """Run TRAIN generation, VALIDATION selection, then one-time SEALED_TEST evaluation.
+
+    SEALED_TEST rows are excluded from the dataset passed to the candidate
+    generator. Their content digest is bound into the freeze manifest.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("observations"), list):
+        raise DiscoveryError("data.observations must be a list")
+    observations = data["observations"]
+    by_id = {}
+    for index, row in enumerate(observations):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]:
+            raise DiscoveryError(f"observations[{index}] requires a non-empty id")
+        if row["id"] in by_id:
+            raise DiscoveryError(f"duplicate observation id: {row['id']}")
+        by_id[row["id"]] = row
+    partitions = (train_ids, validation_ids, sealed_test_ids)
+    if any(not isinstance(ids, list) or not ids or any(not isinstance(x, str) or not x for x in ids)
+           for ids in partitions):
+        raise DiscoveryError("TRAIN, VALIDATION, and SEALED_TEST ID lists must be non-empty strings")
+    all_ids = set().union(*(set(ids) for ids in partitions))
+    if all_ids != set(by_id):
+        missing = sorted(set(by_id) - all_ids)
+        unknown = sorted(all_ids - set(by_id))
+        raise DiscoveryError(f"split IDs must cover observations exactly; unassigned={missing}, unknown={unknown}")
+    train = [by_id[x] for x in train_ids]
+    validation = [by_id[x] for x in validation_ids]
+    sealed = [by_id[x] for x in sealed_test_ids]
+    # Validate schema, rational values, and source metadata for every split,
+    # including SEALED_TEST, without passing sealed rows to candidate search.
+    _dataset({"variables": data.get("variables"), "observations": observations,
+              "holdout_ids": list(validation_ids) + list(sealed_test_ids)})
+    split_manifest = build_split_manifest(train, validation, sealed)
+    candidate_data = {
+        "variables": list(data.get("variables", [])),
+        "observations": train + validation,
+        "holdout_ids": list(validation_ids),
+    }
+    validation_result = discover(candidate_data, max_features=max_features,
+                                 max_candidates=max_candidates, max_depth=max_depth)
+    candidate_manifest = []
+    for model in validation_result.get("results", []):
+        canonical = json.dumps(model, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        candidate_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        candidate_manifest.append({"candidate_id": candidate_id, "model": model})
+    configuration = {
+        "algorithm": "discover_with_sealed_protocol.v1",
+        "max_features": max_features,
+        "max_candidates": max_candidates,
+        "max_depth": max_depth,
+        "train_ids": list(train_ids),
+        "validation_ids": list(validation_ids),
+        "sealed_test_ids": list(sealed_test_ids),
+    }
+    reported_train_ids = set(validation_result.get("provenance", {}).get("training_ids", []))
+    reported_validation_ids = set(validation_result.get("provenance", {}).get("holdout_ids", []))
+    if reported_train_ids != set(train_ids) or reported_validation_ids != set(validation_ids):
+        raise DiscoveryError("candidate-selection provenance does not match the declared TRAIN/VALIDATION split")
+    selection_ids = list(train_ids) + list(validation_ids)
+    freeze = freeze_experiment(
+        split_manifest, candidate_manifest, configuration, code_commit, freeze_path,
+        selection_observation_ids=selection_ids,
+    )
+    candidate_manifest_complete = (
+        validation_result.get("search_complete") is True
+        and validation_result.get("candidate_manifest_complete") is True
+        and not validation_result.get("candidate_limit_reached", False)
+        and not validation_result.get("candidate_manifest_truncated", False)
+    )
+    if candidate_manifest and not candidate_manifest_complete:
+        return {
+            "status": "sealed_test_blocked_incomplete_candidate_manifest",
+            "candidate_generation": validation_result,
+            "candidate_manifest": candidate_manifest,
+            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+            "candidate_manifest_complete": False,
+            "candidate_manifest_truncated": True,
+            "freeze_record": freeze,
+            "unseal_record": None,
+            "sealed_test_evaluation": {
+                "status": "NOT_OPENED_INCOMPLETE_CANDIDATE_MANIFEST",
+                "role": "SEALED_TEST",
+                "used_for_candidate_generation": False,
+                "used_for_candidate_selection": False,
+            },
+            "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+            "claim_scope": "SEALED_TEST remains unopened because candidate enumeration or the frozen candidate manifest is incomplete. Increase the declared search/manifest budget and create a new freeze before any sealed evaluation.",
+        }
+    if not candidate_manifest:
+        return {
+            "status": "no_candidate_to_evaluate" if validation_result.get("search_complete", False) else "search_incomplete_no_candidate",
+            "candidate_generation": validation_result,
+            "candidate_manifest": [],
+            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+            "candidate_manifest_complete": candidate_manifest_complete,
+            "candidate_manifest_truncated": not candidate_manifest_complete,
+            "freeze_record": freeze,
+            "unseal_record": None,
+            "sealed_test_evaluation": {
+                "status": "NOT_OPENED_NO_CANDIDATES",
+                "role": "SEALED_TEST",
+                "used_for_candidate_generation": False,
+                "used_for_candidate_selection": False,
+            },
+            "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+        }
+    released, unseal_record = unseal_sealed_test(
+        freeze_path, train, validation, sealed, unseal_path,
+        candidate_manifest=candidate_manifest, configuration=configuration,
+        code_commit=code_commit,
+    )
+    feature_map = generate_features(list(data["variables"]), max_depth)
+    sealed_results = []
+    for item in candidate_manifest:
+        model = item["model"]
+        names = model["features"]
+        coefficients = [q(model["coefficients"][name]) for name in names]
+        predictions = []
+        for observation in released:
+            state = {name: q(value) for name, value in observation["state"].items()}
+            try:
+                predicted = sum(
+                    coefficients[index] * (
+                        Fraction(1) if name == "1" else feature_map[name][0](state)
+                    )
+                    for index, name in enumerate(names)
+                )
+            except (ZeroDivisionError, KeyError):
+                predicted = None
+            observed = q(observation["value"])
+            predictions.append({
+                "observation_id": observation["id"],
+                "predicted": str(predicted) if predicted is not None else None,
+                "observed": str(observed),
+                "match": predicted == observed,
+            })
+        sealed_results.append({
+            "candidate_id": item["candidate_id"],
+            "predictions": predictions,
+            "sealed_test_pass": all(row["match"] for row in predictions),
+        })
+    pass_count = sum(item["sealed_test_pass"] for item in sealed_results)
+    if pass_count:
+        final_status = "sealed_test_passed" if candidate_manifest_complete else "sealed_test_passed_incomplete_candidate_manifest"
+    else:
+        final_status = "sealed_test_failed" if candidate_manifest_complete else "sealed_test_no_pass_incomplete_candidate_manifest"
+    return {
+        "status": final_status,
+        "candidate_generation": validation_result,
+        "candidate_manifest": candidate_manifest,
+        "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+        "candidate_manifest_complete": candidate_manifest_complete,
+        "candidate_manifest_truncated": not candidate_manifest_complete,
+        "sealed_test_pass_count": pass_count,
+        "sealed_test_candidate_count": len(candidate_manifest),
+        "uniqueness_established": False,
+        "freeze_record": freeze,
+        "unseal_record": unseal_record,
+        "sealed_test_evaluation": {
+            "status": "EVALUATED_NOT_USED_FOR_SELECTION",
+            "role": "SEALED_TEST",
+            "used_for_candidate_generation": False,
+            "used_for_candidate_selection": False,
+            "candidate_order_preserved": True,
+            "candidate_results": sealed_results,
+        },
+        "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+        "claim_scope": "SEALED_TEST was evaluated only after candidate manifest, configuration, and code commit were frozen. This local protocol does not provide independent custody or cryptographic blinding.",
+    }
