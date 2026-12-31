@@ -21,15 +21,32 @@ class ByteBPETokenizer:
     PAD, BOS, EOS, UNK = 0, 1, 2, 3
     BASE_VOCAB_SIZE = 260
     tokenizer_id = "utf8-byte-bpe-v1"
+    __slots__ = ("_parent_fingerprint", "_lineage_fingerprints", "_merges", "_pieces", "_merge_rank", "_vocab_size")
 
-    def __init__(self, merges: Sequence[Sequence[int]] = (), *, parent_fingerprint: str | None = None):
+    def __init__(
+        self,
+        merges: Sequence[Sequence[int]] = (),
+        *,
+        parent_fingerprint: str | None = None,
+        lineage_fingerprints: Sequence[str] = (),
+    ):
         if parent_fingerprint is not None and (not isinstance(parent_fingerprint, str) or not parent_fingerprint):
             raise ValueError("parent_fingerprint must be a non-empty string when provided")
-        self.parent_fingerprint = parent_fingerprint
-        self.merges: list[tuple[int, int]] = []
+        lineage = tuple(lineage_fingerprints)
+        if any(not isinstance(item, str) or len(item) != 64 or any(ch not in "0123456789abcdef" for ch in item) for item in lineage):
+            raise ValueError("lineage_fingerprints must contain lowercase SHA-256 fingerprints")
+        if len(set(lineage)) != len(lineage):
+            raise ValueError("lineage_fingerprints cannot contain duplicates")
+        if lineage and parent_fingerprint != lineage[-1]:
+            raise ValueError("parent_fingerprint must match the final lineage fingerprint")
+        if not lineage and parent_fingerprint is not None:
+            raise ValueError("parent_fingerprint requires a complete lineage_fingerprints chain")
+        self._parent_fingerprint = parent_fingerprint
+        self._lineage_fingerprints = lineage
+        merges_list: list[tuple[int, int]] = []
         seen_pairs = set()
-        self._pieces: list[bytes] = [b"", b"", b"", b""]
-        self._pieces.extend(bytes([value]) for value in range(256))
+        pieces: list[bytes] = [b"", b"", b"", b""]
+        pieces.extend(bytes([value]) for value in range(256))
         for index, pair in enumerate(merges):
             if not isinstance(pair, (list, tuple)) or len(pair) != 2:
                 raise ValueError("each BPE merge must contain exactly two token IDs")
@@ -41,10 +58,28 @@ class ByteBPETokenizer:
             if (left, right) in seen_pairs:
                 raise ValueError("BPE merge table contains a duplicate pair")
             seen_pairs.add((left, right))
-            self.merges.append((left, right))
-            self._pieces.append(self._pieces[left] + self._pieces[right])
-        self.vocab_size = self.BASE_VOCAB_SIZE + len(self.merges)
-        self._merge_rank = {pair: rank for rank, pair in enumerate(self.merges)}
+            merges_list.append((left, right))
+            pieces.append(pieces[left] + pieces[right])
+        self._merges = tuple(merges_list)
+        self._pieces = tuple(pieces)
+        self._vocab_size = self.BASE_VOCAB_SIZE + len(self._merges)
+        self._merge_rank = {pair: rank for rank, pair in enumerate(self._merges)}
+
+    @property
+    def merges(self) -> tuple[tuple[int, int], ...]:
+        return self._merges
+
+    @property
+    def vocab_size(self) -> int:
+        return self._vocab_size
+
+    @property
+    def parent_fingerprint(self) -> str | None:
+        return self._parent_fingerprint
+
+    @property
+    def lineage_fingerprints(self) -> tuple[str, ...]:
+        return self._lineage_fingerprints
 
     @property
     def fingerprint(self) -> str:
@@ -54,6 +89,8 @@ class ByteBPETokenizer:
             "merges": [list(pair) for pair in self.merges],
             "parent_fingerprint": self.parent_fingerprint,
         }
+        if self.lineage_fingerprints:
+            payload["lineage_fingerprints"] = list(self.lineage_fingerprints)
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
 
@@ -103,7 +140,11 @@ class ByteBPETokenizer:
             sequences = updated
         if not additions:
             return self
-        return type(self)([*self.merges, *additions], parent_fingerprint=self.fingerprint)
+        return type(self)(
+            [*self.merges, *additions],
+            parent_fingerprint=self.fingerprint,
+            lineage_fingerprints=[*self.lineage_fingerprints, self.fingerprint],
+        )
 
     @classmethod
     def train(
@@ -200,6 +241,23 @@ class ByteBPETokenizer:
             raise ValueError("errors must be 'strict', 'replace', or 'ignore'")
         return data.decode("utf-8", errors=errors)
 
+    def verify_lineage(self, ancestors: Sequence["ByteBPETokenizer"]) -> bool:
+        """Verify every recorded ancestor snapshot, oldest first, against exact objects."""
+        if len(ancestors) != len(self.lineage_fingerprints):
+            raise ValueError("tokenizer lineage ancestor count does not match metadata")
+        expected_prefix: tuple[str, ...] = ()
+        for index, ancestor in enumerate(ancestors):
+            if not isinstance(ancestor, ByteBPETokenizer):
+                raise TypeError("lineage ancestors must be ByteBPETokenizer snapshots")
+            if ancestor.lineage_fingerprints != expected_prefix:
+                raise ValueError("tokenizer lineage ancestor chain is not contiguous")
+            if ancestor.fingerprint != self.lineage_fingerprints[index]:
+                raise ValueError("tokenizer lineage fingerprint does not match ancestor snapshot")
+            expected_prefix = (*expected_prefix, ancestor.fingerprint)
+        if expected_prefix != self.lineage_fingerprints:
+            raise ValueError("tokenizer lineage is incomplete")
+        return True
+
     def to_metadata(self) -> dict:
         metadata = {
             "tokenizer": self.tokenizer_id,
@@ -209,6 +267,7 @@ class ByteBPETokenizer:
         }
         if self.parent_fingerprint is not None:
             metadata["parent_fingerprint"] = self.parent_fingerprint
+            metadata["lineage_fingerprints"] = list(self.lineage_fingerprints)
         return metadata
 
     @classmethod
@@ -218,7 +277,11 @@ class ByteBPETokenizer:
         merges = metadata.get("merges")
         if not isinstance(merges, list):
             raise ValueError("BPE metadata merges must be a list")
-        tokenizer = cls(merges, parent_fingerprint=metadata.get("parent_fingerprint"))
+        tokenizer = cls(
+            merges,
+            parent_fingerprint=metadata.get("parent_fingerprint"),
+            lineage_fingerprints=metadata.get("lineage_fingerprints", ()),
+        )
         metadata_vocab_size = _require_integer(metadata.get("vocab_size"), "metadata vocab_size")
         if metadata_vocab_size != tokenizer.vocab_size:
             raise ValueError("BPE metadata vocabulary size does not match merge table")
