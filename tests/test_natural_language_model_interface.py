@@ -210,6 +210,8 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
             head.kind_head.weight.zero_(); head.kind_head.bias[:] = torch.tensor([-100., -100., 100.])
             head.unicode_high_head.weight.zero_(); head.unicode_high_head.bias.fill_(-100.)
             head.unicode_high_head.bias[16] = 100.
+            head.unicode_high_context.weight.zero_()
+            head.unicode_mid_context.weight.zero_()
             head.unicode_mid_head.weight.zero_(); head.unicode_mid_head.bias.fill_(-100.)
             head.unicode_mid_head.bias[255] = 100.
             head.unicode_mid_head.bias[0x10] = 100.
