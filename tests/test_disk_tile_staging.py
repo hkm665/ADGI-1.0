@@ -23,12 +23,12 @@ def _write_staging_tile_in_process(root, key, value, ready, start):
     area[key] = torch.tensor([value, value + 1.0], dtype=torch.float32)
 
 
-def _write_staging_tile_after_signal(root, key, ready, start):
+def _write_staging_tile_after_signal(root, key, ready, start, written):
     area = DiskTileStagingArea(root, base_generation=0, max_bytes=100_000)
     ready.put("ready")
-    start.set()
+    start.wait(10)
     area[key] = torch.tensor([30.0, 31.0], dtype=torch.float32)
-    ready.put("written")
+    written.set()
 
 
 class DiskTileStagingAreaTests(unittest.TestCase):
@@ -319,8 +319,9 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             ctx = multiprocessing.get_context("spawn")
             ready = ctx.Queue()
             start = ctx.Event()
+            written = ctx.Event()
             process = ctx.Process(target=_write_staging_tile_after_signal,
-                                  args=(str(stage_root), second_key, ready, start))
+                                  args=(str(stage_root), second_key, ready, start, written))
             entered_publish = threading.Event()
             release_publish = threading.Event()
             failures = []
@@ -338,18 +339,18 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
                 except Exception as exc:
                     failures.append(exc)
 
-            publisher = threading.Thread(target=publish)
-            publisher.start()
-            self.assertTrue(entered_publish.wait(5))
             process.start()
             try:
                 self.assertEqual(ready.get(timeout=10), "ready")
-                self.assertTrue(process.is_alive())
-                # Child has attempted the mapping write but must wait for the
-                # transaction's process-wide flock lease to be released.
-                self.assertTrue(ready.empty())
+                publisher = threading.Thread(target=publish)
+                publisher.start()
+                self.assertTrue(entered_publish.wait(5))
+                start.set()
+                # The child is now attempting its mapping write but must wait
+                # for the transaction's process-wide flock lease to be released.
+                self.assertFalse(written.wait(0.2))
                 release_publish.set()
-                self.assertEqual(ready.get(timeout=10), "written")
+                self.assertTrue(written.wait(10))
                 process.join(10)
                 publisher.join(10)
                 self.assertEqual(process.exitcode, 0)
