@@ -45,6 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--language-sampling", choices=("none", "token_balanced"), default="none")
+    parser.add_argument(
+        "--pair-aware-dialogue", action="store_true",
+        help="use authoritative OASST1 message spans and answer-only dialogue windows",
+    )
+    parser.add_argument("--dialogue-history-cap", type=int, default=256)
+    parser.add_argument("--dialogue-continuation-context-cap", type=int, default=128)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
@@ -236,6 +242,9 @@ def main(argv=None) -> int:
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
         language_sampling=args.language_sampling,
+        pair_aware_dialogue=args.pair_aware_dialogue,
+        dialogue_history_cap=args.dialogue_history_cap,
+        dialogue_continuation_context_cap=args.dialogue_continuation_context_cap,
     )
     if store_head is not None or args.resume:
         if tokenizer_metadata.get("corpus") != manifest:
