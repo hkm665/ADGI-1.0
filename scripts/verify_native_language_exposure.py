@@ -54,12 +54,32 @@ def verify_language_exposure_report(
         if exposure.get("expected_zh_en_target_token_balance") is not True:
             raise ValueError(f"epoch {expected_epoch} did not declare bilingual balance")
 
-        ratio = exposure.get("zh_en_target_token_balance_ratio")
-        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not math.isfinite(ratio):
-            raise ValueError(f"epoch {expected_epoch} has no finite zh/en target-token ratio")
+        if exposure.get("language_exposure_measurement") != "per_token_utf8_byte_attribution_v1":
+            raise ValueError(
+                f"epoch {expected_epoch} uses a proxy-only language exposure measurement"
+            )
+        actual = exposure.get("sampled_actual_language_token_contributions")
+        if not isinstance(actual, Mapping):
+            raise ValueError(f"epoch {expected_epoch} is missing actual per-token language contributions")
+        for language in ("zh", "en", "other"):
+            amount = actual.get(language)
+            if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not math.isfinite(amount) or amount < 0:
+                raise ValueError(f"epoch {expected_epoch} has invalid actual {language} token contribution")
+        zh_tokens, en_tokens = float(actual["zh"]), float(actual["en"])
+        if zh_tokens <= 0 or en_tokens <= 0:
+            raise ValueError(f"epoch {expected_epoch} has no actual zh/en token contribution")
+        ratio = min(zh_tokens, en_tokens) / max(zh_tokens, en_tokens)
+        declared_ratio = exposure.get("zh_en_actual_token_contribution_balance_ratio")
+        if (
+            isinstance(declared_ratio, bool)
+            or not isinstance(declared_ratio, (int, float))
+            or not math.isfinite(declared_ratio)
+            or not math.isclose(float(declared_ratio), ratio, rel_tol=1e-7, abs_tol=1e-7)
+        ):
+            raise ValueError(f"epoch {expected_epoch} declared actual-language ratio does not match its contributions")
         if not min_balance_ratio <= ratio <= max_balance_ratio:
             raise ValueError(
-                f"epoch {expected_epoch} zh/en target-token balance ratio {ratio:.6f} "
+                f"epoch {expected_epoch} actual zh/en token-contribution ratio {ratio:.6f} "
                 f"is outside [{min_balance_ratio:.2f}, {max_balance_ratio:.2f}]"
             )
 
@@ -80,7 +100,8 @@ def verify_language_exposure_report(
 
         epoch_results.append({
             "epoch": expected_epoch,
-            "zh_en_target_token_balance_ratio": float(ratio),
+            "zh_en_actual_token_contribution_balance_ratio": float(ratio),
+            "sampled_actual_language_token_contributions": dict(actual),
             "samples_drawn": exposure.get("samples_drawn"),
             "dataset_block_count_by_language": dict(dataset_blocks),
             "sampled_unique_block_count_by_language": dict(unique_blocks),
