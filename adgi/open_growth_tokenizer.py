@@ -328,6 +328,7 @@ def _serialized_document_stream_size_with_candidate_boundaries(
     phrase: bytes,
     *,
     consume_work,
+    scan_stats: dict | None = None,
 ) -> int:
     """Compute exact stream cost by rescanning only changed tokenization regions."""
     if not phrase:
@@ -335,6 +336,7 @@ def _serialized_document_stream_size_with_candidate_boundaries(
     result_bytes = baseline_stream_bytes
     search_from = 0
     data_length = len(data)
+    retokenized_bytes = 0
     while True:
         start = data.find(phrase, search_from)
         if start < 0:
@@ -367,7 +369,10 @@ def _serialized_document_stream_size_with_candidate_boundaries(
                 break
         old_token_count = boundary_index[cursor] - boundary_index[start]
         result_bytes += 8 * (new_token_count - old_token_count)
+        retokenized_bytes += cursor - start
         search_from = cursor
+    if scan_stats is not None:
+        scan_stats["candidate_document_bytes_retokenized"] += retokenized_bytes
     return result_bytes
 
 
@@ -486,6 +491,9 @@ def _mine_phrases(
             "exact_candidate_evaluations": 0,
             "candidate_document_reencodes": 0,
             "candidate_document_bytes_reencoded": 0,
+            "candidate_document_boundary_scans": 0,
+            "candidate_document_bytes_searched": 0,
+            "candidate_document_bytes_retokenized": 0,
             "max_affected_documents_per_candidate": 0,
             "selected_document_retokenizations": 0,
             "selected_document_bytes_retokenized": 0,
@@ -652,8 +660,8 @@ def _mine_phrases(
                 continue
             if stats is not None:
                 stats["exact_candidate_evaluations"] += 1
-                stats["candidate_document_reencodes"] += len(affected_documents)
-                stats["candidate_document_bytes_reencoded"] += sum(
+                stats["candidate_document_boundary_scans"] += len(affected_documents)
+                stats["candidate_document_bytes_searched"] += sum(
                     len(document_bytes[index]) for index in affected_documents
                 )
                 stats["max_affected_documents_per_candidate"] = max(
@@ -668,6 +676,7 @@ def _mine_phrases(
                     current_tokenizer,
                     phrase,
                     consume_work=consume_work,
+                    scan_stats=stats,
                 )
                 for index in sorted(affected_documents)
             }
