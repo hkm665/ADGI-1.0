@@ -37,6 +37,20 @@ def _disk_bytes(root: Path) -> int:
     return sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
 
 
+def _unique_inode_bytes(root: Path) -> int:
+    seen = set()
+    total = 0
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        stat = path.stat()
+        identity = (stat.st_dev, stat.st_ino)
+        if identity not in seen:
+            seen.add(identity)
+            total += stat.st_size
+    return total
+
+
 def _progress(label: str):
     count = 0
 
@@ -100,6 +114,44 @@ def run(numel: int, tile_numel: int) -> dict:
                 )
             validated_tiles += 1
 
+        # Change exactly one logical tile, then measure the incremental generation.
+        changed_end = min(tile_numel, numel)
+        source.write_tile(
+            "moment_m", 0, changed_end,
+            torch.full((changed_end,), 0.5, dtype=torch.float32),
+        )
+        start = time.perf_counter()
+        incremental_generation = disk.publish_tiles(
+            source.iter_tiles(),
+            step=2,
+            expected_parent=generation,
+            generation_metadata={"benchmark": "synthetic_cpu_moments", "incremental": True},
+            stage_hook=_progress("incremental_publish"),
+        )
+        incremental_publish_seconds = time.perf_counter() - start
+        incremental_manifest = disk.current_generation_metadata()[1]
+        storage_summary = incremental_manifest.get("storage_summary", {})
+        incremental_disk_bytes = _disk_bytes(root)
+        incremental_unique_inode_bytes = _unique_inode_bytes(root)
+
+        # Restore the committed incremental generation and verify every tile.
+        incremental_restored = InMemoryCPUShardStore.from_tiles(
+            tile_numel, _report_restore_progress(disk.iter_current_tiles())
+        )
+        incremental_validated_tiles = 0
+        for tile in incremental_restored.iter_tiles():
+            if tile["key"] == "moment_m" and tile["start"] == 0:
+                expected = 0.5
+            elif tile["key"] == "moment_m":
+                expected = 0.125
+            else:
+                expected = 0.25
+            if not torch.equal(tile["tensor"], torch.full_like(tile["tensor"], expected)):
+                raise AssertionError(
+                    f"incremental restore differs for {tile['key']} at {tile['start']}"
+                )
+            incremental_validated_tiles += 1
+
         return {
             "numel_per_moment": numel,
             "tile_numel": tile_numel,
@@ -112,6 +164,12 @@ def run(numel: int, tile_numel: int) -> dict:
             "source_state_bytes": 2 * numel * torch.tensor([], dtype=torch.float32).element_size(),
             "generation": generation,
             "disk_bytes": bytes_on_disk,
+            "incremental_generation": incremental_generation,
+            "incremental_publish_seconds": round(incremental_publish_seconds, 6),
+            "incremental_storage_summary": storage_summary,
+            "incremental_disk_bytes_logical": incremental_disk_bytes,
+            "incremental_disk_bytes_unique_inode": incremental_unique_inode_bytes,
+            "incremental_validated_restore_tiles": incremental_validated_tiles,
             "publish_seconds": round(publish_seconds, 6),
             "restore_seconds": round(restore_seconds, 6),
             "rss_before_publish": baseline,
