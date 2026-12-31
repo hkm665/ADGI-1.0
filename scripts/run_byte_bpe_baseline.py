@@ -15,7 +15,6 @@ import resource
 import subprocess
 import sys
 import time
-from collections import defaultdict
 from pathlib import Path
 from statistics import median
 from io import StringIO
@@ -219,6 +218,13 @@ def _worker(args) -> int:
     )
     train_bytes = sum(len(doc.text.encode("utf-8")) for doc in train_docs)
     validation_bytes = sum(len(doc.text.encode("utf-8")) for doc in validation_docs)
+    train_dataset = TokenBlockDataset(
+        train_docs, tokenizer=restore_tokenizer(report["tokenizer"]),
+        max_seq_len=args.max_seq_len,
+    )
+    train_context_coverage = _context_coverage(
+        train_dataset, restore_tokenizer(report["tokenizer"])
+    )
     bpb = evaluate_bits_per_byte(
         checkpoint, args.data, seed=args.seed,
         validation_fraction=args.validation_fraction,
@@ -240,6 +246,9 @@ def _worker(args) -> int:
         "train_utf8_bytes": train_bytes,
         "validation_utf8_bytes": validation_bytes,
         "train_bytes_per_target_token": train_bytes / train_targets if train_targets else None,
+        "train_raw_bytes_per_second": train_bytes / elapsed if elapsed > 0 else None,
+        "optimizer_steps_per_epoch": report["global_step"] / args.epochs if args.epochs else None,
+        "train_context_utf8_bytes_per_block": train_context_coverage,
         "train_document_count": len(train_docs),
         "validation_document_count": len(validation_docs),
         "train_loss_by_epoch": [
@@ -255,7 +264,8 @@ def _worker(args) -> int:
             "Same raw documents, deterministic split, full-epoch byte exposure, "
             "model width/depth, optimizer settings and token context length. "
             "Raw-byte context coverage and optimizer steps differ by tokenizer; "
-            "this is not FLOP-matched and not equal-context."
+            "this is not FLOP-matched and not equal-context. FLOPs are not measured "
+            "by this first-pass baseline."
         ),
     }
     Path(args.result).write_text(
@@ -338,7 +348,8 @@ def main(argv=None) -> int:
     invariant_keys = (
         "corpus_fingerprint", "document_count", "train_document_count",
         "validation_document_count", "seed", "validation_fraction",
-        "cognitive_context_enabled", "max_context_tokens",
+        "cognitive_context_enabled", "max_context_tokens", "max_seq_len",
+        "language_sampling", "context_document_count", "context_item_count",
     )
     for item in results[1:]:
         if any(item["corpus"].get(key) != reference.get(key) for key in invariant_keys):
