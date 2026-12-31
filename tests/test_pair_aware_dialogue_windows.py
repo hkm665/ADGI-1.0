@@ -53,6 +53,26 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "leave no answer capacity"):
             build_pair_aware_answer_windows(turns, **self.kwargs)
 
+    def test_later_answer_chunks_replay_previous_answer_tail_as_masked_context(self):
+        turns = [{"user_ids": [20], "assistant_ids": list(range(50, 70))}]
+        windows = build_pair_aware_answer_windows(
+            turns, **{**self.kwargs, "answer_context_cap": 3}
+        )
+        self.assertGreater(len(windows), 2)
+        first_targets = [
+            x for x, y in zip(windows[0]["input_ids"], windows[0]["labels"])
+            if y != -100
+        ]
+        second = windows[1]
+        self.assertIn(first_targets[-1], second["input_ids"])
+        self.assertNotIn(first_targets[-1], [
+            x for x, y in zip(second["input_ids"], second["labels"]) if y != -100
+        ])
+        self.assertEqual(
+            [x for x, y in zip(second["input_ids"], second["labels"]) if y != -100],
+            first_targets[-1] + 1,
+        )
+
     def test_allocation_policies_retain_at_least_one_token_from_both_roles(self):
         previous = {"user_ids": [20, 21, 22], "assistant_ids": [30, 31, 32]}
         for allocation in ("balanced", "user_priority", "assistant_priority"):
