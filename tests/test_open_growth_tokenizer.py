@@ -408,6 +408,20 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         )
         self.assertEqual(second.phrases[:len(extended.phrases)], extended.phrases)
 
+    def test_extension_rejects_expensive_phrase_extending_existing_token(self):
+        long_phrase = b"a" * 1000
+        base = BoundaryAwarePhraseTokenizer([long_phrase])
+        corpus = [long_phrase.decode("utf-8") + "!"] * 2
+        extended = base.extend(
+            corpus,
+            max_new_tokens=1,
+            max_mining_work=5_000_000,
+        )
+        # The current phrase is one atomic ID. Adding punctuation can save
+        # only one ID per occurrence, which cannot pay the 1001-byte entry.
+        self.assertIs(extended, base)
+        self.assertEqual(extended.phrases, base.phrases)
+
     def test_no_growth_for_empty_or_zero_limit(self):
         base = BoundaryAwarePhraseTokenizer.train(["repeated words repeated words"] * 3)
         self.assertIs(base.extend([]), base)
