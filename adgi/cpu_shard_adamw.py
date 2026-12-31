@@ -217,13 +217,8 @@ class CPUShardAdamW(Optimizer):
                   "numel": entry["numel"]}
             for key, entry in self.store._entries.items()
         }
-        tensor_metadata = {
-            key: {"shape": entry["shape"], "dtype": entry["dtype"], "numel": entry["numel"]}
-            for key, entry in self.store._entries.items()
-        }
         return disk_store.publish_tiles(
             self.iter_shard_checkpoint_tiles(), tensor_metadata=tensor_metadata,
-            tensor_metadata=tensor_metadata,
             step=max(metadata["steps"], default=0),
             expected_parent=expected_parent,
             generation_metadata={"cpu_shard_adamw": metadata},
