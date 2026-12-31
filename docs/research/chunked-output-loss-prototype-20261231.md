@@ -187,3 +187,6 @@ Added a three-step native Transformer optimizer comparison, then separated two p
 2. **Direct FP16 model parameters and FP16 AdamW state:** the multi-step dense-vs-chunked test diverged at step 1 in the same run. This is not standard AMP with FP32 master weights, so it does not prove AMP failure; it does show that one-step parity cannot be generalized to direct-half-parameter training.
 
 The test was narrowed to FP32 and BF16 direct-parameter multi-step checks, while retaining the separate FP16/BF16 one-step utility and model parity checks. Current follow-up CI: [run 52948151400](https://github.com/hkm665/ADGI-1.0/actions/runs/52948151400). The BF16 autocast path remains an explicit test. Do not claim FP16 mixed-precision training support until a proper FP32-master/autocast test is run for FP16 on a supported accelerator.
+
+
+Follow-up verification completed: [run 52948151400](https://github.com/hkm665/ADGI-1.0/actions/runs/52948151400), HEAD `0b155994767abf6c32a72aa1f7fe6075caab7b2a`, succeeded with 12 tests. The passing suite includes three-step dense-vs-chunked AdamW updates for FP32 and BF16 parameters, and three-step BF16 autocast with FP32 master parameters. Direct FP16-parameter optimizer divergence remains recorded as an unsupported/unstable test configuration, not silently waived.
