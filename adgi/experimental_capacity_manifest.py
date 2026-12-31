@@ -165,10 +165,18 @@ def append_capacity_growth_event(
     target = _positive_int(to_width, "to_width")
     if target <= current["current_width"]:
         raise ValueError("to_width must exceed current_width")
-    levels = list(current["capacity_levels"] if capacity_levels is None else capacity_levels)
+    if capacity_levels is None:
+        levels = list(current["capacity_levels"])
+    else:
+        if not isinstance(capacity_levels, (list, tuple)) or not capacity_levels:
+            raise ValueError("capacity_levels must be a non-empty list or tuple")
+        levels = [_positive_int(level, "capacity level") for level in capacity_levels]
+        if tuple(sorted(set(levels))) != tuple(levels):
+            raise ValueError("capacity_levels must be strictly increasing and unique")
+        if levels[-1] > target:
+            raise ValueError("capacity level cannot exceed target width")
     if target not in levels:
         levels.append(target)
-    levels = sorted(set(_positive_int(level, "capacity level") for level in levels))
     _validate_levels(levels, target)
     event = {
         "schema": EVENT_SCHEMA,
