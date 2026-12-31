@@ -37,12 +37,12 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
 
     def test_candidate_stream_saving_upper_bound_is_safe_for_utf8_documents(self):
-        documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
+        documents = [b"a a a", "a🙂a".encode("utf-8")]
         current = BoundaryAwarePhraseTokenizer()
-        candidate = BoundaryAwarePhraseTokenizer([b"ab"])
+        candidate = BoundaryAwarePhraseTokenizer([b"a"])
         work = [0]
         cannot_pay = _candidate_cannot_pay_metadata(
-            b"ab",
+            b"a",
             documents,
             current,
             candidate,
