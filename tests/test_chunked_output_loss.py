@@ -91,6 +91,45 @@ class ChunkedOutputLossTests(unittest.TestCase):
                     weight_a.grad.float(), weight_b.grad.float(), atol=atol, rtol=rtol
                 ))
 
+
+    def test_cpu_bf16_autocast_backward_replays_forward_autocast_context(self):
+        torch.manual_seed(314159)
+        positions, width, vocab = 32, 64, 4096
+        hidden_dense = torch.randn(positions, width, requires_grad=True)
+        weight_dense = torch.randn(vocab, width, requires_grad=True)
+        hidden_chunked = hidden_dense.detach().clone().requires_grad_(True)
+        weight_chunked = weight_dense.detach().clone().requires_grad_(True)
+        targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+        targets[[3, 11]] = -100
+
+        # Match standard AMP usage: autocast wraps forward; backward runs outside.
+        with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+            dense_loss = F.cross_entropy(
+                F.linear(hidden_dense, weight_dense), targets, ignore_index=-100
+            )
+            chunked_loss = chunked_linear_cross_entropy(
+                hidden_chunked, weight_chunked, targets,
+                chunk_size=7, ignore_index=-100,
+            )
+        dense_loss.backward()
+        chunked_loss.backward()
+
+        self.assertTrue(torch.allclose(
+            dense_loss.float(), chunked_loss.float(), atol=1e-5, rtol=1e-5
+        ))
+        for dense_grad, chunked_grad, label in (
+            (hidden_dense.grad, hidden_chunked.grad, "hidden"),
+            (weight_dense.grad, weight_chunked.grad, "output weight"),
+        ):
+            relative_error = (
+                (dense_grad.float() - chunked_grad.float()).norm()
+                / dense_grad.float().norm().clamp_min(1e-12)
+            )
+            self.assertLess(
+                float(relative_error), 5e-3,
+                msg=f"{label} gradient relative error: {relative_error}",
+            )
+
     def test_rejects_all_ignored_targets(self):
         hidden = torch.randn(3, 4)
         weight = torch.randn(8, 4)
