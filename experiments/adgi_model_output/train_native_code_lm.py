@@ -638,6 +638,8 @@ def train(
         "codebook_release_binding": codebook_binding,
         "activation_request_dictionary_codes": list(activation_codes),
     }
+    if tie_embeddings:
+        training_config["tie_embeddings"] = True
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     start_epoch, best_validation, stale_epochs, history, best_checkpoint = 1, float("inf"), 0, [], None
