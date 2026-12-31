@@ -8,6 +8,8 @@ on:
     paths:
       - "adgi/chunked_output_loss.py"
       - "adgi/streaming_vocab_cross_entropy.py"
+      - "adgi/tiled_adamw.py"
+      - "tests/test_tiled_adamw.py"
       - "tests/test_chunked_output_loss.py"
       - "tests/test_chunked_output_vocab_tiling.py"
       - "tests/test_chunked_output_model_parity.py"
@@ -39,15 +41,18 @@ jobs:
           python -m compileall -q
           adgi/chunked_output_loss.py
           adgi/streaming_vocab_cross_entropy.py
+          adgi/tiled_adamw.py
           adgi/native_transformer.py
           tests/test_chunked_output_loss.py
           tests/test_chunked_output_model_parity.py
           tests/test_chunked_output_vocab_tiling.py
           tests/test_streaming_vocab_cross_entropy.py
+          tests/test_tiled_adamw.py
       - name: Run exact loss and gradient equivalence tests
         run: >-
           python -m unittest
           tests.test_chunked_output_loss
           tests.test_chunked_output_model_parity
           tests.test_chunked_output_vocab_tiling
-          tests.test_streaming_vocab_cross_entropy -v
+          tests.test_streaming_vocab_cross_entropy
+          tests.test_tiled_adamw -v
