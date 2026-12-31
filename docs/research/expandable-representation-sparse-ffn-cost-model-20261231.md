@@ -254,3 +254,66 @@ assert output equality with the dynamic-mask reference.
 
 The next cloud run adds fixed-width compact forward/backward latency to the
 existing dense-masked, per-position sparse, and grouped-sparse measurements.
+
+
+## Fixed-width baseline: cloud CPU measurements
+
+The focused GitHub Actions run `52945825769` completed successfully on head
+`2121f57ac18f2a11d2a0a5ffaa386ac1aa94128f`. Compilation succeeded and all
+19 focused tests passed. The benchmark added fixed-width compact dense SwiGLU
+and measured forward/backward medians on the same CPU setup:
+W=128, H=256, B=2, T=32 (64 positions), block_size=16, float32, one CPU
+thread. Times below are milliseconds.
+
+| Active coordinates | Active fraction | Unique masks | Dense forward | Fixed compact forward | Grouped sparse forward | Per-position forward |
+|---:|---:|---:|---:|---:|---:|---:|
+| 16 | 12.5% | 1 | 0.1094 | 0.0414 | 0.1118 | 1.8498 |
+| 16 | 12.5% | 4 | 0.1109 | 0.0415 | 0.2338 | 1.8701 |
+| 16 | 12.5% | 8 | 0.1099 | 0.0415 | 0.3848 | 1.8809 |
+| 16 | 12.5% | 8 | 0.1108 | 0.0413 | 0.3859 | 1.9061 |
+| 32 | 25% | 1 | 0.1078 | 0.0496 | 0.1293 | 2.0820 |
+| 32 | 25% | 4 | 0.1094 | 0.0497 | 0.2690 | 2.1919 |
+| 32 | 25% | 16 | 0.1104 | 0.0500 | 0.7862 | 2.1526 |
+| 32 | 25% | 28 | 0.1092 | 0.0496 | 1.3123 | 2.1681 |
+| 64 | 50% | 1 | 0.1091 | 0.0678 | 0.1633 | 2.7206 |
+| 64 | 50% | 4 | 0.1094 | 0.0679 | 0.3359 | 2.7308 |
+| 64 | 50% | 16 | 0.1084 | 0.0688 | 0.9703 | 2.7042 |
+| 64 | 50% | 32 | 0.1093 | 0.0685 | 1.7408 | 2.7232 |
+
+Corresponding backward medians:
+
+| Active coordinates | Unique masks | Dense backward | Fixed compact backward | Grouped sparse backward | Per-position backward |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 1 | 0.4167 | 0.2546 | 0.4175 | 8.9793 |
+| 16 | 4 | 0.4242 | 0.2718 | 0.9442 | 9.0229 |
+| 16 | 8 | 0.4227 | 0.2658 | 1.5572 | 9.0302 |
+| 16 | 8 | 0.4275 | 0.2718 | 1.5631 | 9.0086 |
+| 32 | 1 | 0.4129 | 0.2934 | 0.4688 | 9.9478 |
+| 32 | 4 | 0.4206 | 0.3015 | 1.0439 | 10.0199 |
+| 32 | 16 | 0.4213 | 0.3033 | 3.0394 | 9.9728 |
+| 32 | 28 | 0.4278 | 0.3097 | 4.9495 | 10.0320 |
+| 64 | 1 | 0.4093 | 0.3715 | 0.5604 | 12.0666 |
+| 64 | 4 | 0.4209 | 0.3741 | 1.2531 | 12.1811 |
+| 64 | 16 | 0.4128 | 0.3804 | 3.6111 | 12.1794 |
+| 64 | 32 | 0.4170 | 0.3709 | 6.6047 | 12.2823 |
+
+### Interpretation and decision
+
+- On this CPU microbenchmark, fixed-width compact dense is faster than
+  grouped dynamic sparse in every measured forward and backward case.
+- Fixed-width compact is also faster than full-width dense in this kernel
+  microbenchmark, as expected from using fewer coordinates. This does not
+  establish equal model quality or justify globally shrinking the Transformer.
+- Grouped sparse latency degrades sharply as unique mask count rises; the
+  per-position reference is orders of magnitude slower than compact dense.
+- The dynamic route therefore has not demonstrated a compute-efficiency
+  advantage over the simpler fixed-width alternative. The current Python
+  dynamic sparse execution path is rejected as a performance implementation.
+- This does **not** reject the broader idea of expandable representations:
+  dynamic capacity may still offer a quality, allocation, or continual-growth
+  advantage, but those are separate hypotheses requiring controlled model
+  training/evaluation.
+- This remains a CPU kernel microbenchmark, not a target-GPU, complete
+  Transformer, end-to-end training, or quality-equivalence result.
+
+Run: `52945825769` (success; 19/19 focused tests plus benchmark).
