@@ -211,29 +211,25 @@ def _serialized_corpus_cost(
 
 def _candidate_cannot_pay_metadata(
     phrase: bytes,
-    document_bytes: Sequence[bytes],
+    nonoverlap_occurrences: int,
     current_tokenizer: "BoundaryAwarePhraseTokenizer",
     candidate_tokenizer: "BoundaryAwarePhraseTokenizer",
     *,
     consume_work,
 ) -> bool:
-    """Prune only when an optimistic upper bound cannot pay actual metadata delta.
+    """Prune only when an optimistic per-occurrence saving cannot pay metadata.
 
-    Count all non-overlapping raw-byte occurrences, including occurrences inside
-    longer lexical spans. For each occurrence, isolated current-tokenizer
-    encoding is an upper bound on savings in context: a longer match crossing
-    either boundary can only reduce the marginal benefit.
+    KMP has already counted the exact non-overlapping occurrences in the
+    current mining sequences. Isolated encoding of the candidate is an upper
+    bound on marginal savings in context: a longer existing match crossing
+    either boundary can only reduce the benefit.
     """
     candidate_text = phrase.decode("utf-8", errors="strict")
     isolated_ids = current_tokenizer.encode(
         candidate_text, add_bos=False, add_eos=False
     )
     consume_work(max(1, len(phrase) + len(isolated_ids)))
-    occurrences = 0
-    for document in document_bytes:
-        consume_work(max(1, len(document)))
-        occurrences += document.count(phrase)
-    max_stream_savings = max(0, len(isolated_ids) - 1) * occurrences * 8
+    max_stream_savings = max(0, len(isolated_ids) - 1) * nonoverlap_occurrences * 8
     metadata_delta = (
         _canonical_tokenizer_metadata_size(candidate_tokenizer)
         - _canonical_tokenizer_metadata_size(current_tokenizer)
@@ -302,7 +298,7 @@ def _mine_phrases(
             candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
             if enable_pruning and _candidate_cannot_pay_metadata(
                 phrase,
-                document_bytes,
+                nonoverlap,
                 current_tokenizer,
                 candidate_tokenizer,
                 consume_work=consume_work,
