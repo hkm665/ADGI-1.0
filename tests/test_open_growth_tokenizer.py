@@ -37,6 +37,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
 
     def test_candidate_pruning_uses_optimistic_savings_bound(self):
+        documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
         current = BoundaryAwarePhraseTokenizer()
         candidate = BoundaryAwarePhraseTokenizer([b"ab"])
         work = [0]
@@ -267,7 +268,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             "员工当前部门，员工当前部门。",
             "hello world and 员工当前部门",
         ] * 3
-        tokenizer = BoundaryAwarePhraseTokenizer.train(corpus)
+        tokenizer = BoundaryAwarePhraseTokenizer.train(corpus, max_mining_work=5_000_000)
         self.assertGreater(tokenizer.vocab_size, tokenizer.BASE_VOCAB_SIZE)
         for text in corpus:
             self.assertEqual(tokenizer.decode(tokenizer.encode(text)), text)
