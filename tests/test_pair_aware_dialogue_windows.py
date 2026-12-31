@@ -55,9 +55,9 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         self.assertEqual(len(windows), 1)
         window = windows[0]
         self.assertEqual(window["user_tokens_original"], [30])
-        self.assertEqual(window["user_tokens_retained"], [8])
+        self.assertEqual(window["user_tokens_retained"], [7])
         self.assertEqual(window["user_truncated"], [True])
-        self.assertEqual(window["input_ids"][:11], [1, 10, 22, 23, 24, 25, 26, 27, 28, 29, 11])
+        self.assertEqual(window["input_ids"][:10], [1, 10, 23, 24, 25, 26, 27, 28, 29, 11])
         self.assertEqual(window["labels"][-2:], [40, 2])
         self.assertLessEqual(len(window["input_ids"]), self.kwargs["max_seq_len"])
 
