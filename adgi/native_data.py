@@ -623,18 +623,51 @@ if torch is not None:
             preview.set_state(self.generator.get_state().clone())
             if self._coverage_mode:
                 indices = torch.randperm(len(self._labels), generator=preview).tolist()
-                sampled_tokens = {}
+                sampled = {"zh": 0.0, "en": 0.0}
                 for index in indices:
-                    label = self._labels[index]
-                    sampled_tokens[label] = sampled_tokens.get(label, 0) + self._target_counts[index]
-                lower = min(("zh", "en"), key=lambda key: self._dataset_tokens[key])
-                higher = "en" if lower == "zh" else "zh"
-                lower_indices = self._indices_by_language[lower]
-                while sampled_tokens.get(lower, 0) < self._dataset_tokens[higher]:
-                    offset = int(torch.randint(len(lower_indices), (1,), generator=preview).item())
-                    index = lower_indices[offset]
-                    indices.append(index)
-                    sampled_tokens[lower] = sampled_tokens.get(lower, 0) + self._target_counts[index]
+                    contribution = self._block_language_contributions[index]
+                    sampled["zh"] += float(contribution["zh"])
+                    sampled["en"] += float(contribution["en"])
+
+                # Replay is selected from measured token contributions, not
+                # majority-language block labels. Each accepted replay must
+                # strictly reduce the zh/en exposure gap.
+                max_replays = max(1000, 20 * len(self._labels))
+                replays = 0
+                while min(sampled.values()) / max(sampled.values()) < 0.90:
+                    minority = "zh" if sampled["zh"] < sampled["en"] else "en"
+                    current_gap = abs(sampled["zh"] - sampled["en"])
+                    best_score = current_gap
+                    best_indices = []
+                    for candidate_index, contribution in enumerate(self._block_language_contributions):
+                        minority_gain = float(contribution[minority])
+                        if minority_gain <= 0:
+                            continue
+                        next_zh = sampled["zh"] + float(contribution["zh"])
+                        next_en = sampled["en"] + float(contribution["en"])
+                        score = abs(next_zh - next_en)
+                        if score < best_score - 1e-12:
+                            best_score = score
+                            best_indices = [candidate_index]
+                        elif best_indices and abs(score - best_score) <= 1e-12:
+                            best_indices.append(candidate_index)
+                    if not best_indices:
+                        break
+                    choice = int(torch.randint(len(best_indices), (1,), generator=preview).item())
+                    chosen = best_indices[choice]
+                    indices.append(chosen)
+                    sampled["zh"] += float(self._block_language_contributions[chosen]["zh"])
+                    sampled["en"] += float(self._block_language_contributions[chosen]["en"])
+                    replays += 1
+                    if replays > max_replays:
+                        raise RuntimeError(
+                            "actual-language replay exceeded safety limit before reaching 0.90 balance"
+                        )
+                actual_ratio = min(sampled.values()) / max(sampled.values())
+                if actual_ratio < 0.90:
+                    raise ValueError(
+                        "actual-language block contributions cannot reach the 0.90 balance target"
+                    )
                 order = torch.randperm(len(indices), generator=preview).tolist()
                 indices = [indices[offset] for offset in order]
             else:
