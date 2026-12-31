@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 
 from adgi.dialogue_weight_audit import audit_dialogue_window_exposure
-from adgi.native_data import build_stateful_text_dataloaders, load_text_documents
+from adgi.native_data import build_stateful_text_dataloaders
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
@@ -76,7 +76,6 @@ def audit(
         raise ValueError("checkpoint lacks tokenizer_metadata")
     tokenizer = ByteBPETokenizer.from_metadata(metadata)
 
-    loaded = load_text_documents(documents_path)
     train_source, validation_loader, loader_manifest = build_stateful_text_dataloaders(
         documents_path,
         batch_size=8,
