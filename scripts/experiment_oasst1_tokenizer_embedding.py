@@ -69,7 +69,7 @@ def _load_tree_split(documents_path: Path, *, max_bytes: int = 120):
 
 def run(*, documents_path: Path, manifest_path: Path, seed: int, steps: int,
         phrase_units: int, max_new_tokens: int, max_mining_work: int,
-        max_bytes: int):
+        max_bytes: int, tokenizer_fit_docs: int, tokenizer_fit_bytes: int):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("source") != "OpenAssistant/oasst1":
         raise ValueError("source manifest is not the pinned OpenAssistant OASST1 corpus")
@@ -80,11 +80,22 @@ def run(*, documents_path: Path, manifest_path: Path, seed: int, steps: int,
 
     corpora, split_ids, selected_count = _load_tree_split(documents_path, max_bytes=max_bytes)
     train, validation, growth = corpora["train"], corpora["validation"], corpora["growth"]
+    if tokenizer_fit_docs < 2 or tokenizer_fit_docs > len(train):
+        raise ValueError("tokenizer_fit_docs must be between 2 and the train tree count")
+    if tokenizer_fit_bytes < 16 or tokenizer_fit_bytes > max_bytes:
+        raise ValueError("tokenizer_fit_bytes must be in [16, max_bytes]")
+    tokenizer_fit = [
+        text.encode("utf-8")[:tokenizer_fit_bytes].decode("utf-8", errors="ignore")
+        for text in train[:tokenizer_fit_docs]
+    ]
+    tokenizer_fit = [text for text in tokenizer_fit if text.strip()]
+    if len(tokenizer_fit) < 2:
+        raise ValueError("tokenizer fitting sample has fewer than two non-empty documents")
     bapl = BoundaryAwarePhraseTokenizer.train(
-        train, max_mining_work=max_mining_work,
+        tokenizer_fit, max_mining_work=max_mining_work,
         max_new_tokens=max_new_tokens, max_phrase_units=phrase_units,
     )
-    bpe = ByteBPETokenizer.train(train, vocab_size=bapl.vocab_size, min_frequency=2)
+    bpe = ByteBPETokenizer.train(tokenizer_fit, vocab_size=bapl.vocab_size, min_frequency=2)
     if bapl.vocab_size != bpe.vocab_size:
         raise AssertionError("BAPL and byte-BPE initial vocabularies are not matched")
     if _target_token_count(bapl, train) <= 0 or _target_token_count(bpe, train) <= 0:
@@ -113,6 +124,12 @@ def run(*, documents_path: Path, manifest_path: Path, seed: int, steps: int,
         "bapl_max_phrase_units": phrase_units,
         "bapl_max_new_tokens": max_new_tokens,
         "max_mining_work": max_mining_work,
+        "tokenizer_fit_examples": len(tokenizer_fit),
+        "tokenizer_fit_utf8_bytes": sum(len(x.encode("utf-8")) for x in tokenizer_fit),
+        "tokenizer_fit_bytes_per_document_cap": tokenizer_fit_bytes,
+        "tokenizer_fit_tree_ids_sha256": hashlib.sha256(
+            "\\n".join(split_ids["train"][:tokenizer_fit_docs]).encode("utf-8")
+        ).hexdigest(),
         "synthetic_only": False,
         "pretrained_weights_used": False,
         "initial_vocab_matched": True,
@@ -152,6 +169,8 @@ def main():
     parser.add_argument("--max-new-tokens", type=int, default=8)
     parser.add_argument("--max-mining-work", type=int, default=1_000_000)
     parser.add_argument("--max-bytes", type=int, default=120)
+    parser.add_argument("--tokenizer-fit-docs", type=int, default=4)
+    parser.add_argument("--tokenizer-fit-bytes", type=int, default=64)
     args = parser.parse_args()
     if args.seed < 0 or args.steps < 1 or args.max_new_tokens < 1 or args.max_mining_work < 1:
         parser.error("seed must be non-negative; steps and mining limits must be positive")
@@ -159,7 +178,8 @@ def main():
         documents_path=args.documents, manifest_path=args.manifest,
         seed=args.seed, steps=args.steps, phrase_units=args.phrase_units,
         max_new_tokens=args.max_new_tokens, max_mining_work=args.max_mining_work,
-        max_bytes=args.max_bytes,
+        max_bytes=args.max_bytes, tokenizer_fit_docs=args.tokenizer_fit_docs,
+        tokenizer_fit_bytes=args.tokenizer_fit_bytes,
     )
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
 
