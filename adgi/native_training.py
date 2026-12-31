@@ -1309,9 +1309,9 @@ def evaluate_native_transformer(
         with torch.no_grad():
             for batch in batches:
                 prepared = _prepare_batch(batch, device)
-            has_state = any(key in prepared for key in (
-                "cognitive_state_vectors", "cognitive_state_input_ids",
-            ))
+                has_state = any(key in prepared for key in (
+                    "cognitive_state_vectors", "cognitive_state_input_ids",
+                ))
                 if has_state and cognitive_state_mode is not None:
                     batch_mode = prepared.get("cognitive_state_mode", cognitive_state_mode)
                     if batch_mode != cognitive_state_mode:
