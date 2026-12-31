@@ -176,5 +176,65 @@ class VocabularyTiledGradientTests(unittest.TestCase):
                 ))
 
 
+    def test_three_step_adamw_updates_match_dense_for_low_precision_weights(self):
+        torch.manual_seed(161803)
+        positions, width, vocab = 13, 6, 17
+        targets = torch.tensor([1, 4, 2, -100, 8, 3, 5, 7, 6, -100, 2, 9, 1])
+        for dtype, tolerance in (
+            (torch.bfloat16, 4e-2),
+            (torch.float16, 1e-2),
+        ):
+            with self.subTest(dtype=dtype):
+                initial_hidden = torch.randn(positions, width, dtype=dtype)
+                initial_weight = torch.randn(vocab, width, dtype=dtype)
+                hidden_dense = torch.nn.Parameter(initial_hidden.clone())
+                weight_dense = torch.nn.Parameter(initial_weight.clone())
+                hidden_tiled = torch.nn.Parameter(initial_hidden.clone())
+                weight_tiled = torch.nn.Parameter(initial_weight.clone())
+                optimizer_dense = torch.optim.AdamW(
+                    [hidden_dense, weight_dense], lr=2e-3, weight_decay=0.01
+                )
+                optimizer_tiled = torch.optim.AdamW(
+                    [hidden_tiled, weight_tiled], lr=2e-3, weight_decay=0.01
+                )
+
+                for step in range(3):
+                    optimizer_dense.zero_grad(set_to_none=True)
+                    optimizer_tiled.zero_grad(set_to_none=True)
+                    dense_loss = F.cross_entropy(
+                        F.linear(hidden_dense, weight_dense),
+                        targets,
+                        ignore_index=-100,
+                    )
+                    tiled_loss = chunked_linear_cross_entropy(
+                        hidden_tiled,
+                        weight_tiled,
+                        targets,
+                        chunk_size=4,
+                        vocab_chunk_size=5,
+                    )
+                    dense_loss.backward()
+                    tiled_loss.backward()
+                    self.assertTrue(torch.allclose(
+                        dense_loss.float(), tiled_loss.float(),
+                        atol=tolerance, rtol=tolerance,
+                    ))
+                    optimizer_dense.step()
+                    optimizer_tiled.step()
+
+                    for expected, actual, label in (
+                        (hidden_dense, hidden_tiled, "hidden"),
+                        (weight_dense, weight_tiled, "weight"),
+                    ):
+                        relative_error = (
+                            (expected.detach().float() - actual.detach().float()).norm()
+                            / expected.detach().float().norm().clamp_min(1e-12)
+                        )
+                        self.assertLess(
+                            float(relative_error), tolerance,
+                            msg=f"{dtype} step={step} {label}: {relative_error}",
+                        )
+
+
 if __name__ == "__main__":
     unittest.main()
