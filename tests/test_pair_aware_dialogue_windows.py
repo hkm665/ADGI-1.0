@@ -38,7 +38,7 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         ]
         windows = build_pair_aware_answer_windows(turns, **self.kwargs)
         second = windows[-1]
-        self.assertEqual(second["input_ids"][:9], [1, 10, 20, 21, 11, 30, 31, 2, 10])
+        self.assertEqual(second["input_ids"][:9], [1, 10, 21, 11, 30, 31, 2, 10, 22])
         self.assertEqual(second["labels"][:9], [-100] * 9)
 
     def test_long_answer_is_split_without_target_loss_or_duplication(self):
@@ -52,6 +52,20 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         turns = [{"user_ids": list(range(30)), "assistant_ids": [40]}]
         with self.assertRaisesRegex(ValueError, "leave no answer capacity"):
             build_pair_aware_answer_windows(turns, **self.kwargs)
+
+    def test_history_is_shrunk_to_preserve_current_question_and_answer_capacity(self):
+        turns = [
+            {"user_ids": [20, 21, 22], "assistant_ids": [30, 31]},
+            {"user_ids": [23, 24], "assistant_ids": [40]},
+        ]
+        windows = build_pair_aware_answer_windows(turns, **self.kwargs)
+        second = windows[-1]
+        self.assertEqual(second["input_ids"][-2:], [40, 2])
+        self.assertLessEqual(len(second["input_ids"]), self.kwargs["max_seq_len"])
+        self.assertEqual(
+            [x for x, y in zip(second["input_ids"], second["labels"]) if y != -100],
+            [40, 2],
+        )
 
     def test_invalid_history_allocation_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unknown history allocation"):
