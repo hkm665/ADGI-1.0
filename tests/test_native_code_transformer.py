@@ -210,7 +210,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         self.assertTrue(bool((scalar <= 0x10FFFF).all()))
         self.assertFalse(bool(((scalar >= 0xD800) & (scalar <= 0xDFFF)).any()))
 
-    def test_greedy_decode_masks_middle_bytes_above_unicode_maximum(self):
+    def test_greedy_decode_allows_maximum_unicode_middle_byte(self):
         model = ADGINativeCodeLanguageModel(
             [self.code], d_model=8, n_heads=2, n_layers=1,
             dropout=0.0, max_sequence_length=8,
@@ -226,8 +226,8 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
             objective.middle_context.weight.zero_()
             objective.middle.weight.zero_()
             objective.middle.bias.fill_(-10.0)
-            objective.middle.bias[255] = 10.0
-            objective.middle.bias[0x10] = 11.0
+            objective.middle.bias[255] = 11.0
+            objective.middle.bias[0x10] = 10.0
             objective.middle.bias[0x0F] = 10.0
             objective.low.weight.zero_()
             objective.low.bias.fill_(-10.0)
@@ -283,7 +283,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         loss = model.objective(hidden, target)["loss"]
         loss.backward()
         self.assertTrue(torch.isfinite(loss))
-        self.assertGreater(abs(float(model.objective.middle.bias.grad[0x0F])), 0.0)
+        self.assertGreater(abs(float(model.objective.middle.bias.grad[0xFF])), 0.0)
 
     def test_rejects_sequences_longer_than_position_table(self):
         with self.assertRaisesRegex(ValueError, "exceeds max_sequence_length"):
