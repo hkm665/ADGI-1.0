@@ -713,6 +713,8 @@ class TiledAdamWTests(unittest.TestCase):
         cosine_results = {"plain": [], "first": [], "second": []}
         deviation_results = {"plain": [], "first": [], "second": []}
         cumulative_displacement_norm_relative_errors = {"plain": [], "first": [], "second": []}
+        per_step_norm_relative_errors = {"plain": [], "first": [], "second": []}
+        per_step_cosines = {"plain": [], "first": [], "second": []}
         kwargs = dict(
             lr=2e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01
         )
@@ -749,10 +751,30 @@ class TiledAdamWTests(unittest.TestCase):
                     grad[step % 4::4] = 0
                 if step % 97 == 0:
                     grad.mul_(1e-2)
+                before = {
+                    name: parameter.detach().clone()
+                    for name, parameter in parameters.items()
+                }
                 for name, optimizer in optimizers.items():
                     parameters[name].grad = grad.clone()
                     optimizer.step()
                     optimizer.zero_grad(set_to_none=True)
+                reference_step_update = (
+                    parameters["reference"].detach() - before["reference"]
+                )
+                reference_step_norm = reference_step_update.norm().clamp_min(1e-30)
+                for name in ("plain", "first", "second"):
+                    step_update = parameters[name].detach() - before[name]
+                    per_step_norm_relative_errors[name].append(
+                        ((step_update.norm() - reference_step_norm).abs()
+                         / reference_step_norm).item()
+                    )
+                    per_step_cosines[name].append(
+                        torch.nn.functional.cosine_similarity(
+                            step_update.reshape(1, -1),
+                            reference_step_update.reshape(1, -1),
+                        ).item()
+                    )
 
             reference_update = parameters["reference"].detach() - initial
             for name in ("plain", "first", "second"):
@@ -789,7 +811,11 @@ class TiledAdamWTests(unittest.TestCase):
                 f"min_cos={values.min().item():.8f}, "
                 f"mean_max_abs={deviations.mean().item():.6g}, "
                 f"mean_cumulative_displacement_norm_rel_error={norm_errors.mean().item():.6g}, "
-                f"max_cumulative_displacement_norm_rel_error={norm_errors.max().item():.6g}"
+                f"max_cumulative_displacement_norm_rel_error={norm_errors.max().item():.6g}, "
+                f"mean_per_step_norm_rel_error={torch.tensor(per_step_norm_relative_errors[name]).mean().item():.6g}, "
+                f"max_per_step_norm_rel_error={torch.tensor(per_step_norm_relative_errors[name]).max().item():.6g}, "
+                f"mean_per_step_cos={torch.tensor(per_step_cosines[name]).mean().item():.8f}, "
+                f"min_per_step_cos={torch.tensor(per_step_cosines[name]).min().item():.8f}"
             )
 
 
