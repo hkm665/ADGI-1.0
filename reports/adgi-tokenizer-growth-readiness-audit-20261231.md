@@ -165,8 +165,26 @@ Cloud validation:
 - An initial run on HEAD `456b3c335513e7a897a2bbe71e92ace300a64e08` found one test assertion expecting the wrong error message for a deliberately non-contiguous ancestor chain. The implementation rejected the chain as intended; the assertion was corrected to match the explicit contiguity error.
 - Final exact HEAD `938c09d55aaa9f36beda576d27a753bbebb16f3b`; Pair-aware workflow [Run 52957777886](https://github.com/hkm665/ADGI-1.0/actions/runs/52957777886): success; 92 tests passed.
 
+### Inference checkpoint/tokenizer identity manifest
+
+`NativeTransformerLanguageProvider.checkpoint_manifest` now exposes a compact inference identity:
+- manifest schema;
+- SHA-256 of the exact checkpoint file;
+- model version;
+- tokenizer identifier and tokenizer snapshot fingerprint;
+- tokenizer/model vocabulary size;
+- semantic prompt contract version.
+
+For byte-BPE checkpoints, the tokenizer fingerprint is the verified content-and-lineage digest loaded from checkpoint metadata. The checkpoint digest binds that metadata and the model weights together, so replacing the tokenizer metadata requires a different checkpoint file identity. This is an exposed identity record, not an external signature or remote attestation mechanism.
+
+The checkpoint lifecycle regression test now asserts that the manifest's tokenizer fingerprint and vocabulary size match the exact extended snapshot loaded by the provider, and that its checkpoint SHA-256 matches the provider's checkpoint digest.
+
+Cloud validation:
+- Exact HEAD `57e314684f52cd3cab4e819eaab25c7a31a2a5bd`.
+- Pair-aware workflow [Run 52958007838](https://github.com/hkm665/ADGI-1.0/actions/runs/52958007838): success; 92 tests passed.
+
 ## Current decision
 
-**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should bind the immutable tokenizer snapshot fingerprint into the inference/checkpoint manifest and test that mismatched tokenizer metadata cannot be substituted independently of the model checkpoint. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should add explicit checkpoint-load rejection tests for tampered tokenizer metadata and ensure the manifest is carried into inference/evaluation records, while preserving legacy byte-tokenizer checkpoint compatibility. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
 
 No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
