@@ -186,3 +186,17 @@ Candidate approaches:
 - **Journal/checkpoint rollback:** persist enough pre-step state to recover after interrupted commits. This has storage, I/O, and recovery complexity and requires a separately specified durability model.
 
 Decision: keep the current implementation as a CPU correctness reference only. Do not optimize it prematurely or use its memory profile to estimate a scalable offload path. Before CUDA work, define the required failure boundary (ordinary Python exception, device error, process termination, or machine loss), select the matching strategy, and benchmark its additional host/device traffic and memory. A bounded tile strategy with explicit non-transactional failure semantics may be preferable to silently doubling host moment storage; checkpoint-level recovery can be evaluated as a separate layer.
+
+
+## Checkpoint shard-schema hardening (2026-12-31)
+
+A further restore-path review found that the store rebuilt entries by calling `entry.get(...)` before verifying that each entry and shard record was a mapping. A malformed checkpoint could therefore fail with an incidental `AttributeError` rather than a controlled validation error. The restore path now validates:
+- non-empty string shard keys and mapping-shaped entry/shard records;
+- exact supported dtype names;
+- positive integer dimensions (rejecting booleans);
+- the declared element count against the shape product;
+- exact shard count and contiguous expected intervals;
+- CPU tensor device, dtype, rank, and element count;
+- string checksum metadata and checksum equality.
+
+Restore still builds a separate candidate store and swaps it into the live store only after the full payload passes validation. Added malformed-record, malformed-shape, bad-element-count, bad-dtype, and non-mutation tests. A dedicated CPU-only workflow now runs both shard-store and CPUShardAdamW suites on pushes affecting these files. The new workflow and tests are committed; their CI result is pending and must be checked before claiming the hardening gate passes.
