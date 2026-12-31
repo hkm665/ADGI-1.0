@@ -328,6 +328,27 @@ def _serialized_corpus_cost(
     return stream_bytes + _canonical_tokenizer_metadata_size(tokenizer)
 
 
+def _token_count_with_tokenizer_bytes(
+    data: bytes,
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+) -> int:
+    """Count longest-match tokens without allocating the token-ID list."""
+    index = 0
+    token_count = 0
+    while index < len(data):
+        node = tokenizer._trie
+        cursor = index
+        best_end = index
+        while cursor < len(data) and data[cursor] in node:
+            node = node[data[cursor]]
+            cursor += 1
+            if node.get(None) is not None:
+                best_end = cursor
+        index = best_end if best_end > index else index + 1
+        token_count += 1
+    return token_count
+
+
 def _candidate_gain_upper_bound(
     phrase: bytes,
     document_bytes: Sequence[bytes],
@@ -343,18 +364,18 @@ def _candidate_gain_upper_bound(
     per occurrence; contextual longest-match interactions can only reduce it.
     This deliberately loose bound is cheap and safe for pre-KMP pruning.
     """
-    candidate_text = phrase.decode("utf-8", errors="strict")
-    isolated_ids = current_tokenizer.encode(
-        candidate_text, add_bos=False, add_eos=False
+    phrase.decode("utf-8", errors="strict")
+    isolated_token_count = _token_count_with_tokenizer_bytes(
+        phrase, current_tokenizer
     )
-    consume_work(max(1, len(phrase) + len(isolated_ids)))
+    consume_work(max(1, len(phrase) + isolated_token_count))
     if not phrase:
         return -metadata_delta
     max_occurrences = 0
     for document in document_bytes:
         consume_work(1)
         max_occurrences += len(document) // len(phrase)
-    max_stream_savings = max(0, len(isolated_ids) - 1) * max_occurrences * 8
+    max_stream_savings = max(0, isolated_token_count - 1) * max_occurrences * 8
     return max_stream_savings - metadata_delta
 
 
