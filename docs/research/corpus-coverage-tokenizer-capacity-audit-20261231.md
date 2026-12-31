@@ -201,3 +201,16 @@ The previous section's statement that the corpus census was blocked is now super
 This census is not a tokenizer comparison. It does not establish that 512, 1,024, 4K, 32K, 64K, or any other vocabulary size is adequate. It also does not change OASST1's `INTERNAL_RESEARCH_PILOT_ONLY` / production `NOT_APPROVED` status.
 
 Full human-readable results: `docs/research/oasst1-pilot-corpus-coverage-20261231.md`.
+
+
+### Final exact-HEAD verification
+
+The first corpus report run passed on the initial implementation. A follow-up review tightened Han classification to Unicode character names rather than broad code-point ranges. One new test initially failed because its test fixture contained a literal escaped string instead of the intended Unicode scalar; the fixture was corrected to use `chr(0x2A6E0)`.
+
+The final exact-head run `52939891271` on `1781047310c188c5b5592a4a549b50ee82d43ede` passed:
+- 4 focused audit tests;
+- pinned source artifact SHA verification;
+- full 3,000-document coverage generation;
+- report artifact upload (`18319527510`).
+
+The corrected report retained the same aggregate corpus counts. The failure above was a test-fixture defect, not a corpus-data or script-classification failure. The later documentation-only commit does not change the tested code.
