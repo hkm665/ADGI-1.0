@@ -551,3 +551,19 @@ Benchmark input was two FP32 moment tensors, each 4,194,304 elements (33,554,432
 These are one-run CPU measurements, not a memory-saving claim. The RSS increase reflects the source and restored candidate stores as well as runtime overhead; it reinforces that this prototype does not yet bound total host memory. CUDA was not tested.
 
 An additional fault-injection test now covers the ambiguous case where `CURRENT` has been replaced but the publisher raises before returning (for example, a post-replace failure). The cache correctly retains its dirty data; the caller must inspect the visible current generation and retry against that generation before the cache can be marked clean. Workflow for this additional test: [52968190876](https://github.com/hkm665/ADGI-1.0/actions/runs/52968190876), pending at the time of this update.
+
+### Cache transaction concurrency gate (2026-12-31)
+
+Added a threaded regression test to tests/test_disk_tile_cache_adapter.py for the cache-side publication boundary. While flush_transaction() is inside its generation commit callback, a concurrent cache write to the same tile must block. After publication returns, that later write proceeds and remains dirty for the next generation. The test also checks that the first generation snapshot contains only the pre-commit value.
+
+The complete CPU safety workflow passed for commit f4ba2b78b905545b115d095b1744ab8e6a3aee34: https://github.com/hkm665/ADGI-1.0/actions/runs/52968675625. The adapter suite ran 7 tests, including the new concurrency case, all passing. Compilation and every preceding safety test also passed.
+
+The same workflow's synthetic benchmark used two FP32 moment tensors with 4,194,304 elements each (32 MiB total source state), 1,048,576 elements per tile (4 MiB), and eight shard files:
+- publish: 0.114107 s;
+- streamed restore: 0.088844 s;
+- disk footprint: 33,565,519 bytes;
+- RSS before publish: 340,868 KiB;
+- RSS after publish: 365,472 KiB;
+- RSS after restore: 408,516 KiB.
+
+This is a single CPU-run measurement. It does not show lower total host memory: the restore still builds a full in-memory candidate store, and RSS includes both source and restored state. The concurrency test proves serialization of cache API mutations during a cache transaction only. It does not automatically lock external optimizer parameter updates or make the optimizer step and model checkpoint one atomic transaction. Callers must still stop optimizer updates across publication and coordinate model weights with optimizer state. No native trainer integration or CUDA claim is authorized by this result.
