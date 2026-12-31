@@ -6,7 +6,10 @@ import gc
 import hashlib
 import json
 from pathlib import Path
-import resource
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows fallback
+    resource = None
 import time
 
 from adgi.native_data import load_text_documents, split_text_documents
@@ -81,7 +84,7 @@ def benchmark(data, *, vocab_sizes, seed, validation_fraction, max_eval_document
         train_metrics = _evaluate(tokenizer, train_eval)
         validation_metrics = _evaluate(tokenizer, validation_eval)
         try:
-            peak_rss_kib = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+            peak_rss_kib = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) if resource else None
         except (AttributeError, OSError):
             peak_rss_kib = None
         results.append({
