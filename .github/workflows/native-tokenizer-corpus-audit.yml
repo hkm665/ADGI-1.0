@@ -90,7 +90,7 @@ jobs:
             --source-manifest "$DATA_DIR/source-manifest.json" \
             --output-json build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.json \
             --output-markdown build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.md \
-            --vocab-sizes "1024,2048,8192,16384,32768" \
+            --vocab-sizes "32768,49152,65536,98304,131072" \
             --max-eval-documents 32 --validation-fraction 0.1 --seed 17 --min-frequency 2
       - name: Upload audit reports (no raw corpus)
         if: always()
