@@ -1,10 +1,10 @@
-"""Compact hard-forward dynamic-capacity SwiGLU with ST-surrogate backward.
+"""Compact hard-forward dynamic-capacity SwiGLU with exact first-order ST VJP.
 
-The forward pass gathers active coordinates and performs compact projections.
-The backward pass recomputes the dense ST reference equation to provide the
-same router surrogate gradient as the dense mechanics path. Therefore this
-prototype proves compact forward semantics only; it does NOT claim end-to-end
-training FLOP savings because backward remains dense.
+Forward and FFN parameter gradients use active coordinates. For a learned
+three-level prefix router, the exact mask VJP is computed over its maximum
+3R/4 support; coordinates beyond that support have identically zero mask
+derivative. This remains a Python correctness reference, not a fused kernel
+or an end-to-end training speedup claim.
 """
 from __future__ import annotations
 
