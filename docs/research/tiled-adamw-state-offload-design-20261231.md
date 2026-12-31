@@ -1,0 +1,66 @@
+# Tiled AdamW state offload design (2026-12-31)
+
+## Scope
+
+This note defines the next isolated experiment after the tile-wise AdamW update prototype. It is not a production optimizer design and is not wired into the ADGI trainer.
+
+## What the current prototype does and does not save
+
+`adgi/tiled_adamw.py` applies elementwise AdamW arithmetic to flattened parameter slices. The denominator temporary is bounded by `tile_size`, but the parameter, gradient, first moment, and second moment remain full-sized tensors on their existing device. Therefore, it bounds one explicit update temporary; it does **not** reduce the persistent optimizer-state footprint.
+
+For a parameter with (P) elements and state dtype width (b_s), the two Adam moments still occupy (2Pb_s) bytes. A tile of (T) elements bounds the explicit denominator temporary to at most (Tb_s) bytes, excluding framework/kernel internals.
+
+## Distinguish three different strategies
+
+1. **Tiled arithmetic (current):** moments stay on the parameter device; update arithmetic iterates over slices. This only bounds explicit temporary tensors.
+2. **CPU state offload:** moments remain full-sized in host memory; only the current moment slices are copied to the accelerator, updated, and copied back. This can reduce accelerator-resident optimizer state, but does not reduce total host-plus-device state storage. It introduces transfer latency and host-memory bandwidth pressure.
+3. **Disk-backed state shards:** moment shards are persisted to durable storage and loaded on demand. This may reduce host RAM only if shards are not all cached, but storage latency and checkpoint consistency become central constraints. It is a separate and more expensive experiment.
+
+These strategies must not be conflated or described as generic “state sharding.”
+
+## Correctness contract for an offloaded tiled state prototype
+
+For each parameter tensor and optimizer step:
+
+- Keep the same global step counter and hyperparameters for every tile.
+- Load the exact prior (m) and (v) tile, in the same dtype as the reference optimizer state.
+- Apply the same operation order and rounding points as the reference AdamW implementation.
+- Apply decoupled weight decay exactly once to each parameter element.
+- Persist updated (m) and (v) before marking the step/checkpoint as complete.
+- Preserve parameter-group ordering and parameter identity mapping across save/load.
+- Leave parameters with `grad is None` and their states untouched.
+- Reject unsupported modes explicitly (sparse gradients, fused/foreach/capturable variants, AMSGrad, differentiable updates) rather than silently approximating them.
+
+The required numerical contract is comparison against the exact selected PyTorch AdamW mode, not an assertion that every AdamW backend has identical rounding.
+
+## Checkpoint and crash consistency
+
+A valid checkpoint must contain parameter values, optimizer group metadata, per-parameter step values, and both moment shards. A manifest should identify each shard by parameter key, tensor shape, dtype, tile interval, byte length, and checksum.
+
+A checkpoint should be published transactionally:
+1. Write new shard files under a temporary checkpoint generation.
+2. Flush and verify each shard and checksum.
+3. Write the generation manifest.
+4. Atomically publish the manifest/pointer only after all shards are durable.
+5. On restore, reject missing, duplicate, overlapping, out-of-range, wrong-dtype, or checksum-invalid shards.
+
+An interrupted write must leave the previous committed generation usable. A partially updated optimizer step must never be mistaken for a committed checkpoint.
+
+## Minimum experiment sequence
+
+1. **Reference contract:** record PyTorch version, optimizer backend, state dtypes, operation semantics, and supported options.
+2. **CPU semantic prototype:** use a storage interface with in-memory CPU shards; compare parameters and both moments after every step against standard AdamW. Exercise uneven final tiles and multiple parameter tensors.
+3. **Checkpoint round trip:** interrupt after several completed steps, save, reload into a fresh optimizer, then compare the resumed trajectory with an uninterrupted reference.
+4. **Failure injection:** simulate missing/corrupt shard and interrupted manifest publication; restore must fail closed or fall back to the previous committed generation.
+5. **Accelerator offload test:** only when a supported CUDA runner is available, measure peak allocated/reserved VRAM, host RAM, transfer bytes, step time, and end-to-end throughput. Compare against standard AdamW and current TiledAdamW at matched shapes and precision.
+
+## Current evidence and limits
+
+- The existing tile-wise optimizer tests compare FP32 and direct BF16 updates on CPU for the covered configurations.
+- A state-dict resume parity test has been added to the equivalence workflow; its run is tracked at [52959997784](https://github.com/hkm665/ADGI-1.0/actions/runs/52959997784).
+- No CUDA offload, disk-backed shard, transfer-throughput, or accelerator peak-memory result is established.
+- The current state-dict format is PyTorch optimizer state, not a shard manifest or transactional disk format.
+
+## Decision
+
+Do not implement disk-backed state or integrate an offloaded optimizer yet. First validate the state-dict resume test and build a small CPU in-memory shard-store contract. Only proceed to CUDA offload when a real GPU runner is available. Keep this work isolated from the formal ADGI training path.
