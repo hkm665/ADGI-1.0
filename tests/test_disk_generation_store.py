@@ -125,5 +125,65 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
                 store.publish({"m": torch.ones(4)[::2]}, step=0, expected_parent=None)
 
 
+    def test_streaming_tile_publish_and_restore_round_trip(self):
+        from adgi.optimizer_state_shards import InMemoryCPUShardStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = InMemoryCPUShardStore(tile_size=3)
+            source.initialize("moment_m", (2, 5), torch.float32)
+            source.initialize("moment_v", (2, 5), torch.bfloat16)
+            for key in sorted(source._entries):
+                entry = source._entries[key]
+                for shard in entry["shards"]:
+                    start, end = shard["start"], shard["end"]
+                    values = torch.arange(start, end, dtype=entry["dtype"])
+                    source.write_tile(key, start, end, values + len(key))
+            store = DiskTensorGenerationStore(directory, tile_numel=3)
+            generation = store.publish_tiles(source.iter_tiles(), step=7, expected_parent=None)
+            self.assertEqual(generation, 0)
+
+            restored = InMemoryCPUShardStore.from_tiles(3, store.iter_current_tiles())
+            self.assertEqual(set(restored._entries), set(source._entries))
+            for key in source._entries:
+                for shard in source._entries[key]["shards"]:
+                    start, end = shard["start"], shard["end"]
+                    self.assertTrue(torch.equal(source.read_tile(key, start, end),
+                                                restored.read_tile(key, start, end)))
+
+    def test_streaming_tile_publish_rejects_bad_stream_without_replacing_current(self):
+        from adgi.optimizer_state_shards import InMemoryCPUShardStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(5)}, step=1, expected_parent=None)
+            source = InMemoryCPUShardStore(tile_size=2)
+            source.initialize("m", (5,), torch.float32)
+            records = list(source.iter_tiles())
+            records[-1]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                store.publish_tiles(iter(records), step=2, expected_parent=0)
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 0)
+            self.assertTrue(torch.equal(loaded["m"], torch.ones(5)))
+
+    def test_streaming_tile_restore_rejects_late_corruption(self):
+        from adgi.optimizer_state_shards import InMemoryCPUShardStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = InMemoryCPUShardStore(tile_size=2)
+            source.initialize("m", (5,), torch.float32)
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish_tiles(source.iter_tiles(), step=1, expected_parent=None)
+            generation_dir = Path(directory) / "generations" / "gen-00000000000000000000"
+            shard_path = generation_dir / "m.00000002.pt"
+            shard_path.write_bytes(b"tampered")
+            existing = InMemoryCPUShardStore(tile_size=1)
+            existing.initialize("existing", (2,), torch.float32)
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                InMemoryCPUShardStore.from_tiles(2, store.iter_current_tiles())
+            self.assertEqual(set(existing._entries), {"existing"})
+
+
+
 if __name__ == "__main__":
     unittest.main()
