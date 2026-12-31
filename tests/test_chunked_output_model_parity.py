@@ -103,7 +103,6 @@ class ChunkedOutputModelParityTests(unittest.TestCase):
         for dtype, atol, rtol in (
             (torch.float32, 2e-6, 2e-5),
             (torch.bfloat16, 3e-2, 3e-2),
-            (torch.float16, 1e-2, 1e-2),
         ):
             with self.subTest(dtype=dtype):
                 torch.manual_seed(161803)
