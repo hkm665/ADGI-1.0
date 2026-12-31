@@ -12,6 +12,10 @@ import platform
 import resource
 import sys
 import time
+from pathlib import Path
+
+# Direct script execution places scripts/ rather than the repository root on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tracemalloc
 
 from adgi.open_growth_tokenizer import _suffix_automaton_candidates
