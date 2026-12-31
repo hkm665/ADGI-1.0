@@ -35,8 +35,8 @@ jobs:
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile and test prompt replay audit
         run: |
-          python -m compileall -q scripts/audit_oasst1_prompt_replay_windows.py tests/test_oasst1_prompt_replay_windows.py
-          python -m unittest tests.test_oasst1_prompt_replay_windows tests.test_oasst1_training_window_audit -v
+          python -m compileall -q scripts/audit_oasst1_prompt_replay_windows.py scripts/prepare_oasst1_causal_corpus.py tests/test_oasst1_prompt_replay_windows.py tests/test_oasst1_causal_corpus.py
+          python -m unittest tests.test_oasst1_prompt_replay_windows tests.test_oasst1_training_window_audit tests.test_oasst1_causal_corpus -v
       - name: Download existing from-scratch pilot artifact
         uses: actions/download-artifact@v4
         with:
