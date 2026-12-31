@@ -8,7 +8,8 @@ from adgi.open_growth_tokenizer import (
     _serialized_corpus_cost,
     _serialized_document_stream_size,
     _serialized_document_stream_size_with_candidate_phrase,
-    _serialized_document_stream_size_with_candidate_units,
+    _serialized_document_stream_size_with_candidate_boundaries,
+    _token_stream_boundary_index,
     _metadata_size_after_appending_phrase,
     _token_count_with_tokenizer_bytes,
     _candidate_gain_upper_bound,
@@ -289,7 +290,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(stats["selected_document_retokenizations"], len(corpus))
         self.assertGreater(stats["selected_document_bytes_retokenized"], 0)
 
-    def test_unit_aligned_candidate_cost_matches_full_longest_match_reencode(self):
+    def test_boundary_index_candidate_cost_matches_full_longest_match_reencode(self):
         tokenizer = BoundaryAwarePhraseTokenizer([
             b"alpha beta", "模型".encode("utf-8"), b"known",
         ])
@@ -299,31 +300,32 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             "unknown known alpha",
             "abc abcabc",
             "hello world, hello world!",
+            "abcx abcxyz abc",
         ]
         for document in documents:
-            sequence = _tokenizer_mining_sequence(document, tokenizer)
+            data = document.encode("utf-8")
+            boundaries = _token_stream_boundary_index(
+                data, tokenizer, consume_work=lambda _: None
+            )
             baseline = _serialized_document_stream_size(
                 document, tokenizer, consume_work=lambda _: None
             )
-            for start in range(len(sequence)):
-                for length in range(1, min(4, len(sequence) - start) + 1):
-                    candidate = sequence[start:start + length]
-                    phrase = b"".join(candidate)
-                    positions = [
-                        index for index in range(len(sequence) - length + 1)
-                        if sequence[index:index + length] == candidate
-                    ]
-                    optimized = _serialized_document_stream_size_with_candidate_units(
-                        baseline, sequence, tokenizer, length, positions,
-                        consume_work=lambda _: None,
-                    )
-                    exact = _serialized_document_stream_size_with_candidate_phrase(
-                        document, tokenizer, phrase, consume_work=lambda _: None
-                    )
-                    self.assertEqual(
-                        optimized, exact,
-                        msg=f"document={document!r}, phrase={phrase!r}",
-                    )
+            candidates = {
+                b"alpha", b"abc", b"abcx", b"known", "模型".encode("utf-8"),
+                " 上下".encode("utf-8"), b"hello world",
+            }
+            for phrase in candidates:
+                optimized = _serialized_document_stream_size_with_candidate_boundaries(
+                    baseline, data, boundaries, phrase,
+                    consume_work=lambda _: None,
+                )
+                exact = _serialized_document_stream_size_with_candidate_phrase(
+                    document, tokenizer, phrase, consume_work=lambda _: None
+                )
+                self.assertEqual(
+                    optimized, exact,
+                    msg=f"document={document!r}, phrase={phrase!r}",
+                )
 
     def test_candidate_scoring_work_stats_are_deterministic(self):
         corpus = ["alpha beta gamma alpha beta gamma"] * 4
