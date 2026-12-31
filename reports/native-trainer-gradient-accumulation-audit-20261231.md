@@ -186,8 +186,8 @@ epoch_ewc_penalty += penalty.item() * target_tokens
 - `6444abad8710335ce49d239119ecd1b78e70fe5c`：有界 trace 与全量摘要回归测试。
 
 Get Hope exact-HEAD push workflows：
-- Pair-aware dialogue window tests Run `52947679974`。
-- Native trainer token-weighted accumulation tests Run `52947680127`。
-- 以上 run 均以 exact commit `6444abad8710335ce49d239119ecd1b78e70fe5c` 触发；当前记录时状态为 queued，尚未验收通过。
+- Pair-aware dialogue window tests Run [52947679974](https://github.com/hkm665/ADGI-1.0/actions/runs/52947679974)：success。
+- Native trainer token-weighted accumulation tests Run [52947680127](https://github.com/hkm665/ADGI-1.0/actions/runs/52947680127)：success；CPU PyTorch 安装、compile 与完整 `tests.test_native_training` 步骤均通过。
+- 两个 run 均以 exact code/test commit `6444abad8710335ce49d239119ecd1b78e70fe5c` 触发。随后仅追加了本报告的文档提交，没有再改动训练代码或测试。
 
 本轮未启动模型训练。OASST1 仍仅限内部研究审计，production eligibility 仍为 `NOT_APPROVED`。
