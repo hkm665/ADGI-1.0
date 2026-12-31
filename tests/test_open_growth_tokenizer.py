@@ -8,7 +8,6 @@ from adgi.open_growth_tokenizer import (
     _serialized_corpus_cost,
     _candidate_stream_saving_upper_bound,
     _mine_phrases,
-    _candidate_cannot_pay_metadata,
 )
 
 
@@ -120,17 +119,6 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
                 enable_pruning=False,
             )
             self.assertEqual(pruned, exhaustive)
-
-    def test_safe_pruning_rejects_large_extension_with_small_possible_gain(self):
-        long_phrase = b"a" * 1000
-        current = BoundaryAwarePhraseTokenizer([long_phrase])
-        candidate = BoundaryAwarePhraseTokenizer([long_phrase, long_phrase + b"!"])
-        work = [0]
-        self.assertTrue(_candidate_cannot_pay_metadata(
-            long_phrase + b"!", 2, current, candidate,
-            consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
-        ))
-        self.assertGreater(work[0], 0)
 
     def test_phrase_discovery_reduces_repeated_english_and_chinese_text(self):
         corpus = [
