@@ -222,10 +222,13 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
             objective.high.weight.zero_()
             objective.high.bias.fill_(-10.0)
             objective.high.bias[16] = 10.0
+            objective.high_context.weight.zero_()
+            objective.middle_context.weight.zero_()
             objective.middle.weight.zero_()
             objective.middle.bias.fill_(-10.0)
             objective.middle.bias[255] = 10.0
-            objective.middle.bias[0x10] = 9.0
+            objective.middle.bias[0x10] = 11.0
+            objective.middle.bias[0x0F] = 10.0
             objective.low.weight.zero_()
             objective.low.bias.fill_(-10.0)
             objective.low.bias[255] = 10.0
@@ -280,7 +283,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         loss = model.objective(hidden, target)["loss"]
         loss.backward()
         self.assertTrue(torch.isfinite(loss))
-        self.assertGreater(abs(float(model.objective.middle.bias.grad[0xFF])), 0.0)
+        self.assertGreater(abs(float(model.objective.middle.bias.grad[0x0F])), 0.0)
 
     def test_rejects_sequences_longer_than_position_table(self):
         with self.assertRaisesRegex(ValueError, "exceeds max_sequence_length"):
