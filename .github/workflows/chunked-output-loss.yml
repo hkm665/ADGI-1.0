@@ -7,6 +7,8 @@ on:
     paths:
       - "adgi/chunked_output_loss.py"
       - "tests/test_chunked_output_loss.py"
+      - "tests/test_chunked_output_model_parity.py"
+      - "adgi/native_transformer.py"
       - ".github/workflows/chunked-output-loss.yml"
   workflow_dispatch:
 
@@ -29,6 +31,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile implementation and tests
-        run: python -m compileall -q adgi/chunked_output_loss.py tests/test_chunked_output_loss.py
+        run: python -m compileall -q adgi/chunked_output_loss.py adgi/native_transformer.py tests/test_chunked_output_loss.py tests/test_chunked_output_model_parity.py
       - name: Run exact loss and gradient equivalence tests
-        run: python -m unittest tests.test_chunked_output_loss -v
+        run: python -m unittest tests.test_chunked_output_loss tests.test_chunked_output_model_parity -v
