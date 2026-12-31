@@ -487,6 +487,8 @@ def _mine_phrases(
         stats.update({
             "work_units_consumed": 0,
             "candidate_descriptors": 0,
+            "duplicate_candidate_phrases_skipped": 0,
+            "candidate_upper_bound_cache_hits": 0,
             "branch_bound_pruned_candidates": 0,
             "exact_candidate_evaluations": 0,
             "candidate_document_reencodes": 0,
@@ -571,6 +573,8 @@ def _mine_phrases(
         )
         best = None
         best_gain = 0
+        upper_gain_cache: dict[bytes, int] = {}
+        scored_candidate_phrases: set[bytes] = set()
         for doc_index, end_position, candidate_length in candidates:
             if stats is not None:
                 stats["candidate_descriptors"] += 1
@@ -579,6 +583,10 @@ def _mine_phrases(
                 sequences[doc_index][end_position - candidate_length + 1:end_position + 1]
             )
             phrase = b"".join(candidate)
+            if phrase in scored_candidate_phrases:
+                if stats is not None:
+                    stats["duplicate_candidate_phrases_skipped"] += 1
+                continue
             if max_phrase_units is not None:
                 # Joining lexical spans can change boundary classification at
                 # the phrase edge (e.g. a leading space plus adjacent Han chars).
@@ -598,13 +606,19 @@ def _mine_phrases(
             # Apply the safe upper bound before KMP occurrence scans. This
             # cannot change the selected greedy candidate; it only avoids
             # exact-position work for candidates that cannot beat best_gain.
-            upper_gain = _candidate_gain_upper_bound(
-                phrase,
-                document_bytes,
-                current_tokenizer,
-                metadata_delta,
-                consume_work=consume_work,
-            )
+            if phrase in upper_gain_cache:
+                upper_gain = upper_gain_cache[phrase]
+                if stats is not None:
+                    stats["candidate_upper_bound_cache_hits"] += 1
+            else:
+                upper_gain = _candidate_gain_upper_bound(
+                    phrase,
+                    document_bytes,
+                    current_tokenizer,
+                    metadata_delta,
+                    consume_work=consume_work,
+                )
+                upper_gain_cache[phrase] = upper_gain
             if enable_pruning and (
                 upper_gain < best_gain
                 or (
@@ -658,6 +672,7 @@ def _mine_phrases(
                         last_end = start + len(candidate)
             if not nonoverlap:
                 continue
+            scored_candidate_phrases.add(phrase)
             if stats is not None:
                 stats["exact_candidate_evaluations"] += 1
                 stats["candidate_document_boundary_scans"] += len(affected_documents)
