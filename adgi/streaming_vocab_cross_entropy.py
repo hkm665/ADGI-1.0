@@ -45,16 +45,21 @@ class _StreamingVocabCrossEntropy(torch.autograd.Function):
             running_lse = torch.full(
                 (p1 - p0,), -torch.inf, device=hidden.device, dtype=acc_dtype
             )
+            local_targets = targets[p0:p1]
+            target_logits = torch.zeros(
+                (p1 - p0,), device=hidden.device, dtype=acc_dtype
+            )
             for v0 in range(0, weight.shape[0], vocab_chunk):
                 v1 = min(v0 + vocab_chunk, weight.shape[0])
+                # Keep the projection's actual compute-dtype rounding for both
+                # the normalizer and the target logit, matching dense F.linear.
                 logits = F.linear(h, weight[v0:v1]).to(acc_dtype)
                 tile_lse = torch.logsumexp(logits, dim=-1)
                 running_lse = torch.logaddexp(running_lse, tile_lse)
-            local_targets = targets[p0:p1]
-            target_weight = weight.index_select(
-                0, local_targets.clamp(min=0, max=weight.shape[0] - 1)
-            )
-            target_logits = (h.to(acc_dtype) * target_weight.to(acc_dtype)).sum(-1)
+                in_tile = (local_targets >= v0) & (local_targets < v1)
+                rows = torch.arange(p1 - p0, device=hidden.device)[in_tile]
+                cols = local_targets[in_tile] - v0
+                target_logits[rows] = logits[rows, cols]
             local_valid = local_targets != ignore_index
             target_logits = torch.where(local_valid, target_logits, torch.zeros_like(target_logits))
             log_z_parts.append(running_lse)
