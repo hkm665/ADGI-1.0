@@ -4,6 +4,7 @@ from pathlib import Path
 
 from adgi.native_pretrain import (
     _build_tokenizer_corpus,
+    TOKENIZER_SAMPLING_STRATEGY,
     _language_bucket,
     build_parser as build_pretrain_parser,
 )
@@ -323,6 +324,12 @@ class NativePretrainingQualityTests(unittest.TestCase):
         _validate_prompt_window(128, 128)
         with self.assertRaisesRegex(ValueError, "must not be silently truncated"):
             _validate_prompt_window(129, 128)
+
+    def test_tokenizer_sampling_metadata_names_actual_byte_proportional_policy(self):
+        self.assertEqual(
+            TOKENIZER_SAMPLING_STRATEGY,
+            "deterministic_document_proportional_utf8_byte_budget_v1",
+        )
 
     def test_tokenizer_sample_is_deterministic_and_byte_proportional(self):
         docs = [
