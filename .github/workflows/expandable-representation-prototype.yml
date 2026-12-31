@@ -9,6 +9,7 @@ on:
       - "adgi/experimental_sparse_norm.py"
       - "tests/test_experimental_sparse_ffn.py"
       - "tests/test_experimental_sparse_norm.py"
+      - "scripts/benchmark_expandable_sparse_ffn.py"
       - ".github/workflows/expandable-representation-prototype.yml"
   pull_request:
     paths:
@@ -36,6 +37,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile prototype and tests
-        run: python -m compileall -q adgi/experimental_sparse_ffn.py adgi/experimental_sparse_norm.py tests/test_experimental_sparse_ffn.py tests/test_experimental_sparse_norm.py
+        run: python -m compileall -q adgi/experimental_sparse_ffn.py adgi/experimental_sparse_norm.py tests/test_experimental_sparse_ffn.py tests/test_experimental_sparse_norm.py scripts/benchmark_expandable_sparse_ffn.py
       - name: Run block-sparse SwiGLU correctness and gradient tests
         run: python -m unittest discover -s tests -p 'test_experimental_sparse_*.py' -v
+      - name: Preliminary CPU mask-diversity microbenchmark
+        run: python scripts/benchmark_expandable_sparse_ffn.py --min-run-time 0.05
