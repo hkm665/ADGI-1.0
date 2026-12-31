@@ -77,7 +77,7 @@ Added `adgi/optimizer_state_shards.py` with `InMemoryCPUShardStore`. This is a s
 - Exports/imports a versioned state dictionary.
 - Restore rejects missing/extra shards, invalid intervals, wrong tensor metadata, and checksum mismatch.
 
-Tests are in `tests/test_optimizer_state_shards.py`; the cloud equivalence workflow now compiles and runs them. The current validation run is [52960422069](https://github.com/hkm665/ADGI-1.0/actions/runs/52960422069). Its result must be checked before treating this prototype as validated.
+Tests are in `tests/test_optimizer_state_shards.py`; the cloud equivalence workflow compiles and runs them. The initial run [52960422069](https://github.com/hkm665/ADGI-1.0/actions/runs/52960422069) failed because its checksum implementation depended on unavailable NumPy. The checksum was changed to hash tensor bytes directly, and the corrected store passed in [run 52960558519](https://github.com/hkm665/ADGI-1.0/actions/runs/52960558519).
 
 Limitations:
 - All shards remain resident in host RAM; this is not disk-backed paging.
