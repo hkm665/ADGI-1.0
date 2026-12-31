@@ -1058,3 +1058,14 @@ The 5,000-step stress workflow completed successfully in cloud run `52961666934`
 This is an important caution. The first moment remained close in this synthetic run, but the second-moment relative L2 error became large after 5,000 updates over an eight-order gradient range. Its high cosine indicates broadly similar direction, not close elementwise magnitude. The parameter update direction also remained similar but was not identical. Therefore BF16 moment storage is not yet qualified for training: the test shows finite values under this one schedule, while also exposing substantial second-moment drift. The result does not establish whether the same drift occurs on real ADGI Transformer gradients. No training integration was performed.
 
 Workflow: `https://github.com/hkm665/ADGI-1.0/actions/runs/52961666934`.
+
+
+### 5,000-step error localization: scale bins
+
+The scale-binned cloud run `52961840478` passed compilation and all 60 tests. It found no exact zero values in either stored BF16 moment tensor at the end of the run. However, second-moment relative L2 error was high in every gradient-scale bin, not just the smallest:
+- gradient scale [1e-8, 1e-6): 81.93%;
+- [1e-6, 1e-4): 81.46%;
+- [1e-4, 1e-2): 78.76%;
+- [1e-2, 1): 76.84%.
+
+This rules against explaining the observed 78.07% aggregate second-moment error solely as underflow in the smallest-gradient features. The error appears broadly distributed across the tested scale groups. The test now records error trajectory snapshots at 100, 500, 1,000, 2,500 and 5,000 steps, so the next run can distinguish rapid quantization bias from gradual accumulation. These are synthetic CPU diagnostics; no real-model training conclusion follows.
