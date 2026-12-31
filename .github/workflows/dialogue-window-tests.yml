@@ -55,7 +55,7 @@ jobs:
               python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["input_documents"] == 1024; assert d["exact_candidate_evaluations"] > 0; assert d["max_affected_documents_per_candidate"] <= 2; assert d["candidate_document_reencodes"] < d["exact_candidate_evaluations"] * d["input_documents"]' "artifacts/bapl-full-mining/$scenario.json"
             fi
             if [ "$scenario" = shared-prefix-adversarial ]; then
-              python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["input_documents"] == 4; assert d["status"] == "work_budget_exceeded"; assert d["work_units_consumed"] > d["max_mining_work_budget"]' "artifacts/bapl-full-mining/$scenario.json"
+              python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["input_documents"] == 1024; assert d["status"] == "completed"; assert d["work_units_consumed"] < d["max_mining_work_budget"]; assert d["candidate_descriptors"] < 100' "artifacts/bapl-full-mining/$scenario.json"
             fi
           done
           test "$(find artifacts/bapl-full-mining -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 5
