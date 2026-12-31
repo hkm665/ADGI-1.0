@@ -1,0 +1,94 @@
+name: ADGI Streaming Vocabulary Memory Benchmark
+on:
+  push:
+    branches:
+      - chatgpt/open-language-encoding-spec-20261231
+    paths:
+      - "adgi/chunked_output_loss.py"
+      - "adgi/streaming_vocab_cross_entropy.py"
+      - "scripts/benchmark_streaming_vocab_cross_entropy.py"
+      - ".github/workflows/streaming-vocab-memory-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: dense
+            dtype: fp32
+            vocab: 4096
+            tile: 1024
+          - mode: position-chunked
+            dtype: fp32
+            vocab: 4096
+            tile: 1024
+          - mode: streaming
+            dtype: fp32
+            vocab: 4096
+            tile: 512
+          - mode: streaming
+            dtype: fp32
+            vocab: 4096
+            tile: 2048
+          - mode: dense
+            dtype: fp32
+            vocab: 8192
+            tile: 1024
+          - mode: position-chunked
+            dtype: fp32
+            vocab: 8192
+            tile: 1024
+          - mode: streaming
+            dtype: fp32
+            vocab: 8192
+            tile: 512
+          - mode: streaming
+            dtype: fp32
+            vocab: 8192
+            tile: 2048
+          - mode: dense
+            dtype: bf16
+            vocab: 4096
+            tile: 1024
+          - mode: position-chunked
+            dtype: bf16
+            vocab: 4096
+            tile: 1024
+          - mode: streaming
+            dtype: bf16
+            vocab: 4096
+            tile: 512
+          - mode: streaming
+            dtype: bf16
+            vocab: 4096
+            tile: 2048
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Run isolated benchmark
+        run: |
+          python scripts/benchmark_streaming_vocab_cross_entropy.py \
+            --mode "${{ matrix.mode }}" \
+            --dtype "${{ matrix.dtype }}" \
+            --vocab-size "${{ matrix.vocab }}" \
+            --vocab-tile-size "${{ matrix.tile }}" \
+            --positions 256 --d-model 64 --position-chunk-size 32 \
+            --warmup 1 --repeats 2 --seed 1729 \
+            --output "artifacts/${{ matrix.mode }}-${{ matrix.dtype }}-v${{ matrix.vocab }}-t${{ matrix.tile }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streaming-vocab-${{ matrix.mode }}-${{ matrix.dtype }}-v${{ matrix.vocab }}-t${{ matrix.tile }}
+          path: artifacts/*.json
