@@ -40,6 +40,38 @@ class NativeTextCorpusTests(unittest.TestCase):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
 
+    def test_message_spans_are_loaded_validated_and_fingerprinted(self):
+        text_value = "User:\\nquestion\\n\\nAssistant:\\nanswer"
+        spans = [
+            {"role": "User", "header_start": 0, "body_start": 6,
+             "body_end": 14, "message_end": 14},
+            {"role": "Assistant", "header_start": 16, "body_start": 27,
+             "body_end": len(text_value), "message_end": len(text_value)},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "spans.jsonl"
+            self.write_jsonl(path, [{"id": "dialogue", "text": text_value,
+                                     "message_spans": spans}])
+            document = load_text_documents(path)[0]
+        self.assertEqual(list(document.message_spans), spans)
+        legacy = TextDocument("dialogue", text_value, "fixture")
+        self.assertNotEqual(corpus_fingerprint([document]), corpus_fingerprint([legacy]))
+
+        invalid = [
+            [dict(spans[0], header_start=True), spans[1]],
+            [dict(spans[0], role="Assistant"), spans[1]],
+            [spans[0], dict(spans[1], header_start=15)],
+            spans[:1],
+        ]
+        for bad_spans in invalid:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "bad-spans.jsonl"
+                self.write_jsonl(path, [{"id": "bad", "text": text_value,
+                                         "message_spans": bad_spans}])
+                with self.subTest(spans=bad_spans):
+                    with self.assertRaisesRegex(ValueError, "message span"):
+                        load_text_documents(path)
+
     def test_assistant_turn_offsets_are_loaded_validated_and_fingerprinted(self):
         text_value = "User:\nq1\n\nAssistant:\na1\n\nUser:\nq2\n\nAssistant:\na2"
         offsets = [
