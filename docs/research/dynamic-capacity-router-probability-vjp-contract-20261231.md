@@ -222,3 +222,20 @@ PYTHONPATH=. python scripts/benchmark_compact_router_vjp_memory.py --device cuda
 ```
 
 The CPU CI smoke is added; exact-head validation is pending. No GPU profile has been run, and no peak-memory reduction claim is made.
+
+
+### CPU harness smoke result (exact code head)
+
+The new harness passed on exact code head `3e7f612332f16ca1dba9a0b300fd755920ce11f9`, Push run [52964035717](https://github.com/hkm665/ADGI-1.0/actions/runs/52964035717):
+- compile passed;
+- all ten focused suites passed (**83/83 tests**);
+- exact output and gradient checks passed for all four methods;
+- CUDA was unavailable, correctly reported as `cuda_available=false`, with both peak allocator fields `null`.
+
+For the deliberately small CPU smoke shape (`B=2,T=4,R=16,H=32`), saved autograd tensor bytes were:
+- dense ST: 22,044 bytes;
+- compact coordinate VJP: 16,540 bytes;
+- grouped coordinate VJP: 15,516 bytes;
+- direct probability VJP: 15,100 bytes.
+
+These values validate the reporting path and show the expected ordering in this small fixture; they are not peak memory, not representative of a large training batch, and not CUDA measurements. The run does not satisfy the target-GPU acceptance gate.
