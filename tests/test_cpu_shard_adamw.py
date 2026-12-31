@@ -143,7 +143,7 @@ class CPUShardAdamWTests(unittest.TestCase):
         live_params = [torch.nn.Parameter(x.clone()) for x in initial]
         kwargs = dict(lr=7e-4, betas=(0.87, 0.995), eps=1e-8, weight_decay=0.021)
         reference = torch.optim.AdamW(ref_params, **kwargs, foreach=False, fused=False)
-        live = CPUShardAdamW(live_params, tile_size=4, **kwargs)
+        live = CPUShardAdamW(live_params, tile_size=4, parameter_names=["layer.weight", "layer.bias"], **kwargs)
         batches = [[torch.randn_like(p) for p in ref_params] for _ in range(7)]
 
         for batch in batches[:3]:
@@ -160,7 +160,7 @@ class CPUShardAdamWTests(unittest.TestCase):
             self.assertEqual(generation, 0)
 
             resumed_params = [torch.nn.Parameter(p.detach().clone()) for p in live_params]
-            resumed = CPUShardAdamW(resumed_params, tile_size=4, **kwargs)
+            resumed = CPUShardAdamW(resumed_params, tile_size=4, parameter_names=["layer.weight", "layer.bias"], **kwargs)
             loaded_generation, loaded_step = resumed.restore_shard_checkpoint(disk)
             self.assertEqual((loaded_generation, loaded_step), (0, 3))
 
@@ -178,7 +178,7 @@ class CPUShardAdamWTests(unittest.TestCase):
 
     def test_disk_restore_corruption_does_not_mutate_live_optimizer(self):
         parameter = torch.nn.Parameter(torch.tensor([1.0, 2.0, 3.0, 4.0]))
-        source = CPUShardAdamW([parameter], tile_size=2)
+        source = CPUShardAdamW([parameter], tile_size=2, parameter_names=["embedding.weight"])
         parameter.grad = torch.tensor([0.1, -0.2, 0.3, -0.4])
         source.step()
         with tempfile.TemporaryDirectory() as directory:
@@ -190,13 +190,35 @@ class CPUShardAdamWTests(unittest.TestCase):
             shard.write_bytes(shard.read_bytes() + b"corruption")
 
             target_parameter = torch.nn.Parameter(torch.tensor([8.0, 9.0, 10.0, 11.0]))
-            target = CPUShardAdamW([target_parameter], tile_size=2)
+            target = CPUShardAdamW([target_parameter], tile_size=2, parameter_names=["embedding.weight"])
             target_before = target_parameter.detach().clone()
             before_metadata = target.shard_checkpoint_metadata()
             with self.assertRaisesRegex(RuntimeError, "checksum"):
                 target.restore_shard_checkpoint(disk)
             self.assertTrue(torch.equal(target_parameter, target_before))
             self.assertEqual(target.shard_checkpoint_metadata(), before_metadata)
+
+
+    def test_disk_checkpoint_rejects_reordered_named_parameters(self):
+        left = torch.nn.Parameter(torch.tensor([1.0, 2.0]))
+        right = torch.nn.Parameter(torch.tensor([3.0, 4.0]))
+        source = CPUShardAdamW([left, right], tile_size=2,
+                               parameter_names=["encoder.left", "encoder.right"])
+        left.grad = torch.tensor([0.1, 0.2])
+        right.grad = torch.tensor([-0.1, 0.3])
+        source.step()
+        with tempfile.TemporaryDirectory() as directory:
+            disk = DiskTensorGenerationStore(directory, tile_numel=2)
+            source.publish_shard_checkpoint(disk, expected_parent=None)
+
+            target_left = torch.nn.Parameter(left.detach().clone())
+            target_right = torch.nn.Parameter(right.detach().clone())
+            target = CPUShardAdamW([target_right, target_left], tile_size=2,
+                                   parameter_names=["encoder.right", "encoder.left"])
+            before = target.shard_checkpoint_metadata()
+            with self.assertRaisesRegex(ValueError, "identity manifest"):
+                target.restore_shard_checkpoint(disk)
+            self.assertEqual(target.shard_checkpoint_metadata(), before)
 
     def test_parameters_without_grad_keep_no_shard_state(self):
         p1 = torch.nn.Parameter(torch.ones(3))
