@@ -32,7 +32,8 @@ jobs:
     env:
       PYTHONPATH: ${{ github.workspace }}
       OASST1_ARCHIVE: /tmp/oasst1-ready.trees.jsonl.gz
-      DATA_DIR: build/oasst1-tokenizer-audit
+      DATA_DIR: build/oasst1-tokenizer-corpus
+      REPORT_DIR: build/oasst1-tokenizer-audit
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,8 +61,9 @@ jobs:
           python scripts/prepare_oasst1_causal_corpus.py --archive "$OASST1_ARCHIVE" --output-dir "$DATA_DIR" --max-trees 3000 --seed 17
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
-          manifest=json.loads(Path("build/oasst1-tokenizer-audit/source-manifest.json").read_text())
+          manifest=json.loads((Path(os.environ["DATA_DIR"]) / "source-manifest.json").read_text())
           assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
           assert manifest["production_training_eligibility"] == "NOT_APPROVED"
           assert manifest["selected_tree_count"] == 3000
@@ -77,8 +79,8 @@ jobs:
         run: |
           python scripts/audit_native_tokenizer_corpus.py \
             --data "$DATA_DIR" \
-            --output-json build/oasst1-tokenizer-audit/corpus-coverage.json \
-            --output-markdown build/oasst1-tokenizer-audit/corpus-coverage.md \
+            --output-json "$REPORT_DIR/corpus-coverage.json" \
+            --output-markdown "$REPORT_DIR/corpus-coverage.md" \
             --source-manifest "$DATA_DIR/source-manifest.json" \
             --tokenizer-sample-bytes 0 \
             --legacy-diagnostic-vocab-size 512 \
@@ -88,8 +90,8 @@ jobs:
           python scripts/benchmark_native_tokenizer_capacity.py \
             --data "$DATA_DIR" \
             --source-manifest "$DATA_DIR/source-manifest.json" \
-            --output-json build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.json \
-            --output-markdown build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.md \
+            --output-json "$REPORT_DIR/tokenizer-capacity-sweep.json" \
+            --output-markdown "$REPORT_DIR/tokenizer-capacity-sweep.md" \
             --vocab-sizes "32768,49152,65536,98304,131072" \
             --max-eval-documents 32 --validation-fraction 0.1 --seed 17 --min-frequency 2
       - name: Upload audit reports (no raw corpus)
@@ -98,7 +100,7 @@ jobs:
         with:
           name: adgi-tokenizer-corpus-audit-${{ github.sha }}
           path: |
-            build/oasst1-tokenizer-audit/source-manifest.json
+            build/oasst1-tokenizer-corpus/source-manifest.json
             build/oasst1-tokenizer-audit/corpus-coverage.json
             build/oasst1-tokenizer-audit/corpus-coverage.md
             build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.json
