@@ -149,3 +149,18 @@ For router learning, its backward recomputes the dense ST surrogate equation to 
 - The Python per-position gather/compact loop is a correctness reference, not a fused accelerator kernel.
 
 Acceptance requires forward equality, gradient equality including router logits, exact inactive residual preservation, and safe zero-capacity behavior. A later optimized backward must reproduce these gradients without silently dropping the router surrogate term. No NativeTransformer integration or language-model training is authorized by this prototype.
+
+
+## 12. Compact-forward / ST-gradient equivalence gate passed (2026-12-31)
+
+Added `adgi/experimental_compact_dynamic_capacity_ffn.py`. The custom forward gathers hard-active coordinates per position and executes compact gate/up/down projections. Its backward recomputes the dense ST surrogate and returns the corresponding vector-Jacobian products through residual, FFN input, shared gate/up/down weights, and the ST mask so router-logit gradients continue through the router graph.
+
+Exact-head cloud Push run [52958259335](https://github.com/hkm665/ADGI-1.0/actions/runs/52958259335) passed on code commit `65651ed68a31e93cce1be10adacd998ccf0c1f10`:
+- compile check passed;
+- all **75/75 focused tests passed** across ten suites;
+- compact dynamic-capacity FFN suite: **4/4**, including compact-vs-dense/fixed-mask forward comparison, gradient comparison including router logits, empty-capacity identity/residual gradient, and invalid-mask rejection;
+- CPU benchmark step completed.
+
+The PR workflow on the preceding test commit `bc805494636a36debaafdc9ff81f3e9524c55331` also passed; the exact-head Push run above additionally includes the subsequent custom-backward gradient-mode correction.
+
+Important boundary: only the forward FFN projections are compact. Backward recomputes dense ST equations, so this establishes reference-equivalent gradients for the tested first-order fixture, not end-to-end training compute savings. The Python per-position loop is a correctness reference, not a fused accelerator kernel. No GPU performance, full-Transformer integration, language-model quality, or training-efficiency claim. NativeTransformer/default training paths remain unchanged; PR remains Draft/unmerged.
