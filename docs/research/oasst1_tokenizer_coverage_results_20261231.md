@@ -117,7 +117,7 @@ These figures are only the vocabulary-dependent embedding/output parameters, not
 
 ## 6. Preliminary full-corpus vocabulary-capacity sweep: 1K–32K (not accepted)
 
-<escape>**Data-integrity warning:**</escape> This first sweep is retained for traceability but is not accepted as a final result. The workflow wrote `corpus-coverage.md` into the same directory that the benchmark recursively loaded as training data. The benchmark therefore reported 3,001 documents instead of the expected 3,000 and included one generated report document. A corrected workflow now separates raw corpus and report directories and verifies the corpus directory contents before benchmarking. The 1K–32K table below is preliminary only; it must not be used to select a tokenizer.
+**Data-integrity warning:** This first sweep is retained for traceability but is not accepted as a final result. The workflow wrote `corpus-coverage.md` into the same directory that the benchmark recursively loaded as training data. The benchmark therefore reported 3,001 documents instead of the expected 3,000 and included one generated report document. A corrected workflow now separates raw corpus and report directories and verifies the corpus directory contents before benchmarking. The 1K–32K table below is preliminary only; it must not be used to select a tokenizer.
 
 The incremental BPE implementation was benchmarked on the entire 2,701-document training partition (4,853,456 UTF-8 bytes) from the same pinned OASST1 extraction. Each candidate was trained from scratch on the same full training partition. Train and validation token metrics use the same deterministic hash-selected 32 documents per split; all evaluated documents round-tripped exactly.
 
