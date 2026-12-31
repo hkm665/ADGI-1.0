@@ -472,5 +472,61 @@ class TiledAdamWTests(unittest.TestCase):
 
 
 
+    def test_bf16_second_moment_error_feedback_precision_probe(self):
+        """Compare plain BF16 state with BF16 plus FP16 residual compensation."""
+        torch.manual_seed(20261235)
+        beta2 = 0.999
+        scales = torch.pow(torch.tensor(10.0), torch.linspace(-8.0, 0.0, 512))
+        reference = torch.zeros_like(scales)
+        plain = torch.zeros_like(scales, dtype=torch.bfloat16)
+        compensated = torch.zeros_like(scales, dtype=torch.bfloat16)
+        residual = torch.zeros_like(scales, dtype=torch.float16)
+
+        for step in range(5000):
+            grad = torch.randn_like(scales) * scales
+            if step % 4 != 0:
+                grad[step % 4::4] = 0
+            if step % 97 == 0:
+                grad.mul_(1e-2)
+
+            increment = grad.square().mul(1.0 - beta2)
+            reference.mul_(beta2).add_(increment)
+            plain_work = plain.float().mul(beta2).add(increment)
+            plain.copy_(plain_work)
+
+            # Error feedback retains the portion discarded by BF16 rounding.
+            compensated_work = (
+                compensated.float() + residual.float()
+            ).mul(beta2).add(increment)
+            rounded = compensated_work.to(torch.bfloat16)
+            residual.copy_((compensated_work - rounded.float()).to(torch.float16))
+            compensated.copy_(rounded)
+
+        def report(label, actual):
+            difference = actual.float() - reference
+            relative_l2 = difference.norm() / reference.norm().clamp_min(1e-30)
+            cosine = torch.nn.functional.cosine_similarity(
+                actual.float().reshape(1, -1), reference.reshape(1, -1)
+            ).item()
+            print(
+                f"BF16 error-feedback probe {label}: "
+                f"relative_l2={relative_l2.item():.6g}, cosine={cosine:.8f}, "
+                f"max_abs={difference.abs().max().item():.6g}"
+            )
+            self.assertTrue(torch.isfinite(actual.float()).all())
+            self.assertTrue(torch.isfinite(relative_l2))
+
+        report("plain", plain)
+        report("BF16+FP16 residual", compensated)
+        print(
+            "BF16 error-feedback probe persistent bytes/element: "
+            f"plain={plain.element_size()}, "
+            f"compensated={compensated.element_size()+residual.element_size()}, "
+            "FP32_reference=4"
+        )
+        self.assertEqual(compensated.dtype, torch.bfloat16)
+        self.assertEqual(residual.dtype, torch.float16)
+
+
 if __name__ == "__main__":
     unittest.main()
