@@ -87,6 +87,8 @@ def run(numel: int, tile_numel: int) -> dict:
             "moment_tensor_count": 2,
             "tiles_per_moment": (numel + tile_numel - 1) // tile_numel,
             "total_shard_files": 2 * ((numel + tile_numel - 1) // tile_numel),
+            "tile_payload_bytes": tile_numel * torch.tensor([], dtype=torch.float32).element_size(),
+            "minimum_file_syncs": 2 * ((numel + tile_numel - 1) // tile_numel) + 2,
             "source_state_bytes": 2 * numel * torch.tensor([], dtype=torch.float32).element_size(),
             "generation": generation,
             "disk_bytes": bytes_on_disk,
