@@ -469,6 +469,19 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             BoundaryAwarePhraseTokenizer.train(corpus, max_phrase_units=True)
 
+        extended = BoundaryAwarePhraseTokenizer().extend(
+            corpus, max_mining_work=500_000, max_new_tokens=12,
+            max_phrase_units=2,
+        )
+        self.assertTrue(extended.phrases)
+        for phrase in extended.phrases:
+            self.assertLessEqual(
+                len(_lexical_spans(phrase.decode("utf-8"))), 2,
+                msg=f"extended phrase={phrase.decode('utf-8')!r}",
+            )
+        with self.assertRaises(ValueError):
+            BoundaryAwarePhraseTokenizer().extend(corpus, max_phrase_units=0)
+
     def test_phrase_discovery_reduces_repeated_english_and_chinese_text(self):
         corpus = [
             "hello world, hello world!",
