@@ -180,7 +180,7 @@ class PromptReplayWindowTests(unittest.TestCase):
             **args, min_answer_targets=16
         )
         self.assertEqual(
-            default_policy["minimum_answer_targets_per_nonfinal_chunk"], 1
+            default_policy["minimum_answer_targets_per_nonfinal_chunk"], 32
         )
         self.assertEqual(
             min16_policy["minimum_answer_targets_per_nonfinal_chunk"], 16
