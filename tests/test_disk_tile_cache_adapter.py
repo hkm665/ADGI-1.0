@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 
 import torch
@@ -160,6 +161,59 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
             _, manifest = store.load_current()
             self.assertEqual(manifest["generation"], 0)
             self.assertEqual(cache.resident_tiles, 1)
+
+
+    def test_cache_mutation_waits_for_generation_commit_then_remains_dirty(self):
+        cache = BoundedTileCache(
+            max_bytes=8,
+            loader=lambda key: torch.zeros(2, dtype=torch.float32),
+            writer=lambda key, value: None,
+        )
+        key = "moment_m.tile-00000000000000000000"
+        cache.write(key, torch.tensor([1.0, 2.0]))
+        commit_entered = threading.Event()
+        release_commit = threading.Event()
+        writer_started = threading.Event()
+        writer_finished = threading.Event()
+        committed = []
+
+        def commit(snapshot):
+            committed.append(snapshot[key].clone())
+            commit_entered.set()
+            if not release_commit.wait(timeout=5):
+                raise TimeoutError("test did not release generation commit")
+
+        def publish():
+            cache.flush_transaction(commit)
+
+        def concurrent_update():
+            writer_started.set()
+            cache.write(key, torch.tensor([3.0, 4.0]))
+            writer_finished.set()
+
+        publish_thread = threading.Thread(target=publish)
+        publish_thread.start()
+        try:
+            self.assertTrue(commit_entered.wait(timeout=2))
+            update_thread = threading.Thread(target=concurrent_update)
+            update_thread.start()
+            self.assertTrue(writer_started.wait(timeout=2))
+            # The cache lock remains held until the generation callback
+            # returns, so a later optimizer-side tile write cannot be folded
+            # into the already-captured generation or accidentally marked clean.
+            self.assertFalse(writer_finished.wait(timeout=0.05))
+        finally:
+            release_commit.set()
+            publish_thread.join(timeout=2)
+        self.assertFalse(publish_thread.is_alive())
+        self.assertTrue(writer_finished.wait(timeout=2))
+        update_thread.join(timeout=2)
+        self.assertFalse(update_thread.is_alive())
+        self.assertTrue(torch.equal(committed[0], torch.tensor([1.0, 2.0])))
+        captured = []
+        self.assertTrue(cache.flush_transaction(lambda dirty: captured.append(dirty[key].clone())))
+        self.assertEqual(len(captured), 1)
+        self.assertTrue(torch.equal(captured[0], torch.tensor([3.0, 4.0])))
 
 
 if __name__ == "__main__":
