@@ -343,3 +343,20 @@ The disk generation writer previously cloned every complete input tensor into a 
 Tests were extended for invalid parent values and non-contiguous tensor rejection. CI runs for commits `23b03a16` and `845b6438` were triggered, and a corrected non-contiguous test (using a genuinely strided multi-element view) was committed as `52323204`; its CI run `52964455686` is queued at the time of this note. The latest change is therefore not yet validated by a completed workflow.
 
 This removes the writer's avoidable full-size clone, but it does not yet provide a direct `InMemoryCPUShardStore`-to-disk streaming API: adapting optimizer state currently still requires an explicit tile-level interface. The next implementation slice should add that interface and restore tiles directly into a candidate in-memory store, with trajectory-parity and failed-restore non-mutation tests. Do not integrate into native training yet.
+
+
+## Follow-up disposition: BF16 residual-feedback screen closed
+
+The five-seed per-step and cumulative diagnostics are recorded in `chunked-output-loss-prototype-20261231.md` (cloud run `52964298257`, 66 tests passed). In brief:
+- Plain BF16 moments: mean per-step update-norm relative error 5.99946%, maximum 12.6345%; mean per-step cosine 0.99977404.
+- First-moment residual feedback is effectively indistinguishable from plain BF16 on these aggregate metrics.
+- Second-moment residual feedback reduces mean per-step norm error to 4.17611% and maximum to 9.86018%, but lowers mean per-step cosine to 0.99925244 and minimum to 0.99727285.
+- Cumulative displacement diagnostics show the same magnitude/direction trade-off. These synthetic CPU measurements do not establish which variant trains a Transformer better.
+
+Close this ablation without further tuning the residual recurrence. Keep FP32 moments as the reference/default and leave BF16/residual modes opt-in and isolated. Do not integrate them into the native trainer.
+
+## Runner audit and next gate
+
+The relevant repository Actions workflows inspected for this experiment use `ubuntu-latest` and install CPU-only PyTorch 2.6.0. No CUDA-capable runner has been established by this workflow configuration. Therefore, the GPU-parameter/CPU-moment offload candidate remains **design-only**: do not claim GPU-memory savings, transfer performance, or throughput, and do not create a CPU simulation that could be mistaken for CUDA evidence.
+
+Before implementing the accelerator adapter, establish an actual CUDA runner and verify device availability in the job (PyTorch CUDA availability, device name, and driver/runtime). Then implement the smallest isolated prototype with one in-flight tile and compare each step against the selected stock CUDA AdamW backend. Measure peak allocated/reserved VRAM, host RAM/pinned memory, H2D/D2H bytes, synchronization cost, optimizer-step latency, and end-to-end tokens/sec. Keep native trainer integration out of scope until numerical parity, checkpoint/resume, failure behavior, and workload-level benefit are demonstrated.
