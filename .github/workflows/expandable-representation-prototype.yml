@@ -42,4 +42,7 @@ jobs:
       - name: Run block-sparse SwiGLU correctness and gradient tests
         run: python -m unittest discover -s tests -p 'test_experimental_sparse_*.py' -v
       - name: Preliminary CPU mask-diversity microbenchmark
-        run: PYTHONPATH=. python scripts/benchmark_expandable_sparse_ffn.py --min-run-time 0.05
+        run: |
+          for active_blocks in 1 2 4; do
+            PYTHONPATH=. python scripts/benchmark_expandable_sparse_ffn.py --active-blocks "$active_blocks" --min-run-time 0.05
+          done
