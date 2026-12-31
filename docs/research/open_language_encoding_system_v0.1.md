@@ -35,7 +35,7 @@ This is a valid compact baseline and has universal byte fallback, but it is not 
 
 **Important interpretation of 512:** 512 is an existing engineering/debug configuration, not an ADGI vocabulary target, not a maximum, and not an acceptable ceiling for formal natural-language capability experiments. It must not be used to conclude that the model architecture or training method has reached its learning limit. At that capacity, the experiment can be dominated by fragmentation and representation bottlenecks. The 512 run is retained only as a historical diagnostic control to quantify the cost of the undersized setup; it is not the principal candidate or a fair standalone measure of model learning capacity.
 
-On this research branch, new training commands fail closed if vocabulary capacity or tokenizer sample-byte budget is omitted. There is no silent 512 or 200,000-byte default. This code change is branch-local and does not alter the repository default branch until separately reviewed and promoted.
+On this research branch, new training commands fail closed if vocabulary capacity or tokenizer sample-byte budget is omitted. The `ByteBPETokenizer.train` library API also requires an explicit `vocab_size`; there is no implicit 2,048-token library default. There is no silent 512 or 200,000-byte CLI default. This code change is branch-local and does not alter the repository default branch until separately reviewed and promoted.
 
 Likewise, a 200,000-byte tokenizer sample is not evidence that the sample is representative or sufficient for a general-purpose vocabulary.
 
@@ -121,7 +121,7 @@ The candidate sweep must be corpus-informed and may extend well beyond conventio
 
 Do not choose the largest vocabulary automatically: larger vocabularies increase embedding and output-head costs and can worsen rare-token learning. Conversely, do not constrain capacity merely to fit an arbitrary legacy default. Measure the trade-off, and report where added capacity stops producing meaningful gains.
 
-Tokenizer training data must be representative of the actual training distribution, with explicit accounting for language, script, document type, and byte coverage. A small 200KB sample must not be treated as sufficient evidence for a production vocabulary. Record the exact corpus snapshot, split, sample policy, random seed, byte counts, and tokenizer fingerprint.
+Tokenizer training data must be representative of the actual training distribution, with explicit accounting for language, script, document type, and byte coverage. The old equal-quota `zh/en/other` sample policy was measured to distort OASST1 exposure (Chinese 8.0% of training bytes versus 41.2% of the old sample); it has been replaced on this research branch with deterministic byte-proportional sampling across source documents. This correction must be verified on the updated exact-HEAD report and does not itself prove full representativeness. A small 200KB sample must not be treated as sufficient evidence for a production vocabulary. Record the exact corpus snapshot, split, sample policy, random seed, byte counts, and tokenizer fingerprint.
 
 ## 6. Evaluation protocol
 
