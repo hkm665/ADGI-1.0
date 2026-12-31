@@ -188,31 +188,19 @@ Repeat forward+backward medians on that run:
 Timing levels vary substantially across runner snapshots, but the ordering was unchanged: grouped coordinate was the fastest compact reference, direct probability was slower than grouped coordinate, and dense ST remained fastest. The saved-tensor accounting test passed. No peak-memory or GPU claim is added.
 
 
-## 11. Fused-support projection refinement
+## 11. Single-support-projection refinement and current evidence
 
-The direct-probability backward was further refined: instead of launching three separate projection pairs for the three R/4 chunks, it now computes the support-wide `delta_support` and `vjp_support` once, forms the coordinate contribution tensor, reshapes it into three chunks, and reduces each chunk to a scalar. Active FFN-input gradients reuse the same `vjp_support`. This preserves the exact probability VJP and reduces projection-launch count.
+The direct-probability backward originally performed three separate chunk projections for the three R/4 chunks. It now performs one projection over the full eligible 3R/4 support, computes the coordinate contribution in that support tensor, and reduces it into three chunk sums. This preserves the exact probability VJP while reducing repeated small matrix-operation launches. It still materializes support-sized `delta` and `vjp` intermediates; it does not materialize the full coordinate-mask gradient.
 
-Exact-head Push run [52963422386](https://github.com/hkm665/ADGI-1.0/actions/runs/52963422386) passed on `b2a3a5813a30ed6c9b3674a09f8fbc65480a6dc0`:
-- compile passed;
-- **83/83 focused tests passed** across ten suites;
-- exact gradient comparisons and saved-tensor regression passed;
-- both CPU benchmark shapes completed.
+Exact code-head Push run [52963422386](https://github.com/hkm665/ADGI-1.0/actions/runs/52963422386) and PR run [52963431266](https://github.com/hkm665/ADGI-1.0/actions/runs/52963431266) passed compile and **83/83 focused tests** across ten suites. Both benchmark sizes and the preliminary sparse benchmark completed.
 
-Matched CPU forward+backward medians from that run:
-- B=2,T=8,R=64,H=128: grouped coordinate 1.234 ms; fused-support direct probability 1.331 ms; dense ST 0.644 ms.
-- B=2,T=32,R=128,H=256: grouped coordinate 2.168 ms; fused-support direct probability 2.240 ms; dense ST 1.305 ms.
+Forward+backward medians from that Push run:
 
-The fused-support direct path is within about 7.9% (small) and 3.3% (large) of grouped coordinate VJP in this run, but remains slightly slower. These differences are small enough that repeated runner variation matters; do not infer a stable ranking from one CPU run. Dense ST remains faster. The refinement reduces repeated projection launches, but it still has not established a speed or peak-memory advantage on target hardware. PR CI for this exact head is still being checked; Push CI is green.
+| CPU case | Per-position coordinate | Grouped coordinate | Direct probability | Dense ST |
+|---|---:|---:|---:|---:|
+| B=2,T=8,R=64,H=128 | 3.018 ms | 1.234 ms | 1.331 ms | 0.644 ms |
+| B=2,T=32,R=128,H=256 | 14.948 ms | 2.168 ms | 2.240 ms | 1.305 ms |
 
+The single-support projection narrows the direct-probability gap to grouped coordinate VJP in these two CPU cases (about 7.9% and 3.3% slower respectively), but dense ST remains faster. Runner variation is material; these are not stable speed ratios. Keep direct probability VJP as a memory-representation alternative, not as the fastest path.
 
-## 11. Single-support-projection refinement
-
-The direct-probability backward originally performed three separate chunk projections for the three R/4 chunks. It now performs one projection over the full eligible 3R/4 support, computes the coordinate contribution in that compact support tensor, and reduces it into three chunk sums. This preserves the exact probability VJP while reducing repeated small matrix-operation launches. It still materializes support-sized `delta` and `vjp` intermediates; it does not materialize the full coordinate-mask gradient.
-
-Exact code-head Push run [52963422386](https://github.com/hkm665/ADGI-1.0/actions/runs/52963422386) passed compile and **83/83 focused tests** across ten suites. Both benchmark sizes and the preliminary sparse benchmark completed.
-
-Forward+backward medians from that run:
-- `B=2,T=8,R=64,H=128`: per-position coordinate 3.018 ms; grouped coordinate 1.234 ms; direct probability 1.331 ms; dense ST 0.644 ms.
-- `B=2,T=32,R=128,H=256`: per-position coordinate 14.948 ms; grouped coordinate 2.168 ms; direct probability 2.240 ms; dense ST 1.305 ms.
-
-The single-support projection narrows the direct-probability gap to grouped coordinate VJP in these two CPU cases (about 7.9% and 3.3% slower respectively), but dense ST remains faster. Runner variation is material; these are not stable speed ratios. Keep direct probability VJP as a memory-representation alternative, not as the fastest path. No GPU or full-model speedup claim.
+The saved-tensor-hook fixture measured **3,600 bytes fewer saved autograd tensor bytes** for direct probability VJP than the coordinate-mask API (with a regression lower bound of 2,560 bytes). This is not a peak-memory measurement. No target-GPU or full-model speedup claim is established.
