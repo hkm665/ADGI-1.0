@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _unsigned_varint_size
+from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_width_token_id_stream_size
 
 
 def make_documents(scenario: str, size: int) -> list[str]:
@@ -63,17 +63,16 @@ def main() -> int:
     raw_byte_tokens = sum(len(document.encode("utf-8")) for document in documents)
     encoded_tokens = sum(len(tokenizer.encode(document, add_bos=False)) for document in documents)
     encoded_stream_bytes = sum(
-        sum(_unsigned_varint_size(token_id) for token_id in tokenizer.encode(document, add_bos=False))
+        _fixed_width_token_id_stream_size(tokenizer.encode(document, add_bos=False))
         for document in documents
     )
     byte_fallback_stream_bytes = sum(
-        _unsigned_varint_size(byte + 4)
+        _fixed_width_token_id_stream_size([byte + 4 for byte in document.encode("utf-8")])
         for document in documents
-        for byte in document.encode("utf-8")
     )
     baseline_metadata_bytes = len(json.dumps(
         BoundaryAwarePhraseTokenizer().to_metadata(),
-        sort_keys=True, separators=(",", ":")
+        sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8"))
     baseline_total_cost = byte_fallback_stream_bytes + baseline_metadata_bytes
     bapl_total_cost = encoded_stream_bytes + len(metadata_bytes)
