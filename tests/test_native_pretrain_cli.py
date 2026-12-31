@@ -10,11 +10,21 @@ try:
 except ImportError:
     torch = None
 
-from adgi.native_pretrain import main
+from adgi.native_pretrain import main, _tokenizer_sample_sha256
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativePretrainCliResumeTests(unittest.TestCase):
+    def test_tokenizer_sample_fingerprint_is_ordered_and_unambiguous(self):
+        samples = ["中文 sample", "emoji 🙂", "a"]
+        fingerprint = _tokenizer_sample_sha256(samples)
+        self.assertEqual(len(fingerprint), 64)
+        self.assertEqual(fingerprint, _tokenizer_sample_sha256(list(samples)))
+        self.assertNotEqual(fingerprint, _tokenizer_sample_sha256(list(reversed(samples))))
+        self.assertNotEqual(fingerprint, _tokenizer_sample_sha256(["中文", " sampleemoji 🙂", "a"]))
+        with self.assertRaises(TypeError):
+            _tokenizer_sample_sha256(["valid", 3])
+
     def test_native_pretrain_cli_commits_and_resumes_from_checkpoint_store(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -169,6 +179,8 @@ class NativePretrainCliResumeTests(unittest.TestCase):
                 self.assertEqual(main(args), 0)
             report = json.loads(output.getvalue())
             self.assertEqual(report["status"], "training_completed")
+            tokenizer_metadata = torch.load(checkpoint, map_location="cpu", weights_only=True)["tokenizer_metadata"]
+            self.assertEqual(len(tokenizer_metadata["tokenizer_sampling"]["sample_sha256"]), 64)
             self.assertTrue(report["corpus"]["pair_aware_dialogue"])
             self.assertEqual(report["corpus"]["dialogue_history_cap"], 16)
             self.assertTrue(checkpoint.exists())
