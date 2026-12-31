@@ -198,7 +198,7 @@ The scorer is being refactored to the frozen protocol in `reports/adgi-bapl-seri
 
 A deterministic counterexample test was added where the old heuristic is positive but the exact corpus-plus-metadata objective must reject the phrase; additional tests cover uint64 range validation, canonical UTF-8 metadata sizing, and multi-byte Unicode. The first exact-cost implementation exposed two fail-closed conditions during cloud runs: the initial patch referenced the work-budget callback before defining it (fixed in commit `c1f116882e383244fbb2046266429eafe2ca4ff4`), and the exact per-candidate rescans exceeded the initial 1,000,000-unit synthetic profile budget. The profiler budget was raised explicitly to 100,000,000 units for this bounded synthetic measurement; the production/default work guard has not been silently relaxed.
 
-The exact-cost scorer has not yet passed its complete cloud test/profile gate at the time of this report update. The extension path with pre-existing parent dictionary/lineage also requires separate accounting review before claiming this same objective for `extend()`. No OASST1 fitting or held-out comparison is authorized; no model training, sampler modification, or weight update occurred. Production eligibility remains `NOT_APPROVED`.
+At the time of this historical subsection, the exact-cost scorer and extension path were still under review. Later fixed-width profile and full-greedy oracle results are recorded in Sections 10–11. The extension-path accounting gap was subsequently corrected and passed a dedicated cloud gate, as recorded below. No OASST1 fitting or held-out comparison is authorized; no model training, sampler modification, or weight update occurred. Production eligibility remains `NOT_APPROVED`.
 
 
 ### Serialization-format decision update
@@ -240,18 +240,19 @@ The total-cost reductions in the repetitive and periodic synthetic fixtures are 
 
 The exact scorer remains expensive: the repetitive fixture took 2.67 s and periodic 1.49 s on this runner, even at 256 lexical items. The explicit 100,000,000-unit profiling budget is synthetic-only; the default 250,000 work guard remains unchanged. The next algorithmic gate is to bound/prune candidate evaluation without changing exact marginal-cost decisions, then test against a brute-force small-corpus greedy oracle and adversarial runtime/RSS cases. No OASST1 BAPL fitting or held-out evaluation is authorized yet.
 
-### Extension-path audit: exact-cost scoring is not yet inherited
+### Extension-path audit: exact parent-dictionary and lineage scoring
 
-A separate source audit confirms that `BoundaryAwarePhraseTokenizer.extend()` still calls `_mine_phrases()` on the extension documents with an empty baseline tokenizer, then filters additions that duplicate existing phrases. It does not seed candidate scoring with the existing phrase dictionary, does not evaluate the proposed extended snapshot's parent/lineage metadata, and does not ensure candidate enumeration operates on the current tokenization units. Therefore the exact marginal-cost guarantee established for initial `train()` must **not** be generalized to `extend()`.
+The extension path has now been brought onto the exact marginal-cost contract:
 
-Required extension gate before claiming append-only growth is cost-aware:
-1. Candidate scoring must use the current tokenizer as the baseline and the full proposed append-only snapshot (including parent fingerprint and lineage) as the candidate state.
-2. Candidate discovery must account for existing phrase IDs as atomic current units; raw lexical-span counts cannot stand in for the number of current encoded IDs.
-3. Add a regression where an extension candidate is a long byte string that extends an already-existing phrase but saves only one current token per occurrence; exact stream-plus-metadata cost must reject it.
-4. Compare before/after total cost on the extension corpus and preserve every prior token ID and decode meaning.
-5. Add a multi-addition test proving each subsequent candidate is scored against the already-extended intermediate dictionary, not an empty dictionary.
+- `_tokenizer_mining_sequence()` derives candidate-mining units from the actual parent tokenizer output. Existing phrase IDs remain atomic; consecutive byte-fallback IDs are reconstructed into reversible lexical spans before candidate discovery.
+- The first extension candidate is scored against the actual parent snapshot. Its proposed child snapshot includes the new parent fingerprint and full lineage in canonical metadata, so the one-time lineage cost is charged rather than silently placed in the baseline.
+- After the first accepted addition, every subsequent candidate is scored against the current intermediate child dictionary while retaining the same child parent/lineage metadata.
+- Candidate document stream sizes are recomputed for every document containing the raw candidate bytes; unaffected documents retain their exact cached stream size. The full candidate metadata delta is always included.
+- Append-only phrase IDs remain in the original order, and the child snapshot records the parent fingerprint and lineage.
 
-Until this is implemented and independently tested, `train()` exact-cost scoring is a bounded prototype result only; `extend()` remains an unvalidated growth path. No OASST1 fitting/held-out comparison, model training, sampler modification, or weight update is authorized.
+Regression coverage includes an extension candidate whose phrase savings are positive relative to an already-created child snapshot but insufficient to pay the child lineage overhead relative to the real parent. The correct outcome is no extension. A separate extension test verifies existing phrase atomicity, parent/lineage propagation, total-cost reduction, snapshot round-trip, and a second extension round.
+
+This validates the bounded extension-scoring path on synthetic fixtures; it does not make BAPL ready for OASST1 or production.
 
 
 
@@ -315,4 +316,8 @@ Updated fixed-width uint64 full-mining profile (four documents, 256 lexical item
 
 These remain intentionally repetitive synthetic micro-corpora, not OASST1 or held-out natural-language results. The exact all-length miner is materially slower than the earlier longest-representative-only prototype. The 100,000,000-unit ceiling is profiling-only. The default `max_mining_work=250,000` is unchanged; the mixed English/Chinese phrase-discovery unit test now explicitly uses a 5,000,000-unit synthetic budget, which is itself evidence that the default guard is not yet sufficient for this small repetitive fixture. Do not raise the default to mask this. Candidate-pruning efficiency and realistic scaling remain unresolved.
 
-The separate `extend()` path still does not seed exact scoring with the existing dictionary and lineage, as recorded above. Neither `train()` nor `extend()` is approved for OASST1 fitting. No OASST1 held-out comparison, model training, sampler change, or weight update has occurred; production eligibility remains `NOT_APPROVED`.
+The `extend()` path now uses the existing dictionary as its true baseline and charges parent/lineage metadata in the first proposed child snapshot. It has dedicated regression coverage, including a no-growth outcome when lineage overhead exceeds the stream savings. Neither `train()` nor `extend()` is approved for OASST1 fitting. No OASST1 held-out comparison, model training, sampler change, or weight update has occurred; production eligibility remains `NOT_APPROVED`.
+
+### Extension scoring cloud gate
+
+[Run 52969378989](https://github.com/hkm665/ADGI-1.0/actions/runs/52969378989) completed successfully on exact HEAD `041b075fc11daceac813294f98c065a19db10fc5`; **168 tests passed**. Artifacts: `bapl-synthetic-memory-profile` ID `18331069347` and `bapl-synthetic-full-mining-profile` ID `18330898499`. The extension regression proves the first proposed child must pay both phrase metadata and parent/lineage snapshot overhead relative to the actual base tokenizer; the multi-extension test confirms the next extension uses the prior child fingerprint and preserves existing phrase IDs. This is synthetic CI evidence only.
