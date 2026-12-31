@@ -214,3 +214,29 @@ The final exact-head run `52939891271` on `1781047310c188c5b5592a4a549b50ee82d43
 - report artifact upload (`18319527510`).
 
 The corrected report retained the same aggregate corpus counts. The failure above was a test-fixture defect, not a corpus-data or script-classification failure. The later documentation-only commit does not change the tested code.
+
+
+## 9. BPE capacity experiment — first cloud result
+
+A train-only BPE capacity benchmark was added and completed on the same pinned 3,000-document artifact:
+- Workflow: [52940707515](https://github.com/hkm665/ADGI-1.0/actions/runs/52940707515), success.
+- Exact tested code HEAD: `a0c0891f5b84a496c70f26788c1e1aa6e25cd828`.
+- Focused tests: 6 passed; artifact provenance check and report upload passed.
+- Benchmark report: `docs/research/oasst1-bpe-capacity-benchmark-20261231.md`.
+- 2,700 train documents / 4,852,317 bytes; 300 held-out validation documents / 530,340 bytes.
+- Full training partition was used to fit merges; no 200KB tokenizer sample was used.
+- Tested actual vocabularies: 1,024, 4,096, 8,192, 16,384, 32,768.
+
+| Vocab | Validation tokens/byte | Validation bytes/token | Encode throughput |
+|---:|---:|---:|---:|
+| 1,024 | 0.4261 | 2.347 | 0.803 MB/s |
+| 4,096 | 0.2979 | 3.357 | 0.643 MB/s |
+| 8,192 | 0.2527 | 3.957 | 0.592 MB/s |
+| 16,384 | 0.2183 | 4.581 | 0.554 MB/s |
+| 32,768 | 0.1936 | 5.166 | 0.523 MB/s |
+
+The 32,768 fit used 4,852,317 training bytes, completed in 37.28 seconds, and reached process peak RSS 665,392 KiB. The validation token count at 32K was 54.6% lower than at 1,024. Encode throughput was about 34.9% lower. This is a meaningful compression/throughput trade-off on this pilot, not proof of better model learning or an optimal capacity.
+
+**Important correction to the earlier 512 note:** the current `adgi/native_pretrain.py` CLI now has no fixed vocabulary default. New training requires an explicit `--tokenizer-vocab-size`; it also requires an explicit `--tokenizer-sample-bytes` (zero means the full training partition). The historical 512 setting is not a default or ceiling in this branch. The capacity benchmark did not use 512.
+
+The first benchmark's throughput measurements were single-pass. A follow-up implementation now adds seeded randomized capacity order, warmups, repeated full-partition timing with median reporting, and a contiguous-Unicode-script diagnostic. Its exact-HEAD cloud run is being validated separately; do not mix its not-yet-verified outputs with the first completed result.
