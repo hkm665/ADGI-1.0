@@ -340,6 +340,42 @@ class TiledAdamWTests(unittest.TestCase):
 
 
 
+    def test_compare_fp16_and_bf16_moment_storage_across_gradient_scales(self):
+        scales = (1.0, 1e-3, 1e-6, 1e-9)
+        for scale in scales:
+            for state_dtype in (torch.float16, torch.bfloat16):
+                with self.subTest(scale=scale, state_dtype=state_dtype):
+                    initial = torch.linspace(-0.5, 0.5, 128, dtype=torch.float32)
+                    parameter = torch.nn.Parameter(initial.clone())
+                    optimizer = TiledAdamW(
+                        [parameter], lr=3e-4, betas=(0.9, 0.999),
+                        eps=1e-8, weight_decay=0.0, tile_size=17,
+                        state_dtype=state_dtype,
+                    )
+                    signs = torch.where(
+                        torch.arange(128) % 2 == 0, 1.0, -1.0
+                    )
+                    for step in range(200):
+                        parameter.grad = (
+                            signs * (scale * (1.0 + (step % 11) * 0.013))
+                        ).clone()
+                        optimizer.step()
+                        optimizer.zero_grad(set_to_none=True)
+                    first = optimizer.state[parameter]["exp_avg"]
+                    second = optimizer.state[parameter]["exp_avg_sq"]
+                    self.assertTrue(torch.isfinite(parameter).all())
+                    self.assertTrue(torch.isfinite(first).all())
+                    self.assertTrue(torch.isfinite(second).all())
+                    print(
+                        f"moment-storage dtype={state_dtype} scale={scale:g}: "
+                        f"m_zero={int((first == 0).sum())}, "
+                        f"v_zero={int((second == 0).sum())}, "
+                        f"m_bytes={first.numel()*first.element_size()}, "
+                        f"v_bytes={second.numel()*second.element_size()}"
+                    )
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
