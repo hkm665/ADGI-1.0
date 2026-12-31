@@ -38,8 +38,9 @@ The generation step failed its quality gate. Its own log reports:
 - 1 empty greedy continuation (Chinese; immediate EOS).
 - Greedy output-valid fraction: 11/12.
 - Sampled output-valid fraction: 10/12.
-- Mean greedy repeated n-gram ratio: 0.1731.
-- Mean sampled repeated n-gram ratio: 0.00855.
+- Mean greedy repeated n-gram ratio (recomputed from the 12 per-prompt records): 0.15976.
+- Mean sampled repeated n-gram ratio (recomputed from the 12 per-prompt records): 0.00789.
+- Metric reconciliation note: the evaluator's aggregate summary printed 0.17308 / 0.00855; the values above are the independent per-record recomputation used for the language-level analysis. Preserve both figures until the aggregation discrepancy is resolved.
 - Human readability review remained explicitly required.
 
 The low sampled repetition ratio does not imply readable or coherent text. Inspection of the actual continuations shows substantial semantic incoherence in both languages; English greedy outputs repeatedly drift into finance-related phrases, and Chinese outputs contain malformed or semantically disconnected text.
@@ -49,6 +50,8 @@ Language-specific metrics from the 6 prompts per language:
 - English: greedy valid 6/6, sampled valid 6/6; mean greedy repeated n-gram ratio 0.3397.
 
 The training job succeeded, but the held-out generation step failed. This run is therefore not a successful model-quality acceptance.
+
+A second overlapping run of the same commit (`52717826674`, artifact `18232904329`) later completed the same training recipe and also failed the generation gate: 2 sampled invalid-UTF-8 outputs and 1 empty greedy output. Its evaluator summary again reported 0.17308 / 0.00855. Because it used the same commit, seed, corpus selection and recipe, this was a duplicate execution—not an independent replication or a new controlled experiment. It confirms the failure is reproducible under the same setup, but does not isolate the cause.
 
 ## Findings: confirmed vs. hypotheses
 
