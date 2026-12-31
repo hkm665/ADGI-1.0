@@ -88,7 +88,7 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
             cache = self._make_cache(store)
             cache.write("not-a-real-tile", torch.ones(2))
             with self.assertRaisesRegex(ValueError, "do not match"):
-                publish_cached_tiles(cache, store, step=2)
+                publish_cached_tiles(cache, store, step=2, expected_parent=0)
             _, manifest = store.load_current()
             self.assertEqual(manifest["generation"], 0)
             self.assertEqual(cache.resident_tiles, 1)
