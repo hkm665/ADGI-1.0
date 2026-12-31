@@ -1,10 +1,13 @@
-name: OASST1 tokenizer embedding pilot
+name: OASST1 tokenizer embedding pilot (manual opt-in)
 
 on:
-  push:
-    branches:
-      - research/oasst1-pair-aware-history-20261231
   workflow_dispatch:
+    inputs:
+      run_oasst1_pilot:
+        description: "Explicitly authorize the bounded OASST1 tokenizer/embedding pilot"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,6 +18,7 @@ concurrency:
 
 jobs:
   pilot:
+    if: inputs.run_oasst1_pilot == true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
