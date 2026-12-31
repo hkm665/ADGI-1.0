@@ -70,7 +70,7 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         ])
         self.assertEqual(
             [x for x, y in zip(second["input_ids"], second["labels"]) if y != -100],
-            first_targets[-1] + 1,
+            list(range(first_targets[-1] + 1, first_targets[-1] + 4)),
         )
 
     def test_allocation_policies_retain_at_least_one_token_from_both_roles(self):
