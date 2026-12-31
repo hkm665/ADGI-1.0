@@ -70,6 +70,15 @@ class BoundedTileCacheTests(unittest.TestCase):
         self.assertTrue(torch.equal(self.cache.read("a"), torch.full((4,), 11.0)))
         self.assertFalse(self.cache.flush_transaction(succeed))
 
+    def test_transaction_callback_cannot_reenter_cache(self):
+        self.cache.write("a", torch.ones(4))
+        def reenter(snapshot):
+            self.cache.write("a", torch.zeros(4))
+        with self.assertRaisesRegex(RuntimeError, "inside commit callback"):
+            self.cache.flush_transaction(reenter)
+        self.assertTrue(torch.equal(self.cache.read("a"), torch.ones(4)))
+        self.assertTrue(self.cache.flush_transaction(lambda snapshot: None))
+
     def test_transaction_requires_callable(self):
         with self.assertRaises(TypeError):
             self.cache.flush_transaction(None)
