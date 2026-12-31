@@ -972,3 +972,9 @@ I hardened the isolated optimizer's constructor to reject non-finite learning ra
 The first post-hardening run [52960027366](https://github.com/hkm665/ADGI-1.0/actions/runs/52960027366) passed 39 tests, including optimizer state-dict resume. The final run after adding constructor validation [52960055476](https://github.com/hkm665/ADGI-1.0/actions/runs/52960055476) passed all 40 tests. The added cases reject NaN/Inf hyperparameters and boolean tile sizes; the resume test saves state after two updates, restores into an optimizer using a different tile size, and matches three further uninterrupted stock-AdamW updates, including both moment tensors.
 
 This establishes CPU correctness for the supported isolated subset, not memory or speed improvement on GPU. The native trainer still requires stock AdamW and still accumulates/clips complete model gradients. TiledAdamW remains unintegrated.
+
+
+### Test-discovery correction: duplicate checkpoint-resume test name
+
+A source review of `tests/test_tiled_adamw.py` found two class methods with the identical name `test_state_dict_resume_matches_uninterrupted_adamw`. In Python, the later class-body definition shadows the earlier one, so the earlier three-update resume scenario was not collected by unittest even though the file contained its code. Renamed the earlier method to `test_state_dict_resume_matches_uninterrupted_adamw_after_three_updates`, preserving both scenarios as independently discoverable tests. This is a test-coverage correction only; optimizer implementation is unchanged. The fix is commit `6cd21ebe3e36767d39a02703c4275995d8334f92`. Cloud equivalence workflow [run 52960323550](https://github.com/hkm665/ADGI-1.0/actions/runs/52960323550) was triggered by the test-file change and is pending verification at the time of this note.
+
