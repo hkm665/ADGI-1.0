@@ -62,6 +62,13 @@ On this research branch:
 
 This is branch-local work. It has not changed `main`, altered existing checkpoints, or modified the separate bilingual exposure PR.
 
+The BPE implementation was also optimized on this branch:
+- training maintains adjacent-pair counts and occurrence lists, updating only local edges after each merge rather than recounting the full corpus;
+- encoding uses a rank-priority heap rather than replaying every merge over the entire token sequence;
+- randomized reference-equivalence tests compare merge tables and encoded outputs against the prior implementation, including overlapping pairs and mixed Unicode;
+- the audit workflow now runs the tokenizer API, sampling, corpus-audit and CLI regression suites.
+
+
 ## 5. Audit implementation and scope
 
 Added `scripts/audit_native_tokenizer_corpus.py`, its unit test, and the dedicated workflow `.github/workflows/native-tokenizer-corpus-audit.yml`.
@@ -91,15 +98,15 @@ The legacy token metric is computed on at most 32 deterministic hash-selected do
 
 This first audit does not prove the ideal vocabulary capacity. It does not compare 8K/16K/32K/64K or larger vocabularies, and it does not compare alternative tokenizer algorithms. It also cannot establish multilingual or genre representativeness from OASST1 alone.
 
-The current BPE implementation's repeated full-sequence merge passes may make large-vocabulary sweeps prohibitively expensive. Before running a wide capacity sweep, profile and likely replace the training/encoding implementation with an efficient candidate-count/update structure, while preserving deterministic output and exact round-trip behavior.
+The prior BPE implementation repeatedly rescanned full token sequences for each merge. This branch replaces that path with incremental pair-count/occurrence updates and rank-heap encoding. The next capacity sweep must measure actual runtime and memory at progressively larger vocabulary budgets; do not assume the optimization is sufficient until those cloud measurements complete.
 
 ## 7. Next evidence gates
 
 1. **Completed:** final cloud run `52934324583` passed compile, tokenizer audit contracts, tokenizer quality/sampling tests, tokenizer API tests, pretraining CLI tests, pinned OASST1 source verification, corpus preparation and audit-only reporting.
 2. **Measured:** the 200KB sample tracks major script/character proportions closely, but several very rare scripts present in the full corpus were absent from the sample. See `docs/research/oasst1_tokenizer_coverage_results_20261231.md`.
 3. Decide what additional rights-cleared corpora are needed before claiming general language coverage.
-4. Optimize the tokenizer training/encoding algorithm and verify equivalence against the frozen baseline.
-5. Run a corpus-informed capacity sweep with explicit candidates, including sizes well beyond 512; do not treat any conventional size as a predetermined ceiling.
+4. **Completed implementation and equivalence tests:** incremental BPE training/encoding has been added; the full tokenizer and pretraining regression suites passed in cloud run `52936388249`.
+5. **In progress:** run a full-training-partition capacity sweep at 1K, 2K, 8K, 16K and 32K vocabularies; inspect runtime, actual vocabulary reached, held-out tokens/byte and byte-fallback rates. These are measurement points, not an upper bound.
 6. Only after tokenizer-only evidence is sound, select a few candidates for equal-compute model training and independent generation review.
 
 No production pretraining is authorized by this audit. OASST1 remains internal-research-pilot-only.
