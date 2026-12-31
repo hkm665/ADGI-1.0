@@ -157,6 +157,6 @@ The adapter now has a three-phase update path:
 2. Compute candidate parameter tensors and moment tiles without mutating live parameters, live steps, or the live shard store.
 3. Commit the staged moment tiles, parameters, and step metadata only after the computation phase completes.
 
-The implementation change passed compile and the existing focused equivalence suite in [run 52961934261](https://github.com/hkm665/ADGI-1.0/actions/runs/52961934261). A dedicated injected mid-computation read failure test is in [run 52961963189](https://github.com/hkm665/ADGI-1.0/actions/runs/52961963189); that run must complete before claiming the failure-injection gate is green.
+The implementation change passed compile and the existing focused equivalence suite in [run 52961934261](https://github.com/hkm665/ADGI-1.0/actions/runs/52961934261). A dedicated injected mid-computation read failure test passed in [run 52961963189](https://github.com/hkm665/ADGI-1.0/actions/runs/52961963189); the complete focused workflow ran 61 tests successfully, including the new failure-injection case.
 
 This is scoped exception safety for failures during validation and candidate computation. It is not a claim of crash consistency or a fully transactional persistent checkpoint. The commit phase still uses in-memory writes and parameter copies, and the adapter is a CPU-only correctness reference, not a production optimizer.
