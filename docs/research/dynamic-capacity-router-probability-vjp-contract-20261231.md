@@ -172,3 +172,17 @@ Latest matched-control medians (Push run):
 The grouped coordinate VJP is faster than grouped direct-probability VJP in both CPU cases, despite retaining a larger coordinate-gradient representation. This shows that reducing saved tensor bytes / gradient dimensionality does not guarantee faster execution. Dense ST remains fastest. These are small CPU microbenchmarks, not target-GPU or full-model evidence.
 
 **Updated decision:** retain both grouped implementations as research controls. Do not claim direct-probability VJP is the fastest compact variant; its demonstrated value is fewer saved autograd tensor bytes and a smaller returned router-gradient representation. Next compare peak memory and target-GPU fused kernels before considering integration.
+
+
+## 10. Revalidation at current branch/PR head
+
+After the research note and PR summary were updated, exact current branch/PR head `02bd083d2fb1fa9289090e0b7371df067ff9d6b8` passed PR run [52963037930](https://github.com/hkm665/ADGI-1.0/actions/runs/52963037930):
+- compile passed;
+- **83/83 focused tests passed** across ten suites;
+- all four CPU benchmark variants completed.
+
+Repeat forward+backward medians on that run:
+- `B=2,T=8,R=64,H=128`: coordinate 5.498 ms; grouped coordinate 1.889 ms; direct probability 2.534 ms; dense ST 1.003 ms.
+- `B=2,T=32,R=128,H=256`: coordinate 23.906 ms; grouped coordinate 3.256 ms; direct probability 3.698 ms; dense ST 1.667 ms.
+
+Timing levels vary substantially across runner snapshots, but the ordering was unchanged: grouped coordinate was the fastest compact reference, direct probability was slower than grouped coordinate, and dense ST remained fastest. The saved-tensor accounting test passed. No peak-memory or GPU claim is added.
