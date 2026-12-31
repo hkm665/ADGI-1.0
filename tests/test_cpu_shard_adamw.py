@@ -220,6 +220,18 @@ class CPUShardAdamWTests(unittest.TestCase):
                 target.restore_shard_checkpoint(disk)
             self.assertEqual(target.shard_checkpoint_metadata(), before)
 
+
+    def test_disk_checkpoint_requires_explicit_stable_parameter_names(self):
+        parameter = torch.nn.Parameter(torch.tensor([1.0, 2.0]))
+        optimizer = CPUShardAdamW([parameter], tile_size=2)
+        parameter.grad = torch.tensor([0.1, -0.2])
+        optimizer.step()
+        with tempfile.TemporaryDirectory() as directory:
+            disk = DiskTensorGenerationStore(directory, tile_numel=2)
+            with self.assertRaisesRegex(ValueError, "explicit stable parameter_names"):
+                optimizer.publish_shard_checkpoint(disk, expected_parent=None)
+            self.assertFalse((disk.root / "CURRENT").exists())
+
     def test_parameters_without_grad_keep_no_shard_state(self):
         p1 = torch.nn.Parameter(torch.ones(3))
         p2 = torch.nn.Parameter(torch.ones(2))
