@@ -48,6 +48,7 @@ For every expanded nn.Parameter:
 - migrate scalar state such as AdamW step unchanged;
 - for known moment tensors (exp_avg, exp_avg_sq, and max_exp_avg_sq when present), allocate a zero-initialized tensor with the new parameter shape and copy the old tensor into the exact old-coordinate slice;
 - reject unknown non-scalar optimizer-state tensors or shape mismatches rather than guessing how to pad them;
+- the first pilot rejects every growth request while EWC is active; EWC Fisher/anchor migration is deferred until a separate versioned contract exists;
 - ensure no old Parameter remains in any optimizer group or state map;
 - ensure each new trainable Parameter occurs exactly once across optimizer groups;
 - preserve optimizer state for unaffected parameters bit-for-bit.
@@ -74,7 +75,7 @@ EWC Fisher/anchor tensors are shape-bound. The first growth pilot must explicitl
 - keep EWC disabled for newly added coordinates while preserving old-coordinate constraints; or
 - reject growth while EWC is active.
 
-The choice must be recorded in the growth manifest and tested. No silent truncation, broadcast, or reset is allowed.
+The first pilot now freezes the conservative third option: growth is rejected while EWC is active. This avoids silently dropping or reshaping Fisher/anchor constraints. The guard is explicit at the growth API boundary and must be covered by a no-mutation negative test. Enabling growth with EWC later requires a separate versioned migration contract and resume-equivalence tests. No silent truncation, broadcast, or reset is allowed.
 
 Replay examples and tokenizer state are independent of FFN width, but checkpoint resume must verify that their fingerprints and data-source state still match. Growth must not reset training step, data cursor, RNG, replay state, or old optimizer moments.
 
@@ -84,7 +85,7 @@ Replay examples and tokenizer state are independent of FFN width, but checkpoint
 2. Parameter identity: old slices are bit-identical and new coordinate IDs are unique/stable.
 3. AdamW migration: after prior optimizer updates, compare preserved old moments/step and verify new moment slices are zero.
 4. Next-step behavior: run one deterministic update after growth; verify new parameters receive finite gradients and update while old parameters continue updating.
-5. Negative paths: reject wrong growth multiple, duplicate IDs, missing optimizer membership, duplicate optimizer membership, unsupported state layout, manifest mismatch, and non-finite candidate tensors.
+5. Negative paths: reject wrong growth multiple, duplicate IDs, missing optimizer membership, duplicate optimizer membership, unsupported state layout, manifest mismatch, non-finite candidate tensors, and any growth request while EWC is active.
 6. Atomic failure: inject failure at each pre-commit stage and prove live model/optimizer/config/RNG/store head unchanged.
 7. Checkpoint round-trip: save after growth, restore into the expanded architecture, and compare model, optimizer, RNG, manifest, EWC policy, replay/data state.
 8. Resume equivalence: compare uninterrupted training with a run that grows, checkpoints, restores, and continues from the same fixed batches.
