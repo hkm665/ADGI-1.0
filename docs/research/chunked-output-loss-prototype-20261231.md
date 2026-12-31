@@ -177,3 +177,13 @@ Extended the native Transformer parity test to run the tied-embedding model itse
 - 10 tests passed, including FP64, FP32 full-model prefix/mask, FP16 and BF16 standalone, and FP16/BF16 full native Transformer parity.
 
 This closes an important CPU-side dtype/model correctness gap. It still does not validate CUDA kernels, autocast behavior, GradScaler, optimizer-state behavior, sustained multi-step training, or GPU memory/throughput. No production trainer change has been made.
+
+
+## Multi-step optimizer and BF16 autocast findings
+
+Added a three-step native Transformer optimizer comparison, then separated two precision modes that must not be conflated:
+
+1. **BF16 autocast with FP32 master parameters:** the native model's dense and chunked paths matched over three AdamW updates on CPU. The autocast test passed in [run 52948088089](https://github.com/hkm665/ADGI-1.0/actions/runs/52948088089). This is closer to standard mixed-precision practice than converting all model parameters to BF16.
+2. **Direct FP16 model parameters and FP16 AdamW state:** the multi-step dense-vs-chunked test diverged at step 1 in the same run. This is not standard AMP with FP32 master weights, so it does not prove AMP failure; it does show that one-step parity cannot be generalized to direct-half-parameter training.
+
+The test was narrowed to FP32 and BF16 direct-parameter multi-step checks, while retaining the separate FP16/BF16 one-step utility and model parity checks. Current follow-up CI: [run 52948151400](https://github.com/hkm665/ADGI-1.0/actions/runs/52948151400). The BF16 autocast path remains an explicit test. Do not claim FP16 mixed-precision training support until a proper FP32-master/autocast test is run for FP16 on a supported accelerator.
