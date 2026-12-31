@@ -169,6 +169,24 @@ class PromptReplayWindowTests(unittest.TestCase):
                 question_count=2, header_count=2, prior_dialogue_count=3,
                 answer_count=4, max_seq_len=8, prior_history_cap=-1,
             )
+    def test_multiturn_default_and_min16_are_distinct_policies(self):
+        args = dict(
+            question_count=2, header_count=2, prior_dialogue_count=100,
+            answer_count=40, max_seq_len=32, prior_history_cap=256,
+            same_answer_history_cap=32,
+        )
+        default_policy = _prompt_replay_turn_with_multiturn_history(**args)
+        min16_policy = _prompt_replay_turn_with_multiturn_history(
+            **args, min_answer_targets=16
+        )
+        self.assertEqual(
+            default_policy["minimum_answer_targets_per_nonfinal_chunk"], 1
+        )
+        self.assertEqual(
+            min16_policy["minimum_answer_targets_per_nonfinal_chunk"], 16
+        )
+        self.assertNotEqual(default_policy["answer_chunks"], min16_policy["answer_chunks"])
+
     def test_multiturn_history_reserves_minimum_answer_chunk(self):
         result = _prompt_replay_turn_with_multiturn_history(
             question_count=2, header_count=2, prior_dialogue_count=100,

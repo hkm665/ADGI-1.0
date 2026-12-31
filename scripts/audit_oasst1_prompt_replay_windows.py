@@ -222,7 +222,7 @@ def _prompt_replay_turn_with_history(
 def _prompt_replay_turn_with_multiturn_history(
     question_count: int, header_count: int, prior_dialogue_count: int,
     answer_count: int, max_seq_len: int, prior_history_cap: int,
-    same_answer_history_cap: int = 32, min_answer_targets: int = 16,
+    same_answer_history_cap: int = 32, min_answer_targets: int = 1,
 ) -> dict:
     """Estimate question-first windows with prior-turn and same-answer context.
 
@@ -570,6 +570,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
         },
         "prompt_replay_with_prior_multiturn_history": {
             str(cap): {
+                "minimum_answer_targets_per_nonfinal_chunk": 1,
                 "assistant_turns": len(records),
                 "answer_target_tokens": sum(x["answer_target_tokens"] for x in records),
                 "answer_chunks": sum(x["answer_chunks"] for x in records),
@@ -596,6 +597,7 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
 
         "prompt_replay_with_prior_multiturn_history_min16_targets": {
             str(cap): {
+                "minimum_answer_targets_per_nonfinal_chunk": 16,
                 "assistant_turns": len(records),
                 "answer_target_tokens": sum(x["answer_target_tokens"] for x in records),
                 "answer_chunks": sum(x["answer_chunks"] for x in records),
