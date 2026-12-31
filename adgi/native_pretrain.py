@@ -55,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=0)
     parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
+    parser.add_argument("--track-update-telemetry", action="store_true")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--d-model", type=int, default=128)
     parser.add_argument("--layers", type=int, default=12)
@@ -293,6 +294,7 @@ def main(argv=None) -> int:
         learning_rate=args.learning_rate,
         warmup_steps=args.warmup_steps,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
+        track_update_telemetry=args.track_update_telemetry,
         max_steps=args.max_steps,
         seed=args.seed,
     )
