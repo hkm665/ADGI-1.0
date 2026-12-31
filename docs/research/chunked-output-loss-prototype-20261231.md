@@ -1144,3 +1144,18 @@ The first-moment-only variant is marginally closer by cosine than plain BF16 in 
 The expanded 65-test cloud run `52963436882` passed. First-moment residual feedback reconstructs the FP32 first-moment state with relative L2 error 1.06368e-6, versus 0.38369% for ordinary BF16 storage. Its 5,000-step parameter-update cosine was 0.99477023 versus 0.99474680 for plain BF16; the maximum elementwise parameter difference between these two low-precision variants was 0.000132866. This is a measurable but very small parameter-trajectory change in this single schedule. Second-moment feedback still does not show a corresponding parameter-cosine improvement.
 
 A five-seed, 2,000-step screen has now been added to compare plain BF16, first-moment feedback, and second-moment feedback on identical per-seed gradient sequences. The intent is to test whether the tiny first-moment trajectory gain is repeatable across seeds, not to claim a statistically conclusive training result. Await cloud CI before interpreting the aggregate.
+
+
+### Five-seed parameter-trajectory screen
+
+Cloud run `52963550779` passed compilation and all 66 tests. Five seeds (1729, 2718, 31415, 42424, 65537), each with 2,000 identical mixed-scale/sparse-gradient updates, produced:
+
+| Variant | Mean update cosine vs FP32 | Minimum cosine | Mean max parameter deviation |
+|---|---:|---:|---:|
+| Plain BF16 moments | 0.99904048 | 0.99888241 | 0.00204546 |
+| First-moment BF16 + FP16 residual | 0.99904263 | 0.99888295 | 0.00203930 |
+| Second-moment BF16 + FP16 residual | 0.99895823 | 0.99890101 | 0.00204546 |
+
+First-moment residual feedback improved the mean cosine by only 0.00000215 and mean maximum parameter deviation by about 0.00000616 (roughly 0.30%) in this screen. The direction-cosine gain was not uniform across seeds. Second-moment feedback did not improve the aggregate parameter trajectory despite dramatically reducing second-moment state error. These are small synthetic-screen differences, not evidence of a meaningful training-quality gain.
+
+Decision: keep FP32 moments as the reference/default; keep error-feedback modes opt-in research toggles only. Do not integrate them into native training or recommend them for pretraining yet. The next useful evidence would need to come from a representative Transformer training workload with real gradient distributions, validation loss/quality, and memory/throughput measurements on target hardware. Current CPU synthetic tests cannot answer those questions. Also note that enabling both residual buffers uses 8 bytes/parameter for two BF16 moments plus two FP16 residuals, equal to the 8 bytes of two FP32 moments, so it removes the moment-state memory advantage.
