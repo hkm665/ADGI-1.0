@@ -62,6 +62,51 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             self.assertEqual(manifest["generation"], 2)
             self.assertTrue(torch.equal(loaded["m"], torch.zeros(3)))
 
+
+    def test_pre_publication_failures_keep_previous_current(self):
+        failure_stages = ("after_shard", "after_manifest",
+                          "after_generation_rename", "after_current_temp")
+        for failure_stage in failure_stages:
+            with self.subTest(stage=failure_stage), tempfile.TemporaryDirectory() as directory:
+                store = DiskTensorGenerationStore(directory, tile_numel=2)
+                store.publish({"m": torch.ones(5)}, step=1, expected_parent=None)
+
+                def fail_at(stage):
+                    if stage == failure_stage:
+                        raise OSError("injected publication failure")
+
+                with self.assertRaisesRegex(OSError, "injected"):
+                    store.publish({"m": torch.zeros(5)}, step=2,
+                                  expected_parent=0, stage_hook=fail_at)
+                loaded, manifest = store.load_current()
+                self.assertEqual(manifest["generation"], 0)
+                self.assertTrue(torch.equal(loaded["m"], torch.ones(5)))
+
+    def test_failure_after_current_replace_means_new_generation_is_committed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(5)}, step=1, expected_parent=None)
+
+            def fail_after_commit(stage):
+                if stage == "after_current_replace":
+                    raise OSError("injected post-commit failure")
+
+            with self.assertRaisesRegex(OSError, "post-commit"):
+                store.publish({"m": torch.zeros(5)}, step=2,
+                              expected_parent=0, stage_hook=fail_after_commit)
+            loaded, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(loaded["m"], torch.zeros(5)))
+
+    def test_invalid_current_digest_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"m": torch.ones(3)}, step=1, expected_parent=None)
+            pointer = Path(directory) / "CURRENT"
+            pointer.write_text(json.dumps({"generation": 0, "manifest_sha256": "0" * 64}))
+            with self.assertRaisesRegex(RuntimeError, "manifest"):
+                store.load_current()
+
     def test_rejects_invalid_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
