@@ -90,28 +90,52 @@ class CPUShardAdamW(Optimizer):
         return result
 
     def load_state_dict(self, state_dict):
+        # Validate the complete external shard payload before mutating this
+        # optimizer or its live parameter groups.
+        if not isinstance(state_dict, dict):
+            raise TypeError("optimizer checkpoint must be a mapping")
         state = dict(state_dict)
         store_state = state.pop("cpu_shard_store", None)
         steps = state.pop("cpu_shard_steps", None)
         tile_size = state.pop("cpu_shard_tile_size", None)
         if store_state is None or steps is None or tile_size is None:
             raise ValueError("checkpoint is missing CPU shard state metadata")
-        super().load_state_dict(state)
-        self.store.load_state_dict(store_state)
-        if self.store.tile_size != tile_size:
-            raise ValueError("checkpoint shard tile size metadata mismatch")
+        if isinstance(tile_size, bool) or not isinstance(tile_size, int) or tile_size <= 0:
+            raise ValueError("checkpoint shard tile size metadata is invalid")
+
         params = [p for group in self.param_groups for p in group["params"]]
-        if len(steps) != len(params):
+        if not isinstance(steps, list) or len(steps) != len(params):
             raise ValueError("checkpoint parameter step count mismatch")
+        if any(isinstance(step, bool) or not isinstance(step, int) or step < 0
+               for step in steps):
+            raise ValueError("checkpoint parameter steps must be non-negative integers")
+
+        candidate_store = InMemoryCPUShardStore(self.store.tile_size)
+        candidate_store.load_state_dict(store_state)
+        if candidate_store.tile_size != tile_size:
+            raise ValueError("checkpoint shard tile size metadata mismatch")
+
+        expected_keys = set()
+        for index, (parameter, step) in enumerate(zip(params, steps)):
+            if not step:
+                continue
+            key = f"parameter_{index}"
+            for suffix in (".exp_avg", ".exp_avg_sq"):
+                state_key = key + suffix
+                expected_keys.add(state_key)
+                entry = candidate_store._entries.get(state_key)
+                if entry is None:
+                    raise ValueError("checkpoint is missing parameter moment shards")
+                if entry["shape"] != tuple(parameter.shape) or entry["dtype"] != torch.float32:
+                    raise ValueError("checkpoint parameter moment metadata mismatch")
+        if set(candidate_store._entries) != expected_keys:
+            raise ValueError("checkpoint contains unexpected parameter moment shards")
+
+        super().load_state_dict(state)
+        self.store = candidate_store
         self._keys.clear()
         self._steps.clear()
         for index, (parameter, step) in enumerate(zip(params, steps)):
             if step:
-                key = f"parameter_{index}"
-                self._keys[parameter] = key
-                self._steps[parameter] = int(step)
-                for suffix in (".exp_avg", ".exp_avg_sq"):
-                    if key + suffix not in self.store._entries:
-                        raise ValueError("checkpoint is missing parameter moment shards")
-            else:
-                self._steps[parameter] = 0
+                self._keys[parameter] = f"parameter_{index}"
+            self._steps[parameter] = step
