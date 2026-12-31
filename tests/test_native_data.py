@@ -78,7 +78,7 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(len(dataset), 2)
         self.assertEqual(dataset.document_ids, ["dialogue-1", "dialogue-1"])
         batch = collate_pair_aware_dialogue_windows([dataset[0], dataset[1]])
-        self.assertEqual(set(batch), {"input_ids", "labels", "attention_mask"})
+        self.assertEqual(set(batch), {"input_ids", "labels", "attention_mask", "data_provenance"})
         self.assertEqual(batch["input_ids"].shape, batch["labels"].shape)
         self.assertEqual(batch["input_ids"].shape, batch["attention_mask"].shape)
         self.assertTrue(torch.all(batch["labels"][batch["attention_mask"] == 0] == -100))
@@ -92,6 +92,11 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
         self.assertEqual(sum(dataset.target_token_counts), expected_targets)
         self.assertEqual([m["turn_index"] for m in dataset.metadata], [0, 1])
+        self.assertEqual([item["dialogue_id"] for item in batch["data_provenance"]], ["dialogue-1", "dialogue-1"])
+        self.assertEqual(
+            sum(item["supervised_target_tokens"] for item in batch["data_provenance"]),
+            supervised,
+        )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_pair_aware_dataset_rejects_documents_without_authoritative_spans(self):
