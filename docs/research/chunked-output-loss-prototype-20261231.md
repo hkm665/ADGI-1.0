@@ -753,3 +753,31 @@ To check whether the single-seed 16K result is reproducible, the serial workflow
 - Fingerprinted broader screening matrix: [run 52957894163](https://github.com/hkm665/ADGI-1.0/actions/runs/52957894163), currently in progress.
 
 No replicated performance conclusion is available yet. The 16K single-seed result remains a promising but unconfirmed signal.
+
+### Serial 16K benchmark: comparison against position chunking
+
+The serial workflow [run 52957504022](https://github.com/hkm665/ADGI-1.0/actions/runs/52957504022) completed all four configurations. It used one job at a time, five warmups, and seven measured steps for FP32, 16K vocab, 512 positions, width 64:
+
+| Path | Tile | Median step | Peak process RSS | Valid tokens/s | Loss |
+|---|---:|---:|---:|---:|---:|
+| Dense | — | 96.40 ms | 386.4 MiB | 5,031 | 31.263813 |
+| Position-chunked | position 32 | 63.03 ms | 309.0 MiB | 7,694 | 31.263817 |
+| Streaming | vocab 1024 / position 32 | 59.90 ms | 309.3 MiB | 8,097 | 31.263817 |
+| Streaming | vocab 4096 / position 32 | 49.77 ms | 310.6 MiB | 9,745 | 31.263819 |
+
+The serial results reproduce a substantial RSS gap between dense and either chunked path, but show no incremental RSS benefit for streaming over position chunking: the measured RSS is effectively the same (streaming is 0.3–1.6 MiB higher). Streaming's measured CPU time is lower in this serial run, opposite the first parallel run; this confirms timing sensitivity and does not establish a reliable speed advantage. Loss parity remains within the existing tolerance.
+
+Interpretation: for this FP32 workload, position chunking already bounds the largest logits/probability intermediate to `[position_chunk, vocab]`. Streaming changes that to `[position_chunk, vocab_tile]`, but because the current position chunk is only 32 and the CPU process baseline dominates, the extra reduction is below process-RSS resolution. It adds implementation complexity without a demonstrated memory gain over position chunking at this shape. Keep it as a research implementation only; do not replace the existing position-chunked path.
+
+### Updated memory bottleneck assessment
+
+For the current custom backward, the unavoidable or algorithmically distinct live allocations are:
+
+- Saved model inputs: hidden `[N,D]`, output weight `[V,D]`, and targets `[N]`.
+- Returned gradients: hidden gradient `[N,D]` and output-weight gradient `[V,D]`.
+- Dense position-chunked backward: FP32/FP64 temporary output-weight gradient accumulator `[V,D]` and hidden-gradient accumulator `[N,D]`.
+- Streaming backward: low-precision returned weight gradient `[V,D]`, one FP32/FP64 weight-gradient tile `[V_tile,D]`, and full hidden-gradient accumulator `[N,D]`; no full `[C,V]` logits/probabilities.
+
+Thus the largest persistent output-layer memory terms at scale may be the output parameter, its returned gradient, and optimizer state (e.g. Adam first/second moments), rather than logits alone. Position chunking already bounds logits. A useful next investigation is therefore a transparent per-step memory ledger for model weights, gradients, optimizer states, activations, and CE temporaries under realistic `V,D,N`, followed by GPU peak allocated/reserved measurements. CPU process RSS cannot resolve the small differences between two already-chunked methods.
+
+No GPU runner or CUDA benchmark result has been established in this branch. Do not infer GPU performance or peak-memory savings from these CPU runs.
