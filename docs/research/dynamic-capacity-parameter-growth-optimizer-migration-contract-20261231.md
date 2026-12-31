@@ -95,3 +95,13 @@ Replay examples and tokenizer state are independent of FFN width, but checkpoint
 Passing these tests would establish a safe parameter/optimizer migration mechanism only. It would not establish that growing width improves held-out NLL, sample efficiency, generalization, or wall-clock efficiency. Those require a separately preregistered fixed-capacity comparison at matched token exposure, parameter/compute budget, initialization, data order, and seeds.
 
 No production NativeTransformer path is changed by this contract. No formal language-model training is started.
+
+## Isolated parameter-growth and AdamW migration gate passed
+
+Exact-head GitHub Actions run [52950884057](https://github.com/hkm665/ADGI-1.0/actions/runs/52950884057) completed successfully on commit `be45f856a4b4531ee04704f800608e7f149bccab`:
+- Python compile check passed.
+- Focused correctness suites passed: 19 sparse FFN/RMSNorm + 7 router + 4 dynamic FFN + 4 pilot checkpoint/resume + 4 native registered-submodule checkpoint + 3 durable NativeCheckpointStore + 5 parameter-growth/optimizer-migration tests = **46/46**.
+- The five growth tests verify preserved old-coordinate function within explicit floating-point tolerance, zero contribution from new output coordinates before activation, AdamW step/moment migration with zero-initialized new moment slices, successful post-growth optimizer update, nonzero finite learning signals and actual updates for new gate/up/down coordinates, and rejection/atomicity for unsupported state layouts, missing optimizer membership, invalid shapes, and aliased parameters.
+- CPU microbenchmark completed. Across the measured 12.5%, 25%, and 50% active-width cases, fixed-width compact dense was faster than the current Python grouped-sparse path; per-position sparse was substantially slower. This remains a small CPU microbenchmark, not GPU or end-to-end evidence.
+
+This pass establishes the isolated parameter/optimizer migration primitive's tested mechanics only. It does not yet validate a growth event through NativeCheckpointStore, growth-event manifest persistence, EWC migration, GPU kernels, full Transformer integration, held-out language-model quality, or efficiency gains. Production NativeTransformer forward and formal training remain unchanged. PR remains Draft/unmerged.
