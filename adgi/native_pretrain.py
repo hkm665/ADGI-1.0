@@ -151,6 +151,11 @@ def _build_tokenizer_corpus(
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if not args.resume and not args.checkpoint_store:
+        if args.tokenizer_vocab_size is None:
+            raise ValueError("--tokenizer-vocab-size must be explicitly set for new training; there is no fixed default vocabulary ceiling")
+        if args.tokenizer_sample_bytes is None:
+            raise ValueError("--tokenizer-sample-bytes must be explicitly set for new training; determine the sample budget from corpus coverage")
     random.seed(args.seed)
     torch.manual_seed(args.seed)
 
