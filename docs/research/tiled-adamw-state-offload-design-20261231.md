@@ -567,3 +567,18 @@ The same workflow's synthetic benchmark used two FP32 moment tensors with 4,194,
 - RSS after restore: 408,516 KiB.
 
 This is a single CPU-run measurement. It does not show lower total host memory: the restore still builds a full in-memory candidate store, and RSS includes both source and restored state. The concurrency test proves serialization of cache API mutations during a cache transaction only. It does not automatically lock external optimizer parameter updates or make the optimizer step and model checkpoint one atomic transaction. Callers must still stop optimizer updates across publication and coordinate model weights with optimizer state. No native trainer integration or CUDA claim is authorized by this result.
+
+
+## Quota-bounded disk staging for evicted dirty tiles (2026-12-31)
+
+Added `adgi/disk_tile_staging.py` and `tests/test_disk_tile_staging.py`. The staging area persists dirty tiles as immutable content-addressed files and atomically replaces a small JSON index. Each entry records its stable cache key, byte length, and SHA-256; the staging directory is bound to the base generation from which its tiles were loaded. Startup validates the index, removes orphaned tile files left by interrupted writes, and rejects a different base-generation owner.
+
+The configured quota counts committed serialized tile-file bytes plus the JSON index. It does **not** cap transient serialization files, filesystem metadata, Python metadata objects, temporary clones, allocator reservations, or process RSS. A write computes the prospective replacement index and quota before changing the visible index; quota overflow therefore preserves the previous staged value. Reads verify file size and SHA-256 before decoding one CPU tile.
+
+The cache-generation adapter now looks up staged tiles by key while streaming the immutable baseline. It no longer clones all staged tensor payloads into an in-memory overlay dictionary. Only resident dirty cache tiles are held as the adapter's in-memory overlay; disk-staged payloads are loaded one at a time. After successful publication, staging is cleared and its empty owner is rebased to the new generation.
+
+Recovery also handles the ambiguous post-publication error case: if CURRENT advanced but the call raised, a retry against the visible generation compares each staged tile with the corresponding committed tile. If every staged value is already present, it safely clears/rebases the staging area instead of replaying stale ownership. If any value differs or any key is absent, the stale staging area is rejected.
+
+The CPU workflow now includes staging restart/ownership, quota overflow, duplicate replacement, corruption detection, generation publication, failed-publication retention, and post-CURRENT-replacement reconciliation tests. The workflow for the test commit is [52969044949](https://github.com/hkm665/ADGI-1.0/actions/runs/52969044949); its result must be checked before treating this prototype as validated.
+
+**Limitations remain:** this is a local POSIX filesystem prototype; it is not a complete optimizer step journal, does not coordinate model-weight and optimizer-state checkpoints, does not bound total process memory, and is not integrated into `CPUShardAdamW` or the native trainer. No CUDA or production offload claim is made.
