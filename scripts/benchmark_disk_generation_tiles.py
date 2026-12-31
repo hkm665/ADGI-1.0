@@ -37,6 +37,24 @@ def _disk_bytes(root: Path) -> int:
     return sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
 
 
+def _progress(label: str):
+    count = 0
+
+    def report(stage: str) -> None:
+        nonlocal count
+        if stage == "after_shard":
+            count += 1
+            print(f"{label}: completed shard {count}", flush=True)
+
+    return report
+
+
+def _report_restore_progress(tiles):
+    for count, tile in enumerate(tiles, start=1):
+        print(f"restore: decoded shard {count}", flush=True)
+        yield tile
+
+
 def run(numel: int, tile_numel: int) -> dict:
     if numel <= 0 or tile_numel <= 0:
         raise ValueError("numel and tile_numel must be positive")
@@ -61,13 +79,14 @@ def run(numel: int, tile_numel: int) -> dict:
             step=1,
             expected_parent=None,
             generation_metadata={"benchmark": "synthetic_cpu_moments"},
+            stage_hook=_progress("publish"),
         )
         publish_seconds = time.perf_counter() - start
         after_publish = _rss_kib()
         bytes_on_disk = _disk_bytes(root)
 
         start = time.perf_counter()
-        restored = InMemoryCPUShardStore.from_tiles(tile_numel, disk.iter_current_tiles())
+        restored = InMemoryCPUShardStore.from_tiles(tile_numel, _report_restore_progress(disk.iter_current_tiles()))
         restore_seconds = time.perf_counter() - start
         after_restore = _rss_kib()
 
