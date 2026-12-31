@@ -59,7 +59,7 @@ def _load_tree_split(documents_path: Path, *, max_bytes: int = 120):
         for name in ("train", "validation", "growth")
     }
     split_ids = {
-        name: sorted(doc_id for _rank, doc_id, _text, split in rows if split == name)
+        name: [doc_id for _rank, doc_id, _text, split in rows if split == name]
         for name in ("train", "validation", "growth")
     }
     if min(len(split_docs[name]) for name in split_docs) < 5:
