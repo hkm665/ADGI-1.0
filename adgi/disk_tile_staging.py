@@ -12,7 +12,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping
 
 import torch
 
@@ -38,7 +38,7 @@ def _atomic_json(path: Path, value: dict) -> None:
             os.unlink(name)
 
 
-class DiskTileStagingArea:
+class DiskTileStagingArea(MutableMapping):
     """Persistent dirty-tile map with an explicit base-generation owner."""
 
     def __init__(self, root: str | os.PathLike[str], *, base_generation: int,
