@@ -340,7 +340,7 @@ class NativePretrainingQualityTests(unittest.TestCase):
         source_zh_share = source_zh / source_total
         sample_zh = sum(
             len(sample.encode("utf-8")) for sample in first
-            if any("\\u3400" <= char <= "\\u9fff" for char in sample)
+            if any("\u3400" <= char <= "\u9fff" for char in sample)
         )
         sample_en = sum(
             len(sample.encode("utf-8")) for sample in first
