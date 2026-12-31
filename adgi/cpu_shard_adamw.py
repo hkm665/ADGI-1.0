@@ -33,6 +33,8 @@ class CPUShardAdamW(Optimizer):
         self._steps = {}
         super().__init__(params, dict(lr=float(lr), betas=tuple(map(float, betas)),
                                       eps=float(eps), weight_decay=float(weight_decay)))
+        self._param_indices = {p: i for i, p in enumerate(
+            p for group in self.param_groups for p in group["params"])}
 
     @torch.no_grad()
     def step(self, closure=None):
@@ -54,7 +56,7 @@ class CPUShardAdamW(Optimizer):
                     raise RuntimeError("parameters and gradients must be contiguous with matching shapes")
                 key = self._keys.get(parameter)
                 if key is None:
-                    key = f"parameter_{len(self._keys)}"
+                    key = f"parameter_{self._param_indices[parameter]}"
                     self._keys[parameter] = key
                     self.store.initialize(key + ".exp_avg", tuple(parameter.shape), torch.float32)
                     self.store.initialize(key + ".exp_avg_sq", tuple(parameter.shape), torch.float32)
@@ -96,6 +98,8 @@ class CPUShardAdamW(Optimizer):
             raise ValueError("checkpoint is missing CPU shard state metadata")
         super().load_state_dict(state)
         self.store.load_state_dict(store_state)
+        if self.store.tile_size != tile_size:
+            raise ValueError("checkpoint shard tile size metadata mismatch")
         params = [p for group in self.param_groups for p in group["params"]]
         if len(steps) != len(params):
             raise ValueError("checkpoint parameter step count mismatch")
