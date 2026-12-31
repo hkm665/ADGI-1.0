@@ -102,6 +102,53 @@ class NativeTextCorpusTests(unittest.TestCase):
                 [document], tokenizer=tokenizer, max_seq_len=64
             )
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_stateful_loader_runs_pair_aware_mode_for_train_and_validation(self):
+        rows = []
+        texts = []
+        for index in range(6):
+            user = f"question {index}"
+            answer = f"answer {index}"
+            text_value = f"User:\\n{user}\\n\\nAssistant:\\n{answer}"
+            user_start = len("User:\\n")
+            user_end = user_start + len(user)
+            assistant_start = user_end + 2
+            assistant_body_start = assistant_start + len("Assistant:\\n")
+            answer_end = assistant_body_start + len(answer)
+            rows.append({
+                "id": f"dialogue-{index}",
+                "text": text_value,
+                "message_spans": [
+                    {"role": "User", "header_start": 0, "body_start": user_start,
+                     "body_end": user_end, "message_end": user_end},
+                    {"role": "Assistant", "header_start": assistant_start,
+                     "body_start": assistant_body_start, "body_end": answer_end,
+                     "message_end": answer_end},
+                ],
+            })
+            texts.append(text_value)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dialogues.jsonl"
+            self.write_jsonl(path, rows)
+            tokenizer = ByteBPETokenizer.train(texts, vocab_size=300)
+            train_source, validation_loader, manifest = build_stateful_text_dataloaders(
+                path, batch_size=2, max_seq_len=96, seed=23,
+                tokenizer=tokenizer, pair_aware_dialogue=True,
+                dialogue_history_cap=16, dialogue_continuation_context_cap=8,
+            )
+            self.assertTrue(manifest["pair_aware_dialogue"])
+            self.assertEqual(manifest["dialogue_history_cap"], 16)
+            train_batches = list(train_source.iter_batches())
+            validation_batches = list(validation_loader)
+            self.assertGreater(len(train_batches), 0)
+            self.assertGreater(len(validation_batches), 0)
+            for batch in train_batches + validation_batches:
+                self.assertEqual(set(batch), {"input_ids", "labels", "attention_mask"})
+                self.assertTrue(torch.all(batch["labels"][batch["attention_mask"] == 0] == -100))
+            self.assertEqual(train_source.epoch, 1)
+            state = train_source.state_dict()
+            self.assertEqual(state["source_fingerprint"], train_source.source_fingerprint)
+
     def test_message_spans_are_loaded_validated_and_fingerprinted(self):
         text_value = "User:\\nquestion\\n\\nAssistant:\\nanswer"
         spans = [
