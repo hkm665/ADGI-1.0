@@ -1,0 +1,93 @@
+import unittest
+
+import torch
+
+from adgi.cpu_shard_adamw import CPUShardAdamW
+
+
+class CPUShardAdamWTests(unittest.TestCase):
+    def _make_pair(self, tile_size):
+        torch.manual_seed(20261231)
+        initial_a = torch.randn(3, 5)
+        initial_b = torch.randn(8)
+        ref_a, ref_b = torch.nn.Parameter(initial_a.clone()), torch.nn.Parameter(initial_b.clone())
+        got_a, got_b = torch.nn.Parameter(initial_a.clone()), torch.nn.Parameter(initial_b.clone())
+        kwargs = dict(lr=7e-4, betas=(0.87, 0.995), eps=1e-8, weight_decay=0.021)
+        reference = torch.optim.AdamW([ref_a, ref_b], **kwargs, foreach=False, fused=False)
+        actual = CPUShardAdamW([ref for ref in (got_a, got_b)], tile_size=tile_size, **kwargs)
+        return (ref_a, ref_b), (got_a, got_b), reference, actual
+
+    def test_matches_adamw_after_each_step_across_uneven_tiles(self):
+        for tile_size in (1, 4, 7, 64):
+            refs, actuals, reference, actual = self._make_pair(tile_size)
+            torch.manual_seed(42)
+            for step in range(6):
+                grads = [torch.randn_like(p) for p in refs]
+                if step == 2:
+                    grads[0].mul_(0.1)
+                for p, g in zip(refs, grads):
+                    p.grad = g.clone()
+                for p, g in zip(actuals, grads):
+                    p.grad = g.clone()
+                reference.step()
+                actual.step()
+                for rp, ap in zip(refs, actuals):
+                    self.assertTrue(torch.allclose(rp, ap, atol=2e-6, rtol=2e-6))
+                for p_ref, p_actual in zip(refs, actuals):
+                    key = actual._keys[p_actual]
+                    for suffix, state_name in ((".exp_avg", "exp_avg"), (".exp_avg_sq", "exp_avg_sq")):
+                        flat_expected = reference.state[p_ref][state_name].reshape(-1)
+                        flat_actual = torch.cat([
+                            actual.store.read_tile(key + suffix, start, min(start + tile_size, flat_actual_numel))
+                            for start in range(0, flat_actual_numel := p_actual.numel(), tile_size)
+                        ])
+                        self.assertTrue(torch.allclose(flat_expected, flat_actual, atol=2e-6, rtol=2e-6))
+
+    def test_resume_matches_uninterrupted_trajectory(self):
+        refs, actuals, reference, actual = self._make_pair(4)
+        torch.manual_seed(7)
+        grads = [[torch.randn_like(p) for p in refs] for _ in range(6)]
+        for batch in grads[:3]:
+            for p, g in zip(refs, batch):
+                p.grad = g.clone()
+            for p, g in zip(actuals, batch):
+                p.grad = g.clone()
+            reference.step()
+            actual.step()
+
+        resumed_params = [torch.nn.Parameter(p.detach().clone()) for p in actuals]
+        resumed = CPUShardAdamW(resumed_params, tile_size=2, lr=7e-4,
+                                betas=(0.87, 0.995), eps=1e-8, weight_decay=0.021)
+        resumed.load_state_dict(actual.state_dict())
+        self.assertEqual(resumed.store.tile_size, 4)
+
+        for batch in grads[3:]:
+            for p, g in zip(refs, batch):
+                p.grad = g.clone()
+            for p, g in zip(resumed_params, batch):
+                p.grad = g.clone()
+            reference.step()
+            resumed.step()
+        for rp, ap in zip(refs, resumed_params):
+            self.assertTrue(torch.allclose(rp, ap, atol=2e-6, rtol=2e-6))
+
+    def test_parameters_without_grad_keep_no_shard_state(self):
+        p1 = torch.nn.Parameter(torch.ones(3))
+        p2 = torch.nn.Parameter(torch.ones(2))
+        opt = CPUShardAdamW([p1, p2], tile_size=2)
+        p1.grad = torch.ones_like(p1)
+        opt.step()
+        self.assertEqual(opt._steps[p2], 0)
+        self.assertNotIn(p2, opt._keys)
+        self.assertEqual(len(opt.store._entries), 2)
+
+    def test_rejects_non_cpu_and_low_precision_parameters(self):
+        p = torch.nn.Parameter(torch.ones(3, dtype=torch.float64))
+        opt = CPUShardAdamW([p])
+        p.grad = torch.ones_like(p)
+        with self.assertRaisesRegex(TypeError, "FP32"):
+            opt.step()
+
+
+if __name__ == "__main__":
+    unittest.main()
