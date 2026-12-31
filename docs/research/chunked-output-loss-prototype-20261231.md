@@ -698,3 +698,24 @@ The CPU process-RSS metric includes interpreter/runtime overhead and can obscure
 ### Large-vocabulary low-precision parity gate
 
 The expanded equivalence workflow [run 52957069067](https://github.com/hkm665/ADGI-1.0/actions/runs/52957069067) passed on the branch after adding paired same-input tests at vocabularies 4096 and 16384 for BF16 and FP16. The full suite reported **30 tests passed**. This closes the correctness gap between small unit fixtures and the vocabulary sizes used in the separate low-precision benchmark. It does not repair or validate the earlier suspicious benchmark artifacts; the fingerprinted rerun [52957087026](https://github.com/hkm665/ADGI-1.0/actions/runs/52957087026) is still queued.
+
+### 16K / 512-position benchmark results and follow-up
+
+The expanded matrix [run 52957123893](https://github.com/hkm665/ADGI-1.0/actions/runs/52957123893) completed all 16 jobs successfully. At the matched FP32 16K-vocabulary / 512-position / width-64 shape (three measured steps):
+
+| Path | Tile | Median step | Peak process RSS | Loss |
+|---|---:|---:|---:|---:|
+| Dense | — | 92.06 ms | 386.4 MiB | 31.263813 |
+| Position-chunked | position 32 | — | 311.0 MiB | 31.263817 |
+| Streaming | vocab 1024, position 32 | 114.07 ms | 303.3 MiB | 31.263817 |
+| Streaming | vocab 4096, position 32 | 58.10 ms | 306.4 MiB | 31.263817 |
+
+Compared with dense, streaming reduced observed process RSS by about 20.7–21.5%. Compared with the existing position-chunked path, streaming reduced it by only about 1.5–2.5% in this run, while both streaming configurations had higher measured time than the position-chunked path (whose measured median was 35.59 ms). Loss values matched to the displayed precision. The dense-vs-position-chunked timing difference and streaming tile-size sensitivity show that the parallel CI matrix is not a reliable performance comparison.
+
+The 4K/8K cases from the same workflow show much smaller and variable RSS differences; at 8K FP32, streaming RSS was 295.9–302.4 MiB vs dense 320.0 MiB, but 512 vs 2048 tile time varied materially. The BF16 CPU results are not useful for estimating GPU AMP performance: dense BF16 was anomalously slow and streaming did not lower process RSS.
+
+Decision: the online algorithm clearly avoids full vocabulary logits/probabilities by construction and passed numerical parity, but against the existing position-chunked implementation its incremental CPU RSS gain is small at this tested shape, with uncertain/slower throughput. Do not integrate it based on these data.
+
+A serial follow-up workflow `.github/workflows/streaming-vocab-16k-serial.yml` was added to compare dense, position-chunked, and two streaming tile sizes with one job at a time, five warmups, and seven measured steps. This should reduce CPU contention and improve timing confidence.
+
+Separately, the vocabulary-tiled-gradient benchmark [run 52957087026](https://github.com/hkm665/ADGI-1.0/actions/runs/52957087026) exposed an environment issue: its fingerprint helper calls `.numpy()`, but the workflow installed CPU PyTorch without NumPy. The implementation was not reached in those failed jobs. The workflow now installs NumPy from PyPI before PyTorch (commit `7352935f`); this is a benchmark dependency repair, not a model-code change.
