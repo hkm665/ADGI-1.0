@@ -47,13 +47,37 @@ jobs:
           assert manifest["production_training_eligibility"] == "NOT_APPROVED"
           assert manifest["selected_tree_count"] == 3000
           PY
-      - name: Simulate one actual-contribution-balanced epoch (no model training)
+      - name: Simulate four independent sampler seeds (no model training)
         run: |
-          python scripts/simulate_native_language_sampling.py \
-            --data "$DATA_DIR" \
-            --output "$DATA_DIR/sampler-simulation.json" \
-            --max-seq-len 128 --batch-size 8 --validation-fraction 0.1 \
-            --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 --seed 17
+          set -euo pipefail
+          for seed in 17 29 43 71; do
+            python scripts/simulate_native_language_sampling.py \
+              --data "$DATA_DIR" \
+              --output "$DATA_DIR/sampler-simulation-seed-${seed}.json" \
+              --max-seq-len 128 --batch-size 8 --validation-fraction 0.1 \
+              --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 --seed "$seed"
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("build/oasst1-sampler-simulation")
+          reports=[]
+          for seed in (17, 29, 43, 71):
+              path=root / f"sampler-simulation-seed-{seed}.json"
+              report=json.loads(path.read_text(encoding="utf-8"))
+              gate=report["acceptance"]
+              assert gate["all_unique_blocks_covered"], (seed, gate)
+              assert gate["ratio_target_met"], (seed, gate)
+              assert gate["replay_diversity_met"], (seed, gate)
+              reports.append({
+                  "seed": seed,
+                  "actual_zh_en_ratio": gate["actual_zh_en_contribution_ratio"],
+                  "replay_draws": report["diversity_and_replay"]["replay_draws"],
+                  "unique_replayed_blocks": report["diversity_and_replay"]["unique_blocks_replayed"],
+                  "max_replay_multiplicity": report["diversity_and_replay"]["max_replay_multiplicity"],
+              })
+          print(json.dumps({"seeds": reports}, ensure_ascii=False, indent=2))
+          PY
       - name: Upload sampler simulation evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -62,4 +86,4 @@ jobs:
           path: |
             build/oasst1-sampler-simulation/source-manifest.json
             build/oasst1-sampler-simulation/documents.jsonl
-            build/oasst1-sampler-simulation/sampler-simulation.json
+            build/oasst1-sampler-simulation/sampler-simulation-seed-*.json
