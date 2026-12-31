@@ -58,7 +58,7 @@ def main() -> int:
     tracemalloc.stop()
 
     metadata_bytes = json.dumps(
-        tokenizer.to_metadata(), sort_keys=True, separators=(",", ":")
+        tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     raw_byte_tokens = sum(len(document.encode("utf-8")) for document in documents)
     encoded_tokens = sum(len(tokenizer.encode(document, add_bos=False)) for document in documents)
