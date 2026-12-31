@@ -1308,15 +1308,10 @@ def evaluate_native_transformer(
     try:
         with torch.no_grad():
             for batch in batches:
-                batch_provenance = batch.get("data_provenance") if isinstance(batch, Mapping) else None
-            model_batch = (
-                {key: value for key, value in batch.items() if key != "data_provenance"}
-                if batch_provenance is not None else batch
-            )
-            prepared = _prepare_batch(model_batch, device)
-                has_state = any(key in prepared for key in (
-                    "cognitive_state_vectors", "cognitive_state_input_ids",
-                ))
+                prepared = _prepare_batch(batch, device)
+            has_state = any(key in prepared for key in (
+                "cognitive_state_vectors", "cognitive_state_input_ids",
+            ))
                 if has_state and cognitive_state_mode is not None:
                     batch_mode = prepared.get("cognitive_state_mode", cognitive_state_mode)
                     if batch_mode != cognitive_state_mode:
@@ -1709,7 +1704,12 @@ def train_native_transformer(
         current_item = next(batch_iterator, iterator_sentinel)
         while current_item is not iterator_sentinel:
             is_replay_batch, batch = current_item
-            prepared = _prepare_batch(batch, device)
+            batch_provenance = batch.get("data_provenance") if isinstance(batch, Mapping) else None
+            model_batch = (
+                {key: value for key, value in batch.items() if key != "data_provenance"}
+                if batch_provenance is not None else batch
+            )
+            prepared = _prepare_batch(model_batch, device)
             has_state = any(key in prepared for key in (
                 "cognitive_state_vectors", "cognitive_state_input_ids",
             ))
