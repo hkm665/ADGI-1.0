@@ -72,17 +72,15 @@ The benchmark also revalidated all eight tiles in the one-tile update generation
 CPU-only storage experiment. No optimizer stepping, native trainer integration, CUDA, distributed/multi-host behavior, bounded total host-memory guarantee, or production-readiness claim.
 
 
-## Generation garbage-collection implementation (validation pending)
 
-A first lock-safe collector has been added to `DiskTensorGenerationStore.collect_garbage(keep_latest=...)`.
+## Generation garbage collection
 
-- It takes the same `.publish.lock` exclusively, so cooperating publishers, metadata readers, streaming readers, and collectors serialize against deletion.
-- It validates the CURRENT manifest digest before deleting anything.
-- It always retains CURRENT and the newest requested number of generation directories.
-- It removes only exact generation-directory names, skips symlinks and unrelated entries, and fsyncs the generations directory after removals.
-- It returns the sorted generation IDs removed.
-- Because each child generation has its own hard-link names for reused payloads, removing older generation directory entries should not remove payload inodes still linked by retained generations.
+- `DiskTensorGenerationStore.collect_garbage(keep_latest=...)` takes the same `.publish.lock` exclusively, serializing collection with cooperating publishers, metadata readers, streaming readers, and other collectors.
+- Before deleting anything, it verifies that CURRENT exists and that its referenced manifest digest matches. It always retains CURRENT and the newest requested number of exact generation directories; symlinks and unrelated entries are skipped.
+- Deletion is retryable rather than transactional: if removing an obsolete directory fails partway through, CURRENT is not changed, and a later collection can retry removal of the leftover directory. A successful removal batch is followed by fsync of the generations directory.
+- Reused payloads are hard-linked into each retained child generation. Removing an older generation's directory entries therefore does not remove payload inodes still named by the retained child.
+- Tests cover empty-store no-op, invalid retention arguments, CURRENT preservation when a newer orphan exists, hard-link survival, reader-lease blocking, and injected partial deletion failure followed by successful retry.
 
-Tests cover retention validation, current-generation preservation in the presence of a newer orphan, multi-generation hard-link survival after old directory deletion, and waiting for a shared store lock.
+Cloud validation: workflow [52971569533](https://github.com/hkm665/ADGI-1.0/actions/runs/52971569533) completed successfully after the GC and reader-lease tests were added. A follow-up partial-deletion/retry test is committed separately and still requires its own CI run.
 
-The code and tests are committed in `0e4532a` and `4ecabea`. The first CI run [52971490682](https://github.com/hkm665/ADGI-1.0/actions/runs/52971490682) was cancelled before test results were available, so no correctness claim is made yet. A fresh workflow run is required.
+Limitations remain: this is a cooperative POSIX-local-filesystem lock protocol, not a distributed lease. It does not establish power-loss durability, network-filesystem correctness, or physical block reclamation guarantees.
