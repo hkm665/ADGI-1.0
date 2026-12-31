@@ -145,3 +145,24 @@ A failure of any of H1-H4 means the candidate does not qualify for the next wind
 - It does not authorize full OASST1 fitting, model training, sampler changes, or weight updates.
 - If variable-length phrase discovery collapses into an inefficient or near-equivalent BPE implementation, stop and document that result rather than relabeling it as a new mechanism.
 - If dictionary overhead erases token savings, reject the candidate or revise the hypothesis before any held-out run.
+
+
+## 9. Pre-fitting scoring audit finding (2026-12-31)
+
+A source review after the synthetic candidate-discovery profile identified an unresolved scoring-accounting issue in `_mine_phrases`:
+
+- Current heuristic computes gross gain as `nonoverlap * (len(phrase) - 1)`, while subtracting `len(phrase) + 8` as a rough dictionary allowance. The terms are not yet tied to one explicitly defined serialized representation or unit.
+- After the first selection round, the working sequences contain already-selected phrase entries as single units. A later candidate can contain such entries; its marginal corpus-token savings therefore cannot safely be inferred from UTF-8 byte length alone.
+- The current fixed `+8` metadata allowance is not measured from the canonical serialized tokenizer snapshot. It is not a demonstrated upper bound on dictionary/index/fingerprint/storage overhead.
+
+This is a research-validity issue, not a suffix-automaton candidate-discovery failure. The randomized oracle and 6,000-span memory profile remain valid for their stated narrow scopes. However, they do not validate the phrase ranking objective or net compression claims.
+
+Before any OASST1 fitting, define one reproducible marginal description-length objective using an explicit token-ID stream serialization and the exact canonical tokenizer metadata serialization. For every greedy round, calculate the current encoded corpus cost, the candidate-updated corpus cost, and the actual metadata-size delta in bytes under that same protocol. Include token-ID width/varint behavior and candidate IDs, and test cases where a later candidate contains an already-selected phrase. If the eventual production storage format differs, report both the frozen comparison format and the actual storage format rather than silently mixing units.
+
+Required next work:
+1. Specify and document the comparison serialization (including token-ID integer encoding) and canonical metadata bytes.
+2. Refactor candidate scoring to compare actual marginal serialized bytes, including previously selected phrase tokens.
+3. Add deterministic tests for first-round and later-round candidates, multi-byte Unicode, metadata-size changes, and a counterexample where the old heuristic chooses a non-beneficial candidate.
+4. Re-run synthetic correctness/resource gates and report both candidate discovery and complete multi-round mining cost.
+
+Until these pass, BAPL remains an algorithm prototype only. No OASST1 fitting, held-out comparison, model training, sampler change, or weight update is authorized; production eligibility remains `NOT_APPROVED`.
