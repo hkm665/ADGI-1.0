@@ -235,3 +235,22 @@ is much slower than dense.
 
 Runs: `52945276082` and `52945252731`, both successful. These are two cloud CPU
 measurements, not GPU or production evidence.
+
+
+## Fixed-width compact dense baseline added
+
+The benchmark harness now includes `fixed_width_compact`: a compact dense
+SwiGLU using the same number of input/output coordinates as the dynamic sparse
+case, but using one fixed coordinate subset for every position. It measures
+whether per-position mask selection and grouping overhead buy anything beyond
+simply running a smaller dense FFN.
+
+This is a compute-kernel baseline, not a quality-equivalent model comparison:
+the fixed subset and dynamic masks expose different coordinates. A later
+training-quality comparison must give both models equal parameter/compute
+budgets and allow the fixed-width baseline to learn its coordinate basis fairly.
+The benchmark therefore checks fixed-baseline shape/finiteness, but does not
+assert output equality with the dynamic-mask reference.
+
+The next cloud run adds fixed-width compact forward/backward latency to the
+existing dense-masked, per-position sparse, and grouped-sparse measurements.
