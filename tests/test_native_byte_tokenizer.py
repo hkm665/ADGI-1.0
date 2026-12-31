@@ -40,6 +40,28 @@ class ByteTokenizerContractTests(unittest.TestCase):
         with self.assertRaises(UnicodeDecodeError):
             tokenizer.decode([0xFF + 4], errors="strict")
         self.assertIn("\ufffd", tokenizer.decode([0xFF + 4], errors="replace"))
+    def test_raw_byte_audit_reports_valid_utf8_and_special_tokens(self):
+        tokenizer = ByteTokenizer()
+        ids = [tokenizer.BOS, *tokenizer.encode("中文😀", add_bos=False), tokenizer.EOS]
+        audit = tokenizer.audit_decode(ids)
+        self.assertTrue(audit["valid_utf8"])
+        self.assertEqual(audit["decoded_text"], "中文😀")
+        self.assertEqual(audit["raw_bytes_hex"], "e4b8ade69687f09f9880")
+        self.assertEqual(audit["special_token_ids"], [tokenizer.BOS, tokenizer.EOS])
+        self.assertFalse(audit["trailing_incomplete_codepoint"])
+
+    def test_raw_byte_audit_distinguishes_invalid_interior_from_truncated_tail(self):
+        tokenizer = ByteTokenizer()
+        interior = tokenizer.audit_decode(tokenizer.encode("A", add_bos=False) + [0xFF + 4] + tokenizer.encode("B", add_bos=False))
+        self.assertFalse(interior["valid_utf8"])
+        self.assertFalse(interior["trailing_incomplete_codepoint"])
+        self.assertEqual(interior["invalid_reason"], "invalid start byte")
+
+        truncated = tokenizer.audit_decode([0xE4 + 4, 0xB8 + 4])
+        self.assertFalse(truncated["valid_utf8"])
+        self.assertTrue(truncated["trailing_incomplete_codepoint"])
+        self.assertEqual(truncated["raw_bytes_hex"], "e4b8")
+
     def test_pretraining_cli_keeps_bpe_default_and_exposes_byte_mode(self):
         parser = build_parser()
         defaults = parser.parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
