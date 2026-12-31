@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import tempfile
+from typing import Callable
 from pathlib import Path
 from typing import Mapping
 
@@ -20,7 +21,7 @@ import torch
 
 
 _FORMAT_VERSION = 1
-_GENERATION_RE = re.compile(r"^gen-(\\d{20})$")
+_GENERATION_RE = re.compile(r"^gen-(\d{20})$")
 _SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
@@ -67,7 +68,8 @@ class DiskTensorGenerationStore:
         return value["generation"], value["manifest_sha256"]
 
     def publish(self, tensors: Mapping[str, torch.Tensor], *, step: int,
-                expected_parent: int | None = None) -> int:
+                expected_parent: int | None = None,
+                stage_hook: Callable[[str], None] | None = None) -> int:
         if isinstance(step, bool) or not isinstance(step, int) or step < 0:
             raise ValueError("step must be a non-negative integer")
         if not isinstance(tensors, Mapping) or not tensors:
@@ -121,6 +123,8 @@ class DiskTensorGenerationStore:
                             "file": filename, "start": start, "end": end,
                             "bytes": target.stat().st_size, "sha256": _sha256(target),
                         })
+                        if stage_hook is not None:
+                            stage_hook("after_shard")
                     records[key] = {
                         "shape": list(tensor.shape), "dtype": str(tensor.dtype),
                         "numel": tensor.numel(), "shards": shard_records,
@@ -134,9 +138,13 @@ class DiskTensorGenerationStore:
                 manifest_path.write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")), "utf-8")
                 with manifest_path.open("rb") as stream:
                     os.fsync(stream.fileno())
+                if stage_hook is not None:
+                    stage_hook("after_manifest")
                 _fsync_dir(temp_dir)
                 os.replace(temp_dir, final_dir)
                 _fsync_dir(self.generations)
+                if stage_hook is not None:
+                    stage_hook("after_generation_rename")
 
                 manifest_digest = _sha256(final_dir / "manifest.json")
                 pointer_tmp = self.root / f".CURRENT.{os.getpid()}.tmp"
@@ -145,12 +153,19 @@ class DiskTensorGenerationStore:
                               stream, sort_keys=True, separators=(",", ":"))
                     stream.flush()
                     os.fsync(stream.fileno())
+                if stage_hook is not None:
+                    stage_hook("after_current_temp")
                 os.replace(pointer_tmp, self.root / "CURRENT")
+                if stage_hook is not None:
+                    stage_hook("after_current_replace")
                 _fsync_dir(self.root)
                 return generation
             except BaseException:
                 if temp_dir.exists():
                     shutil.rmtree(temp_dir, ignore_errors=True)
+                pointer_tmp = self.root / f".CURRENT.{os.getpid()}.tmp"
+                if pointer_tmp.exists():
+                    pointer_tmp.unlink()
                 raise
             finally:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
