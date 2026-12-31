@@ -54,8 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--kv-heads", type=int, default=2)
     parser.add_argument("--d-ff", type=int, default=352)
-    parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
-    parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+    parser.add_argument("--tokenizer-vocab-size", type=int, default=None, help="required for new training; choose after corpus coverage analysis")
+    parser.add_argument("--tokenizer-sample-bytes", type=int, default=None, help="required for new training; choose from corpus coverage analysis")
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
     return parser
@@ -213,6 +213,10 @@ def main(argv=None) -> int:
         # large optimizer/model tensors do not remain resident during restore.
         del resume_payload
     else:
+        if args.tokenizer_vocab_size is None:
+            raise ValueError("--tokenizer-vocab-size must be explicitly set for new training; there is no fixed default vocabulary ceiling")
+        if args.tokenizer_sample_bytes is None:
+            raise ValueError("--tokenizer-sample-bytes must be explicitly set for new training; determine the sample budget from corpus coverage")
         samples = _build_tokenizer_corpus(
             train_documents,
             include_context=args.use_cognitive_context,
