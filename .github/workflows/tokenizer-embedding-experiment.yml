@@ -30,22 +30,29 @@ jobs:
           mkdir -p artifacts/tokenizer-embedding
           for cap in 1 2 4 8; do
             for seed in 1729 2718 31415 42424 65537; do
-              PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --bapl-max-new-tokens "$cap" --device cpu > "artifacts/tokenizer-embedding/seed-$seed-cap-$cap.json"
+              PYTHONPATH="$GITHUB_WORKSPACE" python scripts/experiment_tokenizer_embedding_transformer.py --seed "$seed" --steps 32 --bapl-max-new-tokens "$cap" --budget-mode target-matched --device cpu > "artifacts/tokenizer-embedding/seed-$seed-cap-$cap-budget-matched.json"
             done
           done
           python - <<'PY'
           import glob, json
-          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*-cap-*.json"))
+          paths = sorted(glob.glob("artifacts/tokenizer-embedding/seed-*-cap-*-budget-matched.json"))
           assert len(paths) == 20
           for path in paths:
               p = json.load(open(path, encoding="utf-8"))
               assert p["schema"] == "adgi-tokenizer-embedding-transformer-v1"
               assert p["synthetic_only"] and not p["pretrained_weights_used"]
               assert p["initial_vocab_matched"]
+              assert p["budget_mode"] == "target-matched"
               assert len(p["results"]) == 2
+              by_name = {item["tokenizer"]: item for item in p["results"]}
+              bapl, bpe = by_name["BAPL"], by_name["byte-BPE"]
+              assert bpe["training_steps"] == p["base_training_steps"] == 32
+              assert bapl["total_training_target_positions"] >= bpe["total_training_target_positions"]
+              assert bapl["total_training_target_positions"] < bpe["total_training_target_positions"] + bapl["train_token_targets"]
               for item in p["results"]:
                   assert item["training_objective"] == "summed_next_token_nll_per_source_utf8_byte"
                   assert item["training_utf8_bytes_per_step"] > 0
+                  assert item["total_training_utf8_bytes"] == item["training_steps"] * item["training_utf8_bytes_per_step"]
                   assert item["old_embedding_rows_preserved"]
                   assert item["tied_embedding_head_preserved"]
                   assert item["optimizer_state_expanded"]
@@ -58,5 +65,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tokenizer-embedding-transformer-experiment
-          path: artifacts/tokenizer-embedding/seed-*-cap-*.json
+          path: artifacts/tokenizer-embedding/seed-*-cap-*-budget-matched.json
           if-no-files-found: error
