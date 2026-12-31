@@ -339,6 +339,7 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
                 except Exception as exc:
                     failures.append(exc)
 
+            publisher = None
             process.start()
             try:
                 self.assertEqual(ready.get(timeout=10), "ready")
@@ -369,7 +370,8 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
                                             torch.tensor([30.0, 31.0])))
             finally:
                 release_publish.set()
-                publisher.join(10)
+                if publisher is not None:
+                    publisher.join(10)
                 if process.is_alive():
                     process.terminate()
                     process.join(5)
