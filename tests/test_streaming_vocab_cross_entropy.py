@@ -45,6 +45,31 @@ class StreamingVocabularyCrossEntropyTests(unittest.TestCase):
                         self.assertLess(float(rel), tolerance * 2,
                                         f"{dtype} tile={tile} {label}: {rel}")
 
+    def test_large_vocabulary_low_precision_loss_and_gradients(self):
+        torch.manual_seed(987654)
+        positions, width = 24, 16
+        for vocab in (4096, 16384):
+            for dtype, tolerance in ((torch.bfloat16, 3e-2), (torch.float16, 8e-3)):
+                with self.subTest(vocab=vocab, dtype=dtype):
+                    h0 = torch.randn(positions, width, dtype=dtype)
+                    w0 = torch.randn(vocab, width, dtype=dtype)
+                    targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+                    targets[::11] = -100
+                    hd = h0.clone().requires_grad_(True)
+                    wd = w0.clone().requires_grad_(True)
+                    hs = h0.clone().requires_grad_(True)
+                    ws = w0.clone().requires_grad_(True)
+                    dense = F.cross_entropy(F.linear(hd, wd), targets, ignore_index=-100)
+                    streamed = streaming_vocab_cross_entropy(
+                        hs, ws, targets, position_chunk=6, vocab_chunk=1024
+                    )
+                    dense.backward()
+                    streamed.backward()
+                    self.assertTrue(torch.allclose(dense.float(), streamed.float(), atol=tolerance, rtol=tolerance))
+                    for expected, actual, label in ((hd.grad, hs.grad, "hidden"), (wd.grad, ws.grad, "weight")):
+                        rel = (expected.float() - actual.float()).norm() / expected.float().norm().clamp_min(1e-12)
+                        self.assertLess(float(rel), tolerance * 2, f"{label} vocab={vocab} dtype={dtype}: {rel}")
+
     def test_all_ignored_and_invalid_targets_are_rejected(self):
         hidden = torch.randn(4, 3)
         weight = torch.randn(9, 3)
