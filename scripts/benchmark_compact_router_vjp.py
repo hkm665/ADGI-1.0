@@ -17,6 +17,7 @@ from adgi.experimental_dynamic_capacity_ffn import dense_st_swiglu_residual
 from adgi.experimental_compact_dynamic_capacity_ffn import (
     compact_st_swiglu_residual,
     compact_router_st_swiglu_residual,
+    compact_grouped_coordinate_vjp_swiglu_residual,
 )
 
 
@@ -63,6 +64,10 @@ def main():
                 output = compact_st_swiglu_residual(
                     residual, x, gate, up, down, hard, st
                 )
+            elif kind == "compact_grouped_coordinate_vjp":
+                output = compact_grouped_coordinate_vjp_swiglu_residual(
+                    residual, x, gate, up, down, hard, st
+                )
             else:
                 output = compact_router_st_swiglu_residual(
                     residual, x, gate, up, down, hard, probabilities
@@ -78,6 +83,7 @@ def main():
     methods = (
         "dense_st_reference",
         "compact_coordinate_vjp",
+        "compact_grouped_coordinate_vjp",
         "compact_probability_vjp",
     )
     results = {}
