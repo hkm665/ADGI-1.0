@@ -288,7 +288,17 @@ class DiskTileStagingArea(MutableMapping):
         with self._locked():
             candidate = {**self._index, "tiles": dict(self._index["tiles"])}
             old = candidate["tiles"].pop(key)
-            _atomic_json(self.index_path, candidate)
+            try:
+                _atomic_json(self.index_path, candidate)
+            except Exception:
+                # os.replace may have committed the new index before the
+                # directory fsync failed. Reconcile memory with the
+                # authoritative index while the exclusive lock is held.
+                try:
+                    self._index = self._read_index()
+                except Exception:
+                    pass
+                raise
             self._index = candidate
             old_path = self.root / old["file"]
             if old_path.exists():
@@ -317,7 +327,7 @@ class DiskTileStagingArea(MutableMapping):
             for key in sorted(self._index["tiles"]):
                 record = self._index["tiles"][key]
                 path = self.root / record["file"]
-                if not path.is_file() or path.stat().st_size != record["bytes"]:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size != record["bytes"]:
                     raise RuntimeError(f"staged tile size mismatch: {key}")
                 if _sha256_file(path) != record["sha256"]:
                     raise RuntimeError(f"staged tile checksum mismatch: {key}")
