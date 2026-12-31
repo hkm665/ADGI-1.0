@@ -35,6 +35,41 @@ def _overlapping_indices(spans, start: int, end: int) -> list[int]:
     ]
 
 
+def _authoritative_message_turns(text: str, message_spans: list[dict],
+                                 assistant_turn_end_offsets: list[int]) -> list[tuple[dict, dict]]:
+    """Validate serialized User/Assistant pairs without parsing role-like body text."""
+    if not isinstance(message_spans, list) or len(message_spans) != 2 * len(assistant_turn_end_offsets):
+        raise ValueError("message span count must equal two messages per assistant turn")
+    turns = []
+    previous_end = 0
+    for index, turn_end in enumerate(assistant_turn_end_offsets):
+        user, assistant = message_spans[index * 2:index * 2 + 2]
+        for item, role in ((user, "User"), (assistant, "Assistant")):
+            if not isinstance(item, dict) or item.get("role") != role:
+                raise ValueError(f"expected authoritative {role} message span")
+            values = [item.get(key) for key in
+                      ("header_start", "body_start", "body_end", "message_end")]
+            if any(isinstance(value, bool) or not isinstance(value, int) for value in values):
+                raise ValueError(f"{role} message span offsets must be integers")
+            header_start, body_start, body_end, message_end = values
+            if not (previous_end <= header_start <= body_start <= body_end <= message_end <= len(text)):
+                raise ValueError(f"invalid authoritative {role} message span bounds")
+            if text[header_start:body_start] != f"{role}:\\n":
+                raise ValueError(f"{role} message span header does not match serialization")
+            if index == 0 and role == "User" and header_start != 0:
+                raise ValueError("first user message must start at document offset zero")
+            previous_end = message_end
+        if assistant["message_end"] != turn_end:
+            raise ValueError("assistant message span must match its EOS turn offset")
+        if index + 1 < len(assistant_turn_end_offsets):
+            if assistant["message_end"] >= message_spans[(index + 1) * 2]["header_start"]:
+                raise ValueError("message spans must be ordered and separated")
+        turns.append((user, assistant))
+    if assistant_turn_end_offsets and assistant_turn_end_offsets[-1] != len(text):
+        raise ValueError("final assistant message span must end the document")
+    return turns
+
+
 def _prior_turn_suffix_coverage(
     total_prior_tokens: int,
     previous_user_range: tuple[int, int],
@@ -320,31 +355,11 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
         message_spans = span_records.get(document.document_id)
         if not isinstance(message_spans, list):
             raise ValueError(f"{document.document_id}: authoritative message_spans are missing")
-        expected_assistant_turns = len(offsets)
-        assistant_spans = [item for item in message_spans
-                           if isinstance(item, dict) and item.get("role") == "Assistant"]
-        if len(assistant_spans) != expected_assistant_turns:
-            raise ValueError(f"{document.document_id}: message span / assistant EOS count mismatch")
-        previous_end = 0
+        turns = _authoritative_message_turns(text, message_spans, offsets)
         last_turn_user = None
         last_turn_assistant = None
-        message_index = 0
-        for turn_end in offsets:
-            if message_index + 1 >= len(message_spans):
-                raise ValueError(f"{document.document_id}: incomplete authoritative message pair")
-            user = message_spans[message_index]
-            assistant = message_spans[message_index + 1]
-            for item, role in ((user, "User"), (assistant, "Assistant")):
-                if (
-                    not isinstance(item, dict) or item.get("role") != role
-                    or any(isinstance(item.get(key), bool) or not isinstance(item.get(key), int)
-                           for key in ("header_start", "body_start", "body_end", "message_end"))
-                    or not (previous_end <= item["header_start"] <= item["body_start"]
-                            <= item["body_end"] <= item["message_end"] <= len(text))
-                ):
-                    raise ValueError(f"{document.document_id}: invalid authoritative {role} span")
-            if assistant["message_end"] != turn_end:
-                raise ValueError(f"{document.document_id}: assistant span does not match EOS offset")
+        for user, assistant in turns:
+            turn_end = assistant["message_end"]
             question_start_char, question_end_char = user["body_start"], user["body_end"]
             q_start = prefix[question_start_char]
             q_end = prefix[question_end_char]
@@ -447,9 +462,6 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             last_turn_user = user
             last_turn_assistant = assistant
             previous_end = turn_end
-            message_index += 2
-        if message_index != len(message_spans):
-            raise ValueError(f"{document.document_id}: unpaired trailing message spans")
 
     def summarize(items):
         total_targets = sum(x["answer_target_tokens"] for x in items)
