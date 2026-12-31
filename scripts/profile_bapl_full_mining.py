@@ -20,10 +20,11 @@ from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_widt
 
 
 def make_documents(scenario: str, size: int) -> list[str]:
-    if scenario == "sparse-docs":
+    if scenario in ("sparse-docs", "shared-prefix-adversarial"):
         if size != 4096:
-            raise ValueError("sparse-docs profile requires exactly 4096 lexical items")
-        documents = [[f"q{doc:04d}x{item}" for item in range(4)] for doc in range(1024)]
+            raise ValueError(f"{scenario} profile requires exactly 4096 lexical items")
+        prefix = "q" if scenario == "sparse-docs" else "unique"
+        documents = [[f"{prefix}{doc:04d}x{item}" for item in range(4)] for doc in range(1024)]
         documents[0] = ["rare", "shared", "rare", "shared"]
         documents[1] = ["rare", "shared", "rare", "shared"]
         return [" ".join(document) for document in documents]
@@ -44,7 +45,7 @@ def make_documents(scenario: str, size: int) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=("repetitive", "high-cardinality", "periodic", "sparse-docs"), required=True)
+    parser.add_argument("--scenario", choices=("repetitive", "high-cardinality", "periodic", "sparse-docs", "shared-prefix-adversarial"), required=True)
     parser.add_argument("--tokens", type=int, default=256)
     parser.add_argument("--max-new-tokens", type=int, default=4)
     parser.add_argument("--max-mining-work", type=int, default=100_000_000)
@@ -67,7 +68,7 @@ def main() -> int:
         elapsed = time.perf_counter() - started
         _, python_peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
-        if args.scenario != "sparse-docs" or "max_mining_work" not in str(exc):
+        if args.scenario != "shared-prefix-adversarial" or "max_mining_work" not in str(exc):
             raise
         rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         rss_unit = "KiB" if sys.platform.startswith("linux") else ("bytes" if sys.platform == "darwin" else "platform-dependent")
