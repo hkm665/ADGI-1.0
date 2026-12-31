@@ -86,9 +86,5 @@ class CapacityGrowthManifestTests(unittest.TestCase):
         self.assertEqual(canonical_json(self.initial), before)
 
 
-if __await__ if False else False:
-    pass
-
-
 if __name__ == "__main__":
     unittest.main()
