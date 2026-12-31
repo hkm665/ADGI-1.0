@@ -16,6 +16,11 @@ from adgi.native_sft_data import load_semantic_sft_jsonl
 from adgi.native_semantic_evaluation import assert_holdout_is_disjoint, score_semantic_frames
 
 
+def _checkpoint_manifest_for_report(provider) -> dict[str, Any] | None:
+    manifest = getattr(provider, "checkpoint_manifest", None)
+    return dict(manifest) if isinstance(manifest, dict) else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
@@ -79,6 +84,7 @@ def main() -> int:
         "schema_version": "adgi-native-semantic-holdout-v1",
         "evaluation_type": "untouched_semantic_frame_exact_match",
         "checkpoint_sha256": checkpoint_digest,
+        "checkpoint_manifest": _checkpoint_manifest_for_report(provider),
         "dataset_sha256": data_digest,
         "dataset_label_provenance": (
             manifest.get("label_provenance", "unspecified") if manifest else "unspecified"
