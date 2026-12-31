@@ -279,24 +279,24 @@ class _CompactProbabilitySwiGLU(torch.autograd.Function):
 
             if need_prob_vjp:
                 chunk_width = width // 4
-                chunk_sums = []
-                for chunk_index in range(3):
-                    start = chunk_index * chunk_width
-                    end = start + chunk_width
-                    delta_chunk = F.linear(hidden, down_weight[start:end, :])
-                    vjp_chunk = F.linear(grad_gate, gate_weight[:, start:end].transpose(0, 1))
-                    vjp_chunk = vjp_chunk + F.linear(grad_up, up_weight[:, start:end].transpose(0, 1))
-                    contribution = (
-                        grad_full[:, start:end] * delta_chunk
-                        + x_full[:, start:end] * vjp_chunk
-                    ).sum(dim=-1)
-                    chunk_sums.append(contribution)
-                    if flat_grad_input is not None and end <= active_width:
-                        flat_grad_input[rows, start:end] = vjp_chunk
-                c0, c1, c2 = chunk_sums
+                delta_support = F.linear(hidden, down_weight[:support, :])
+                vjp_support = F.linear(
+                    grad_gate, gate_weight[:, :support].transpose(0, 1)
+                )
+                vjp_support = vjp_support + F.linear(
+                    grad_up, up_weight[:, :support].transpose(0, 1)
+                )
+                contribution = (
+                    grad_full[:, :support] * delta_support
+                    + x_full[:, :support] * vjp_support
+                )
+                chunk_sums = contribution.reshape(-1, 3, chunk_width).sum(dim=-1)
+                c0, c1, c2 = chunk_sums.unbind(dim=-1)
                 flat_grad_probabilities[rows, 0] = c0
                 flat_grad_probabilities[rows, 1] = c0 + c1
                 flat_grad_probabilities[rows, 2] = c0 + c1 + c2
+                if flat_grad_input is not None:
+                    flat_grad_input[rows, :active_width] = vjp_support[:, :active_width]
             elif flat_grad_input is not None:
                 vjp_active = F.linear(grad_gate, gate_active_weight.transpose(0, 1))
                 vjp_active = vjp_active + F.linear(grad_up, up_active_weight.transpose(0, 1))
