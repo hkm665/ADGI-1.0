@@ -1,0 +1,95 @@
+# Block-sparse SwiGLU 原型：计算量边界与性能实验计划（2026-12-31）
+
+## 当前代码原型的定义
+
+`adgi/experimental_sparse_ffn.py` 实现固定掩码下的位置级 block-sparse SwiGLU residual 更新。对于每个位置，活动坐标集合记为 I，活动坐标数为 k；共享表示宽度为 W，FFN 中间宽度为 H。
+
+该原型对每个位置执行：
+- gate/up 投影只读取活动输入列：(W_g[:,I])、(W_u[:,I])；
+- SwiGLU 激活仍产生完整 H 维中间状态；
+- down 投影只读取活动输出行：(W_d[I,:])；
+- 只把增量写回活动坐标，其他残差坐标保持原值。
+
+因此它研究的是“共享隐藏状态的活动坐标子集”，而不是动态改变 FFN 中间宽度 H。H 暂时固定，避免同时改变两个容量变量。
+
+## 计算量推导
+
+忽略 bias（当前 native SwiGLU 同样使用 bias=False）、激活函数、归一化和内存搬运：
+
+稠密 SwiGLU 每个 token 的主要 MAC 数近似为：
+
+[
+C_{dense}=2WH+HW=3WH
+]
+
+活动 k 个输入/输出坐标时，紧凑投影的主要 MAC 数近似为：
+
+[
+C_{sparse}=2kH+kH=3kH
+]
+
+理想算术比例：
+
+[
+\frac{C_{sparse}}{C_{dense}}=\frac{k}{W}
+]
+
+例如活动坐标为总宽度的四分之一时，理论上的三组线性投影 MAC 数是稠密路径的四分之一。**这不是端到端加速比**，也不是当前 Python 原型的实测结果。
+
+额外成本至少包括：
+- 每个位置的活动块索引生成；
+- gate/up/down 权重列/行 gather；
+- 活动模式分组或逐位置调度；
+- 小矩阵 GEMM 利用率损失；
+- 临时张量、scatter/index_add；
+- 前向和反向中的索引及内存流量；
+- FFN 前 RMSNorm 仍读取完整 W 维；
+- attention、embedding、输出头目前仍是完整宽度。
+
+## 当前参考实现为什么可能很慢
+
+原型使用每个位置一个紧凑矩阵计算，便于验证数学等价和梯度路径，但会带来大量小 GEMM/算子调度。GPU 上可能因 kernel launch 和低利用率而比 dense 慢很多。
+
+后续性能实现应比较：
+
+1. **Per-position reference**：当前实现，作为正确性 oracle。
+2. **Grouped-by-mask**：把活动掩码相同的位置聚成批次，批量执行紧凑 GEMM；记录掩码组数量、padding 和重排成本。
+3. **Block-sparse kernel**：如果目标硬件和框架支持，再实现专用块稀疏算子。
+4. **Dense baseline**：完整稠密 SwiGLU。
+5. **Fixed-small-width baseline**：统一 k 维度的紧凑稠密 SwiGLU。
+
+## 性能实验必须控制的变量
+
+每组至少记录：
+- W、H、block_size、每位置 k 分布；
+- batch、sequence length、dtype、device；
+- 活动 mask 的唯一模式数量与每种模式的 token 数；
+- 前向、反向分别耗时；
+- gather/index、分组/排序、GEMM、scatter 分项耗时；
+- 峰值显存和临时张量大小；
+- MAC 理论值与实际执行路径；
+- dense/sparse 输出误差和梯度误差。
+
+使用 warmup、多次重复和同步计时；分别报告中位数和分位数，不以单次计时下结论。不同容量方案要在相同平均活动容量下比较，并控制任务质量。
+
+## 必须回答的关键问题
+
+1. mask 模式重复率是否足够高，使分组 GEMM 有效？
+2. 当每个位置的活动模式几乎都不同时，重排/调度成本是否吞掉算术节省？
+3. 小 batch 与长 sequence 的性能趋势是否相反？
+4. 前向有收益时，反向是否仍有收益？
+5. 在同等平均 k 下，动态掩码是否比固定小宽度有质量收益，足以抵消路由复杂度？
+
+## 通过门槛
+
+- 正确性测试全通过；
+- dense/sparse 输出和梯度误差在预设容差内；
+- 至少在目标部署硬件的一组代表性 batch/sequence 设置中，计入全部开销后有稳定收益；
+- 对照 fixed-small-width，质量/成本曲线有实际优势；
+- 若未达成，保留参考原型并否决性能主张，不把它接入正式模型。
+
+## 当前状态
+
+- 已有固定掩码 reference kernel 与单元测试。
+- GitHub Actions 对应 PR 检查已触发，结果待完成。
+- 尚无性能测量、训练收益或真实 Transformer 集成证据。
