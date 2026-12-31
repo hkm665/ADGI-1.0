@@ -60,7 +60,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         candidate = BoundaryAwarePhraseTokenizer([long_phrase, long_phrase + b"!"])
         documents = [long_phrase + b"! " + long_phrase + b"!"]
         metadata_delta = _canonical_tokenizer_metadata_size(candidate) - _canonical_tokenizer_metadata_size(current)
-        upper_gain, affected = _candidate_gain_upper_bound(
+        upper_gain = _candidate_gain_upper_bound(
             long_phrase + b"!",
             documents,
             current,
@@ -86,7 +86,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         # Only two occurrences are standalone lexical spans, but the encoder
         # also matches the phrase prefix inside 1,000 longer word spans.
         metadata_delta = _canonical_tokenizer_metadata_size(proposed) - _canonical_tokenizer_metadata_size(current)
-        upper_gain, affected = _candidate_gain_upper_bound(
+        upper_gain = _candidate_gain_upper_bound(
             phrase,
             documents,
             current,
