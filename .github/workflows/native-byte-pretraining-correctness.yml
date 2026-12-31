@@ -2,6 +2,14 @@ name: ADGI pure-byte pretraining correctness
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - chatgpt/open-compositional-representation-research-20261231
+    paths:
+      - "adgi/native_pretrain.py"
+      - "adgi/native_transformer.py"
+      - "tests/test_native_byte_tokenizer.py"
+      - ".github/workflows/native-byte-pretraining-correctness.yml"
   pull_request:
     branches:
       - chatgpt/tokenizer-model-ablation-20261231
