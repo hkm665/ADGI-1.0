@@ -41,12 +41,14 @@ class CPUShardAdamW(Optimizer):
         if closure is not None:
             raise RuntimeError("CPUShardAdamW does not support closures")
 
-        # Phase 1: validate every active parameter and group before computing
-        # any updates. Hyperparameters can be mutated through param_groups.
+        # Validate the complete active update set before touching live state.
         active = []
         for group in self.param_groups:
             lr, eps, decay = group["lr"], group["eps"], group["weight_decay"]
-            beta1, beta2 = group["betas"]
+            betas = group["betas"]
+            if not isinstance(betas, (tuple, list)) or len(betas) != 2:
+                raise ValueError("betas must contain two values")
+            beta1, beta2 = betas
             for name, value in (("lr", lr), ("eps", eps), ("weight_decay", decay),
                                 ("beta1", beta1), ("beta2", beta2)):
                 if (isinstance(value, bool) or not isinstance(value, (int, float))
@@ -69,12 +71,27 @@ class CPUShardAdamW(Optimizer):
                     raise RuntimeError("parameters and gradients must be contiguous FP32 tensors with matching shapes")
                 if parameter not in self._param_indices:
                     raise ValueError("optimizer parameter identity manifest is inconsistent")
-                active.append((group, parameter, grad, beta1, beta2, lr, eps, decay))
+                active.append((parameter, grad, beta1, beta2, lr, eps, decay))
 
-        # Phase 2: compute every candidate parameter and moment tile without
-        # mutating live parameters, step counters, or the live shard store.
-        staged = []
-        for (group, parameter, grad, beta1, beta2, lr, eps, decay) in active:
+        def tile_candidate(parameter, grad, key, is_new, beta1, beta2,
+                           lr, eps, decay, step_size, correction2, start, end):
+            if is_new:
+                m = torch.zeros(end - start, dtype=torch.float32)
+                v = torch.zeros(end - start, dtype=torch.float32)
+            else:
+                m = self.store.read_tile(key + ".exp_avg", start, end)
+                v = self.store.read_tile(key + ".exp_avg_sq", start, end)
+            g = grad.view(-1)[start:end]
+            m.mul_(beta1).add_(g, alpha=1.0 - beta1)
+            v.mul_(beta2).addcmul_(g, g, value=1.0 - beta2)
+            p = parameter.view(-1)[start:end]
+            candidate = p * (1.0 - lr * decay)
+            candidate.addcdiv_(m, v.sqrt().div_(correction2).add_(eps),
+                               value=-step_size)
+            return m, v, candidate
+
+        plans = []
+        for parameter, grad, beta1, beta2, lr, eps, decay in active:
             key = self._keys.get(parameter)
             is_new = key is None
             if is_new:
@@ -83,41 +100,40 @@ class CPUShardAdamW(Optimizer):
             else:
                 next_step = self._steps[parameter] + 1
             step_size = lr / (1.0 - beta1 ** next_step)
-            bias_correction2_sqrt = math.sqrt(1.0 - beta2 ** next_step)
-            flat_p, flat_g = parameter.view(-1), grad.view(-1)
-            candidate_parameter = parameter.detach().clone()
-            flat_candidate = candidate_parameter.view(-1)
-            n = flat_p.numel()
-            moment_tiles = []
+            correction2 = math.sqrt(1.0 - beta2 ** next_step)
+            plans.append((parameter, grad, key, is_new, next_step, beta1,
+                          beta2, lr, eps, decay, step_size, correction2))
+
+        # Pass 1: validate all reads and arithmetic using only O(tile_size)
+        # transient tensors. Nothing in the live optimizer is mutated.
+        for plan in plans:
+            (parameter, grad, key, is_new, next_step, beta1, beta2,
+             lr, eps, decay, step_size, correction2) = plan
+            n = parameter.numel()
             for start in range(0, n, self.store.tile_size):
                 end = min(start + self.store.tile_size, n)
-                if is_new:
-                    m = torch.zeros(end - start, dtype=torch.float32)
-                    v = torch.zeros(end - start, dtype=torch.float32)
-                else:
-                    m = self.store.read_tile(key + ".exp_avg", start, end)
-                    v = self.store.read_tile(key + ".exp_avg_sq", start, end)
-                g = flat_g[start:end]
-                m.mul_(beta1).add_(g, alpha=1.0 - beta1)
-                v.mul_(beta2).addcmul_(g, g, value=1.0 - beta2)
-                denom = v.sqrt().div_(bias_correction2_sqrt).add_(eps)
-                flat_candidate[start:end].mul_(1.0 - lr * decay)
-                flat_candidate[start:end].addcdiv_(m, denom, value=-step_size)
-                moment_tiles.append((start, end, m, v))
-            staged.append((parameter, key, next_step, is_new,
-                           candidate_parameter, moment_tiles))
+                tile_candidate(parameter, grad, key, is_new, beta1, beta2,
+                               lr, eps, decay, step_size, correction2, start, end)
 
-        # Phase 3: commit. All tensor arithmetic and existing-shard reads have
-        # succeeded before the first live parameter or moment is changed.
-        for parameter, key, next_step, is_new, candidate_parameter, moment_tiles in staged:
+        # Pass 2: recompute and commit one tile at a time. This bounds transient
+        # memory, but an unexpected failure during this commit pass can leave a
+        # partially advanced step; checkpoint only at completed-step boundaries.
+        for plan in plans:
+            (parameter, grad, key, is_new, next_step, beta1, beta2,
+             lr, eps, decay, step_size, correction2) = plan
             if is_new:
                 self.store.initialize(key + ".exp_avg", tuple(parameter.shape), torch.float32)
                 self.store.initialize(key + ".exp_avg_sq", tuple(parameter.shape), torch.float32)
-            for start, end, m, v in moment_tiles:
+            flat_parameter = parameter.view(-1)
+            n = parameter.numel()
+            for start in range(0, n, self.store.tile_size):
+                end = min(start + self.store.tile_size, n)
+                m, v, candidate = tile_candidate(
+                    parameter, grad, key, False, beta1, beta2, lr, eps, decay,
+                    step_size, correction2, start, end)
                 self.store.write_tile(key + ".exp_avg", start, end, m)
                 self.store.write_tile(key + ".exp_avg_sq", start, end, v)
-        for parameter, key, next_step, is_new, candidate_parameter, moment_tiles in staged:
-            parameter.copy_(candidate_parameter)
+                flat_parameter[start:end].copy_(candidate)
             self._keys[parameter] = key
             self._steps[parameter] = next_step
 
