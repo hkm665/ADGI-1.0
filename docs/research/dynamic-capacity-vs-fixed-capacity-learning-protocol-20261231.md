@@ -105,3 +105,8 @@ Dynamic activation and dynamic growth remain separate hypotheses. Only after dyn
 ## Current status
 
 **Protocol only. No model training has been run.** The existing CPU microbenchmark is kernel evidence, not learning evidence. No language-model quality claim is supported.
+
+
+## Mechanics pilot implementation status (2026-12-31)
+
+The isolated router mechanics candidate is implemented in `adgi/experimental_capacity_router.py`. Its cloud test run `52947642416` passed compilation, all 19 pre-existing sparse FFN/RMSNorm tests, and all 7 new router tests (26/26 total). The CPU FFN microbenchmark step also completed. This is a mechanics pass only: no language-model training, checkpoint/resume test, quality comparison, GPU run, or sparse-speed claim has been performed. Proceed next to integration-boundary tests for shared-basis/FFN gradients, inactive residual identity, finite logits/loss, and router checkpoint/optimizer restoration before any language-model training.
