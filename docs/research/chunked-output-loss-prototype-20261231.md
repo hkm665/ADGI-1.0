@@ -292,3 +292,18 @@ Within this rerun, chunked process RSS was lower by approximately 28.6%, 35.6%, 
 The rerun is consistent with the earlier multi-seed finding that position chunking lowers CPU process RSS, with larger savings at larger vocabularies. It does not show a stable throughput advantage: the 64K timing is effectively close in this small run, while 32K and 128K are slower. Because this rerun has only one warmup and three timed steps per configuration, its timing ratios are descriptive and should not override the stronger three-seed randomized sweep. The CPU process RSS includes runtime overhead and is not GPU peak allocation. The workflow uses CPU PyTorch and synthetic inputs; it is not an accelerator or end-to-end training benchmark.
 
 **Decision unchanged:** keep the prototype isolated. No production trainer, formal vocabulary default, or training configuration was changed. CUDA/autocast/GradScaler and GPU peak-memory/full-step throughput remain unvalidated.
+
+
+## Accelerator validation availability check
+
+After the CPU rerun, the repository's current benchmark workflow and workflow directory were inspected for an executable accelerator path. The chunked-loss benchmark workflow explicitly runs on `ubuntu-latest` and installs the CPU-only PyTorch wheel. Repository workflow search did not identify a configured `self-hosted` GPU/CUDA runner. No GPU job was submitted, because targeting an unverified runner label could leave the experiment queued indefinitely and would not produce evidence.
+
+The accelerator gate remains open. When a supported CUDA runner is available, the benchmark must record, for both dense and chunked paths on identical inputs:
+- GPU model, driver, CUDA and PyTorch versions;
+- precision mode (FP32, BF16 autocast, and FP16 autocast with GradScaler where supported);
+- synchronized forward+backward median and dispersion over repeated steps;
+- `torch.cuda.max_memory_allocated()` and `torch.cuda.max_memory_reserved()` after resetting peak stats;
+- loss and hidden/output-weight gradient parity against dense;
+- at least one optimizer update comparison, then a multi-step stability check.
+
+The current CPU evidence is not a substitute for any item above. Until the repository has an authorized GPU runner or another explicitly approved cloud execution environment, this prototype stays isolated and the accelerator performance claim remains unverified.
