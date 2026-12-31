@@ -190,6 +190,18 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "size mismatch|checksum mismatch"):
                 area[key]
 
+    def test_rewriting_repairs_corrupt_content_addressed_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=1, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            value = torch.tensor([1.0, 2.0])
+            area[key] = value
+            payload = Path(directory) / area._index["tiles"][key]["file"]
+            payload.write_bytes(b"corrupt")
+            area[key] = value
+            self.assertTrue(torch.equal(area[key], value))
+            area.validate_all()
+
     def test_clear_removes_staged_tiles_only_when_called(self):
         with tempfile.TemporaryDirectory() as directory:
             area = DiskTileStagingArea(directory, base_generation=3, max_bytes=100_000)
