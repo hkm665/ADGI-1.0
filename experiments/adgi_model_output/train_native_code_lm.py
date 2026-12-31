@@ -27,6 +27,9 @@ from adgi.native_code_transformer import ADGINativeCodeLanguageModel
 from adgi.codebook_registry import checkpoint_release_binding
 from experiments.adgi_model_output.native_code_evaluation_contract import EVALUATOR_VERSION, EVIDENCE_SCHEMA, evaluation_config, evaluation_runtime, evaluation_source_identity
 
+DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS = 12
+
+
 from adgi.natural_language_codec import (
     BOS_CODE,
     EOS_CODE,
@@ -536,7 +539,7 @@ def train(
     *,
     d_model: int = 128,
     n_heads: int = 4,
-    n_layers: int = 4,
+    n_layers: int = DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS,
     ff_dim: int | None = None,
     dropout: float = 0.1,
     max_sequence_length: int = 256,
@@ -826,7 +829,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--d-model", type=int, default=128)
     parser.add_argument("--n-heads", type=int, default=4)
-    parser.add_argument("--n-layers", type=int, default=4)
+    parser.add_argument("--n-layers", type=int, default=DEFAULT_NATURAL_LANGUAGE_PROTOTYPE_LAYERS)
     parser.add_argument("--conditional-unicode", action=argparse.BooleanOptionalAction, default=True, help="Condition Unicode middle/low byte predictions on preceding bytes")
     parser.add_argument("--max-sequence-length", type=int, default=256)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
