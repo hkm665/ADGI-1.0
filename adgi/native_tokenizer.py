@@ -104,6 +104,7 @@ class ByteBPETokenizer:
             pair_heads[pair] = left
             pair_counts[pair] = pair_counts.get(pair, 0) + 1
 
+        pair_versions.update({pair: 0 for pair in pair_counts})
         candidate_heap = [
             (-count, pair[0], pair[1], 0)
             for pair, count in pair_counts.items()
