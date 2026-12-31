@@ -226,9 +226,29 @@ Cloud validation:
 - Pair-aware workflow [Run 52960293604](https://github.com/hkm665/ADGI-1.0/actions/runs/52960293604): success; 102 tests passed.
 
 Next: inspect the native pretraining generation evaluator and any other persisted evaluation artifact schemas for the same manifest gap. This is provenance work only; it does not change generation, training, sampling, or model weights.
+### Native pretraining generation evaluation identity
+
+The native pretraining generation evaluator now persists a full checkpoint_manifest in its evaluation summary. It binds the checkpoint file bytes with SHA-256 and records model version, tokenizer ID, tokenizer fingerprint, vocabulary size, and prompt contract version. For legacy ByteTokenizer checkpoints without serialized tokenizer metadata, it derives the same stable versioned tokenizer identity used by the inference provider. If model_version is absent, it uses the checkpoint SHA-256 prefix, matching provider behavior.
+
+Compatibility detail: the evaluator now defaults a missing prompt_contract_version to adgi-semantic-frame-v1, matching NativeTransformerLanguageProvider.from_checkpoint(). Explicit checkpoint prompt-contract versions are preserved.
+
+Regression coverage verifies stable identity, checkpoint-byte sensitivity, model-version fallback, prompt-contract default, and explicit prompt-contract preservation.
+
+### Native semantic holdout report identity
+
+The persisted native semantic holdout report now includes the provider's complete checkpoint_manifest alongside the existing checkpoint and dataset digests. This makes the tokenizer identity and prompt contract available when reviewing exact-match results, not merely the checkpoint file hash. Providers without a manifest remain backward-compatible and record null.
+
+The cloud workflow explicitly compiles both native generation and semantic-holdout evaluator scripts and runs their identity regression tests.
+
+Cloud validation:
+- Exact code/workflow HEAD e876ea19479bc15fa21e2987d3c110d0688217ee.
+- Pair-aware workflow [Run 52961176269](https://github.com/hkm665/ADGI-1.0/actions/runs/52961176269): success; 112 tests passed.
+- An intermediate run exposed a stale test expectation (it expected a missing prompt version to remain null); the test was corrected to assert the provider-compatible default. The final run above includes that corrected regression and passed.
+
+Next: inspect the generic live NLP evaluator's persisted per-case provenance. It can use different provider types, so manifest propagation must be optional and must not invent identity fields for providers that do not expose them. This remains provenance-only.
 
 ## Current decision
 
-**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should audit the native pretraining generation evaluator and remaining persisted evaluation artifacts for checkpoint/tokenizer manifest propagation. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should audit the generic live NLP evaluator's persisted per-case provenance, propagating checkpoint manifests only when the configured provider exposes them. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
 
 No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
