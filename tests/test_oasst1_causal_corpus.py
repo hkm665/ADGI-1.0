@@ -134,7 +134,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
                 node("valid-leaf", "assistant", "valid"),
             ]),
         }
-        _tree_id, text, _languages, _offsets = tree_document(tree)
+        _tree_id, text, _languages, _offsets, _spans = tree_document(tree)
         self.assertIn("valid", text)
         self.assertNotIn("must not leak", text)
 
@@ -190,7 +190,7 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         }
         result = tree_document(tree)
         self.assertIsNotNone(result)
-        _tree_id, document, _languages, _offsets = result
+        _tree_id, document, _languages, _offsets, _spans = result
         self.assertIn("valid question", document)
         self.assertIn("valid answer", document)
         self.assertNotIn("français", document)
@@ -213,12 +213,20 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
         }
         result = tree_document(tree)
         self.assertIsNotNone(result)
-        _tree_id, document, _languages, offsets = result
+        _tree_id, document, _languages, offsets, message_spans = result
         self.assertEqual(len(offsets), 2)
         self.assertEqual(offsets[-1], len(document))
         self.assertTrue(document[:offsets[0]].endswith("First answer"))
         self.assertTrue(document[:offsets[1]].endswith("Second answer"))
         self.assertNotIn("Unanswered trailing prompt", document)
+        self.assertEqual([span["role"] for span in message_spans],
+                         ["User", "Assistant", "User", "Assistant"])
+        self.assertEqual(message_spans[0]["body_start"], len("User:\n"))
+        self.assertEqual(document[message_spans[0]["body_start"]:message_spans[0]["body_end"]],
+                         "First question")
+        self.assertEqual(document[message_spans[-1]["body_start"]:message_spans[-1]["body_end"]],
+                         "Second answer")
+        self.assertEqual(message_spans[-1]["message_end"], offsets[-1])
 
     def test_emits_one_filtered_document_per_tree_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -283,6 +291,11 @@ class OASST1CausalCorpusPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["selected_tree_counts_by_language"], {"en": 2, "zh": 1})
             self.assertEqual(manifest["selected_assistant_turn_count"], 3)
             self.assertTrue(all(row["assistant_turn_end_offsets"][-1] == len(row["text"]) for row in rows))
+            self.assertTrue(all(len(row["message_spans"]) == 2 for row in rows))
+            self.assertTrue(all(
+                row["text"][span["body_start"]:span["body_end"]]
+                for row in rows for span in row["message_spans"]
+            ))
 
 
 if __name__ == "__main__":
