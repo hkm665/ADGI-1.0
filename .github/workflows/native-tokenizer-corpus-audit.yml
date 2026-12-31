@@ -63,7 +63,10 @@ jobs:
           import json
           import os
           from pathlib import Path
-          manifest=json.loads((Path(os.environ["DATA_DIR"]) / "source-manifest.json").read_text())
+          data_dir=Path(os.environ["DATA_DIR"])
+          source_files=sorted(path.name for path in data_dir.iterdir() if path.is_file())
+          assert source_files == ["documents.jsonl", "source-manifest.json"], source_files
+          manifest=json.loads((data_dir / "source-manifest.json").read_text())
           assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
           assert manifest["production_training_eligibility"] == "NOT_APPROVED"
           assert manifest["selected_tree_count"] == 3000
