@@ -36,7 +36,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
 
     def test_exact_marginal_cost_rejects_old_heuristic_false_positive(self):
         # The old formula reports positive gain: 2 * (40 - 1) - (40 + 8) = 30.
-        long_word = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN"
+        long_word = "a" * 1000
         corpus = [f"{long_word} {long_word}"]
         old_heuristic_gain = 2 * (len(long_word.encode("utf-8")) - 1) - (
             len(long_word.encode("utf-8")) + 8
