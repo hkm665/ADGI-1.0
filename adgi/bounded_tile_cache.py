@@ -23,6 +23,7 @@ class BoundedTileCache:
         self._entries = OrderedDict()
         self._resident_bytes = 0
         self._lock = RLock()
+        self._transaction_active = False
 
     @staticmethod
     def _size(key, tensor):
@@ -43,6 +44,10 @@ class BoundedTileCache:
     def resident_tiles(self):
         with self._lock:
             return len(self._entries)
+
+    def _ensure_not_in_transaction(self):
+        if self._transaction_active:
+            raise RuntimeError('cache operations are unavailable inside commit callback')
 
     def _flush_entry(self, key, entry):
         if entry.dirty:
@@ -74,6 +79,7 @@ class BoundedTileCache:
 
     def read(self, key):
         with self._lock:
+            self._ensure_not_in_transaction()
             return self._get(key).tensor.clone()
 
     def write(self, key, value):
@@ -81,6 +87,7 @@ class BoundedTileCache:
         if size > self.max_bytes:
             raise MemoryError("tile exceeds cache budget")
         with self._lock:
+            self._ensure_not_in_transaction()
             if key in self._entries:
                 entry = self._entries[key]
                 if entry.tensor.shape != value.shape or entry.tensor.dtype != value.dtype:
@@ -96,6 +103,7 @@ class BoundedTileCache:
     def flush(self):
         """Write dirty tiles independently; this is not a multi-tile transaction."""
         with self._lock:
+            self._ensure_not_in_transaction()
             for key, entry in list(self._entries.items()):
                 self._flush_entry(key, entry)
 
@@ -117,13 +125,18 @@ class BoundedTileCache:
             }
             if not dirty:
                 return False
-            commit(dirty)
+            self._transaction_active = True
+            try:
+                commit(dirty)
+            finally:
+                self._transaction_active = False
             for key in dirty:
                 self._entries[key].dirty = False
             return True
 
     def invalidate(self, key, *, discard_dirty=False):
         with self._lock:
+            self._ensure_not_in_transaction()
             entry = self._entries.get(key)
             if entry is None:
                 return
