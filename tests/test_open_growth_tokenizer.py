@@ -115,6 +115,63 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(candidates, ())
         self.assertLess(work[0], 3 * len(sequence) * len(sequence).bit_length())
 
+
+    def test_suffix_automaton_matches_randomized_multidocument_bruteforce_oracle(self):
+        import random
+
+        rng = random.Random(20261231)
+
+        def brute_force_counts(documents):
+            counts = {}
+            for document in documents:
+                for start in range(len(document)):
+                    for end in range(start + 1, len(document) + 1):
+                        phrase = tuple(document[start:end])
+                        counts[phrase] = counts.get(phrase, 0) + 1
+            return counts
+
+        for case_index in range(120):
+            documents = [
+                [bytes([97 + rng.randrange(4)]) for _ in range(rng.randrange(1, 9))]
+                for _ in range(rng.randrange(1, 5))
+            ]
+            oracle = brute_force_counts(documents)
+            work = [0]
+            descriptors = _suffix_automaton_candidates(
+                documents,
+                consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
+            )
+            candidate_counts = {}
+            for doc_index, end_position, length in descriptors:
+                candidate = tuple(
+                    documents[doc_index][end_position - length + 1:end_position + 1]
+                )
+                self.assertGreaterEqual(
+                    oracle.get(candidate, 0), 2,
+                    msg=f"case {case_index}: non-repeated candidate {candidate!r}",
+                )
+                candidate_counts[candidate] = oracle[candidate]
+
+            # Each repeated substring must be represented by the longest
+            # member of its suffix-automaton end-position equivalence class.
+            for phrase, occurrence_count in oracle.items():
+                if occurrence_count < 2:
+                    continue
+                represented = any(
+                    len(candidate) >= len(phrase)
+                    and candidate[-len(phrase):] == phrase
+                    and candidate_count == occurrence_count
+                    for candidate, candidate_count in candidate_counts.items()
+                )
+                self.assertTrue(
+                    represented,
+                    msg=(
+                        f"case {case_index}: repeated phrase {phrase!r} "
+                        f"with count {occurrence_count} has no matching SAM representative"
+                    ),
+                )
+            self.assertGreater(work[0], 0)
+
     def test_work_guard_rejects_large_quadratic_mining_request(self):
         with self.assertRaisesRegex(ValueError, "max_mining_work"):
             BoundaryAwarePhraseTokenizer.train(
