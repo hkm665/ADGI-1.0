@@ -62,23 +62,32 @@ def publish_cached_tiles(
         for key, record in manifest["tensors"].items()
     }
     if staged_tiles is not None and not isinstance(staged_tiles, MutableMapping):
-        raise TypeError("staged_tiles must be a mutable mapping")
+        raise TypeError("staged_tiles must be a mutable mapping or DiskTileStagingArea")
+    if staged_tiles is not None and hasattr(staged_tiles, "base_generation"):
+        if staged_tiles.base_generation != parent:
+            raise RuntimeError("disk staging area belongs to a stale base generation")
+        staged_tiles.validate_all()
     published_generation = None
 
     def commit(dirty: Mapping[str, torch.Tensor]) -> None:
         nonlocal published_generation
-        overlay = {}
-        if staged_tiles is not None:
-            overlay.update({key: value.detach().clone() for key, value in staged_tiles.items()})
-        overlay.update({key: value.detach().clone() for key, value in dirty.items()})
+        # Load staged payloads one at a time; do not materialize the disk
+        # staging area as an in-memory dictionary.
+        resident = {key: value.detach().clone() for key, value in dirty.items()}
+        staged_keys = set(staged_tiles.keys()) if staged_tiles is not None else set()
         consumed = set()
 
         def merged_tiles():
             for record in store.iter_current_tiles():
                 key = cache_tile_key(record["key"], record["start"])
-                tensor = overlay.get(key, record["tensor"])
-                if key in overlay:
+                if key in resident:
+                    tensor = resident[key]
                     consumed.add(key)
+                elif key in staged_keys:
+                    tensor = staged_tiles[key]
+                    consumed.add(key)
+                else:
+                    tensor = record["tensor"]
                 yield {
                     "key": record["key"],
                     "shape": record["shape"],
@@ -89,8 +98,9 @@ def publish_cached_tiles(
                     "tensor": tensor,
                     "sha256": _tensor_checksum_for_disk(tensor),
                 }
-            if consumed != set(overlay):
-                missing = sorted(set(overlay) - consumed)
+            expected_keys = staged_keys | set(resident)
+            if consumed != expected_keys:
+                missing = sorted(expected_keys - consumed)
                 raise ValueError(f"staged or dirty cache tiles do not match current generation: {missing}")
 
         published_generation = store.publish_tiles(
