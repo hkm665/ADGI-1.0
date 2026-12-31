@@ -94,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--kv-heads", type=int, default=2)
     parser.add_argument("--d-ff", type=int, default=352)
+    parser.add_argument("--tokenizer-type", choices=("bpe", "byte"), default="bpe", help="fresh-run tokenizer; resume runs restore the checkpoint tokenizer")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
@@ -220,8 +221,8 @@ def main(argv=None) -> int:
         tokenizer_name = store_tokenizer_metadata.get("tokenizer")
         if tokenizer_name == ByteBPETokenizer.tokenizer_id:
             tokenizer = ByteBPETokenizer.from_metadata(store_tokenizer_metadata)
-        elif store_tokenizer_metadata.get("kind") == "byte-utf8-v1":
-            tokenizer = ByteTokenizer()
+        elif store_tokenizer_metadata.get("kind") == ByteTokenizer.kind:
+            tokenizer = ByteTokenizer.from_metadata(store_tokenizer_metadata)
         else:
             raise ValueError("checkpoint-store head has unsupported tokenizer metadata")
         model_config_data = store_metadata.get("model_config")
@@ -237,22 +238,26 @@ def main(argv=None) -> int:
         tokenizer_name = tokenizer_metadata.get("tokenizer")
         if tokenizer_name == ByteBPETokenizer.tokenizer_id:
             tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
-        elif tokenizer_metadata.get("kind") == "byte-utf8-v1":
-            tokenizer = ByteTokenizer()
+        elif tokenizer_metadata.get("kind") == ByteTokenizer.kind:
+            tokenizer = ByteTokenizer.from_metadata(tokenizer_metadata)
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
         model_config = NativeTransformerConfig(**resume_payload["model_config"])
     else:
-        samples = _build_tokenizer_corpus(
-            train_documents,
-            include_context=args.use_cognitive_context,
-            max_bytes=args.tokenizer_sample_bytes,
-            seed=args.tokenizer_sample_seed,
-        )
-        tokenizer = ByteBPETokenizer.train(
-            samples,
-            vocab_size=args.tokenizer_vocab_size,
-        )
+        samples = None
+        if args.tokenizer_type == "byte":
+            tokenizer = ByteTokenizer()
+        else:
+            samples = _build_tokenizer_corpus(
+                train_documents,
+                include_context=args.use_cognitive_context,
+                max_bytes=args.tokenizer_sample_bytes,
+                seed=args.tokenizer_sample_seed,
+            )
+            tokenizer = ByteBPETokenizer.train(
+                samples,
+                vocab_size=args.tokenizer_vocab_size,
+            )
         tokenizer_metadata = None
         model_config = None
 
@@ -280,7 +285,9 @@ def main(argv=None) -> int:
         tokenizer_metadata = {
             **tokenizer.to_metadata(),
             "corpus": manifest,
-            "tokenizer_sampling": {
+        }
+        if samples is not None:
+            tokenizer_metadata["tokenizer_sampling"] = {
                 "strategy": "deterministic_document_language_stratified_byte_budget_v1",
                 "seed": args.tokenizer_sample_seed,
                 "requested_bytes": args.tokenizer_sample_bytes,
@@ -293,8 +300,7 @@ def main(argv=None) -> int:
                     )
                     for language in ("zh", "en", "other")
                 },
-            },
-        }
+            }
         model_config = NativeTransformerConfig(
             vocab_size=tokenizer.vocab_size,
             d_model=args.d_model,
