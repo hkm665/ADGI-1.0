@@ -488,3 +488,10 @@ Important limits of this first primitive:
 The CI run for commit `1285e8e40e0376f4aa61065dce3c883a17c1deb2` is [52967215407](https://github.com/hkm665/ADGI-1.0/actions/runs/52967215407). At the time of this note, its job had reached dependency installation; the cache tests had not yet been reported as completed.
 
 **Next gate:** wait for this workflow. If green, add a separate disk-writer adapter with staging-generation semantics and fault-injection tests before considering any optimizer integration. If red, fix the exact failing test first. Do not claim bounded process memory, transactional multi-tile updates, or production disk offload.
+
+
+### Generation-level cache flush contract
+
+The cache now exposes `flush_transaction(commit)` as a separate interface from per-tile `flush()`. It snapshots all dirty resident tiles into detached CPU tensors, calls one supplied commit callback, and clears dirty flags only after that callback returns successfully. An exception leaves the cached entries dirty for retry. Reentrant cache operations from inside the callback are rejected so a callback cannot mutate a tile and have that newer value accidentally marked clean.
+
+This is only a transaction boundary contract at the cache layer: the callback must implement one durable generation publication and must not report success early. No concrete adapter to `DiskTensorGenerationStore.publish_tiles()` has been added. New tests cover failed-commit retry, callback payload isolation, no-op clean flush, and reentrant mutation rejection. The newest workflow is queued for commit `c34703854a0c50a5feb0ec57de29518c94431a0e`; results are pending.
