@@ -664,36 +664,54 @@ if torch is not None:
                 # majority-language block labels. Each accepted replay must
                 # strictly reduce the zh/en exposure gap.
                 max_replays = max(1000, 20 * len(self._labels))
+                initial_gap = abs(sampled["zh"] - sampled["en"])
+                replay_counts = {}
+                replay_caps = {}
+                for language in ("zh", "en"):
+                    deltas = self._replay_candidate_deltas[language]
+                    if deltas:
+                        mean_delta = sum(deltas) / len(deltas)
+                        estimated_draws = initial_gap / max(mean_delta, 1e-12)
+                        # Permit genuinely tiny datasets to reuse their few blocks,
+                        # but scale the per-block ceiling down as candidate diversity grows.
+                        replay_caps[language] = max(
+                            8, math.ceil(2.0 * estimated_draws / len(deltas))
+                        )
+                    else:
+                        replay_caps[language] = 0
                 replays = 0
                 while min(sampled.values()) / max(sampled.values()) < 0.95:
                     minority = "zh" if sampled["zh"] < sampled["en"] else "en"
                     current_gap = abs(sampled["zh"] - sampled["en"])
                     candidates = self._replay_candidates[minority]
-                    position = bisect.bisect_left(
-                        self._replay_candidate_deltas[minority], current_gap
-                    )
-                    nearby = []
-                    if position < len(candidates):
-                        nearby.append(candidates[position])
-                    if position > 0:
-                        nearby.append(candidates[position - 1])
-                    if not nearby:
+                    deltas = self._replay_candidate_deltas[minority]
+                    # Only deltas strictly between zero and twice the current gap
+                    # reduce the absolute imbalance without making it worse.
+                    left = bisect.bisect_right(deltas, 0.0)
+                    right = bisect.bisect_left(deltas, 2.0 * current_gap)
+                    eligible = [
+                        (delta, index)
+                        for delta, index in candidates[left:right]
+                        if replay_counts.get(index, 0) < replay_caps[minority]
+                    ]
+                    if not eligible:
                         break
-                    best_delta = min(
-                        nearby,
-                        key=lambda item: abs(current_gap - item[0]),
-                    )[0]
-                    if abs(current_gap - best_delta) >= current_gap - 1e-12:
-                        break
+                    least_replayed = min(replay_counts.get(index, 0) for _, index in eligible)
+                    fair_candidates = [
+                        (delta, index) for delta, index in eligible
+                        if replay_counts.get(index, 0) == least_replayed
+                    ]
+                    best_distance = min(abs(current_gap - delta) for delta, _ in fair_candidates)
                     tied = [
-                        index for delta, index in nearby
-                        if abs(abs(current_gap - delta) - abs(current_gap - best_delta)) <= 1e-12
+                        index for delta, index in fair_candidates
+                        if abs(abs(current_gap - delta) - best_distance) <= 1e-12
                     ]
                     choice = int(torch.randint(len(tied), (1,), generator=preview).item())
                     chosen = tied[choice]
                     indices.append(chosen)
                     sampled["zh"] += float(self._block_language_contributions[chosen]["zh"])
                     sampled["en"] += float(self._block_language_contributions[chosen]["en"])
+                    replay_counts[chosen] = replay_counts.get(chosen, 0) + 1
                     replays += 1
                     if replays > max_replays:
                         raise RuntimeError(
