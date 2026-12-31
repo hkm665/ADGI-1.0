@@ -185,6 +185,44 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown or invalid ADGI target code"):
             model(input_codes, invalid_target)
 
+    def test_unicode_fallback_learns_conditional_byte_dependencies(self):
+        torch.manual_seed(20261231)
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=16, n_heads=4, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        hidden = torch.randn((1, 1, 16), requires_grad=True)
+        scalar = 0x1F642  # high=0, middle=0xF6, low=0x42
+        target = torch.tensor([[RAW_UNICODE_BASE + scalar]], dtype=torch.long)
+        loss = model.objective(hidden, target)["loss"]
+        loss.backward()
+        high_grad = model.objective.high_context.weight.grad[0]
+        middle_grad = model.objective.middle_context.weight.grad[0xF6]
+        self.assertGreater(float(high_grad.abs().sum()), 0.0)
+        self.assertGreater(float(middle_grad.abs().sum()), 0.0)
+
+    def test_legacy_unicode_objective_checkpoint_loads_with_independent_heads(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        legacy_state = dict(model.state_dict())
+        legacy_state.pop("objective.high_context.weight")
+        legacy_state.pop("objective.middle_context.weight")
+        restored = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        restored.load_state_dict(legacy_state, strict=True)
+        self.assertTrue(torch.equal(
+            restored.objective.high_context.weight,
+            torch.zeros_like(restored.objective.high_context.weight),
+        ))
+        self.assertTrue(torch.equal(
+            restored.objective.middle_context.weight,
+            torch.zeros_like(restored.objective.middle_context.weight),
+        ))
+
     def test_native_objective_keeps_maximum_unicode_scalar_trainable(self):
         model = ADGINativeCodeLanguageModel(
             [self.code], d_model=8, n_heads=2, n_layers=1,
