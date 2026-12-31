@@ -266,11 +266,18 @@ class BoundaryAwarePhraseTokenizer:
                 raise TypeError("extension corpus must contain strings")
             if text:
                 documents.append(text)
+        if max_new_tokens is not None:
+            max_new_tokens = _integer(max_new_tokens, "max_new_tokens")
+            if max_new_tokens < 0:
+                raise ValueError("max_new_tokens cannot be negative")
+        max_mining_work = _integer(max_mining_work, "max_mining_work")
+        if max_mining_work < 1:
+            raise ValueError("max_mining_work must be positive")
         if not documents or max_new_tokens == 0:
             return self
         additions = _mine_phrases(
             documents,
-            max_mining_work=_integer(max_mining_work, "max_mining_work"),
+            max_mining_work=max_mining_work,
             max_new_tokens=max_new_tokens,
         )
         existing = set(self.phrases)
