@@ -73,7 +73,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
         codec = FixedWidthNaturalLanguageCodec([InformationUnit("alpha", DICTIONARY_CODE_BASE + 10, language="en", kind="word"), InformationUnit("beta", DICTIONARY_CODE_BASE + 11, language="en", kind="word")])
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); shard_dir = root / "shards"; shard_dir.mkdir()
-            texts = {"train": [("t1","alpha🙂 beta alpha"),("t2","beta alpha beta🙂"),("t3","alpha alpha beta"),("t4","beta beta alpha")], "validation":[("v1","alpha beta"),("v2","beta alpha")], "test":[("e1","alpha beta beta"),("e2","beta alpha alpha")]}
+            texts = {"train": [("t1","alpha🙂 beta alpha"),("t2","beta alpha beta🙂"),("t3","alpha alpha beta"),("t4","beta beta alpha")], "validation":[("v1","alpha🙂 beta"),("v2","beta alpha")], "test":[("e1","alpha beta🙂 beta"),("e2","beta alpha alpha")]}
             hashes = {}; counts = {}
             for split, rows in texts.items():
                 shard = shard_dir / f"{split}.jsonl"
