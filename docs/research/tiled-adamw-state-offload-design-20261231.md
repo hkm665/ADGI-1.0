@@ -101,3 +101,48 @@ The first cloud run of the combined suite established:
 The no-gradient assertion fix passed cloud validation in [run 52961035260](https://github.com/hkm665/ADGI-1.0/actions/runs/52961035260): the combined equivalence job completed successfully with 55 tests. The per-step parameter/moment parity, resume trajectory, no-gradient behavior, shard-store integrity, and existing output-loss equivalence tests all passed in that run.
 
 Limitations remain: the adapter stores moments in host RAM, performs no GPU transfer, and has not been benchmarked for throughput or memory savings. It is a correctness prototype only and is not integrated into ADGI training.
+
+
+## GPU-parameter / CPU-moment offload: interface contract before implementation
+
+### Integration boundary discovered
+
+The current native trainer explicitly requires `isinstance(optimizer, torch.optim.AdamW)` in `adgi/native_training.py::_validate_training_optimizer`. The CPU reference adapter is a plain `Optimizer`, not an AdamW subclass, and its parameters must be CPU FP32. Therefore it cannot be passed to the current native training entry point. Do not bypass this check or change the production trainer merely to make the experiment fit.
+
+The trainer also checkpoints optimizer state through the generic `state_dict()` path and validates optimizer slots before restore. Any future offload optimizer must define a complete, deterministic checkpoint contract and pass native checkpoint preflight/restore tests before integration.
+
+### Candidate dataflow
+
+For each model parameter, keep the parameter and gradient on the accelerator and keep FP32 first/second moments in host memory. For each parameter tile:
+
+1. Read the matching gradient tile from the accelerator into a reusable host staging buffer.
+2. Update the FP32 moment tiles on the host using the same scalar step and AdamW hyperparameters as the reference.
+3. Transfer only the updated moment tiles (or a derived update tile) to the accelerator.
+4. Apply decoupled weight decay and the parameter update to the matching accelerator parameter tile.
+5. Commit the host moment tile only after the tile update has completed successfully.
+
+This is a candidate design, not implemented behavior. It requires explicit stream/event synchronization and staging-buffer lifetime rules. A failed or interrupted optimizer step must not produce a checkpoint that mixes old and new moment tiles. The first prototype should use synchronous copies and a single in-flight tile to establish correctness; asynchronous/pinned-memory overlap is a later optimization.
+
+### Transfer and memory accounting
+
+For FP32 moments, host storage is 8 bytes per parameter element, independent of tile size. If the implementation transfers one FP32 gradient tile to the host (4 bytes/element) and transfers both updated FP32 moment tiles back to the device (8 bytes/element), the lower-bound traffic is approximately 12 bytes per parameter element per optimizer step, excluding metadata, staging copies, parameter traffic, and retries. This is a model of the proposed dataflow, not a measured result.
+
+Tile size bounds staging and transient update buffers, but does not reduce the total host-resident moment size. The experiment must separately report:
+- peak allocated and reserved accelerator memory;
+- host resident memory and pinned staging memory;
+- bytes transferred in each direction per step;
+- optimizer-step latency and end-to-end tokens/second;
+- warm-up and steady-state measurements;
+- numerical differences in parameters and both moments after every step.
+
+Compare at matched model shape, dtype, batch/sequence, optimizer options, and training steps against stock AdamW with device-resident FP32 moments. Include at least one uneven final tile and multiple parameter shapes. Do not compare only total training time from runs with different data or schedules.
+
+### Runner availability gate
+
+The existing focused equivalence workflow uses `ubuntu-latest` and explicitly installs CPU-only PyTorch. It has validated CPU semantics but cannot execute CUDA tests. The repository workflow configuration inspected for this milestone does not establish the presence of a self-hosted CUDA runner. The GitHub Actions runner-list endpoint was not available through the connected repository interface, so runner absence is not asserted as an account-wide fact; no GPU runner has been verified.
+
+Before writing a CUDA-specific implementation or claiming accelerator results, identify an actual CUDA runner and record its GPU model, driver, CUDA/PyTorch versions, and available memory. Until then, keep the work at the contract and CPU reference level.
+
+### Current decision
+
+Do not modify `native_training.py`, do not relax its AdamW type guard, and do not integrate the CPU adapter. The CPU reference prototype has passed 55 tests in [run 52961035260](https://github.com/hkm665/ADGI-1.0/actions/runs/52961035260). The next admissible milestone is a separately gated CUDA environment and a minimal device/host transfer correctness prototype; performance claims remain blocked until real accelerator measurements exist.
