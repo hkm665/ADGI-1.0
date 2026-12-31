@@ -220,6 +220,17 @@ class DiskTileStagingArea(MutableMapping):
                 target_created = not target.exists()
                 if target_created:
                     os.replace(temp_path, target)
+                else:
+                    # Content-addressed names are not proof that an existing
+                    # payload is intact. Verify it before reusing; if damaged,
+                    # atomically replace it with the freshly serialized bytes.
+                    existing_valid = (
+                        target.is_file()
+                        and target.stat().st_size == size
+                        and _sha256_file(target) == raw_digest
+                    )
+                    if not existing_valid:
+                        os.replace(temp_path, target)
                 try:
                     _atomic_json(self.index_path, candidate)
                 except Exception:
