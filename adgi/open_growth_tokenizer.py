@@ -257,69 +257,6 @@ def _serialized_document_stream_size(
     return 8 * len(token_ids)
 
 
-def _token_stream_boundary_index(
-    data: bytes,
-    tokenizer: "BoundaryAwarePhraseTokenizer",
-    *,
-    consume_work,
-) -> dict[int, int]:
-    """Map every greedy-token boundary to its token index."""
-    boundaries = {0: 0}
-    index = 0
-    token_index = 0
-    while index < len(data):
-        node = tokenizer._trie
-        cursor = index
-        best_end = index
-        while cursor < len(data) and data[cursor] in node:
-            node = node[data[cursor]]
-            cursor += 1
-            if node.get(None) is not None:
-                best_end = cursor
-        index = best_end if best_end > index else index + 1
-        token_index += 1
-        boundaries[index] = token_index
-    consume_work(max(1, len(data) + token_index))
-    return boundaries
-
-
-def _serialized_document_stream_size_with_candidate_boundaries(
-    baseline_stream_bytes: int,
-    data: bytes,
-    boundary_index: dict[int, int],
-    phrase: bytes,
-    *,
-    consume_work,
-) -> int:
-    """Exact candidate cost using raw matches aligned to baseline token boundaries.
-
-    A greedy token replacement can only start and end at baseline token
-    boundaries. Since the replacement consumes exactly the same bytes and ends
-    on a baseline boundary, the untouched suffix remains byte-for-byte aligned
-    and needs no re-encoding. bytes.find performs the occurrence search in C.
-    """
-    if not phrase:
-        raise ValueError("candidate phrase cannot be empty")
-    saved_tokens = 0
-    last_end = -1
-    search_from = 0
-    while True:
-        start = data.find(phrase, search_from)
-        if start < 0:
-            break
-        end = start + len(phrase)
-        if (
-            start >= last_end
-            and start in boundary_index
-            and end in boundary_index
-        ):
-            saved_tokens += boundary_index[end] - boundary_index[start] - 1
-            last_end = end
-        search_from = start + 1
-    consume_work(max(1, len(data) + saved_tokens))
-    return baseline_stream_bytes - 8 * saved_tokens
-
-
 def _serialized_document_stream_size_with_candidate_phrase(
     document: str,
     tokenizer: "BoundaryAwarePhraseTokenizer",
@@ -414,17 +351,18 @@ def _token_count_with_tokenizer_bytes(
 
 def _candidate_gain_upper_bound(
     phrase: bytes,
-    total_document_bytes: int,
+    document_bytes: Sequence[bytes],
     current_tokenizer: "BoundaryAwarePhraseTokenizer",
     metadata_delta: int,
     *,
     consume_work,
 ) -> int:
-    """Return a safe net-gain upper bound with O(1) corpus-size accounting.
+    """Return a safe net-gain upper bound without scanning document contents.
 
-    The entire corpus can contain at most floor(total_bytes / phrase_bytes)
-    disjoint occurrences. Isolated current-tokenizer encoding upper-bounds
-    savings per occurrence; longest-match interactions can only reduce it.
+    A document of N bytes can contain at most floor(N / phrase_bytes) disjoint
+    matches. Isolated current-tokenizer encoding upper-bounds the token savings
+    per occurrence; contextual longest-match interactions can only reduce it.
+    This deliberately loose bound is cheap and safe for pre-KMP pruning.
     """
     phrase.decode("utf-8", errors="strict")
     isolated_token_count = _token_count_with_tokenizer_bytes(
@@ -433,7 +371,10 @@ def _candidate_gain_upper_bound(
     consume_work(max(1, len(phrase) + isolated_token_count))
     if not phrase:
         return -metadata_delta
-    max_occurrences = total_document_bytes // len(phrase)
+    max_occurrences = 0
+    for document in document_bytes:
+        consume_work(1)
+        max_occurrences += len(document) // len(phrase)
     max_stream_savings = max(0, isolated_token_count - 1) * max_occurrences * 8
     return max_stream_savings - metadata_delta
 
@@ -465,8 +406,6 @@ def _mine_phrases(
             "exact_candidate_evaluations": 0,
             "candidate_document_reencodes": 0,
             "candidate_document_bytes_reencoded": 0,
-            "candidate_document_boundary_scans": 0,
-            "candidate_document_bytes_scanned": 0,
             "max_affected_documents_per_candidate": 0,
             "selected_document_retokenizations": 0,
             "selected_document_bytes_retokenized": 0,
@@ -489,17 +428,16 @@ def _mine_phrases(
                 "or raise the explicit work budget after review"
             )
 
-    total_document_bytes = sum(map(len, document_bytes))
-    document_byte_masks: dict[int, int] = {}
+    # Exact, compact document candidate index. Any occurrence of a phrase
+    # contains both its first and last byte-pair, so intersecting these
+    # per-bigram document bitsets is a no-false-negative filter.
     document_bigram_masks: dict[int, int] = {}
-    for doc_index, data in enumerate(document_bytes):
-        consume_work(max(1, len(data)))
+    for doc_index, document in enumerate(document_bytes):
+        consume_work(max(1, len(document)))
         bit = 1 << doc_index
-        for value in set(data):
-            document_byte_masks[value] = document_byte_masks.get(value, 0) | bit
         for pair in {
-            (data[offset] << 8) | data[offset + 1]
-            for offset in range(max(0, len(data) - 1))
+            (document[offset] << 8) | document[offset + 1]
+            for offset in range(max(0, len(document) - 1))
         }:
             document_bigram_masks[pair] = document_bigram_masks.get(pair, 0) | bit
 
@@ -532,10 +470,6 @@ def _mine_phrases(
             document, current_tokenizer, consume_work=consume_work
         )
         for document in documents_text
-    ]
-    current_document_boundaries = [
-        _token_stream_boundary_index(data, current_tokenizer, consume_work=consume_work)
-        for data in document_bytes
     ]
     current_cost = sum(current_document_stream_bytes) + current_metadata_size
 
@@ -574,7 +508,7 @@ def _mine_phrases(
             # exact-position work for candidates that cannot beat best_gain.
             upper_gain = _candidate_gain_upper_bound(
                 phrase,
-                total_document_bytes,
+                document_bytes,
                 current_tokenizer,
                 metadata_delta,
                 consume_work=consume_work,
@@ -590,6 +524,30 @@ def _mine_phrases(
                     stats["branch_bound_pruned_candidates"] += 1
                 continue
             by_doc = _candidate_occurrences(candidate, sequences, consume_work)
+            affected_documents: set[int] = set()
+            if len(phrase) >= 2:
+                first_pair = (phrase[0] << 8) | phrase[1]
+                last_pair = (phrase[-2] << 8) | phrase[-1]
+                candidate_doc_mask = (
+                    document_bigram_masks.get(first_pair, 0)
+                    & document_bigram_masks.get(last_pair, 0)
+                )
+                while candidate_doc_mask:
+                    lowest_bit = candidate_doc_mask & -candidate_doc_mask
+                    doc_index = lowest_bit.bit_length() - 1
+                    candidate_doc_mask ^= lowest_bit
+                    consume_work(max(1, len(document_bytes[doc_index])))
+                    if phrase in document_bytes[doc_index]:
+                        affected_documents.add(doc_index)
+            else:
+                # Single-byte phrases have no positive stream-saving upper
+                # bound, but retain exact behavior when pruning is disabled.
+                for doc_index, sequence in enumerate(sequences):
+                    for span in sequence:
+                        consume_work()
+                        if phrase in span:
+                            affected_documents.add(doc_index)
+                            break
             nonoverlap = 0
             for positions in by_doc.values():
                 last_end = -1
@@ -599,43 +557,28 @@ def _mine_phrases(
                         last_end = start + len(candidate)
             if not nonoverlap:
                 continue
-            candidate_doc_mask = 0
-            if len(phrase) == 1:
-                candidate_doc_mask = document_byte_masks.get(phrase[0], 0)
-            else:
-                first_pair = (phrase[0] << 8) | phrase[1]
-                last_pair = (phrase[-2] << 8) | phrase[-1]
-                candidate_doc_mask = (
-                    document_bigram_masks.get(first_pair, 0)
-                    & document_bigram_masks.get(last_pair, 0)
-                )
-            candidate_document_stream_bytes = {}
-            while candidate_doc_mask:
-                lowest_bit = candidate_doc_mask & -candidate_doc_mask
-                doc_index = lowest_bit.bit_length() - 1
-                candidate_doc_mask ^= lowest_bit
-                candidate_size = _serialized_document_stream_size_with_candidate_boundaries(
-                    current_document_stream_bytes[doc_index],
-                    document_bytes[doc_index],
-                    current_document_boundaries[doc_index],
-                    phrase,
-                    consume_work=consume_work,
-                )
-                if candidate_size < current_document_stream_bytes[doc_index]:
-                    candidate_document_stream_bytes[doc_index] = candidate_size
             if stats is not None:
                 stats["exact_candidate_evaluations"] += 1
-                stats["candidate_document_boundary_scans"] += len(candidate_document_stream_bytes)
-                stats["candidate_document_bytes_scanned"] += sum(
-                    len(document_bytes[index]) for index in candidate_document_stream_bytes
+                stats["candidate_document_reencodes"] += len(affected_documents)
+                stats["candidate_document_bytes_reencoded"] += sum(
+                    len(document_bytes[index]) for index in affected_documents
                 )
                 stats["max_affected_documents_per_candidate"] = max(
                     stats["max_affected_documents_per_candidate"],
-                    len(candidate_document_stream_bytes),
+                    len(affected_documents),
                 )
+            candidate_document_stream_bytes = {
+                index: _serialized_document_stream_size_with_candidate_phrase(
+                    documents_text[index],
+                    current_tokenizer,
+                    phrase,
+                    consume_work=consume_work,
+                )
+                for index in sorted(affected_documents)
+            }
             stream_delta = sum(
                 candidate_document_stream_bytes[index] - current_document_stream_bytes[index]
-                for index in candidate_document_stream_bytes
+                for index in sorted(affected_documents)
             )
             candidate_cost = current_cost + stream_delta + metadata_delta
             net_gain = current_cost - candidate_cost
@@ -671,9 +614,6 @@ def _mine_phrases(
             consume_work(max(1, len(document_bytes[doc_index])))
             sequences[doc_index] = list(
                 _tokenizer_mining_sequence(documents_text[doc_index], current_tokenizer)
-            )
-            current_document_boundaries[doc_index] = _token_stream_boundary_index(
-                document_bytes[doc_index], current_tokenizer, consume_work=consume_work
             )
             if stats is not None:
                 stats["selected_document_retokenizations"] += 1
