@@ -70,25 +70,35 @@ Because longest-match behavior can change when new phrases are added, compatibil
 
 ## 6. Complexity and feasibility gates
 
-The first implementation now exists in `adgi/open_growth_tokenizer.py`. It uses exact exhaustive substring enumeration over lexical spans, with a cumulative `max_mining_work` guard (default 250,000 substring candidates across selection rounds). This is intentionally a micro-corpus prototype: its work grows quadratically per mining round and repeated selection can add further rounds. The guard rejects requests before the candidate dictionary can grow without bound; it does not make the algorithm suitable for full OASST1.
+The candidate miner in `adgi/open_growth_tokenizer.py` has been upgraded from exhaustive substring enumeration to a generalized suffix automaton over lexical-span sequences.
 
-Implemented in this milestone:
-- deterministic lexical spans with versioned Unicode policy;
-- variable-length repeated substring discovery and deterministic non-overlap replacement;
-- net gain accounting that subtracts phrase bytes and a fixed metadata allowance;
-- deterministic candidate tie-breaking independent of document iteration order;
-- longest-match trie encoding with byte fallback;
-- append-only phrase IDs, snapshot fingerprints, parent identity, and metadata round-trip;
-- exact reconstruction tests for unseen mixed-script text.
+Implemented:
+- reset automaton extension to the root for each document, preventing cross-document phrases;
+- suffix-link occurrence propagation to discover variable-length repeated substrings;
+- at most linear automaton state count in the total number of lexical spans (standard suffix-automaton bound);
+- compact candidate descriptors rather than materializing every candidate phrase at once;
+- deterministic document ordering and bytewise tie-breaking;
+- KMP-based exact occurrence scans to count non-overlapping matches;
+- retain only the current best candidate and its occurrence positions, rather than retaining occurrence lists for every candidate;
+- cumulative `max_mining_work` accounting for automaton transitions, clone copying, suffix-link ordering/propagation, candidate materialization, and KMP comparisons.
+
+The automaton state/descriptor storage is linear in input span count. However, this does **not** make the complete mining procedure linear-time: suffix-link ordering is currently charged at an O(N log N) estimate, and scoring many distinct candidates can require repeated corpus scans. The cumulative work budget (default 250,000) is therefore still mandatory. The budget is a deterministic work guard, not a wall-clock or peak-RSS measurement. No claim is made that this is ready for OASST1.
+
+Cloud validation:
+- Exact code/workflow HEAD `abb3105294e6f029240d808e6174b27eed55f75d`.
+- Pair-aware workflow [Run 52964481770](https://github.com/hkm665/ADGI-1.0/actions/runs/52964481770): success; 156 tests passed.
+- Added tests for repeated substrings within/across documents, no cross-document candidate, and N-log-N-bounded work on a high-cardinality synthetic sequence.
+- The existing synthetic tests continue to cover mixed English/Chinese phrase discovery, exact unseen-text reconstruction, longest-match encoding, byte fallback, deterministic snapshots, append-only IDs, metadata integrity, and work-budget rejection.
 
 Still required before any full-corpus fitting:
-- replace exhaustive enumeration with a reviewed bounded-memory miner (e.g. suffix-array/LCP or suffix-automaton based, with document-boundary sentinels);
-- benchmark worst-case time and peak memory on adversarial synthetic documents;
-- audit dictionary-cost accounting against serialized snapshot bytes and matched-size Byte-BPE;
+- independent worst-case peak-memory measurement on repetitive and high-cardinality adversarial synthetic corpora;
+- improve suffix-link ordering if N-log-N sorting cost is material (e.g. length counting sort);
+- validate generalized suffix-automaton occurrence semantics against a brute-force oracle on randomized tiny multi-document corpora;
+- audit dictionary-cost accounting against actual serialized snapshot bytes and matched-size Byte-BPE;
 - confirm streaming/chunked corpus ingestion and train-only interface;
-- measure encoding and decoding latency at realistic input lengths.
+- measure encode/decode latency and candidate-mining runtime at realistic lengths.
 
-The cloud workflow ran only the synthetic unit fixture. Do not run on OASST1 until the miner's asymptotic behavior, memory bound, and leakage-safe train-only input interface are reviewed.
+The cloud workflow ran only synthetic tests. Do not run BAPL on OASST1 until the remaining correctness, memory, cost-accounting, and train-only interface reviews pass.
 
 ## 7. Falsifiable hypotheses
 
