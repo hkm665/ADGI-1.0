@@ -91,11 +91,16 @@ class DiskTensorGenerationStore:
             parent = current[0] if current else None
             if expected_parent != parent:
                 raise RuntimeError(f"generation conflict: expected parent {expected_parent}, current {parent}")
-            generation = 0 if parent is None else parent + 1
+            existing_ids = []
+            for child in self.generations.iterdir():
+                match = _GENERATION_RE.fullmatch(child.name)
+                if match and child.is_dir():
+                    existing_ids.append(int(match.group(1)))
+            # An orphan may remain if the process died after generation rename
+            # but before CURRENT publication. Never reuse its immutable name.
+            generation = max(existing_ids, default=-1) + 1
             final_name = f"gen-{generation:020d}"
             final_dir = self.generations / final_name
-            if final_dir.exists():
-                raise RuntimeError("target generation directory already exists")
 
             temp_dir = Path(tempfile.mkdtemp(prefix=f".{final_name}.", suffix=".tmp", dir=self.generations))
             try:
