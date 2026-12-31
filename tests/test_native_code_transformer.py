@@ -315,6 +315,26 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(loss))
         self.assertGreater(abs(float(model.objective.middle.bias.grad[0xFF])), 0.0)
 
+    def test_unicode_evaluation_reports_byte_and_greedy_codepoint_metrics(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        hidden = torch.randn((1, 3, 8))
+        targets = torch.tensor([[
+            RAW_UNICODE_BASE + 0x1F642,
+            RAW_UNICODE_BASE + 0x10FFFF,
+            PAD_CODE,
+        ]], dtype=torch.long)
+        metrics = model.objective.unicode_evaluation(hidden, targets)
+        self.assertEqual(metrics["unicode_codepoints"], 2)
+        self.assertGreater(metrics["unicode_nll_sum"], 0.0)
+        self.assertGreaterEqual(metrics["unicode_byte_correct"], 0)
+        self.assertLessEqual(metrics["unicode_byte_correct"], 6)
+        self.assertGreaterEqual(metrics["unicode_codepoint_correct"], 0)
+        self.assertLessEqual(metrics["unicode_codepoint_correct"], 2)
+        self.assertEqual(metrics["unicode_valid_codepoints"], 2)
+
     def test_rejects_sequences_longer_than_position_table(self):
         with self.assertRaisesRegex(ValueError, "exceeds max_sequence_length"):
             self.model(torch.tensor([[1] * 33]))
