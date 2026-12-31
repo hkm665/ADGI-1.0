@@ -662,3 +662,9 @@ Observed in this single CI run:
 
 The summed path size counts hard-linked data once per generation path; the unique-inode figure counts each inode once and is the more relevant estimate of file payload bytes retained by this two-generation test. Neither is a direct measurement of filesystem allocated blocks, and the result is one synthetic CPU run rather than a general speedup guarantee. The timing comparison also differs in work performed (one tile versus all eight), so it should not be read as a like-for-like throughput comparison. There is still no generation garbage collection or long-history storage benchmark.
 
+#### Retention and garbage-collection safety gate
+
+Do not add generation deletion yet. Publication serializes writers with `.publish.lock`, but `iter_current_tiles()` currently reads `CURRENT` and then streams generation files without holding a shared reader lease. A collector that deletes an older generation based only on the current pointer could race a restore that already captured that generation. Hard links protect reused shard inodes from unlinking a parent path, but they do not protect a reader that has not yet opened every shard, nor do they solve generation-directory/manifest lifetime.
+
+Before implementing retention or garbage collection, add a reader-lifetime protocol (for example, shared/exclusive advisory locking held for the complete iterator lifetime, with a documented process-crash release behavior) and test concurrent restore versus publication and collection. The collector must also distinguish committed generations from orphan directories left before CURRENT replacement, preserve the current generation, and avoid deleting a generation still held by any reader. Until then, disk usage grows with retained generation directories; this is an explicit limitation, not a silently assumed cleanup capability.
+
