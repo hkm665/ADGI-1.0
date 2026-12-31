@@ -12,8 +12,8 @@ class CrossWOZPilotOverlapTests(unittest.TestCase):
             "这是一段用于验证训练集与独立评估集重叠检测的中文文本，"
             "其中包含足够长的连续内容，应该在角色标签和空白格式发生变化后仍然被识别。"
         )
-        index = build_pilot_overlap_index([f"User:\\n{copied}"])
-        candidate = f"用户：\\n{copied[12:]} 后面还有新内容。"
+        index = build_pilot_overlap_index([f"User:\n{copied}"])
+        candidate = f"用户：\n{copied[12:]} 后面还有新内容。"
         self.assertTrue(has_pilot_overlap(candidate, index))
 
     def test_does_not_flag_generic_short_phrase_as_overlap(self):
