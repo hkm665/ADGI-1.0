@@ -189,8 +189,8 @@ class DiskTensorGenerationStore:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
-    def publish_tiles(self, tensor_metadata: Mapping[str, Mapping], tiles, *, step: int,
-                      expected_parent: int | None = None,
+    def publish_tiles(self, tiles, *, tensor_metadata: Mapping[str, Mapping] | None = None,
+                      step: int, expected_parent: int | None = None,
                       stage_hook: Callable[[str], None] | None = None,
                       generation_metadata: Mapping | None = None) -> int:
         """Publish a sorted tile stream without assembling complete tensors in RAM.
