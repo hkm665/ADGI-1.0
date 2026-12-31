@@ -102,9 +102,8 @@ jobs:
         with:
           name: adgi-native-tokenizer-model-ablation
           path: |
-            build/tokenizer-model-ablation/
+            build/tokenizer-model-ablation/tokenizer-model-ablation-report.json
+            build/tokenizer-model-ablation/vocab-*-result.json
             build/crosswoz-eval/*-internal-evidence.jsonl.blind.jsonl
-            build/crosswoz-eval/*-internal-evidence.jsonl.sealed.jsonl
-            build/crosswoz-eval/*-internal-evidence.jsonl
           if-no-files-found: warn
           retention-days: 30
