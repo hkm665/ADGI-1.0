@@ -14,6 +14,7 @@ from adgi.open_growth_tokenizer import (
     _metadata_size_after_appending_phrase,
     _token_count_with_tokenizer_bytes,
     _candidate_gain_upper_bound,
+    _candidate_occurrences,
     _mine_phrases,
     _tokenizer_mining_sequence,
     _lexical_spans,
@@ -21,6 +22,28 @@ from adgi.open_growth_tokenizer import (
 
 
 class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
+    def test_candidate_document_filter_preserves_exact_kmp_occurrences(self):
+        sequences = [
+            [b"a", b"b", b"c", b"a", b"b"],
+            [b"x", b"y", b"z"],
+            [b"a", b"b", b"a", b"b"],
+            [b"q", b"r"],
+        ]
+        candidate = (b"a", b"b")
+        full_work = [0]
+        filtered_work = [0]
+        full = _candidate_occurrences(
+            candidate, sequences, lambda amount=1: full_work.__setitem__(0, full_work[0] + amount)
+        )
+        filtered = _candidate_occurrences(
+            candidate, sequences,
+            lambda amount=1: filtered_work.__setitem__(0, filtered_work[0] + amount),
+            document_indices=[0, 2],
+        )
+        self.assertEqual(filtered, full)
+        self.assertEqual(dict(filtered), {0: [0, 3], 2: [0, 2]})
+        self.assertLess(filtered_work[0], full_work[0])
+
     def test_fixed_width_token_id_stream_uses_eight_bytes_per_id(self):
         self.assertEqual(_fixed_width_token_id_stream_size([0, 127, 128, 16383, 16384]), 40)
         self.assertEqual(_fixed_width_token_id_stream_size([]), 0)
