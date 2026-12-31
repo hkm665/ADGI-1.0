@@ -115,6 +115,14 @@ class TiledAdamW(Optimizer):
                     raise RuntimeError("TiledAdamW currently requires contiguous parameters and gradients")
                 if not parameter.is_floating_point():
                     raise TypeError("TiledAdamW parameters must be floating point")
+                if state_dtype is not None and state_dtype != parameter.dtype:
+                    if parameter.dtype != torch.float32 or state_dtype not in (
+                        torch.float16, torch.bfloat16
+                    ):
+                        raise ValueError(
+                            "state_dtype may differ from parameter dtype only for "
+                            "FP32 parameters with FP16 or BF16 moment storage"
+                        )
                 state = self.state[parameter]
                 if not state:
                     state["step"] = 0
