@@ -326,6 +326,53 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             extended.fingerprint,
         )
 
+    def test_extension_scoring_includes_parent_dictionary_and_full_lineage(self):
+        base = BoundaryAwarePhraseTokenizer(
+            [b"alpha beta"],
+            parent_fingerprint="a" * 64,
+            lineage_fingerprints=("a" * 64,),
+        )
+        corpus = ["alpha beta gamma alpha beta gamma"] * 3
+        extended = base.extend(
+            corpus, max_new_tokens=1, max_mining_work=5_000_000
+        )
+        self.assertGreater(len(extended.phrases), len(base.phrases))
+        self.assertEqual(extended.phrases[:len(base.phrases)], base.phrases)
+        self.assertEqual(extended.parent_fingerprint, base.fingerprint)
+        self.assertEqual(
+            extended.lineage_fingerprints,
+            (*base.lineage_fingerprints, base.fingerprint),
+        )
+
+        prospective_child = BoundaryAwarePhraseTokenizer(
+            base.phrases,
+            parent_fingerprint=base.fingerprint,
+            lineage_fingerprints=(*base.lineage_fingerprints, base.fingerprint),
+        )
+        baseline_cost = _serialized_corpus_cost(
+            corpus, prospective_child, consume_work=lambda amount=1: None
+        )
+        extended_cost = _serialized_corpus_cost(
+            corpus, extended, consume_work=lambda amount=1: None
+        )
+        self.assertLess(extended_cost, baseline_cost)
+        self.assertEqual(
+            BoundaryAwarePhraseTokenizer.from_metadata(extended.to_metadata()).fingerprint,
+            extended.fingerprint,
+        )
+
+        second = extended.extend(
+            ["a second unusually long expression repeated exactly"] * 4,
+            max_new_tokens=1,
+            max_mining_work=5_000_000,
+        )
+        self.assertEqual(second.parent_fingerprint, extended.fingerprint)
+        self.assertEqual(
+            second.lineage_fingerprints,
+            (*extended.lineage_fingerprints, extended.fingerprint),
+        )
+        self.assertEqual(second.phrases[:len(extended.phrases)], extended.phrases)
+
     def test_no_growth_for_empty_or_zero_limit(self):
         base = BoundaryAwarePhraseTokenizer.train(["repeated words repeated words"] * 3)
         self.assertIs(base.extend([]), base)
