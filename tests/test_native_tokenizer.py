@@ -130,7 +130,7 @@ class ByteBPETokenizerTests(unittest.TestCase):
         restored = ByteBPETokenizer.from_metadata(generation_2.to_metadata())
         self.assertEqual(restored.fingerprint, generation_2.fingerprint)
         self.assertTrue(restored.verify_lineage([generation_0, generation_1]))
-        with self.assertRaisesRegex(ValueError, "ancestor snapshot"):
+        with self.assertRaisesRegex(ValueError, "ancestor chain is not contiguous"):
             generation_2.verify_lineage([generation_0, generation_0])
         with self.assertRaisesRegex(ValueError, "ancestor count"):
             generation_2.verify_lineage([generation_1])
