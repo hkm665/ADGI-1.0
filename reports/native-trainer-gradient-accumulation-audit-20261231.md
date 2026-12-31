@@ -165,3 +165,29 @@ epoch_ewc_penalty += penalty.item() * target_tokens
 - Pair-aware / Native CLI workflow Run [52946968426](https://github.com/hkm665/ADGI-1.0/actions/runs/52946968426)：success；compile 与 pair-aware / Native CLI 集成测试全部通过。
 
 本轮只完成遥测代码和云端回归验证，没有启动 OASST1 训练，也没有把抽样遥测当作模型质量证据。OASST1 仍仅限内部研究审计，production eligibility 仍为 `NOT_APPROVED`。
+
+
+## 遥测历史有界化（2026-12-31）
+
+复核逐更新遥测后发现：虽然遥测默认关闭，但显式启用时原实现会将每次 optimizer update 的明细全部追加到 epoch history/checkpoint。长训练中这会使 checkpoint 历史随 optimizer step 数线性增长。
+
+已修正：
+- `NativeTrainingConfig.update_telemetry_max_records` 默认 256，必须为正整数。
+- CLI 增加 `--update-telemetry-max-records`，默认 256。
+- 逐更新明细最多保留前 N 条；超过上限时设置 `trace_records_truncated=true`。
+- 所有更新仍计入完整聚合摘要：update count、总有效目标 Token、partial accumulation update 数，以及有效目标 Token、microbatch 数、学习率、裁剪前后梯度范数、抽样参数更新范数和相对更新幅度的 min/max/mean。
+- 不改变反向传播、梯度裁剪、学习率或 optimizer step；遥测仍默认关闭。
+
+新增测试 `test_update_telemetry_trace_is_bounded_but_summary_covers_all_updates`：执行两个 optimizer updates，只保留一条 trace，断言摘要仍统计两个 updates、完整 Token 总量和指标范围。
+
+代码提交：
+- `a813b60bb324100dae80195d7ed29c7bbcad4faf`：训练器限量 trace + 全量聚合摘要。
+- `7d457a3740e5112c728a43ecb3ea711c26cd0501`：Native CLI 暴露 trace 上限。
+- `6444abad8710335ce49d239119ecd1b78e70fe5c`：有界 trace 与全量摘要回归测试。
+
+Get Hope exact-HEAD push workflows：
+- Pair-aware dialogue window tests Run `52947679974`。
+- Native trainer token-weighted accumulation tests Run `52947680127`。
+- 以上 run 均以 exact commit `6444abad8710335ce49d239119ecd1b78e70fe5c` 触发；当前记录时状态为 queued，尚未验收通过。
+
+本轮未启动模型训练。OASST1 仍仅限内部研究审计，production eligibility 仍为 `NOT_APPROVED`。
