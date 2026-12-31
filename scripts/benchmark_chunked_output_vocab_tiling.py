@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Isolated CPU benchmark for vocabulary-tiled low-precision output gradients."""
+from __future__ import annotations
+
+import argparse
+import json
+import resource
+import statistics
+import time
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+
+from adgi.chunked_output_loss import chunked_linear_cross_entropy
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=("dense", "vocab-tiled"), required=True)
+    parser.add_argument("--dtype", choices=("bf16", "fp16"), required=True)
+    parser.add_argument("--vocab-size", type=int, required=True)
+    parser.add_argument("--tile-size", type=int, default=256)
+    parser.add_argument("--positions", type=int, default=128)
+    parser.add_argument("--d-model", type=int, default=64)
+    parser.add_argument("--position-chunk-size", type=int, default=32)
+    parser.add_argument("--warmup", type=int, default=1)
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--seed", type=int, default=1729)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+
+    if min(args.vocab_size, args.positions, args.d_model, args.position_chunk_size) <= 0:
+        parser.error("dimensions and position chunk size must be positive")
+    if args.tile_size <= 0 or args.warmup < 0 or args.repeats < 1:
+        parser.error("tile size/repeats must be positive and warmup non-negative")
+
+    dtype = torch.bfloat16 if args.dtype == "bf16" else torch.float16
+    torch.set_num_threads(2)
+    torch.manual_seed(args.seed)
+    hidden = torch.randn(args.positions, args.d_model, dtype=dtype, requires_grad=True)
+    weight = torch.randn(args.vocab_size, args.d_model, dtype=dtype, requires_grad=True)
+    targets = torch.randint(0, args.vocab_size, (args.positions,), dtype=torch.long)
+    targets[::17] = -100
+    valid_tokens = int((targets != -100).sum().item())
+
+    def step() -> tuple[float, float]:
+        hidden.grad = None
+        weight.grad = None
+        started = time.perf_counter()
+        if args.mode == "dense":
+            loss = F.cross_entropy(
+                F.linear(hidden, weight), targets, ignore_index=-100
+            )
+        else:
+            loss = chunked_linear_cross_entropy(
+                hidden, weight, targets,
+                chunk_size=args.position_chunk_size,
+                vocab_chunk_size=args.tile_size,
+            )
+        loss.backward()
+        elapsed = time.perf_counter() - started
+        if not torch.isfinite(loss).item():
+            raise FloatingPointError("non-finite loss")
+        return elapsed, float(loss.detach().float().item())
+
+    for _ in range(args.warmup):
+        step()
+    samples = [step() for _ in range(args.repeats)]
+    median_seconds = statistics.median(x[0] for x in samples)
+    peak_rss_kib = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    result = {
+        "mode": args.mode,
+        "dtype": args.dtype,
+        "device": "cpu",
+        "vocab_size": args.vocab_size,
+        "positions": args.positions,
+        "d_model": args.d_model,
+        "position_chunk_size": args.position_chunk_size,
+        "vocab_tile_size": args.tile_size if args.mode == "vocab-tiled" else None,
+        "warmup_steps": args.warmup,
+        "measured_steps": args.repeats,
+        "step_seconds": [x[0] for x in samples],
+        "median_step_seconds": median_seconds,
+        "valid_target_tokens": valid_tokens,
+        "valid_target_tokens_per_second": valid_tokens / median_seconds,
+        "peak_process_rss_kib": peak_rss_kib,
+        "peak_process_rss_mib": peak_rss_kib / 1024.0,
+        "final_loss": samples[-1][1],
+        "synthetic_inputs": True,
+        "note": "Process RSS is not accelerator peak memory; compare isolated matched processes.",
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
