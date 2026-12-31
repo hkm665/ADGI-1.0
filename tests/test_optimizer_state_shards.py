@@ -144,5 +144,66 @@ class InMemoryCPUShardStoreTests(unittest.TestCase):
         self.assertEqual(set(target._entries), {"p"})
 
 
+    def test_streaming_tile_restore_round_trip_and_uneven_tail(self):
+        source = InMemoryCPUShardStore(tile_size=4)
+        source.initialize("layer.a", (9,), torch.float32)
+        source.initialize("layer.b", (3, 2), torch.bfloat16)
+        source.write_tile("layer.a", 0, 4, torch.arange(4, dtype=torch.float32))
+        source.write_tile("layer.a", 4, 8, torch.arange(4, 8, dtype=torch.float32))
+        source.write_tile("layer.a", 8, 9, torch.tensor([8.0]))
+        source.write_tile("layer.b", 0, 4, torch.arange(4, dtype=torch.bfloat16))
+        source.write_tile("layer.b", 4, 6, torch.tensor([4.0, 5.0], dtype=torch.bfloat16))
+
+        records = []
+        for key in sorted(source._entries):
+            entry = source._entries[key]
+            for shard in entry["shards"]:
+                records.append({
+                    "key": key,
+                    "shape": entry["shape"],
+                    "dtype": entry["dtype"],
+                    "numel": entry["numel"],
+                    "start": shard["start"],
+                    "end": shard["end"],
+                    "tensor": shard["tensor"].clone(),
+                    "sha256": shard["sha256"],
+                })
+
+        restored = InMemoryCPUShardStore.from_tiles(4, iter(records))
+        self.assertEqual(set(restored._entries), set(source._entries))
+        for key, entry in source._entries.items():
+            for shard in entry["shards"]:
+                self.assertTrue(torch.equal(
+                    restored.read_tile(key, shard["start"], shard["end"]),
+                    shard["tensor"],
+                ))
+
+    def test_streaming_tile_restore_rejects_incomplete_or_corrupt_stream(self):
+        source = InMemoryCPUShardStore(tile_size=2)
+        source.initialize("p", (5,), torch.float32)
+        records = []
+        entry = source._entries["p"]
+        for shard in entry["shards"]:
+            records.append({
+                "key": "p", "shape": entry["shape"], "dtype": entry["dtype"],
+                "numel": entry["numel"], "start": shard["start"],
+                "end": shard["end"], "tensor": shard["tensor"].clone(),
+                "sha256": shard["sha256"],
+            })
+
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            InMemoryCPUShardStore.from_tiles(2, iter(records[:-1]))
+
+        corrupt = [dict(record) for record in records]
+        corrupt[0]["tensor"] = corrupt[0]["tensor"].clone()
+        corrupt[0]["tensor"][0] = 1.0
+        with self.assertRaisesRegex(RuntimeError, "checksum"):
+            InMemoryCPUShardStore.from_tiles(2, iter(corrupt))
+
+        out_of_order = [records[1], records[0], records[2]]
+        with self.assertRaises((ValueError, KeyError)):
+            InMemoryCPUShardStore.from_tiles(2, iter(out_of_order))
+
+
 if __name__ == "__main__":
     unittest.main()
