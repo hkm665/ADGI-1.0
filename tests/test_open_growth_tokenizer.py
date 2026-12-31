@@ -128,6 +128,18 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             corpus[0],
         )
 
+    def test_document_stream_size_fast_path_matches_checked_id_serialization(self):
+        from adgi.open_growth_tokenizer import _serialized_document_stream_size
+
+        tokenizer = BoundaryAwarePhraseTokenizer([b"hello world", "员工".encode("utf-8")])
+        for document in ("hello world🙂", "员工 hello", "unknown bytes"):
+            token_ids = tokenizer.encode(document, add_bos=False, add_eos=False)
+            expected = _fixed_width_token_id_stream_size(token_ids)
+            actual = _serialized_document_stream_size(
+                document, tokenizer, consume_work=lambda amount=1: None
+            )
+            self.assertEqual(actual, expected)
+
     def test_metadata_json_uses_canonical_compact_utf8_serialization(self):
         import json
 
