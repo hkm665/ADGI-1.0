@@ -1,0 +1,76 @@
+import unittest
+
+import torch
+
+from adgi.optimizer_state_shards import InMemoryCPUShardStore
+
+
+class InMemoryCPUShardStoreTests(unittest.TestCase):
+    def test_round_trip_tiles_and_uneven_final_shard(self):
+        store = InMemoryCPUShardStore(tile_size=7)
+        store.initialize("layer.output", (3, 5), torch.float32)
+        self.assertTrue(torch.equal(store.read_tile("layer.output", 0, 7), torch.zeros(7)))
+        values = torch.arange(7, dtype=torch.float32)
+        store.write_tile("layer.output", 0, 7, values)
+        tail = torch.tensor([8.0], dtype=torch.float32)
+        store.write_tile("layer.output", 14, 15, tail)
+
+        restored = InMemoryCPUShardStore(tile_size=2)
+        restored.load_state_dict(store.state_dict())
+        self.assertEqual(restored.tile_size, 7)
+        self.assertTrue(torch.equal(restored.read_tile("layer.output", 0, 7), values))
+        self.assertTrue(torch.equal(restored.read_tile("layer.output", 14, 15), tail))
+
+    def test_rejects_unknown_or_non_boundary_intervals(self):
+        store = InMemoryCPUShardStore(tile_size=4)
+        store.initialize("p", (9,), torch.bfloat16)
+        with self.assertRaises(KeyError):
+            store.read_tile("missing", 0, 4)
+        with self.assertRaises(KeyError):
+            store.read_tile("p", 1, 4)
+        with self.assertRaises(ValueError):
+            store.read_tile("p", 0, 10)
+
+    def test_rejects_bad_write_shape_or_dtype(self):
+        store = InMemoryCPUShardStore(tile_size=4)
+        store.initialize("p", (6,), torch.float32)
+        with self.assertRaises(ValueError):
+            store.write_tile("p", 0, 4, torch.ones(3))
+        with self.assertRaises(TypeError):
+            store.write_tile("p", 0, 4, torch.ones(4, dtype=torch.float16))
+
+    def test_detects_corrupt_and_missing_serialized_shards(self):
+        store = InMemoryCPUShardStore(tile_size=4)
+        store.initialize("p", (6,), torch.float32)
+        corrupted = store.state_dict()
+        corrupted["entries"]["p"]["shards"][0]["tensor"][0] = 9.0
+        target = InMemoryCPUShardStore(tile_size=4)
+        with self.assertRaisesRegex(RuntimeError, "checksum"):
+            target.load_state_dict(corrupted)
+
+        missing = store.state_dict()
+        missing["entries"]["p"]["shards"].pop()
+        with self.assertRaisesRegex(ValueError, "missing or extra"):
+            target.load_state_dict(missing)
+
+    def test_rejects_overlapping_or_misplaced_shard_interval(self):
+        store = InMemoryCPUShardStore(tile_size=4)
+        store.initialize("p", (6,), torch.float32)
+        malformed = store.state_dict()
+        malformed["entries"]["p"]["shards"][1]["start"] = 3
+        target = InMemoryCPUShardStore(tile_size=4)
+        with self.assertRaisesRegex(ValueError, "intervals"):
+            target.load_state_dict(malformed)
+
+    def test_rejects_invalid_configuration(self):
+        with self.assertRaises(ValueError):
+            InMemoryCPUShardStore(tile_size=0)
+        store = InMemoryCPUShardStore(tile_size=2)
+        with self.assertRaises(TypeError):
+            store.initialize("p", (3,), torch.int64)
+        with self.assertRaises(ValueError):
+            store.initialize("p", (0,), torch.float32)
+
+
+if __name__ == "__main__":
+    unittest.main()
