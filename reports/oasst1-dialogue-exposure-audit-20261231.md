@@ -177,3 +177,40 @@ prior-multiturn-history（每个非最终 chunk 至少 32 个新 answer targets�
 Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实际 loader 构建、train/validation 计数、目标 token 暴露和 fingerprint 核验；与先前独立构造器统计一致。四种上下文长度 replay 审计也与先前 exact split 一致。
 
 这仍然不是全量 47,795 对话树审计，不是模型重新训练，不是语言能力验收，也不是数据许可批准。当前仍为 `INTERNAL_RESEARCH_PILOT_ONLY`，`production_training_eligibility=NOT_APPROVED`，本次审计没有启动训练。
+
+
+## Optimizer update 与来源对话归属集成（2026-12-31）
+
+### 目标
+
+把 pair-aware 窗口的来源信息延伸到 Native trainer 的 optimizer update 边界，确认每次更新实际吸收了哪些对话、每个对话贡献多少有效监督目标 Token。该工作是数据暴露追踪，不是模型质量评估。
+
+### 实现
+
+- `PairAwareDialogueWindowDataset.__getitem__` 返回 `data_provenance`，包含来源 `dialogue_id`、`turn_index`、`chunk_index`、`supervised_target_tokens` 及上下文截断相关字段。
+- `collate_pair_aware_dialogue_windows` 保留每个窗口的 provenance 列表。
+- Native trainer 在训练入口剥离 `data_provenance`，不把来源元数据传入模型；validation 入口也显式剥离。
+- 每个 microbatch 的来源监督 Token 之和必须与 trainer 实际 `loss_token_count` 相等，否则立即报错，避免来源归因与真实 loss 目标不一致。
+- 梯度累积期间按 `dialogue_id` 聚合贡献，optimizer update trace 可记录该更新内每个对话的目标 Token 贡献。
+- epoch 摘要统计本 epoch 有贡献的对话数量，并给出监督 Token 贡献最高的 20 个对话。
+- 现有遥测仍 opt-in，逐更新 trace 仍受 `update_telemetry_max_records` 上限约束；来源元数据的校验/累积与遥测是否开启分开，避免关闭遥测时数据输入契约变得不确定。
+
+### 回归覆盖
+
+- 同一训练更新链路中来源 Token 数与 `loss_token_count` 一致。
+- 不同 optimizer updates 中对话 A/B 的 Token 贡献分别归属正确。
+- 来源 Token 数不匹配时拒绝训练。
+- Pair-aware collate 保留 provenance，且批次来源 Token 总和等于监督 Token 数。
+- 验证数据包含 provenance 时，不会将该字段传入模型。
+
+### 云端 exact-HEAD 验收
+
+代码/测试 HEAD：`62a56fe53deda7c17e3a10b543ac98e01855e1e7`。
+
+- [Pair-aware workflow Run 52948522704](https://github.com/hkm665/ADGI-1.0/actions/runs/52948522704)：success；71 tests passed（2.827s），包括 pair-aware CLI、checkpoint/stateful loader integration。
+- [Native trainer workflow Run 52948522803](https://github.com/hkm665/ADGI-1.0/actions/runs/52948522803)：success；82 tests passed（1.400s），包括跨更新来源归属、来源 Token mismatch 拒绝、有界遥测及 partial accumulation 覆盖。
+- 两项 workflow 的 head SHA 均与上述代码/测试 HEAD 完全一致。
+
+### 解释边界
+
+这验证了来源元数据与当前 Native trainer 的有效监督 Token 计数在测试路径中一致，并能沿梯度累积边界追踪到 optimizer update。它还没有测量完整 OASST1 全量训练运行中的来源集中度、梯度贡献差异或模型质量变化。上述仍需在获准的研究语料与明确的训练运行中独立审计；当前不启动正式预训练。
