@@ -55,7 +55,7 @@ Backward:
 
 The active input gradient is selected from the support-limited VJP and is not counted again.
 
-Total forward + backward: **9 H K + 3 H N R**, plus router projection and routing overhead.
+Total forward + backward: **9 H K + (9/4) H N R**, plus router projection and routing overhead.
 
 ### Dense ST reference
 
