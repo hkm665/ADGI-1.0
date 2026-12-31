@@ -180,6 +180,10 @@ def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8):
         "synthetic_only": True,
         "pretrained_weights_used": False,
         "initial_vocab_matched": matched,
+        "initial_bapl_phrases": [
+            {"text": phrase.decode("utf-8", errors="replace"), "utf8_bytes": len(phrase)}
+            for phrase in bapl.phrases
+        ],
         "model_config": {"layers": 2, "d_model": 64, "heads": 4, "d_ff": 128},
         "training_examples": len(train),
         "validation_examples": len(validation),
