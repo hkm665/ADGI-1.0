@@ -1008,3 +1008,17 @@ A checkpoint-specific issue was found during this implementation: the generic Py
 A source audit found that the first `state_dtype` implementation accepted combinations it did not implement correctly (for example FP64 parameters with BF16 moments, or BF16 parameters with FP32 moments). The optimizer now rejects mismatched state/parameter dtypes except the deliberately implemented FP32-parameter + FP16/BF16-moment mode. Matching dtypes and the unchanged default remain supported. Regression tests assert unsupported combinations fail before optimizer state is allocated.
 
 Added a 200-step deterministic gradient-scale characterization for magnitudes 1, 1e-3, 1e-6, and 1e-9. It records parameter maximum absolute deviation, first/second-moment relative L2 deviation, and zero counts against FP32 AdamW. These are diagnostic measurements rather than a parity gate: the experiment is intended to expose precision sensitivity, not to force quantized state to imitate FP32 exactly. Await the cloud workflow logs before recording measured values. The implementation remains opt-in and unintegrated with the native trainer.
+
+
+Cloud validation for the gradient-scale characterization completed successfully in workflow run `52961278808` (57 tests passed; compile step passed). The 200-step CPU synthetic measurements were:
+
+| Gradient scale | Parameter max abs deviation | First-moment relative L2 | Second-moment relative L2 | BF16 first/second moment zeros |
+|---:|---:|---:|---:|---:|
+| 1 | 5.73e-4 | 0.5175% | 1.3017% | 0 / 0 |
+| 1e-3 | 8.04e-4 | 0.3112% | 3.6113% | 0 / 0 |
+| 1e-6 | 5.26e-4 | 0.0593% | 4.6241% | 0 / 0 |
+| 1e-9 | 1.53e-5 | 0.4474% | 5.7498% | 0 / 0 |
+
+Interpretation: this deterministic test did not observe BF16 moment values becoming exactly zero at these scales, but second-moment relative error rose to about 5.75% at 1e-9. Parameter max-absolute deviation remained below 8.1e-4 in this setup. This is not a general stability guarantee: the experiment uses a fixed synthetic gradient pattern, one CPU environment, 200 updates, no Transformer training, and no CUDA. It supports further characterization only; it does not establish that BF16 optimizer state is safe for pretraining.
+
+The cloud run URL is `https://github.com/hkm665/ADGI-1.0/actions/runs/52961278808`. No native trainer integration or formal training was performed.
