@@ -307,3 +307,12 @@ The accelerator gate remains open. When a supported CUDA runner is available, th
 - at least one optimizer update comparison, then a multi-step stability check.
 
 The current CPU evidence is not a substitute for any item above. Until the repository has an authorized GPU runner or another explicitly approved cloud execution environment, this prototype stays isolated and the accelerator performance claim remains unverified.
+
+
+## Mixed activation/weight dtype autocast compatibility
+
+A source review identified an API limitation: the utility required hidden states and output weights to have identical dtypes, even though PyTorch autocast can validly project BF16 activations with FP32 master weights. The input validation now permits differing floating dtypes only when autocast is active; it continues to reject mixed dtypes outside autocast, where ordinary `F.linear` would not provide the intended implicit cast contract.
+
+Added tests compare the mixed-dtype chunked path against dense `F.linear + cross_entropy` under CPU BF16 autocast, with backward executed after leaving the autocast context. The test verifies loss parity, hidden gradient dtype (BF16), master-weight gradient dtype (FP32), and relative gradient error below 1%. A separate test verifies mixed dtypes are rejected outside autocast.
+
+Cloud equivalence workflow [52951371971](https://github.com/hkm665/ADGI-1.0/actions/runs/52951371971), exact HEAD `cdae7a3b810ab11a3c170528305f6560cccf3d13`, completed successfully: compile passed and all 15 tests passed. This is CPU BF16 autocast validation only; it does not establish CUDA behavior, FP16 GradScaler compatibility, or GPU performance.
