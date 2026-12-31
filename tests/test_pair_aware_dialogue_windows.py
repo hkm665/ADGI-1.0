@@ -1,0 +1,66 @@
+import unittest
+
+from adgi.dialogue_windows import build_pair_aware_answer_windows
+
+
+class PairAwareDialogueWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.kwargs = dict(
+            bos_token_id=1, eos_token_id=2,
+            user_header_ids=[10], assistant_header_ids=[11],
+            max_seq_len=12, history_cap=6,
+        )
+
+    def test_answer_targets_are_supervised_once_and_context_is_masked(self):
+        turns = [
+            {"user_ids": [20, 21], "assistant_ids": [30, 31, 32, 33, 34, 35, 36]},
+            {"user_ids": [22, 23], "assistant_ids": [40, 41, 42]},
+        ]
+        windows = build_pair_aware_answer_windows(turns, **self.kwargs)
+        for turn_index, expected in enumerate(([30,31,32,33,34,35,36,2], [40,41,42,2])):
+            supervised = [
+                token for window in windows if window["turn_index"] == [turn_index]
+                for token, label in zip(window["input_ids"], window["labels"])
+                if label != -100
+            ]
+            self.assertEqual(supervised, list(expected))
+        for window in windows:
+            self.assertEqual(len(window["input_ids"]), len(window["labels"]))
+            self.assertLessEqual(len(window["input_ids"]), self.kwargs["max_seq_len"])
+            prefix_end = next(i for i, label in enumerate(window["labels"]) if label != -100)
+            self.assertTrue(all(x == -100 for x in window["labels"][:prefix_end]))
+            self.assertEqual(window["attention_mask"], [1] * len(window["input_ids"]))
+
+    def test_previous_pair_serialization_keeps_roles_and_eos(self):
+        turns = [
+            {"user_ids": [20, 21], "assistant_ids": [30, 31]},
+            {"user_ids": [22], "assistant_ids": [40]},
+        ]
+        windows = build_pair_aware_answer_windows(turns, **self.kwargs)
+        second = windows[-1]
+        # BOS, prior User/body, prior Assistant/body/EOS, current User/body, Assistant.
+        self.assertEqual(second["input_ids"][:9], [1, 10, 20, 21, 11, 30, 31, 2, 10])
+        self.assertEqual(second["labels"][:9], [-100] * 9)
+
+    def test_long_answer_is_split_without_target_loss_or_duplication(self):
+        turns = [{"user_ids": [20], "assistant_ids": list(range(50, 75))}]
+        windows = build_pair_aware_answer_windows(turns, **self.kwargs)
+        supervised = [label for w in windows for label in w["labels"] if label != -100]
+        self.assertEqual(supervised, list(range(50, 75)) + [2])
+        self.assertTrue(all(len(w["input_ids"]) <= 12 for w in windows))
+
+    def test_oversized_current_question_fails_closed(self):
+        turns = [{"user_ids": list(range(30)), "assistant_ids": [40]}]
+        with self.assertRaisesRegex(ValueError, "leave no answer capacity"):
+            build_pair_aware_answer_windows(turns, **self.kwargs)
+
+    def test_invalid_history_allocation_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unknown history allocation"):
+            build_pair_aware_answer_windows(
+                [{"user_ids": [20], "assistant_ids": [30]}],
+                **{**self.kwargs, "allocation": "tail"},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
