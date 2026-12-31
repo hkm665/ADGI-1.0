@@ -239,3 +239,18 @@ For the deliberately small CPU smoke shape (`B=2,T=4,R=16,H=32`), saved autograd
 - direct probability VJP: 15,100 bytes.
 
 These values validate the reporting path and show the expected ordering in this small fixture; they are not peak memory, not representative of a large training batch, and not CUDA measurements. The run does not satisfy the target-GPU acceptance gate.
+
+
+### Exact current-head revalidation
+
+Current branch/PR code+documentation head before this evidence-only note update, `94f7c68e16240e8fb2e3211a4d0b7ffb12a5ad7c`, passed PR run [52964255562](https://github.com/hkm665/ADGI-1.0/actions/runs/52964255562):
+- compile passed;
+- **83/83 focused tests passed** across ten suites;
+- memory harness exact output/gradient checks passed;
+- both router VJP benchmark shapes and all three sparse mask-diversity benchmark configurations completed.
+
+Repeat CPU router+FFN forward+backward medians:
+- `B=2,T=8,R=64,H=128`: coordinate 1.978 ms; grouped coordinate 0.885 ms; direct probability 0.947 ms; dense ST 0.477 ms.
+- `B=2,T=32,R=128,H=256`: coordinate 10.088 ms; grouped coordinate 1.619 ms; direct probability 1.628 ms; dense ST 1.024 ms.
+
+For the memory harness smoke (`B=2,T=4,R=16,H=32`), saved tensor bytes repeated exactly: dense 22,044; coordinate 16,540; grouped coordinate 15,516; direct probability 15,100. CUDA unavailable; peak allocated/reserved deltas were null as designed. These CPU results still show dense ST fastest, and direct probability only marginally different from grouped coordinate at larger shape. No target-GPU or full-model result.
