@@ -56,12 +56,40 @@ def main() -> int:
     tracemalloc.start()
     started = time.perf_counter()
     scoring_stats = {}
-    mined_phrases = _mine_phrases(
-        documents,
-        max_mining_work=args.max_mining_work,
-        max_new_tokens=args.max_new_tokens,
-        stats=scoring_stats,
-    )
+    try:
+        mined_phrases = _mine_phrases(
+            documents,
+            max_mining_work=args.max_mining_work,
+            max_new_tokens=args.max_new_tokens,
+            stats=scoring_stats,
+        )
+    except ValueError as exc:
+        elapsed = time.perf_counter() - started
+        _, python_peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        if args.scenario != "sparse-docs" or "max_mining_work" not in str(exc):
+            raise
+        rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss_unit = "KiB" if sys.platform.startswith("linux") else ("bytes" if sys.platform == "darwin" else "platform-dependent")
+        rss_bytes = int(rss_raw * 1024) if sys.platform.startswith("linux") else int(rss_raw) if sys.platform == "darwin" else None
+        print(json.dumps({
+            "schema": "adgi-bapl-full-mining-profile-v1",
+            "status": "work_budget_exceeded",
+            "scenario": args.scenario,
+            "input_documents": len(documents),
+            "input_lexical_items": args.tokens,
+            "input_payload_bytes": sum(len(document.encode("utf-8")) for document in documents),
+            "max_mining_work_budget": args.max_mining_work,
+            "elapsed_seconds": round(elapsed, 6),
+            "tracemalloc_peak_bytes": python_peak,
+            "process_peak_rss_raw": rss_raw,
+            "process_peak_rss_unit": rss_unit,
+            "process_peak_rss_bytes": rss_bytes,
+            **scoring_stats,
+            "error": str(exc),
+            "scope": "synthetic BAPL resource-gate failure; no OASST1, no model forward/backward, no optimizer, no weight updates",
+        }, sort_keys=True))
+        return 0
     tokenizer = BoundaryAwarePhraseTokenizer(mined_phrases)
     elapsed = time.perf_counter() - started
     _, python_peak = tracemalloc.get_traced_memory()
@@ -92,6 +120,7 @@ def main() -> int:
 
     print(json.dumps({
         "schema": "adgi-bapl-full-mining-profile-v1",
+        "status": "completed",
         "scenario": args.scenario,
         "input_documents": len(documents),
         "input_lexical_items": args.tokens,
