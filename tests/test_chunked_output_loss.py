@@ -259,6 +259,32 @@ class ChunkedOutputLossTests(unittest.TestCase):
                         msg=f"{dtype} {label} gradient relative error: {relative_error}",
                     )
 
+    def test_float64_inputs_keep_float64_loss_when_autocast_is_enabled(self):
+        torch.manual_seed(8675309)
+        hidden_dense = torch.randn(9, 5, dtype=torch.float64, requires_grad=True)
+        weight_dense = torch.randn(17, 5, dtype=torch.float64, requires_grad=True)
+        hidden_chunked = hidden_dense.detach().clone().requires_grad_(True)
+        weight_chunked = weight_dense.detach().clone().requires_grad_(True)
+        targets = torch.randint(0, 17, (9,), dtype=torch.long)
+
+        with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+            dense_loss = F.cross_entropy(F.linear(hidden_dense, weight_dense), targets)
+            chunked_loss = chunked_linear_cross_entropy(
+                hidden_chunked, weight_chunked, targets, chunk_size=2
+            )
+        dense_loss.backward()
+        chunked_loss.backward()
+
+        self.assertEqual(dense_loss.dtype, torch.float64)
+        self.assertEqual(chunked_loss.dtype, torch.float64)
+        self.assertTrue(torch.allclose(dense_loss, chunked_loss, atol=1e-12, rtol=1e-12))
+        self.assertTrue(torch.allclose(
+            hidden_dense.grad, hidden_chunked.grad, atol=1e-11, rtol=1e-10
+        ))
+        self.assertTrue(torch.allclose(
+            weight_dense.grad, weight_chunked.grad, atol=1e-11, rtol=1e-10
+        ))
+
     def test_rejects_mixed_dtypes_without_autocast(self):
         hidden = torch.randn(3, 4, dtype=torch.bfloat16)
         weight = torch.randn(8, 4, dtype=torch.float32)
