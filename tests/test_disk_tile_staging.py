@@ -241,8 +241,10 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             payload.symlink_to(external)
             with self.assertRaisesRegex(RuntimeError, "size mismatch"):
                 area[key]
+            self.assertTrue(payload.is_symlink())
+            reopened = DiskTileStagingArea(root, base_generation=1, max_bytes=100_000)
             with self.assertRaisesRegex(RuntimeError, "size mismatch"):
-                area.validate_all()
+                reopened.validate_all()
             self.assertTrue(external.is_file())
 
     def test_clear_recovers_after_partial_payload_unlink_failure(self):
