@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Matched-vocabulary BAPL vs byte-BPE synthetic held-out cost comparison."""
+from __future__ import annotations
+import argparse, json, sys, time, tracemalloc
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer, _fixed_width_token_id_stream_size
+
+def _values(scenario: str, size: int, heldout: bool) -> list[str]:
+    if scenario == "repetitive":
+        alphabet = [f"repeat{index}" for index in range(8)]
+        offset = 3 if heldout else 0
+        return [alphabet[(index * 5 + index // 11 + offset) % len(alphabet)] for index in range(size)]
+    if scenario == "periodic":
+        pattern = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
+        offset = 2 if heldout else 0
+        return [pattern[(index + offset) % len(pattern)] for index in range(size)]
+    if scenario == "high-cardinality":
+        prefix = "heldout" if heldout else "train"
+        return [f"{prefix}unique{index:08d}" for index in range(size)]
+    if scenario == "mixed-multilingual":
+        pattern = ["自然语言", "因果推理", "模型学习", "Transformer", "上下文", "representation", "可扩展", "验证"]
+        offset = 3 if heldout else 0
+        return [pattern[(index * 3 + offset) % len(pattern)] for index in range(size)]
+    raise ValueError(f"unknown scenario: {scenario}")
+
+def _documents(scenario: str, size: int, heldout: bool) -> list[str]:
+    values = _values(scenario, size, heldout)
+    chunk = max(1, size // 4)
+    return [" ".join(values[start:start + chunk]) for start in range(0, size, chunk)]
+
+def _metadata_bytes(tokenizer) -> int:
+    return len(json.dumps(tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+def _measure(tokenizer, documents: list[str]) -> dict:
+    encoded = [tokenizer.encode(document, add_bos=False) for document in documents]
+    token_count = sum(map(len, encoded))
+    stream_bytes = sum(_fixed_width_token_id_stream_size(ids) for ids in encoded)
+    raw_bytes = sum(len(document.encode("utf-8")) for document in documents)
+    assert all(tokenizer.decode(ids, errors="strict") == document for ids, document in zip(encoded, documents))
+    metadata_bytes = _metadata_bytes(tokenizer)
+    return {"documents":len(documents),"raw_utf8_bytes":raw_bytes,"token_count":token_count,
+            "token_stream_uint64_bytes":stream_bytes,"metadata_bytes":metadata_bytes,
+            "total_serialized_bytes":stream_bytes+metadata_bytes}
+
+def _train_bapl(documents, max_new_tokens, work_budget):
+    tracemalloc.start(); started=time.perf_counter()
+    tokenizer=BoundaryAwarePhraseTokenizer.train(documents,max_new_tokens=max_new_tokens,max_mining_work=work_budget)
+    elapsed=time.perf_counter()-started; _,peak=tracemalloc.get_traced_memory(); tracemalloc.stop()
+    return tokenizer,elapsed,peak
+
+def _train_bpe(documents,vocab_size):
+    tracemalloc.start(); started=time.perf_counter()
+    tokenizer=ByteBPETokenizer.train(documents,vocab_size=vocab_size,min_frequency=2)
+    elapsed=time.perf_counter()-started; _,peak=tracemalloc.get_traced_memory(); tracemalloc.stop()
+    return tokenizer,elapsed,peak
+
+def run_case(scenario,size,max_new_tokens,work_budget):
+    training=_documents(scenario,size,False); heldout=_documents(scenario,size,True)
+    bapl,bapl_seconds,bapl_peak=_train_bapl(training,max_new_tokens,work_budget)
+    bpe,bpe_seconds,bpe_peak=_train_bpe(training,bapl.vocab_size)
+    bapl_train,bpe_train=_measure(bapl,training),_measure(bpe,training)
+    bapl_holdout,bpe_holdout=_measure(bapl,heldout),_measure(bpe,heldout)
+    matched=bapl.vocab_size==bpe.vocab_size
+    return {"schema":"adgi-bapl-byte-bpe-matched-vocab-v1","scenario":scenario,
+      "training_lexical_items":size,"heldout_lexical_items":size,"requested_bapl_new_phrases":max_new_tokens,
+      "bapl_vocab_size":bapl.vocab_size,"byte_bpe_vocab_size":bpe.vocab_size,"matched_vocabulary":matched,
+      "bapl_phrase_count":len(bapl.phrases),"byte_bpe_merge_count":len(bpe.merges),
+      "bapl_training_seconds":round(bapl_seconds,6),"byte_bpe_training_seconds":round(bpe_seconds,6),
+      "bapl_tracemalloc_peak_bytes":bapl_peak,"byte_bpe_tracemalloc_peak_bytes":bpe_peak,
+      "bapl_training":bapl_train,"byte_bpe_training":bpe_train,"bapl_heldout":bapl_holdout,"byte_bpe_heldout":bpe_holdout,
+      "heldout_total_cost_delta_bytes_bapl_minus_bpe":bapl_holdout["total_serialized_bytes"]-bpe_holdout["total_serialized_bytes"] if matched else None,
+      "scope":"deterministic synthetic tokenizer-only comparison; no OASST1, no model training, no optimizer, no weight updates"}
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--scenario",choices=("repetitive","periodic","high-cardinality","mixed-multilingual"),required=True)
+    parser.add_argument("--tokens",type=int,default=256); parser.add_argument("--max-new-tokens",type=int,default=4)
+    parser.add_argument("--max-mining-work",type=int,default=100_000_000); args=parser.parse_args()
+    if args.tokens<8 or args.max_new_tokens<0 or args.max_mining_work<1: parser.error("tokens must be >= 8, work positive, and max-new-tokens non-negative")
+    print(json.dumps(run_case(args.scenario,args.tokens,args.max_new_tokens,args.max_mining_work),sort_keys=True)); return 0
+if __name__=="__main__": raise SystemExit(main())
