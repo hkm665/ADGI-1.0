@@ -292,6 +292,32 @@ def _serialized_document_stream_size_with_candidate_phrase(
     return 8 * token_count
 
 
+def _token_stream_boundary_index(
+    data: bytes,
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    *,
+    consume_work,
+) -> dict[int, int]:
+    """Map byte offsets at greedy-token boundaries to token indices."""
+    boundaries = {0: 0}
+    cursor = 0
+    token_index = 0
+    while cursor < len(data):
+        node = tokenizer._trie
+        probe = cursor
+        best_end = cursor
+        while probe < len(data) and data[probe] in node:
+            node = node[data[probe]]
+            probe += 1
+            if node.get(None) is not None:
+                best_end = probe
+        cursor = best_end if best_end > cursor else cursor + 1
+        token_index += 1
+        boundaries[cursor] = token_index
+    consume_work(max(1, len(data) + token_index))
+    return boundaries
+
+
 def _serialized_document_stream_size_with_candidate_boundaries(
     baseline_stream_bytes: int,
     data: bytes,
