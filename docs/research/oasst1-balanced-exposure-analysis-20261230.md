@@ -15,7 +15,7 @@ This report records the first completed balanced-exposure run. It does not promo
 
 - 12 Transformer layers, d_model=128, d_ff=352, vocab=1,024, max sequence length=128.
 - 2,346,880 parameters; 9 epochs; 40,146 optimizer steps.
-- Each epoch realized a Chinese/English target-token ratio between 0.99994 and 1.00000, and sampled every unique language-labelled training block.
+- Each epoch realized a Chinese/English **block-attributed target-token proxy** ratio between 0.99994 and 1.00000, and sampled every unique language-labelled training block. This is not a verified count of actual Chinese versus English tokens.
 - Epoch 1 training/validation loss: 4.0447 / 3.2520.
 - Best validation loss: 3.1265 at epoch 2.
 - Epoch 9 training/validation loss: 1.3480 / 3.1883.
@@ -24,9 +24,11 @@ Validation loss improved through epoch 2, then deteriorated while training loss 
 
 ### Important limitation of token balancing
 
-The selected corpus contains 373 Chinese-containing trees and 2,627 English-containing trees. The training split has 1,798 Chinese-labelled blocks versus 17,655 English-labelled blocks. The corpus-preparation script ranks eligible trees by a seeded SHA-256 key, attempts language-stratified selection, then fills remaining capacity from the ranked pool. It retains only one longest valid root-to-leaf path per tree, so sibling reply branches are deliberately discarded. The 373 figure describes this selected corpus output; it should not be generalized to all possible Chinese material in OASST1 without a separate full-source count. To equalize target tokens, each epoch sampled 18,032 Chinese blocks from only 1,798 unique blocks (about 10.03 draws per unique Chinese block on average), while the 17,655 English blocks were sampled once.
+The selected corpus contains 373 Chinese-containing trees and 2,627 English-containing trees. The training split has 1,798 Chinese-labelled blocks versus 17,655 English-labelled blocks. The corpus-preparation script ranks eligible trees by a seeded SHA-256 key, attempts language-stratified selection, then fills remaining capacity from the ranked pool. It retains only one longest valid root-to-leaf path per tree, so sibling reply branches are deliberately discarded. The 373 figure describes this selected corpus output; it should not be generalized to all possible Chinese material in OASST1 without a separate full-source count. To equalize the sampler's **block-attributed target-token proxy**, each epoch sampled 18,032 Chinese-labelled blocks from only 1,798 unique Chinese-labelled blocks (about 10.03 draws per unique block on average), while the 17,655 English-labelled blocks were sampled once.
 
-Thus token exposure was balanced, but independent content diversity was not. The sampler replays the minority-language blocks; it does not create new Chinese examples. This is a key limitation of interpreting a 1:1 token ratio as balanced learning opportunity.
+**Newly confirmed measurement limitation:** `TokenBlockDataset` classifies each target block as `zh` or `en` using a majority comparison of CJK ideographs versus ASCII letters, then assigns the entire block's `len(block)-1` target-token count to that one label. A mixed-language block therefore has all of its target tokens attributed to its majority label. `TokenBalancedLanguageSampler` balances these attributed counts, not token-by-token language counts. Consequently, the 1:1 figure proves balance of the current block-label proxy only; it does not prove actual Chinese/English token parity. The current verifier also checks the proxy field and does not detect this distinction.
+
+Thus the experiment balanced the current language-labelled block proxy, but independent content diversity was not balanced. The sampler replays minority-labelled blocks; it does not create new Chinese examples. The measurement limitation must be fixed before claiming true bilingual token balance.
 
 The tokenizer was trained from a 200 KB byte sample, stratified to 100 KB per language, with a 1,024-token vocabulary. This is a small diagnostic tokenizer budget, not evidence that the vocabulary is adequate for broad Chinese and English language modelling.
 
@@ -57,10 +59,10 @@ A second overlapping run of the same commit (`52717826674`, artifact `1823290432
 
 ### Confirmed
 
-1. The previous English-heavy target-token exposure was corrected for this run.
-2. Equal target-token exposure did not yield usable bilingual generation.
+1. The previous English-heavy **block-attributed exposure proxy** was balanced in this run; actual per-language token parity was not measured.
+2. Balancing the proxy did not yield usable bilingual generation.
 3. Validation loss began worsening after epoch 2 while training loss continued to fall.
-4. Minority-language balancing depended on roughly 10x replay of the available Chinese blocks.
+4. Balancing the proxy depended on roughly 10x replay of the available Chinese-labelled blocks.
 5. The generation quality gate correctly failed on invalid UTF-8 sampled outputs and an empty greedy output.
 
 ### Plausible causes requiring controlled tests
@@ -74,7 +76,7 @@ These causes are not individually proven by this one run. Do not claim that simp
 
 ## Next experiment design
 
-Do not launch another identical run. First preserve this result as the exposure-control baseline. The next useful experiment should increase *independent* Chinese conversation-tree coverage rather than merely increase replay, while holding architecture, tokenizer, optimizer, and training budget fixed where feasible. Record per-language unique-tree and unique-block exposure, replay counts, per-language validation loss, and human-reviewed generation.
+Do not launch another identical run. First preserve this result as the exposure-control baseline. The next useful experiment should increase *independent* Chinese conversation-tree coverage rather than merely increase replay, while holding architecture, tokenizer, optimizer, and training budget fixed where feasible. Record per-language unique-tree and unique-block exposure, replay counts, per-language validation loss, and human-reviewed generation. First revise the exposure measurement so mixed-language blocks contribute actual per-language target-byte/token evidence rather than assigning the whole block to a majority label; update the verifier and regression tests to reject proxy-only balance claims.
 
 Separately, test tokenizer vocabulary/sample budget as its own controlled variable. Do not change corpus diversity, vocabulary, model width, and optimizer simultaneously.
 
