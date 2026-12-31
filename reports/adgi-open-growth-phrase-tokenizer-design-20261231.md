@@ -223,3 +223,20 @@ All three inputs contain 256 lexical items across four synthetic documents; at m
 The profiling steps passed, but the enclosing workflow test step failed on an assertion that expected ensure_ascii=False metadata to be shorter than ensure_ascii=True. The metadata schema stores phrase payloads as hexadecimal strings, so the serialized metadata fields are currently ASCII-only and both JSON modes have equal size. The test was corrected to assert canonical byte equality instead; a fresh cloud workflow is pending. Do not describe Run 52967201553 as a fully green workflow until that follow-up passes.
 
 The exact-cost scorer's per-candidate full-document rescans are still relatively expensive even on 256 lexical items (about 0.98–1.72 seconds in these runner scenarios). The explicit 100,000,000-unit budget was used only by this synthetic profiling job; the production/default 250,000 work guard remains unchanged. This performance cost is a blocker for any large-corpus fitting and should be reduced or bounded with a safe candidate-pruning strategy before scaling.
+
+### Follow-up fixed-width workflow: complete pass
+
+The canonical-metadata test was corrected to reflect the actual schema: phrase payloads are hex-encoded, so metadata is ASCII-only and `ensure_ascii=False` is an explicit canonical setting rather than a promise of shorter output than `ensure_ascii=True`. The follow-up cloud workflow [Run 52967271945](https://github.com/hkm665/ADGI-1.0/actions/runs/52967271945), exact tested HEAD `b231194c1334762facd04dffa7f8e2e76d7713b6`, completed successfully with **161 tests passed**. It uploaded both non-empty artifacts: `bapl-synthetic-memory-profile` (ID `18331215558`) and `bapl-synthetic-full-mining-profile` (ID `18331180680`). This supersedes the pending status above for the tested HEAD; Run 52967201553 remains a failed run due to the incorrect metadata-length assertion and is not a green gate.
+
+Updated full-mining results under the fixed-width uint64 protocol:
+
+| Scenario | Byte-fallback stream | BAPL stream | Baseline total | BAPL total | Total cost reduction | Phrases | Elapsed | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| high-cardinality | 30,688 B | 30,688 B | 30,985 B | 30,985 B | 0 B | 0 | 0.023589 s | 299,696 B | 32,481,280 B |
+| periodic | 12,248 B | 464 B | 12,545 B | 1,106 B | 11,439 B | 4 | 1.485012 s | 421,319 B | 32,960,512 B |
+| repetitive | 16,352 B | 736 B | 16,649 B | 2,061 B | 14,588 B | 3 | 2.671658 s | 510,243 B | 32,972,800 B |
+
+The total-cost reductions in the repetitive and periodic synthetic fixtures are 87.6% and 91.2%, respectively; high-cardinality correctly yields no reduction and no regression. These are deliberately repetitive four-document fixtures of 256 lexical items, with at most four new phrases. They are not representative of OASST1 or natural held-out dialogue and must not be used as an expected compression rate. The total-cost figures include actual 8-byte IDs and the complete serialized metadata snapshot, but exclude runtime memory and model/checkpoint storage as defined by the frozen protocol.
+
+The exact scorer remains expensive: the repetitive fixture took 2.67 s and periodic 1.49 s on this runner, even at 256 lexical items. The explicit 100,000,000-unit profiling budget is synthetic-only; the default 250,000 work guard remains unchanged. The next algorithmic gate is to bound/prune candidate evaluation without changing exact marginal-cost decisions, then test against a brute-force small-corpus greedy oracle and adversarial runtime/RSS cases. No OASST1 BAPL fitting or held-out evaluation is authorized yet.
+
