@@ -23,6 +23,14 @@ def _write_staging_tile_in_process(root, key, value, ready, start):
     area[key] = torch.tensor([value, value + 1.0], dtype=torch.float32)
 
 
+def _write_staging_tile_after_signal(root, key, ready, start):
+    area = DiskTileStagingArea(root, base_generation=0, max_bytes=100_000)
+    ready.put("ready")
+    start.set()
+    area[key] = torch.tensor([30.0, 31.0], dtype=torch.float32)
+    ready.put("written")
+
+
 class DiskTileStagingAreaTests(unittest.TestCase):
     def test_initial_index_must_fit_staging_quota(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -296,6 +304,74 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             self.assertEqual(stage.base_generation, 1)
             self.assertEqual(stage.keys(), (second_key,))
             self.assertTrue(torch.equal(stage[second_key], torch.tensor([20.0, 21.0])))
+
+    def test_process_writer_waits_for_full_generation_publication_transaction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+            initial = torch.arange(4, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=0, expected_parent=None)
+            stage_root = Path(directory) / "stage"
+            stage = DiskTileStagingArea(stage_root, base_generation=0, max_bytes=100_000)
+            first_key = cache_tile_key("moment_m", 0)
+            second_key = cache_tile_key("moment_m", 2)
+            stage[first_key] = torch.tensor([10.0, 11.0])
+            cache = type("CleanCache", (), {"flush_transaction": lambda self, callback: False})()
+            ctx = multiprocessing.get_context("spawn")
+            ready = ctx.Queue()
+            start = ctx.Event()
+            process = ctx.Process(target=_write_staging_tile_after_signal,
+                                  args=(str(stage_root), second_key, ready, start))
+            entered_publish = threading.Event()
+            release_publish = threading.Event()
+            failures = []
+
+            def pause_after_shard(name):
+                if name == "after_shard":
+                    entered_publish.set()
+                    if not release_publish.wait(5):
+                        raise TimeoutError("test did not release generation publication")
+
+            def publish():
+                try:
+                    publish_cached_tiles(cache, store, step=1, expected_parent=0,
+                                         staged_tiles=stage, stage_hook=pause_after_shard)
+                except Exception as exc:
+                    failures.append(exc)
+
+            publisher = threading.Thread(target=publish)
+            publisher.start()
+            self.assertTrue(entered_publish.wait(5))
+            process.start()
+            try:
+                self.assertEqual(ready.get(timeout=10), "ready")
+                self.assertTrue(process.is_alive())
+                # Child has attempted the mapping write but must wait for the
+                # transaction's process-wide flock lease to be released.
+                self.assertTrue(ready.empty())
+                release_publish.set()
+                self.assertEqual(ready.get(timeout=10), "written")
+                process.join(10)
+                publisher.join(10)
+                self.assertEqual(process.exitcode, 0)
+                self.assertFalse(publisher.is_alive())
+                self.assertEqual(failures, [])
+
+                tensors, manifest = store.load_current()
+                self.assertEqual(manifest["generation"], 1)
+                expected = initial.clone()
+                expected[:2] = torch.tensor([10.0, 11.0])
+                self.assertTrue(torch.equal(tensors["moment_m"], expected))
+                reopened = DiskTileStagingArea(stage_root, base_generation=1,
+                                               max_bytes=100_000)
+                self.assertEqual(reopened.keys(), (second_key,))
+                self.assertTrue(torch.equal(reopened[second_key],
+                                            torch.tensor([30.0, 31.0])))
+            finally:
+                release_publish.set()
+                publisher.join(10)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(5)
 
     def test_generation_commit_streams_stage_and_clears_it(self):
         with tempfile.TemporaryDirectory() as directory:
