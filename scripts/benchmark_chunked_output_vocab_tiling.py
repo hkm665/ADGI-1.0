@@ -6,8 +6,15 @@ import argparse
 import json
 import resource
 import statistics
+import sys
 import time
 from pathlib import Path
+
+# Running `python scripts/<name>.py` places the scripts directory, not the
+# repository root, on sys.path. Add the checkout root for direct CI execution.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import torch
 import torch.nn.functional as F
