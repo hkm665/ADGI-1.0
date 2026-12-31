@@ -78,3 +78,23 @@ The current Python implementation performs chunked operations and may be slower 
 - benchmark old exact ST-mask VJP and direct probability VJP on target hardware before making any performance claim.
 
 No NativeTransformer integration, formal training, or checkpoint-schema change is authorized by this prototype.
+
+
+## 6. Cloud CPU benchmark and grouped-vectorization result (2026-12-31)
+
+The first direct-probability implementation used a per-position Python loop. On the cloud CPU microbenchmark (`B=2,T=8,R=64,H=128`, float32, 15 valid positions, one CPU thread), its forward+backward median was 4.68 ms versus 3.19 ms for the prior compact coordinate-mask VJP and 0.83 ms for the dense ST reference. That version reduced the gradient representation but was slower than both alternatives.
+
+The implementation was then rewritten to group positions by the three active prefix widths and execute batched linear operations. Exact-head Push run [52961251785](https://github.com/hkm665/ADGI-1.0/actions/runs/52961251785) passed on `dc93b793d1e81e00fa6a8584ddf088602e2cba55`:
+- compile passed;
+- **81/81 focused tests passed** across ten suites;
+- direct-probability VJP suite passed dense-reference gradient comparison, empty-capacity identity, probability validation, and prefix validation;
+- CPU microbenchmark completed.
+
+Grouped-vectorized forward+backward medians from that run:
+- compact coordinate-mask VJP: **2.924 ms**;
+- grouped direct-probability VJP: **1.533 ms**;
+- dense ST reference: **0.729 ms**.
+
+The grouped direct path is about **47.6% faster than the previous compact coordinate-VJP path** in this small CPU case, but remains about **2.10x slower than dense ST**. Its forward-only median was 0.661 ms versus 0.835 ms for coordinate-VJP compact and 0.377 ms for dense ST. These are one-run CPU microbenchmark results, not GPU evidence or full-model speedups. The old scalar direct path's poor result and the grouped improvement are both retained as evidence; no general performance conclusion is justified.
+
+The next gate is to test larger batch/sequence and width settings, profile peak memory, and run on the target GPU. Until then this remains a correctness/reference implementation; do not integrate it into NativeTransformer or formal training.
