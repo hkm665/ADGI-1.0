@@ -37,13 +37,12 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
 
     def test_candidate_pruning_uses_optimistic_savings_bound(self):
-        documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
         current = BoundaryAwarePhraseTokenizer()
         candidate = BoundaryAwarePhraseTokenizer([b"ab"])
         work = [0]
         cannot_pay = _candidate_cannot_pay_metadata(
             b"ab",
-            documents,
+            5,
             current,
             candidate,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
@@ -57,10 +56,9 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         long_phrase = b"a" * 1000
         current = BoundaryAwarePhraseTokenizer([long_phrase])
         candidate = BoundaryAwarePhraseTokenizer([long_phrase, long_phrase + b"!"])
-        documents = [long_phrase + b"! " + long_phrase + b"!"]
         self.assertTrue(_candidate_cannot_pay_metadata(
             long_phrase + b"!",
-            documents,
+            2,
             current,
             candidate,
             consume_work=lambda amount=1: None,
