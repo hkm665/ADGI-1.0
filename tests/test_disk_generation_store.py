@@ -193,7 +193,6 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             shard.write_bytes(b"tampered")
             with self.assertRaisesRegex(RuntimeError, "parent generation shard is corrupt"):
                 store.publish_tiles(records(), tensor_metadata=metadata, step=2, expected_parent=0)
-            _, manifest = store.load_current() if False else (None, None)
             self.assertEqual(store._read_current()[0], 0)
 
     def test_streaming_tile_publish_and_restore_round_trip(self):
