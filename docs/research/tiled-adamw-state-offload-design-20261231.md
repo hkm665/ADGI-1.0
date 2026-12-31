@@ -768,3 +768,10 @@ On the next publication attempt, while holding the store's exclusive publication
 The test confirms that process termination releases both the OS-managed publication and staging `flock` leases; pre-commit termination leaves the old `CURRENT` and staged update recoverable; post-pointer-replacement termination preserves the complete new generation and safely reconciles stale staging; and a retry leaves only the expected committed generation directories and no abandoned publication artifacts.
 
 **Scope of this evidence:** this is a forced process-termination test on the GitHub Actions local POSIX runner. It is not a machine power-loss, kernel crash, storage-controller failure, or filesystem durability test. It does not establish guarantees for NFS, object storage, Windows, multi-host deployments, or non-cooperating writers. Recovery cleanup is performed on a subsequent publication attempt, not as a general startup scrubber. The experimental path remains isolated from the native trainer and does not establish CUDA offload or GPU-memory savings.
+
+
+### Forced termination during generation garbage collection (2026-12-31)
+
+Workflow [52974703223](https://github.com/hkm665/ADGI-1.0/actions/runs/52974703223) passed all 12 steps on commit `02b4f11b8e3d03a33d3016674363801d9f40a411`. A spawned GC process was killed after unlinking a shard from an obsolete generation but before completing directory removal. The current generation remained readable and checksum-valid; process death released the exclusive publication lock; a subsequent `collect_garbage(keep_latest=1)` completed removal of the partially deleted obsolete directory, was idempotent on retry, and left CURRENT unchanged.
+
+This supplements the publisher-termination test above. It covers process termination during local POSIX GC, not power loss or storage failure. The current generation is protected by retention and the shared/exclusive store lock protocol; partial obsolete directories are retryable cleanup work.
