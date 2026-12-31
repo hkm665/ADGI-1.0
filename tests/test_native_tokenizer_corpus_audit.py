@@ -41,7 +41,7 @@ class NativeTokenizerCorpusAuditTests(unittest.TestCase):
         self.assertGreater(report["source_inventory"]["all"]["unique_codepoints"], 0)
         self.assertGreater(report["source_inventory"]["all"]["hapax_codepoints"], 0)
         self.assertGreater(report["tokenizer_sample"]["actual_utf8_bytes"], 0)
-        self.assertIn("sample_minus_train_share", report["tokenizer_sample"])
+        self.assertIn("sample_minus_train_character_bucket_share", report["tokenizer_sample"])
         self.assertEqual(
             report["legacy_tokenizer_diagnostic"]["purpose"].startswith("Historical"),
             True,
