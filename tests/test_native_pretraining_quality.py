@@ -373,9 +373,11 @@ class NativePretrainingQualityTests(unittest.TestCase):
 
     def test_tokenizer_sample_rejects_invalid_budget_seed_and_context_flag(self):
         documents = [TextDocument("sample", "中文 English", "fixture")]
-        for bad_budget in (True, 12.5, -1):
+        for bad_budget in (True, 12.5):
             with self.assertRaises(TypeError):
                 _build_tokenizer_corpus(documents, include_context=False, max_bytes=bad_budget)
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            _build_tokenizer_corpus(documents, include_context=False, max_bytes=-1)
         with self.assertRaises(TypeError):
             _build_tokenizer_corpus(documents, include_context=False, max_bytes=12, seed=True)
         with self.assertRaises(TypeError):
