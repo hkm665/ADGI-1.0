@@ -202,6 +202,22 @@ class DiskTileStagingAreaTests(unittest.TestCase):
             self.assertTrue(torch.equal(area[key], value))
             area.validate_all()
 
+    def test_rewriting_replaces_symlinked_content_addressed_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            area = DiskTileStagingArea(root, base_generation=1, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            value = torch.tensor([1.0, 2.0])
+            area[key] = value
+            payload = root / area._index["tiles"][key]["file"]
+            external = root / "external.tile"
+            external.write_bytes(payload.read_bytes())
+            payload.unlink()
+            payload.symlink_to(external)
+            area[key] = value
+            self.assertFalse(payload.is_symlink())
+            self.assertTrue(torch.equal(area[key], value))
+
     def test_clear_removes_staged_tiles_only_when_called(self):
         with tempfile.TemporaryDirectory() as directory:
             area = DiskTileStagingArea(directory, base_generation=3, max_bytes=100_000)
