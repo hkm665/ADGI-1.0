@@ -19,8 +19,10 @@ class ADGIJointCodeObjective(nn.Module):
     """Exact hierarchical probability and per-active-code negative log-likelihood.
 
     P(code|h) = P(kind|h) * P(conditional code|kind,h).
-    Unicode fallback further factors into high, conditional middle, and low
-    bytes. Only UTF-16 surrogate blocks are masked; the 17-way high-byte head bounds Unicode to U+10FFFF.
+    Unicode fallback uses an autoregressive byte factorization:
+    P(high|h) * P(middle|high,h) * P(low|high,middle,h).
+    Only UTF-16 surrogate blocks are masked; the 17-way high-byte head bounds
+    Unicode to U+10FFFF.
     """
     SPECIAL, DICTIONARY, UNICODE = 0, 1, 2
 
@@ -39,7 +41,11 @@ class ADGIJointCodeObjective(nn.Module):
         self.special = nn.Linear(d_model, 3)  # PAD masked; BOS and EOS remain.
         self.dictionary = nn.Linear(d_model, max(1, len(codes)))
         self.high = nn.Linear(d_model, 17)
+        # Unicode is modeled autoregressively within each fallback code:
+        # P(high|h) P(middle|high,h) P(low|high,middle,h).
+        self.high_context = nn.Embedding(17, d_model)
         self.middle = nn.Linear(d_model, 256)
+        self.middle_context = nn.Embedding(256, d_model)
         self.low = nn.Linear(d_model, 256)
         self.dictionary_size = len(codes)
         self.register_buffer("active_dictionary_mask", torch.ones(len(codes), dtype=torch.bool))
@@ -70,6 +76,16 @@ class ADGIJointCodeObjective(nn.Module):
         key = prefix + "active_dictionary_mask"
         if key not in state_dict:
             state_dict[key] = torch.ones_like(self.active_dictionary_mask)
+        # Older checkpoints used independent Unicode byte heads. Zero
+        # conditioning embeddings preserve that exact distribution on load,
+        # while newly initialized models learn conditional byte dependencies.
+        for name, parameter in (
+            ("high_context.weight", self.high_context.weight),
+            ("middle_context.weight", self.middle_context.weight),
+        ):
+            context_key = prefix + name
+            if context_key not in state_dict:
+                state_dict[context_key] = torch.zeros_like(parameter)
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict,
             missing_keys, unexpected_keys, error_msgs,
@@ -136,12 +152,14 @@ class ADGIJointCodeObjective(nn.Module):
             high, mid, low = scalar >> 16, (scalar >> 8) & 255, scalar & 255
             hu = h[unicode]
             high_lp = F.log_softmax(self.high(hu), -1)
-            mid_logits = self.middle(hu).clone()
+            high_context = self.high_context(high)
+            mid_logits = self.middle(hu + high_context).clone()
             invalid_mid = torch.zeros_like(mid_logits, dtype=torch.bool)
             invalid_mid[:, 0xD8:0xE0] = True
             invalid_mid &= high.eq(0).unsqueeze(-1)
             mid_lp = F.log_softmax(mid_logits.masked_fill(invalid_mid, float("-inf")), -1)
-            low_lp = F.log_softmax(self.low(hu), -1)
+            low_context = self.middle_context(mid)
+            low_lp = F.log_softmax(self.low(hu + high_context + low_context), -1)
             joint[unicode] += high_lp.gather(1, high[:, None]).squeeze(1)
             joint[unicode] += mid_lp.gather(1, mid[:, None]).squeeze(1)
             joint[unicode] += low_lp.gather(1, low[:, None]).squeeze(1)
