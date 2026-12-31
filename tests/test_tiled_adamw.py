@@ -390,6 +390,7 @@ class TiledAdamWTests(unittest.TestCase):
             torch.tensor(10.0),
             torch.linspace(-8.0, 0.0, initial.numel()),
         )
+        snapshots = {}
         for step in range(5000):
             grad = torch.randn_like(initial) * scales
             # Emulate sparse row/feature activity with deterministic masking.
@@ -403,6 +404,21 @@ class TiledAdamWTests(unittest.TestCase):
             compressed.step()
             reference.zero_grad(set_to_none=True)
             compressed.zero_grad(set_to_none=True)
+            if step + 1 in (100, 500, 1000, 2500, 5000):
+                snapshots[step + 1] = (
+                    reference.state[reference_param]["exp_avg_sq"].clone(),
+                    compressed.state[compressed_param]["exp_avg_sq"].clone(),
+                )
+
+        for snapshot_step, (ref_v, low_v) in snapshots.items():
+            rel = (low_v.float() - ref_v).norm() / ref_v.norm().clamp_min(1e-30)
+            cos = torch.nn.functional.cosine_similarity(
+                low_v.float().reshape(1, -1), ref_v.reshape(1, -1)
+            ).item()
+            print(
+                f"BF16 second-moment trajectory step={snapshot_step}: "
+                f"relative_l2={rel.item():.6g}, cosine={cos:.8f}"
+            )
 
         reference_state = reference.state[reference_param]
         compressed_state = compressed.state[compressed_param]
