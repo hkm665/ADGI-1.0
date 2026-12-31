@@ -76,6 +76,18 @@ class OptimizerExposureAuditTests(unittest.TestCase):
                 report["counts"]["train_windows"],
             )
             self.assertGreater(report["dialogue_window_exposure"]["max"], 0)
+            target_distribution = report["window_target_token_distribution"]
+            self.assertEqual(target_distribution["samples"], report["counts"]["train_windows"])
+            self.assertEqual(
+                target_distribution["target_tokens"],
+                report["counts"]["supervised_target_tokens"],
+            )
+            self.assertGreaterEqual(
+                target_distribution["windows_at_most_4"], 0
+            )
+            self.assertEqual(
+                report["user_context_window_diagnostics"]["windows_with_truncated_user"], 0
+            )
             self.assertEqual(
                 report["dialogue_structure"]["assistant_turn_count_distribution"]["total"],
                 7,
