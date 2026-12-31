@@ -38,6 +38,7 @@ class TiledAdamW(Optimizer):
         tile_size: int = 65536,
         state_dtype: torch.dtype | None = None,
         second_moment_error_feedback: bool = False,
+        first_moment_error_feedback: bool = False,
     ) -> None:
         for name, value in (("lr", lr), ("eps", eps), ("weight_decay", weight_decay)):
             if (
@@ -69,15 +70,20 @@ class TiledAdamW(Optimizer):
             raise TypeError("state_dtype must be a supported floating-point dtype")
         if not isinstance(second_moment_error_feedback, bool):
             raise TypeError("second_moment_error_feedback must be a bool")
-        if second_moment_error_feedback and state_dtype != torch.bfloat16:
+        if not isinstance(first_moment_error_feedback, bool):
+            raise TypeError("first_moment_error_feedback must be a bool")
+        if (second_moment_error_feedback or first_moment_error_feedback) and (
+            state_dtype != torch.bfloat16
+        ):
             raise ValueError(
-                "second_moment_error_feedback requires state_dtype=torch.bfloat16"
+                "moment error feedback requires state_dtype=torch.bfloat16"
             )
         defaults = dict(
             lr=float(lr), betas=tuple(float(b) for b in betas),
             eps=float(eps), weight_decay=float(weight_decay),
             tile_size=tile_size, state_dtype=state_dtype,
             second_moment_error_feedback=second_moment_error_feedback,
+            first_moment_error_feedback=first_moment_error_feedback,
         )
         super().__init__(params, defaults)
 
@@ -99,10 +105,14 @@ class TiledAdamW(Optimizer):
                     value = state.get(name)
                     if isinstance(value, torch.Tensor) and value.dtype != target_dtype:
                         state[name] = value.to(dtype=target_dtype)
-                if group.get("second_moment_error_feedback"):
-                    residual = state.get("exp_avg_sq_residual")
-                    if isinstance(residual, torch.Tensor) and residual.dtype != torch.float16:
-                        state["exp_avg_sq_residual"] = residual.to(dtype=torch.float16)
+                for enabled, key in (
+                    (group.get("first_moment_error_feedback"), "exp_avg_residual"),
+                    (group.get("second_moment_error_feedback"), "exp_avg_sq_residual"),
+                ):
+                    if enabled:
+                        residual = state.get(key)
+                        if isinstance(residual, torch.Tensor) and residual.dtype != torch.float16:
+                            state[key] = residual.to(dtype=torch.float16)
 
     @torch.no_grad()
     def step(self, closure=None):
@@ -115,7 +125,9 @@ class TiledAdamW(Optimizer):
             weight_decay = group["weight_decay"]
             tile_size = group["tile_size"]
             state_dtype = group["state_dtype"]
-            error_feedback = group["second_moment_error_feedback"]
+            first_error_feedback = group["first_moment_error_feedback"]
+            second_error_feedback = group["second_moment_error_feedback"]
+            error_feedback = first_error_feedback or second_error_feedback
             for parameter in group["params"]:
                 grad = parameter.grad
                 if grad is None:
@@ -146,7 +158,11 @@ class TiledAdamW(Optimizer):
                     moment_dtype = parameter.dtype if state_dtype is None else state_dtype
                     state["exp_avg"] = torch.zeros_like(parameter, dtype=moment_dtype)
                     state["exp_avg_sq"] = torch.zeros_like(parameter, dtype=moment_dtype)
-                    if error_feedback:
+                    if first_error_feedback:
+                        state["exp_avg_residual"] = torch.zeros_like(
+                            parameter, dtype=torch.float16
+                        )
+                    if second_error_feedback:
                         state["exp_avg_sq_residual"] = torch.zeros_like(
                             parameter, dtype=torch.float16
                         )
@@ -161,8 +177,12 @@ class TiledAdamW(Optimizer):
                 flat_grad = grad.view(-1)
                 flat_avg = state["exp_avg"].view(-1)
                 flat_avg_sq = state["exp_avg_sq"].view(-1)
-                flat_residual = (
-                    state["exp_avg_sq_residual"].view(-1) if error_feedback else None
+                flat_avg_residual = (
+                    state["exp_avg_residual"].view(-1) if first_error_feedback else None
+                )
+                flat_avg_sq_residual = (
+                    state["exp_avg_sq_residual"].view(-1)
+                    if second_error_feedback else None
                 )
                 for start in range(0, flat_parameter.numel(), tile_size):
                     end = min(start + tile_size, flat_parameter.numel())
@@ -170,26 +190,43 @@ class TiledAdamW(Optimizer):
                     g = flat_grad[start:end]
                     m = flat_avg[start:end]
                     v = flat_avg_sq[start:end]
-                    residual = (
-                        flat_residual[start:end] if flat_residual is not None else None
+                    avg_residual = (
+                        flat_avg_residual[start:end]
+                        if flat_avg_residual is not None else None
+                    )
+                    avg_sq_residual = (
+                        flat_avg_sq_residual[start:end]
+                        if flat_avg_sq_residual is not None else None
                     )
 
                     # Keep every temporary at most tile_size elements. For
                     # FP32 parameters with lower-precision state, widen moments
                     # for arithmetic and round only when writing state back.
                     if p.dtype == torch.float32 and m.dtype != torch.float32:
-                        m_work = m.float().mul(beta1).add(g, alpha=1.0 - beta1)
+                        m_work = m.float()
+                        if avg_residual is not None:
+                            m_work.add_(avg_residual.float())
+                        m_work.mul_(beta1).add_(g, alpha=1.0 - beta1)
                         v_work = v.float()
-                        if residual is not None:
-                            v_work.add_(residual.float())
+                        if avg_sq_residual is not None:
+                            v_work.add_(avg_sq_residual.float())
                         v_work.mul_(beta2).addcmul_(g, g, value=1.0 - beta2)
                         denominator = v_work.sqrt()
                         denominator.div_(math.sqrt(bias_correction2)).add_(eps)
                         p.mul_(decay_factor).addcdiv_(m_work, denominator, value=-step_size)
-                        m.copy_(m_work)
-                        if residual is not None:
+                        if avg_residual is not None:
+                            rounded_m = m_work.to(dtype=m.dtype)
+                            avg_residual.copy_(
+                                (m_work - rounded_m.float()).to(torch.float16)
+                            )
+                            m.copy_(rounded_m)
+                        else:
+                            m.copy_(m_work)
+                        if avg_sq_residual is not None:
                             rounded_v = v_work.to(dtype=v.dtype)
-                            residual.copy_((v_work - rounded_v.float()).to(torch.float16))
+                            avg_sq_residual.copy_(
+                                (v_work - rounded_v.float()).to(torch.float16)
+                            )
                             v.copy_(rounded_v)
                         else:
                             v.copy_(v_work)
