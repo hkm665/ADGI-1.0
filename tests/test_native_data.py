@@ -419,6 +419,23 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_cognitive_blocks_expose_actual_language_token_contributions(self):
+        document = TextDocument(
+            "cognitive-mixed", "汉A🙂" * 10, "fixture",
+            (CognitiveContextItem(
+                channel="memory", text="context", source_ref="context-source"
+            ),),
+        )
+        dataset = CognitiveTokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=7,
+            max_context_tokens=4,
+        )
+        self.assertEqual(len(dataset.blocks), len(dataset.language_token_contributions))
+        for count, contribution in zip(
+            dataset.target_token_counts, dataset.language_token_contributions
+        ):
+            self.assertAlmostEqual(sum(contribution.values()), count)
+
     def test_cognitive_block_target_count_matches_model_loss_targets(self):
         document = TextDocument(
             "context-targets", "汉字语言模型训练样本" * 4, "fixture",
@@ -462,7 +479,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             [TextDocument("mono", "汉字" * 80, "fixture")],
             tokenizer=ByteTokenizer(), max_seq_len=17,
         )
-        with self.assertRaisesRegex(ValueError, "requires both zh and en"):
+        with self.assertRaisesRegex(ValueError, "positive actual zh and en token contributions"):
             TokenBalancedLanguageSampler(
                 monolingual, generator=torch.Generator().manual_seed(40)
             )
