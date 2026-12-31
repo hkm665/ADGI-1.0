@@ -200,3 +200,18 @@ A further restore-path review found that the store rebuilt entries by calling `e
 - string checksum metadata and checksum equality.
 
 Restore still builds a separate candidate store and swaps it into the live store only after the full payload passes validation. Added malformed-record, malformed-shape, bad-element-count, bad-dtype, and non-mutation tests. A dedicated CPU-only workflow now runs both shard-store and CPUShardAdamW suites on pushes affecting these files. The dedicated workflow [52962971673](https://github.com/hkm665/ADGI-1.0/actions/runs/52962971673) passed: all 7 shard-store tests and all 6 CPUShardAdamW tests succeeded, including malformed-record non-mutation, parameter/moment parity, resume, and injected mid-computation failure. The run compiled the changed modules and tests before executing both suites. This validates the covered CPU restore contract only; it does not establish disk durability, GPU transfer correctness, or full-step transactional commit under arbitrary failures.
+
+
+## Bounded-memory two-pass CPU reference (2026-12-31)
+
+Replaced the all-parameter staging implementation in `CPUShardAdamW.step()` with a two-pass algorithm:
+
+1. Validate all active parameter groups, parameters, and gradients; construct scalar per-parameter update plans.
+2. **Preflight pass:** read every existing moment tile and perform the update arithmetic into temporary tile-local tensors, discarding the candidates. This catches deterministic read/checksum/arithmetic failures before any live state is modified.
+3. **Commit pass:** recompute one tile, write its two moment shards, and copy the candidate parameter tile. Only O(tile_size) moment/parameter temporaries are retained; the previous O(P) list of all moment tiles and full candidate parameter copies is removed.
+
+For FP32, the explicit candidate working set is now bounded by a small constant multiple of tile size (moment pair plus parameter candidate and arithmetic temporaries), rather than approximately 12P bytes of retained candidates. The live CPU moment store remains 8P bytes; tile size does not change that persistent host-RAM requirement.
+
+**Failure contract is intentionally narrower:** failures during the complete preflight pass leave live parameters, moments, and step metadata unchanged. An unexpected failure during the second/commit pass can still leave a partially committed step. This is not whole-step transactional atomicity or crash consistency. The training/checkpoint owner must only publish checkpoints at completed-step boundaries; a future durable generation/rollback protocol is separate work.
+
+The existing injected mid-computation read failure test fails during preflight and continues to assert non-mutation. The dedicated workflow is triggered by the code change; its result is pending. Do not claim the new two-pass implementation is validated until that run completes.
