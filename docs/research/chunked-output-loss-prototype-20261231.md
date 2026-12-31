@@ -1109,3 +1109,12 @@ The first integrated run `52962552028` compiled successfully and exercised the 5
 - compensated parameter maximum absolute deviation from FP32 AdamW: 0.00820055.
 
 The run was marked failed because the earlier standalone recurrence test helper did not return its computed metric after a new assertion was added; this was a test-harness defect, not a failure of the integrated optimizer comparison. The missing return has been fixed in commit `39e6f81a38d7c77315a33681b80afd63d72954a2`. The corrected full suite still needs a fresh cloud run before these measurements are treated as validated.
+
+
+The corrected cloud run `52962701468` passed compilation and all 64 tests. It reproduced both the isolated recurrence probe and the integrated optimizer result:
+- recurrence-only BF16 second-moment error: 80.5205%; with FP16 residual: 0.189066%;
+- integrated optimizer plain BF16 second-moment error: 80.0809%;
+- integrated optimizer BF16+FP16 residual second-moment error: 0.00258096%;
+- integrated compensated parameter maximum absolute deviation from FP32 AdamW: 0.00820055.
+
+The integrated second-moment result is strong evidence that the residual mechanism survives the full optimizer update loop under this deterministic synthetic schedule. It still does not prove pretraining suitability. The test has now been extended to report first-moment error and parameter-update cosine as well, because correcting the second moment alone does not guarantee that the overall parameter trajectory tracks FP32 closely. Await the next cloud run for those additional diagnostics. The prior failed run was due only to a missing return in the standalone test helper; the corrected run passed.
