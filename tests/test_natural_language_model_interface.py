@@ -58,6 +58,31 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         self.assertGreater(float(head.unicode_low_head.weight.grad.abs().sum()), 0.0)
 
 
+    def test_conditional_unicode_heads_receive_predecessor_gradients(self):
+        head = FixedWidthCodeOutputHead(self.codes, d_model=8)
+        hidden = torch.randn((1, 1, 8), requires_grad=True)
+        target = torch.tensor([[RAW_UNICODE_BASE + 0x1F642]])
+        loss = head.loss(hidden, target)["loss"]
+        loss.backward()
+        self.assertGreater(float(head.unicode_high_context.weight.grad[1].abs().sum()), 0.0)
+        self.assertGreater(float(head.unicode_mid_context.weight.grad[0xF6].abs().sum()), 0.0)
+
+    def test_legacy_output_head_checkpoint_loads_strictly(self):
+        head = FixedWidthCodeOutputHead(self.codes, d_model=8)
+        legacy = dict(head.state_dict())
+        legacy.pop("unicode_high_context.weight")
+        legacy.pop("unicode_mid_context.weight")
+        restored = FixedWidthCodeOutputHead(self.codes, d_model=8)
+        restored.load_state_dict(legacy, strict=True)
+        self.assertTrue(torch.equal(
+            restored.unicode_high_context.weight,
+            torch.zeros_like(restored.unicode_high_context.weight),
+        ))
+        self.assertTrue(torch.equal(
+            restored.unicode_mid_context.weight,
+            torch.zeros_like(restored.unicode_mid_context.weight),
+        ))
+
     def test_context_prototypes_select_different_senses_for_same_stable_code(self):
         code = self.codes[0]
         bank = ContextPrototypeBank(self.codes, d_model=2, max_prototypes=2)
