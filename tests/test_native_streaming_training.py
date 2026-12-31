@@ -73,7 +73,7 @@ class NativeStreamingTrainerTests(unittest.TestCase):
         codec = FixedWidthNaturalLanguageCodec([InformationUnit("alpha", DICTIONARY_CODE_BASE + 10, language="en", kind="word"), InformationUnit("beta", DICTIONARY_CODE_BASE + 11, language="en", kind="word")])
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); shard_dir = root / "shards"; shard_dir.mkdir()
-            texts = {"train": [("t1","alpha beta alpha"),("t2","beta alpha beta"),("t3","alpha alpha beta"),("t4","beta beta alpha")], "validation":[("v1","alpha beta"),("v2","beta alpha")], "test":[("e1","alpha beta beta"),("e2","beta alpha alpha")]}
+            texts = {"train": [("t1","alpha🙂 beta alpha"),("t2","beta alpha beta🙂"),("t3","alpha alpha beta"),("t4","beta beta alpha")], "validation":[("v1","alpha beta"),("v2","beta alpha")], "test":[("e1","alpha beta beta"),("e2","beta alpha alpha")]}
             hashes = {}; counts = {}
             for split, rows in texts.items():
                 shard = shard_dir / f"{split}.jsonl"
@@ -87,6 +87,15 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             replay = replay_test_evaluation(continuous_dir / "stream_training_report.json", device="cpu")
             self.assertTrue(verify_training_report(continuous_dir / "stream_training_report.json")["valid"])
             self.assertEqual(continuous_report["codebook_release_binding"]["codebook_release_id"], "stream-training-release-v1")
+            self.assertGreater(continuous_report["test"]["unicode_codepoints"], 0)
+            self.assertGreater(continuous_report["test"]["unicode_nll_per_byte"], 0.0)
+            self.assertGreaterEqual(continuous_report["test"]["unicode_byte_accuracy"], 0.0)
+            self.assertLessEqual(continuous_report["test"]["unicode_byte_accuracy"], 1.0)
+            self.assertGreaterEqual(continuous_report["test"]["unicode_codepoint_accuracy"], 0.0)
+            self.assertLessEqual(continuous_report["test"]["unicode_codepoint_accuracy"], 1.0)
+            self.assertEqual(continuous_report["test"]["unicode_greedy_valid_rate"], 1.0)
+            for field in ("validation_unicode_nll_per_byte", "validation_unicode_byte_accuracy", "validation_unicode_codepoint_accuracy", "validation_unicode_greedy_valid_rate"):
+                self.assertIn(field, continuous_report["history"][0])
             saved_stream_last = torch.load(continuous_dir / "last_stream.pt", map_location="cpu", weights_only=False)
             saved_stream_best = torch.load(continuous_dir / "best.pt", map_location="cpu", weights_only=False)
             self.assertEqual(saved_stream_last["codebook_release_binding"], continuous_report["codebook_release_binding"])
