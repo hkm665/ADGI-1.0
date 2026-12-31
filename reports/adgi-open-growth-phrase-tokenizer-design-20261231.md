@@ -343,3 +343,31 @@ Final cloud gate: [Run 52969404312](https://github.com/hkm665/ADGI-1.0/actions/r
 | periodic | 12,545 B | 1,032 B | 11,513 B | 4 | 1.282775 s | 577,998 B | 33,378,304 B |
 
 This is one synthetic smoke-profile run, not a controlled repeated benchmark. Repeated-pattern cases still take seconds at only 256 lexical items. The 100,000,000-unit profile ceiling remains synthetic-only; the default 250,000 work guard is unchanged. These measurements do not establish OASST1 feasibility or superiority over byte-BPE. The next gate is sparse-document scaling and a larger adversarial runtime/RSS profile. No OASST1 fitting/held-out comparison, model training, sampler change, or weight update was performed; production eligibility remains `NOT_APPROVED`.
+
+## 12. Extension cost profiles and pre-KMP safe pruning (2026-12-31)
+
+The safe optimistic gain bound is now evaluated before KMP occurrence-position scans. This avoids paying exact-position work for candidates whose best possible serialized gain cannot beat the current best candidate. The bound remains conservative: it uses raw-byte occurrence counts, isolated current-tokenizer encoding, and the exact metadata delta; only candidates that survive are position-scanned and exactly re-encoded on affected documents. The existing pruning-on/off greedy differential tests remain part of the cloud gate.
+
+Extension now has two dedicated synthetic cloud profiles in addition to its unit regressions. [Run 52969770005](https://github.com/hkm665/ADGI-1.0/actions/runs/52969770005), exact tested HEAD `466da1a75f1693c1edf97bcb5d50dda343abbd09`, completed successfully with **169 tests passed**. Artifacts: `bapl-synthetic-extension-cost-profile` ID `18332605102`, `bapl-synthetic-full-mining-profile` ID `18330544756`, and `bapl-synthetic-memory-profile` ID `18331272778`.
+
+Extension accounting profiles:
+
+| Scenario | Parent total | Candidate child total | Actual result total | New phrases | Result | Elapsed |
+|---|---:|---:|---:|---:|---|---:|
+| lineage overhead blocks growth | 417 B | 465 B | 417 B | 0 | returns parent; no cost regression | 0.000927 s |
+| parent dictionary growth | 807 B | — | 607 B | 1 | appends phrase; net reduction 200 B | 0.002988 s |
+
+The first case demonstrates that a phrase can reduce cost relative to a hypothetical child snapshot while still increasing total cost relative to the real parent once parent/lineage metadata is included. The extension correctly declines that growth. The second case verifies that an extension with an existing dictionary and lineage can add a genuinely beneficial phrase while preserving append-only IDs.
+
+Updated exact full-mining profile under the fixed-width uint64 protocol (four documents, 256 lexical items, at most four phrases, 100,000,000 profile-only work budget):
+
+| Scenario | Baseline total | BAPL total | Reduction | Phrases | Elapsed | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| repetitive | 16,649 B | 1,935 B | 14,714 B | 3 | 1.700316 s | 776,361 B | 33,452,032 B |
+| high-cardinality | 30,985 B | 30,985 B | 0 B | 0 | 0.014670 s | 312,612 B | 32,489,472 B |
+| periodic | 12,545 B | 1,032 B | 11,513 B | 4 | 0.795481 s | 577,590 B | 33,202,176 B |
+
+These values remain synthetic and intentionally repetitive. The full-miner profile still uses a 100,000,000-unit ceiling; the default 250,000 guard is unchanged. The small multilingual unit fixture uses a 5,000,000-unit test budget. No large-corpus scalability or OASST1 readiness is established. Cross-run wall-clock values are runner-dependent; the pruning-order change is a structural reduction in unnecessary KMP work, not a claimed universal speedup.
+
+No OASST1 BAPL fitting/held-out comparison, model training, sampler modification, or weight update has occurred. Production eligibility remains `NOT_APPROVED`.
+
