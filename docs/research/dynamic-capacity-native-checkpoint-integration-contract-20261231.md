@@ -51,3 +51,18 @@ Only after these pass may a separate proposal consider a tiny language-model tra
 ## 6. Boundary
 
 The standalone experimental_capacity_checkpoint.py file is a synthetic pilot checkpoint helper. It is not a native checkpoint adapter and does not migrate its file format into CHECKPOINT_SCHEMA. The native implementation remains unchanged. No GPU performance, language-model quality, or production-readiness claim follows from the static audit.
+
+## 7. Registered-submodule native checkpoint contract pilot (2026-12-31)
+
+Added `tests/test_native_dynamic_capacity_checkpoint_contract.py`. A small `NativeTransformer` fixture uses a frozen, versioned config subclass and registers the router and shared basis as actual child modules before AdamW construction. No production forward path or default model configuration was changed.
+
+Cloud run `52949357953` on commit `a2fe7e9950973a5ff865d12ae7addd2056a182f8` completed successfully:
+- compile check passed;
+- 38/38 focused tests passed across sparse FFN/RMSNorm (19), router (7), dynamic FFN (4), isolated pilot checkpoint (4), and native registered-submodule checkpoint contract (4);
+- preliminary CPU benchmark completed.
+
+The native tests prove strict native checkpoint round-trip includes router/basis state, optimizer state and parameter-group references remain aligned, native RNG/trainability restore flags are present, configuration mismatch is rejected before model mutation, and the same fixed batches produce bit-exact model/AdamW state after uninterrupted versus save/restore/resume updates.
+
+The CPU benchmark continues to show no robust case for claiming the current dynamic sparse implementation is generally faster: at 12.5% active width, fixed compact dense forward was about 0.040 ms, while grouped sparse ranged about 0.096 ms for one mask pattern and became substantially slower as pattern diversity rose. At 25% and 50%, fixed compact dense remained generally competitive or faster; per-position sparse was much slower. These are CPU microbenchmarks, not GPU or end-to-end Transformer performance evidence.
+
+This completes only the native model checkpoint contract pilot. The next gate is a separate durable `NativeCheckpointStore` commit/restore test with the registered router/basis modules, including metadata/digest and candidate isolation. No production router integration, full model training, or quality claim is authorized by this result.
