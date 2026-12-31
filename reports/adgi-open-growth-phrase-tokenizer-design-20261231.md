@@ -734,3 +734,13 @@ Interpretation and gate:
 - Retain the negative multi-unit phrase results; do not broaden the conclusion beyond the one-unit Chinese synthetic condition.
 - The next tokenizer-only study, if continued, should compare open-growth single lexical units against a standard character/word baseline on a genuinely held-out multilingual corpus, with vocabulary/storage matched and byte/token/latency metrics. It must remain a separate, explicitly approved tokenizer-only audit; do not fit on OASST1 until that stage is authorized.
 - No production tokenizer/default changes, OASST1 model fitting, sampler changes, or production weight updates occurred. Production eligibility remains `NOT_APPROVED`.
+
+### Revalidation after pruning-bound optimization and scorer rollback (2026-12-31)
+
+The 60-case fixed-byte / target-position-matched phrase-unit matrix was rerun after the O(1) aggregate-source-byte optimistic pruning bound was introduced. [Run 52977509159](https://github.com/hkm665/ADGI-1.0/actions/runs/52977509159) completed successfully; artifact `18335121939` contains all 60 configurations. The reported BPB means, seed variation and target-position counts match the earlier matrix to the displayed precision, so the aggregate-byte upper-bound optimization did not alter the selected phrase snapshots or learning results.
+
+The paired full validation [Run 52977509078](https://github.com/hkm665/ADGI-1.0/actions/runs/52977509078) also completed successfully at tested HEAD `dddff1eaf3b597027a701af1b6cb4893ebebfe92`: **178 tests passed**.
+
+A separate boundary-index candidate-cost shortcut was prototyped to avoid full candidate-document re-encoding. It was not retained: intermediate commits had stale helper references and mismatched regression expectations, so those runs failed before establishing a trustworthy performance result. The branch restored the proven exact candidate phrase re-encoding path. Current scoring keeps the O(1) total-byte optimistic upper bound and the exact candidate-document filter, but still performs exact greedy re-encoding for affected candidate documents. Do not claim a boundary-index speedup or zero candidate-document re-encoding.
+
+No OASST1 fitting, formal pretraining, sampler modification, production tokenizer replacement or production weight update occurred. Production eligibility remains `NOT_APPROVED`.
