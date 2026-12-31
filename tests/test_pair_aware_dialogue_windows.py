@@ -61,10 +61,14 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
                 **{**self.kwargs, "allocation": allocation},
             )
             ids = windows[-1]["input_ids"]
-            self.assertIn(10, ids)
-            self.assertIn(11, ids)
-            # The prior assistant EOS must precede the current user header.
-            self.assertLess(ids.index(2), len(ids) - 2)
+            user_headers = [i for i, token in enumerate(ids) if token == 10]
+            assistant_header = ids.index(11)
+            prior_eos = ids.index(2)
+            self.assertEqual(len(user_headers), 2)
+            # Prior role markers and EOS precede the current user message.
+            self.assertLess(user_headers[0], assistant_header)
+            self.assertLess(assistant_header, prior_eos)
+            self.assertLess(prior_eos, user_headers[1])
 
     def test_history_is_shrunk_to_preserve_current_question_and_answer_capacity(self):
         turns = [
