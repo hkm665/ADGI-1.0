@@ -163,6 +163,7 @@ class NativePretrainCliResumeTests(unittest.TestCase):
                 "--device", "cpu", "--pair-aware-dialogue",
                 "--dialogue-history-cap", "16",
                 "--dialogue-continuation-context-cap", "8",
+                "--gradient-accumulation-steps", "2",
             ]
             with contextlib.redirect_stdout(output):
                 self.assertEqual(main(args), 0)
@@ -171,6 +172,10 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             self.assertTrue(report["corpus"]["pair_aware_dialogue"])
             self.assertEqual(report["corpus"]["dialogue_history_cap"], 16)
             self.assertTrue(checkpoint.exists())
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(
+                payload["training_state"]["training_config"]["gradient_accumulation_steps"], 2
+            )
 
     def test_native_pretrain_cli_saves_and_restores_stateful_loader(self):
         with tempfile.TemporaryDirectory() as directory:
