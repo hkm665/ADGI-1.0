@@ -622,3 +622,9 @@ Streaming prototype CI result: equivalence workflow [run 52956512750](https://gi
 A separate concurrent candidate in `adgi/streaming_vocab_loss.py` was also exercised by an earlier workflow and failed its hidden-gradient parity tests (five failures). It is not the implementation validated by run 52956512750 and should not be treated as passing or substituted for the tested `streaming_vocab_cross_entropy.py` prototype.
 
 The earlier vocabulary-tiled CPU benchmark [run 52956136926](https://github.com/hkm665/ADGI-1.0/actions/runs/52956136926) currently reports status `queued` and conclusion `null`; no benchmark artifact/result has been established from that run.
+
+### Streaming prototype benchmark plan
+
+Added `scripts/benchmark_streaming_vocab_cross_entropy.py` and `.github/workflows/streaming-vocab-memory-benchmark.yml`. The isolated CPU matrix compares dense CE, the existing position-chunked implementation, and online streaming-vocabulary CE at matched synthetic shapes. It records median step time, valid-token throughput, process peak RSS, and final loss. The initial matrix is deliberately bounded (4K/8K vocab, 256 positions, width 64, FP32 plus a BF16 4K subset, one warmup and two measured steps) to avoid an unbounded CPU job.
+
+The benchmark is intended to answer whether avoiding full-vocabulary logits/probabilities produces a meaningful RSS reduction and what time cost the tiled matrix products incur. CPU RSS is not GPU peak memory; the result is a screening measurement only. The benchmark workflow has been added but no completed run/artifact is available at this documentation point.
