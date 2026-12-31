@@ -84,6 +84,9 @@ def _token_language_contributions(tokenizer, token_ids, text: str) -> list[dict[
     cursor = 0
     for token_id in token_ids:
         token_id = _require_integer(token_id, "token ID")
+        vocab_size = getattr(tokenizer, "vocab_size", None)
+        if not isinstance(vocab_size, int) or token_id < 0 or token_id >= vocab_size:
+            raise ValueError("token ID is outside tokenizer vocabulary")
         if token_id == 2 or token_id == 3:
             contributions.append({"zh": 0.0, "en": 0.0, "other": 1.0})
             continue
