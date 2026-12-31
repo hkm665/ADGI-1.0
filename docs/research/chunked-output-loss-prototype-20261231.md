@@ -488,3 +488,10 @@ This can reduce gradient working memory from ([V,D]) to ([V_{tile},D]), but it r
 Keep the current FP32/FP64 accumulation unchanged. Do not trade numerical stability for a superficial buffer reduction. First quantify whether the output-gradient buffer is a material part of measured accelerator peak memory. If it is, investigate a separate tiled optimizer prototype with explicit optimizer-equivalence tests; do not retrofit streaming updates into the production trainer at this stage.
 
 This decision is based on the current source-level tensor contract. CUDA allocator measurements are still required to establish whether gradient storage, logits/softmax temporaries, or other model activations dominate actual peak memory.
+
+
+### Synchronization / weight-reuse optimization sweep
+
+The randomized 18-configuration sweep for commit `e8db73d712e1d7c5d13803fafc98cc4ed785c848` completed successfully: [run 52954273436](https://github.com/hkm665/ADGI-1.0/actions/runs/52954273436), artifact `18324953176`. The sweep reports `all_losses_match_dense: true` for all 18 configurations. This confirms loss parity after moving the rounded full output-weight conversion outside the backward chunk loop; it does not establish a speed improvement.
+
+The subsequent combined-forward-validation change is commit `d5ee77d96a7b118dcdc6591941a700c7cf585a03`. Its correctness run passed all 20 tests. New benchmark/sweep runs for that commit are queued or running; no measurements from them are included here yet. A replicated run associated with the preceding code revision was cancelled when a newer revision superseded it, so it is not counted as a completed replication.
