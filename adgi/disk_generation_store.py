@@ -1,0 +1,218 @@
+"""Crash-conscious immutable generation store for CPU optimizer tensor state.
+
+This is an experimental POSIX-local-filesystem primitive, not wired into training.
+Each generation contains immutable tensor shard files and a manifest; CURRENT is
+the only publication/commit pointer. See the research design for durability limits.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Mapping
+
+import torch
+
+
+_FORMAT_VERSION = 1
+_GENERATION_RE = re.compile(r"^gen-(\\d{20})$")
+_SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _fsync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class DiskTensorGenerationStore:
+    """Publish/load named CPU tensors as immutable, checksummed generations."""
+
+    def __init__(self, root: str | os.PathLike[str], tile_numel: int = 1_000_000):
+        if isinstance(tile_numel, bool) or not isinstance(tile_numel, int) or tile_numel <= 0:
+            raise ValueError("tile_numel must be a positive integer")
+        self.root = Path(root)
+        self.generations = self.root / "generations"
+        self.tile_numel = tile_numel
+        self.generations.mkdir(parents=True, exist_ok=True)
+
+    def _read_current(self) -> tuple[int, str] | None:
+        pointer = self.root / "CURRENT"
+        if not pointer.exists():
+            return None
+        try:
+            value = json.loads(pointer.read_text("utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError("CURRENT pointer is unreadable") from exc
+        if (not isinstance(value, dict) or isinstance(value.get("generation"), bool)
+                or not isinstance(value.get("generation"), int) or value["generation"] < 0
+                or not isinstance(value.get("manifest_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", value["manifest_sha256"])):
+            raise RuntimeError("CURRENT pointer metadata is invalid")
+        return value["generation"], value["manifest_sha256"]
+
+    def publish(self, tensors: Mapping[str, torch.Tensor], *, step: int,
+                expected_parent: int | None = None) -> int:
+        if isinstance(step, bool) or not isinstance(step, int) or step < 0:
+            raise ValueError("step must be a non-negative integer")
+        if not isinstance(tensors, Mapping) or not tensors:
+            raise ValueError("tensors must be a non-empty mapping")
+        normalized = {}
+        for key, tensor in tensors.items():
+            if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key):
+                raise ValueError("tensor keys must use safe stable identifiers")
+            if key in normalized or not isinstance(tensor, torch.Tensor):
+                raise TypeError("each key must map to one tensor")
+            if tensor.device.type != "cpu" or tensor.layout != torch.strided:
+                raise ValueError("only dense CPU tensors are supported")
+            if tensor.dtype not in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+                raise TypeError("unsupported tensor dtype")
+            normalized[key] = tensor.detach().contiguous().clone()
+
+        lock_path = self.root / ".publish.lock"
+        with lock_path.open("a+b") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            current = self._read_current()
+            parent = current[0] if current else None
+            if expected_parent != parent:
+                raise RuntimeError(f"generation conflict: expected parent {expected_parent}, current {parent}")
+            generation = 0 if parent is None else parent + 1
+            final_name = f"gen-{generation:020d}"
+            final_dir = self.generations / final_name
+            if final_dir.exists():
+                raise RuntimeError("target generation directory already exists")
+
+            temp_dir = Path(tempfile.mkdtemp(prefix=f".{final_name}.", suffix=".tmp", dir=self.generations))
+            try:
+                records = {}
+                for key in sorted(normalized):
+                    tensor = normalized[key]
+                    flat = tensor.reshape(-1)
+                    shard_records = []
+                    for index, start in enumerate(range(0, flat.numel(), self.tile_numel)):
+                        end = min(start + self.tile_numel, flat.numel())
+                        filename = f"{key}.{index:08d}.pt"
+                        target = temp_dir / filename
+                        with target.open("wb") as stream:
+                            torch.save(flat[start:end].clone(), stream)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        shard_records.append({
+                            "file": filename, "start": start, "end": end,
+                            "bytes": target.stat().st_size, "sha256": _sha256(target),
+                        })
+                    records[key] = {
+                        "shape": list(tensor.shape), "dtype": str(tensor.dtype),
+                        "numel": tensor.numel(), "shards": shard_records,
+                    }
+                manifest = {
+                    "format_version": _FORMAT_VERSION, "generation": generation,
+                    "parent_generation": parent, "step": step,
+                    "tile_numel": self.tile_numel, "tensors": records,
+                }
+                manifest_path = temp_dir / "manifest.json"
+                manifest_path.write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")), "utf-8")
+                with manifest_path.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                _fsync_dir(temp_dir)
+                os.replace(temp_dir, final_dir)
+                _fsync_dir(self.generations)
+
+                manifest_digest = _sha256(final_dir / "manifest.json")
+                pointer_tmp = self.root / f".CURRENT.{os.getpid()}.tmp"
+                with pointer_tmp.open("w", encoding="utf-8") as stream:
+                    json.dump({"generation": generation, "manifest_sha256": manifest_digest},
+                              stream, sort_keys=True, separators=(",", ":"))
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(pointer_tmp, self.root / "CURRENT")
+                _fsync_dir(self.root)
+                return generation
+            except BaseException:
+                if temp_dir.exists():
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+                raise
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+    def load_current(self) -> tuple[dict[str, torch.Tensor], dict]:
+        current = self._read_current()
+        if current is None:
+            raise FileNotFoundError("no committed generation")
+        generation, expected_manifest_hash = current
+        directory = self.generations / f"gen-{generation:020d}"
+        manifest_path = directory / "manifest.json"
+        if not manifest_path.is_file() or _sha256(manifest_path) != expected_manifest_hash:
+            raise RuntimeError("committed generation manifest is missing or corrupt")
+        try:
+            manifest = json.loads(manifest_path.read_text("utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError("generation manifest is unreadable") from exc
+        if (not isinstance(manifest, dict) or manifest.get("format_version") != _FORMAT_VERSION
+                or manifest.get("generation") != generation
+                or not isinstance(manifest.get("tensors"), dict)
+                or not manifest["tensors"]):
+            raise RuntimeError("generation manifest metadata is invalid")
+
+        dtype_map = {"torch.float16": torch.float16, "torch.bfloat16": torch.bfloat16,
+                     "torch.float32": torch.float32, "torch.float64": torch.float64}
+        result = {}
+        for key, record in manifest["tensors"].items():
+            if not isinstance(key, str) or not _SAFE_KEY_RE.fullmatch(key) or not isinstance(record, dict):
+                raise RuntimeError("invalid tensor record")
+            dtype_name, shape, numel = record.get("dtype"), record.get("shape"), record.get("numel")
+            if dtype_name not in dtype_map or not isinstance(shape, list) or not shape:
+                raise RuntimeError("invalid tensor metadata")
+            if any(isinstance(dim, bool) or not isinstance(dim, int) or dim <= 0 for dim in shape):
+                raise RuntimeError("invalid tensor shape")
+            expected_numel = 1
+            for dim in shape:
+                expected_numel *= dim
+            if isinstance(numel, bool) or not isinstance(numel, int) or numel != expected_numel:
+                raise RuntimeError("tensor element count mismatch")
+            shards = record.get("shards")
+            if not isinstance(shards, list) or not shards:
+                raise RuntimeError("missing tensor shards")
+            pieces, cursor = [], 0
+            for shard in shards:
+                if not isinstance(shard, dict) or shard.get("start") != cursor:
+                    raise RuntimeError("shard intervals are not contiguous")
+                end, filename = shard.get("end"), shard.get("file")
+                if isinstance(end, bool) or not isinstance(end, int) or end <= cursor or end > numel:
+                    raise RuntimeError("invalid shard interval")
+                if (not isinstance(filename, str) or Path(filename).name != filename
+                        or not filename.startswith(key + ".")):
+                    raise RuntimeError("invalid shard filename")
+                path = directory / filename
+                if (not path.is_file() or path.stat().st_size != shard.get("bytes")
+                        or _sha256(path) != shard.get("sha256")):
+                    raise RuntimeError("tensor shard missing or checksum mismatch")
+                try:
+                    piece = torch.load(path, map_location="cpu", weights_only=True)
+                except Exception as exc:
+                    raise RuntimeError("tensor shard cannot be decoded") from exc
+                if (not isinstance(piece, torch.Tensor) or piece.device.type != "cpu"
+                        or piece.dtype != dtype_map[dtype_name] or piece.ndim != 1
+                        or piece.numel() != end - cursor):
+                    raise RuntimeError("tensor shard payload metadata mismatch")
+                pieces.append(piece)
+                cursor = end
+            if cursor != numel:
+                raise RuntimeError("tensor shard coverage mismatch")
+            result[key] = torch.cat(pieces).reshape(shape)
+        return result, manifest
