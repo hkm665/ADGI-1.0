@@ -101,12 +101,16 @@ def build_pair_aware_answer_windows(
 
     windows = []
     for turn_index, turn in enumerate(normalized):
+        base_prefix = [bos_token_id] + user_header + turn["user_ids"] + assistant_header
+        # History is optional; shrink it before sacrificing the current question
+        # or leaving no room for an answer token and its final EOS.
+        available_history_cap = max(0, max_seq_len - len(base_prefix) - 2)
         history = _history_pair(
             normalized[turn_index - 1] if turn_index else None,
             user_header_ids=user_header,
             assistant_header_ids=assistant_header,
             eos_token_id=eos_token_id,
-            history_cap=history_cap,
+            history_cap=min(history_cap, available_history_cap),
             allocation=allocation,
         )
         prefix = [bos_token_id] + history + user_header + turn["user_ids"] + assistant_header
