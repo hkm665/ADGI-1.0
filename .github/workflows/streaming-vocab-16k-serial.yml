@@ -22,14 +22,18 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - mode: dense
-            tile: 4096
-          - mode: position-chunked
-            tile: 4096
-          - mode: streaming
-            tile: 1024
-          - mode: streaming
-            tile: 4096
+          - { mode: dense, tile: 4096, seed: 1729 }
+          - { mode: position-chunked, tile: 4096, seed: 1729 }
+          - { mode: streaming, tile: 1024, seed: 1729 }
+          - { mode: streaming, tile: 4096, seed: 1729 }
+          - { mode: streaming, tile: 4096, seed: 2718 }
+          - { mode: dense, tile: 4096, seed: 2718 }
+          - { mode: streaming, tile: 1024, seed: 2718 }
+          - { mode: position-chunked, tile: 4096, seed: 2718 }
+          - { mode: position-chunked, tile: 4096, seed: 31415 }
+          - { mode: streaming, tile: 1024, seed: 31415 }
+          - { mode: dense, tile: 4096, seed: 31415 }
+          - { mode: streaming, tile: 4096, seed: 31415 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,8 +49,8 @@ jobs:
             --mode "${{ matrix.mode }}" --dtype fp32 \
             --vocab-size 16384 --vocab-tile-size "${{ matrix.tile }}" \
             --positions 512 --d-model 64 --position-chunk-size 32 \
-            --warmup 5 --repeats 7 --seed 1729 \
-            --output "artifacts/${{ matrix.mode }}-v16384-t${{ matrix.tile }}.json"
+            --warmup 5 --repeats 7 --seed "${{ matrix.seed }}" \
+            --output "artifacts/${{ matrix.mode }}-v16384-t${{ matrix.tile }}-s${{ matrix.seed }}.json"
       - uses: actions/upload-artifact@v4
         with:
           name: streaming-vocab-serial-${{ matrix.mode }}-t${{ matrix.tile }}
