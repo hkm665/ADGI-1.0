@@ -1755,6 +1755,13 @@ def train_native_transformer(
                             validated_dialogue_tokens.get(dialogue_id, 0) + item_tokens
                         )
                 if provenance_target_tokens != target_tokens:
+                    # A previous microbatch in this accumulation group may already
+                    # have contributed gradients. Discard the whole incomplete group
+                    # before rejecting this batch so callers cannot reuse stale grads.
+                    optimizer.zero_grad(set_to_none=True)
+                    pending = 0
+                    pending_target_tokens = 0
+                    pending_dialogue_target_tokens.clear()
                     raise ValueError(
                         "data_provenance target-token total does not match model loss_token_count"
                     )
