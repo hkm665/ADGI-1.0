@@ -31,6 +31,7 @@ def publish_cached_tiles(
     *,
     step: int,
     generation_metadata: Mapping | None = None,
+    stage_hook=None,
 ) -> int:
     """Atomically publish dirty cache tiles as one complete new generation.
 
@@ -85,6 +86,7 @@ def publish_cached_tiles(
             expected_parent=parent,
             generation_metadata=dict(generation_meta if generation_metadata is None
                                      else generation_metadata),
+            stage_hook=stage_hook,
         )
 
     cache.flush_transaction(commit)
