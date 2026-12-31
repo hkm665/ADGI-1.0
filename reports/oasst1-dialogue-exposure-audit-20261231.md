@@ -219,3 +219,18 @@ Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实�
 ### 解释边界
 
 这验证了来源元数据与当前 Native trainer 的有效监督 Token 计数在测试路径中一致，并能沿梯度累积边界追踪到 optimizer update。它还没有测量完整 OASST1 全量训练运行中的来源集中度、梯度贡献差异或模型质量变化。上述仍需在获准的研究语料与明确的训练运行中独立审计；当前不启动正式预训练。
+
+## 全量 optimizer-update 暴露审计执行器（2026-12-31）
+
+新增 `scripts/audit_oasst1_optimizer_exposure.py`，审计入口直接调用 `build_text_dataloaders(..., pair_aware_dialogue=True)`，不另造数据切窗逻辑。它按真实 DataLoader 批次顺序迭代一个 epoch，验证每批 provenance 监督 Token 总和与 shifted labels 的有效目标 Token 数一致，并按 `gradient_accumulation_steps` 形成模拟 optimizer-update 分组。
+
+输出包括：
+- 固定数据 manifest、切分/采样配置、train/validation windows 和 batches；
+- 模拟 optimizer update 数、尾部 partial accumulation 数、监督 Token 总量；
+- 对话级 Token 暴露 Gini、Top 1%/10% Token 占比；
+- 每个 update 的 microbatch 数、监督 Token 数、对话数、Top 10% 对话 Token 占比；
+- 每个对话参与多少个 optimizer updates 的分布（与总 Token 暴露分开统计）。
+
+新增 workflow：`.github/workflows/oasst1-optimizer-exposure-audit.yml`。Push 时仅做编译与 CLI smoke check；手动 dispatch 时可提供 runner-local JSONL 路径执行完整审计并上传 JSON artifact。
+
+**当前状态与边界：** 执行器和 workflow 已提交，但本轮没有可供 GitHub runner 读取的全量 OASST1 JSONL 文件路径或受控数据 artifact，因此尚未执行 47,795 条全量数据审计。不能把 CLI smoke check 写成全量审计结果。该脚本只模拟 DataLoader/梯度累积分组，不运行模型前向、反向或 optimizer.step；Token 归属也不等于真实梯度归属。数据源需由用户/受控 runner 提供，避免把受许可限制的数据复制进仓库。
