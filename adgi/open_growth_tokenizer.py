@@ -494,6 +494,7 @@ def _mine_phrases(
             "candidate_document_reencodes": 0,
             "candidate_document_bytes_reencoded": 0,
             "candidate_document_boundary_scans": 0,
+            "candidate_occurrence_documents_scanned": 0,
             "candidate_document_bytes_searched": 0,
             "candidate_document_bytes_retokenized": 0,
             "max_affected_documents_per_candidate": 0,
@@ -663,6 +664,8 @@ def _mine_phrases(
                 candidate, sequences, consume_work,
                 document_indices=candidate_document_indices,
             )
+            if stats is not None:
+                stats["candidate_occurrence_documents_scanned"] += len(candidate_document_indices)
             nonoverlap = 0
             for positions in by_doc.values():
                 last_end = -1
