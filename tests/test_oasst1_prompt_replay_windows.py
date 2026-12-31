@@ -36,7 +36,7 @@ class PromptReplayWindowTests(unittest.TestCase):
         spans = [
             {"role": "User", "header_start": 0, "body_start": 6,
              "body_end": 7, "message_end": 7},
-            {"role": "Assistant", "header_start": 9, "body_start": 20,
+            {"role": "Assistant", "header_start": 9, "body_start": 19,
              "body_end": len(text), "message_end": len(text)},
         ]
         with self.assertRaisesRegex(ValueError, "header"):
