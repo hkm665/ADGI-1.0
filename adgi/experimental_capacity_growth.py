@@ -81,6 +81,8 @@ def grow_registered_parameters(module, optimizer, replacements):
         old_parameter = named[name]
         if id(old_parameter) in seen_old:
             raise ValueError("one old Parameter cannot be replaced more than once")
+        if sum(parameter is old_parameter for parameter in named.values()) != 1:
+            raise ValueError("aliased Parameters must be migrated through an explicit alias-aware operation")
         seen_old.add(id(old_parameter))
         if not isinstance(new_parameter, nn.Parameter):
             raise TypeError("replacement must be an nn.Parameter")
@@ -133,6 +135,8 @@ def grow_registered_parameters(module, optimizer, replacements):
         })
 
     # Prepare group lists without mutating the live optimizer.
+    original_groups = [list(group["params"]) for group in optimizer.param_groups]
+    original_state_presence = {id(plan["old"]): plan["old"] in optimizer.state for plan in plans}
     group_candidates = []
     for group in optimizer.param_groups:
         candidate = list(group["params"])
@@ -152,18 +156,15 @@ def grow_registered_parameters(module, optimizer, replacements):
             optimizer.state[plan["new"]] = plan["new_state"]
             committed.append(("optimizer", plan))
     except Exception:
-        for kind, plan in reversed(committed):
-            if kind == "optimizer":
-                optimizer.state.pop(plan["new"], None)
-                if plan["old_state"]:
-                    optimizer.state[plan["old"]] = plan["old_state"]
+        for group, original in zip(optimizer.param_groups, original_groups):
+            group["params"] = original
+        for plan in plans:
+            optimizer.state.pop(plan["new"], None)
+            if original_state_presence[id(plan["old"])]:
+                optimizer.state[plan["old"]] = plan["old_state"]
             else:
-                setattr(plan["parent"], plan["attribute"], plan["old"])
-        for group, original in zip(optimizer.param_groups, [
-            [p for p in g["params"]] for g in optimizer.param_groups
-        ]):
-            # Group rollback is handled below from the pre-commit snapshot.
-            pass
+                optimizer.state.pop(plan["old"], None)
+            setattr(plan["parent"], plan["attribute"], plan["old"])
         raise
 
     return {
