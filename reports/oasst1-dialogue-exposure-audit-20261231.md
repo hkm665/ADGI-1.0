@@ -7,7 +7,7 @@
 - 审计提交：`2d5c60647088913d2505793a3f1a698ceba46a3f`
 - GitHub Actions：Run [52938477139](https://github.com/hkm665/ADGI-1.0/actions/runs/52938477139)，结论 `success`
 - 两个审计步骤、切分指纹核验、两份 artifact 上传均成功。
-- 输入切分：3,000 份文档；训练 2,700、验证 300；seed=17、validation_fraction=0.1。
+- 输入范围：本次固定审计语料为 3,000 份文档（训练 2,700、验证 300），不是此前提及的全量 47,795 条对话树；因此所有分布与覆盖率结论仅适用于这个 3,000 文档审计子集，不能外推为全量 OASST1 统计。seed=17、validation_fraction=0.1。
 - Tokenizer：`utf8-byte-bpe-v1`，vocab=1,024。
 - train IDs SHA-256：`d23f0c6f13e93283b774dea432f62c7c1e5c71b5738bde2602d6ad3ab78ae056`
 - train order SHA-256：`6d6d18174b0b214fa9f73068408728b84ec2ef912b19caf9078aff810a37a7fc`
