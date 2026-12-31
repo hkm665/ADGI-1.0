@@ -1735,14 +1735,7 @@ def train_native_transformer(
                 raise ValueError("training batch has no valid next-token targets")
             language_model_loss = output.get("language_model_loss", loss)
             moe_aux_loss = output.get("moe_aux_loss")
-            penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
-            if ewc_strength > 0:
-                from .native_continual_learning import ewc_penalty
-                penalty = ewc_penalty(model, ewc_state, strength=ewc_strength)
-                loss = loss + penalty
-            (loss * target_tokens).backward()
-            pending += 1
-            pending_target_tokens += target_tokens
+            validated_dialogue_tokens = {}
             if batch_provenance is not None:
                 if not isinstance(batch_provenance, (list, tuple)):
                     raise TypeError("data_provenance must be a sequence of per-window mappings")
@@ -1758,12 +1751,25 @@ def train_native_transformer(
                         raise ValueError("data_provenance supervised_target_tokens must be positive")
                     provenance_target_tokens += item_tokens
                     if config.track_update_telemetry:
-                        pending_dialogue_target_tokens[dialogue_id] = (
-                            pending_dialogue_target_tokens.get(dialogue_id, 0) + item_tokens
+                        validated_dialogue_tokens[dialogue_id] = (
+                            validated_dialogue_tokens.get(dialogue_id, 0) + item_tokens
                         )
                 if provenance_target_tokens != target_tokens:
                     raise ValueError(
                         "data_provenance target-token total does not match model loss_token_count"
+                    )
+            penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
+            if ewc_strength > 0:
+                from .native_continual_learning import ewc_penalty
+                penalty = ewc_penalty(model, ewc_state, strength=ewc_strength)
+                loss = loss + penalty
+            (loss * target_tokens).backward()
+            pending += 1
+            pending_target_tokens += target_tokens
+            if config.track_update_telemetry:
+                for dialogue_id, item_tokens in validated_dialogue_tokens.items():
+                    pending_dialogue_target_tokens[dialogue_id] = (
+                        pending_dialogue_target_tokens.get(dialogue_id, 0) + item_tokens
                     )
             batch_count += 1
             if is_replay_batch:
