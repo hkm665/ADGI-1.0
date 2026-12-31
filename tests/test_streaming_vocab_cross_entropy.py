@@ -142,6 +142,26 @@ class StreamingVocabularyCrossEntropyTests(unittest.TestCase):
                 dense_w.float(), stream_w.float(), atol=3e-2, rtol=3e-2
             ), f"parameter mismatch after step {step + 1}")
 
+
+    def test_upstream_gradient_scale_and_all_ignored_position_chunk(self):
+        torch.manual_seed(9981)
+        hidden0 = torch.randn(9, 6)
+        weight0 = torch.randn(17, 6)
+        targets = torch.tensor([-100, -100, -100, 2, 4, 8, -100, 11, 13])
+        hd = hidden0.clone().requires_grad_(True)
+        wd = weight0.clone().requires_grad_(True)
+        hs = hidden0.clone().requires_grad_(True)
+        ws = weight0.clone().requires_grad_(True)
+        dense = F.cross_entropy(F.linear(hd, wd), targets, ignore_index=-100)
+        streamed = streaming_vocab_cross_entropy(
+            hs, ws, targets, position_chunk=3, vocab_chunk=5
+        )
+        dense.backward(torch.tensor(0.375))
+        streamed.backward(torch.tensor(0.375))
+        self.assertTrue(torch.allclose(dense, streamed, atol=2e-6, rtol=2e-6))
+        self.assertTrue(torch.allclose(hd.grad, hs.grad, atol=3e-6, rtol=3e-6))
+        self.assertTrue(torch.allclose(wd.grad, ws.grad, atol=3e-6, rtol=3e-6))
+
     def test_tied_embedding_accumulates_input_and_output_gradients(self):
         torch.manual_seed(1234)
         vocab, width = 23, 7
