@@ -79,12 +79,24 @@ class NativeTransformerLanguageProvider:
         self.model.eval()
         self.model_version = str(model_version)
         self.checkpoint_digest = str(checkpoint_digest)
-        self.tokenizer_fingerprint = getattr(self.tokenizer, "fingerprint", None)
         self.tokenizer_id = getattr(
             self.tokenizer,
             "tokenizer_id",
             "utf8-byte-v1" if isinstance(self.tokenizer, ByteTokenizer) else None,
         )
+        self.tokenizer_fingerprint = getattr(self.tokenizer, "fingerprint", None)
+        if self.tokenizer_fingerprint is None and self.tokenizer_id is not None:
+            # Legacy byte tokenizers have no serialized metadata. Give their
+            # fixed encoding contract a stable identity instead of an empty field.
+            identity = {
+                "schema": "adgi-tokenizer-identity-v1",
+                "tokenizer": self.tokenizer_id,
+                "vocab_size": self.tokenizer.vocab_size,
+            }
+            canonical = json.dumps(
+                identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            self.tokenizer_fingerprint = hashlib.sha256(canonical).hexdigest()
         if prompt_contract_version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
             raise ValueError(f"unsupported checkpoint prompt contract: {prompt_contract_version!r}")
         self.prompt_contract_version = prompt_contract_version
@@ -465,6 +477,7 @@ class NativeTransformerLanguageProvider:
             finish_reason="stop" if ByteTokenizer.EOS in new_tokens else "length_or_limit",
             raw_response={
                 "checkpoint_sha256": self.checkpoint_digest,
+                "checkpoint_manifest": self.checkpoint_manifest,
                 "generated_token_count": len(new_tokens),
                 "output_validated": True,
                 "context_truncated": context_truncated,
