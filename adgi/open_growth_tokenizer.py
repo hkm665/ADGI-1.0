@@ -251,7 +251,10 @@ def _serialized_document_stream_size(
 ) -> int:
     token_ids = tokenizer.encode(document, add_bos=False, add_eos=False)
     consume_work(max(1, len(document.encode("utf-8")) + len(token_ids)))
-    return _fixed_width_token_id_stream_size(token_ids)
+    # encode() is the trusted producer of in-range integer IDs. The public
+    # checked helper remains available for untrusted/arbitrary ID sequences;
+    # repeating its per-ID validation here dominated the hot scoring path.
+    return 8 * len(token_ids)
 
 
 def _serialized_document_stream_size_with_candidate_phrase(
