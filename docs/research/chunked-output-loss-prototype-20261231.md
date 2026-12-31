@@ -536,3 +536,12 @@ A three-step AdamW comparison was added for directly stored BF16/FP16 parameters
 An isolated CPU benchmark workflow was added for dense versus vocabulary-tiled backward, covering BF16 and FP16, vocabularies 4K/16K, and tile sizes 256/1024/4096. It records forward+backward wall time and process peak RSS in separate processes. The first workflow attempt failed because its jobs did not set PYTHONPATH to the repository root; that workflow configuration has been corrected. The corrected workflow is pending. These CPU measurements are exploratory only: they cannot establish CUDA allocator peaks or GPU throughput, and the small synthetic workload is not a full Transformer step.
 
 Decision remains unchanged: do not integrate vocabulary tiling into the production trainer. Require passing multi-step optimizer parity and benchmark evidence before judging whether reduced FP32 accumulator storage compensates for repeated full-vocabulary projection/softmax computation.
+
+
+### Follow-up: optimizer test failure and benchmark harness correction
+
+The first three-step optimizer-equivalence attempt [run 52955595862](https://github.com/hkm665/ADGI-1.0/actions/runs/52955595862) failed in the FP16 direct-parameter AdamW subcase: the measured relative error became NaN after the first update. Review also found that the two compared AdamW instances had different epsilon values, so the test was not a valid parity comparison. The corrected test now uses identical optimizer hyperparameters, checks parameter finiteness after every update, and limits direct low-precision AdamW update parity to BF16. Direct FP16 leaf-parameter AdamW is not a proxy for common AMP training with FP32 master parameters; the vocabulary-tiled API intentionally rejects FP32 master weights, so FP16 optimizer-update parity remains an unresolved limitation rather than a passed result.
+
+The benchmark matrix initially failed for an infrastructure reason: invoking `python scripts/benchmark_chunked_output_vocab_tiling.py` put the scripts directory, but not the repository root, on `sys.path`. The benchmark now inserts the checkout root before importing `adgi`. The corrected equivalence run is [52955797206](https://github.com/hkm665/ADGI-1.0/actions/runs/52955797206), and the corrected CPU benchmark matrix is [52955810283](https://github.com/hkm665/ADGI-1.0/actions/runs/52955810283). Both results are pending at the time of this update.
+
+These fixes correct test validity and reproducibility; they do not change the experimental algorithm or establish a performance benefit.
