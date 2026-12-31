@@ -46,9 +46,9 @@ The inspected native tokenizer is deterministic UTF-8 byte-level BPE:
 - unseen text remains representable through byte fallback;
 - exact decode round-trip is supported for valid text.
 
-The current algorithm does not directly optimize information density, phrase composition, multilingual balance, or transfer of learned subunits to novel combinations. The pretraining sample builder currently places documents into three coarse buckets (`zh`, `en`, `other`) and allocates byte quotas across active buckets. This is not full multilingual identification: CJK ideographs and ASCII Latin letters drive the classification, while many other scripts fall into `other`.
+The current algorithm does not directly optimize information density, phrase composition, multilingual balance, or transfer of learned subunits to novel combinations. The first audit exposed a serious sampling distortion in the old sample builder: equal byte quotas across the three coarse buckets (`zh`, `en`, `other`) changed the source distribution. On the measured 3,000-tree pilot, the training partition was approximately 70.1% English, 8.0% Chinese and 21.9% other by this coarse byte proxy, while the 200KB sample was 40.5% English, 41.2% Chinese and 18.3% other. This happened because the sampler imposed near-equal bucket quotas; it was not a property of the raw corpus.
 
-Before changing the segmentation algorithm, the audit will quantify how the existing sample differs from the full training partition in byte, script, character and document-length coverage.
+A branch-local correction now allocates sample bytes proportionally across all source text records and selects deterministic UTF-8-safe spans. It no longer uses fixed language buckets to determine tokenizer exposure. This is a first-order correction, not proof of representativeness: the updated exact-HEAD cloud audit must verify the realized distribution and script/length coverage.
 
 ## 4. Branch-local safeguards already added
 
