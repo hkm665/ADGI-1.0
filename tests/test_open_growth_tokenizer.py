@@ -1,4 +1,5 @@
 import unittest
+import random
 
 from adgi.open_growth_tokenizer import (
     BoundaryAwarePhraseTokenizer,
@@ -330,6 +331,40 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
                     optimized, exact,
                     msg=f"document={document!r}, phrase={phrase!r}",
                 )
+
+    def test_local_boundary_scoring_matches_full_reencoding_randomized(self):
+        rng = random.Random(20261231)
+        phrase_pool = ["ab", "abc", "bc", "你", "你好", "a b", "好a"]
+        alphabet = ["a", "b", "c", "你", "好", " "]
+        for case in range(120):
+            selected = rng.sample(phrase_pool, k=rng.randrange(0, 5))
+            tokenizer = BoundaryAwarePhraseTokenizer(
+                [phrase.encode("utf-8") for phrase in selected]
+            )
+            document = "".join(
+                rng.choice(alphabet) for _ in range(rng.randrange(1, 36))
+            )
+            phrase = "".join(
+                rng.choice(alphabet) for _ in range(rng.randrange(1, 7))
+            ).encode("utf-8")
+            data = document.encode("utf-8")
+            boundaries = _token_stream_boundary_index(
+                data, tokenizer, consume_work=lambda _: None
+            )
+            baseline = _serialized_document_stream_size(
+                document, tokenizer, consume_work=lambda _: None
+            )
+            optimized = _serialized_document_stream_size_with_candidate_boundaries(
+                baseline, data, boundaries, tokenizer, phrase,
+                consume_work=lambda _: None,
+            )
+            exact = _serialized_document_stream_size_with_candidate_phrase(
+                document, tokenizer, phrase, consume_work=lambda _: None
+            )
+            self.assertEqual(
+                optimized, exact,
+                msg=f"case={case}, document={document!r}, phrase={phrase!r}",
+            )
 
     def test_candidate_scoring_work_stats_are_deterministic(self):
         corpus = ["alpha beta gamma alpha beta gamma"] * 4
