@@ -1,0 +1,93 @@
+# OASST1 对话暴露与 Prompt Replay 审计（2026-12-31）
+
+## 运行与可复现信息
+
+- 仓库：`hkm665/ADGI-1.0`
+- 分支：`research/oasst1-pair-aware-history-20261231`
+- 审计提交：`2d5c60647088913d2505793a3f1a698ceba46a3f`
+- GitHub Actions：Run [52938477139](https://github.com/hkm665/ADGI-1.0/actions/runs/52938477139)，结论 `success`
+- 两个审计步骤、切分指纹核验、两份 artifact 上传均成功。
+- 输入切分：3,000 份文档；训练 2,700、验证 300；seed=17、validation_fraction=0.1。
+- Tokenizer：`utf8-byte-bpe-v1`，vocab=1,024。
+- train IDs SHA-256：`d23f0c6f13e93283b774dea432f62c7c1e5c71b5738bde2602d6ad3ab78ae056`
+- train order SHA-256：`6d6d18174b0b214fa9f73068408728b84ec2ef912b19caf9078aff810a37a7fc`
+- validation IDs SHA-256：`b8283a05512055b9d0ceb24bf969960201f62901d8bf8b0e1ba8cdedc764868c`
+- validation order SHA-256：`9bb3e884727541064c52dc2ed33110da5809b93a76074a7ba204106551f39266`
+- 对话窗口策略：pair-aware-balanced；max_seq_len=1,024、history_cap=256、continuation_context_cap=128。
+
+## Pair-aware 窗口构造与语料计数
+
+| 指标 | 实测值 |
+|---|---:|
+| 有效训练对话 | 2,700 |
+| 无非空 user/assistant pair 的对话 | 0 |
+| Assistant turns | 5,074 |
+| Answer body tokens（不含每答最终 EOS） | 1,920,141 |
+| 生成窗口 | 18,878 |
+| 监督目标 tokens（含每个 answer 一次最终 EOS） | 1,925,215 |
+| 每个回答最终 EOS 监督 | 恰好一次（由构造器不变量/测试覆盖） |
+
+超长 user 问题：5,074 个 assistant turns 中有 14 个问题触发 suffix 截断，占 0.2759%。这些问题原始合计 26,260 tokens，保留 14,252 tokens；策略保留问题末尾 suffix，并在窗口 metadata 中记录截断情况。该比例是按 assistant turn 去重后的问题计数，不是 token 比例。
+
+## 对话暴露不均衡
+
+窗口数按对话分布：
+- min=1，median=2，p90=3，p95=4，p99≈9.02，max=1,814。
+- Gini=0.7516；窗口均匀采样且每个窗口每 epoch 一次时，top 10% 对话占 75.30% 的窗口，top 1% 占 70.17%。
+- 最大/最小窗口份额比=1,814。
+
+监督目标 token 按对话分布：
+- min=3，median=576，p90≈1,436.3，p95≈1,829.5，p99≈2,776.2，max=7,723。
+- Gini=0.4362；top 10% 对话占 28.80% 的监督目标 tokens，top 1% 占 5.31%。
+- 最大/最小 target-token 份额比=2,574.33。
+- 按 target-token 份额计算的有效对话数约 1,539.6（等对话反事实值为 2,700）。
+
+**解释：**窗口数严重偏斜，主要不能直接等同于训练权重偏斜。训练器在每个 gradient-accumulation update 内按监督目标 token 归一化梯度，因此 target-token 分布比 window count 更接近单 epoch 的监督量分配；但它仍不等于参数影响量。
+
+## Pair-aware 历史上下文覆盖（seq_len=1,024）
+
+- 840,904 个 answer target tokens 所属的 chunk 存在可供回放的前一轮问答上下文，占全部 answer targets 的 43.79%。
+- 对所有 answer targets 加权，前一轮 user 内容保留率为 14.66%，assistant 内容保留率为 28.84%；两侧同时出现的 target 占 16.23%；完整前一轮问答对均保留的 target 占 13.59%。
+- 仅在“确实存在前一轮问答上下文”的 eligible targets 中，user 内容保留率为 33.48%，assistant 内容保留率为 65.85%；两侧同时出现占 37.06%；完整问答对均保留占 31.03%。
+
+这些是 token suffix inclusion 指标，不衡量语义相关性，也不证明历史内容对当前回答是必要的。
+
+## Prompt replay 与固定步长基线
+
+Prompt replay 审计与先前 exact-context-length audit 使用完全相同的 train/validation document ID 与顺序 fingerprint。固定步长基线中，随着 max sequence length 变短，回答目标可见的原始问题内容显著下降：
+
+| max_seq_len | 至少可见一个问题 token 的 targets | 完整问题可见 targets | 平均问题内容可见比例 |
+|---:|---:|---:|---:|
+| 128 | 17.29% | 12.76% | 14.46% |
+| 256 | 34.05% | 29.63% | 31.47% |
+| 512 | 58.76% | 55.72% | 56.95% |
+| 1,024 | 83.14% | 81.60% | 82.22% |
+
+在 seq_len=1,024 下，逐 chunk 重放完整 role headers 和 question tail 的方案把加权问题保留率提高到 99.895%，但需要 11,870 chunks、额外重放 6,574,174 prompt tokens，总输入量约为每个监督目标 token 4.575 个模型输入 tokens。更短上下文时重放开销更高（seq_len=128 时约 15.459 input tokens/target）。
+
+在 seq_len=1,024 下，prior-multiturn-history 方案的 question-tail 加权保留率约 99.887%；按每个非最终 chunk 至少 32 个新 answer targets 的配置，history cap 32/64/128/256 对应：
+- chunks：5,882 / 5,900 / 5,950 / 6,097
+- model input tokens per supervised target：1.425 / 1.466 / 1.548 / 1.709
+- 每 chunk 平均 prior dialogue history tokens：13.72 / 27.00 / 52.00 / 96.70
+
+这类 prompt replay 数字是窗口构造成本与 token 覆盖估算，不是训练损失或对话质量结果。不同 replay policy 不能仅按 token 覆盖率判优；还要评估真实模型在相同数据、步数与算力下的验证表现。
+
+## 当前判断与下一步
+
+1. Pair-aware builder 已解决“长回答 continuation 窗口没有当前 user question”的结构性问题；本次 2,700 个训练对话均至少生成一个有效窗口。
+2. 不能仅凭窗口数 Gini=0.7516 就启用 equal-dialogue sampler。当前 trainer 的 token-normalized gradient、gradient accumulation 边界、batch composition、shuffle 与 optimizer dynamics 都会改变单次 update 的权重。
+3. 也不能把 target-token share 当成最终参数影响量。下一步应先逐行审计 native trainer 的 batch 构造、loss/token normalization、gradient accumulation 和 optimizer.step 边界；再设计固定数据顺序/固定 seed 的可观测对照，记录每个对话/窗口进入每次 update 的监督 token 数，必要时做小规模梯度贡献诊断。证据出来前不修改 sampler。
+4. 本审计只验证窗口构造、数据暴露分布和 prompt replay 的 token 成本；没有启动训练，没有证明语言能力或对话质量提升。
+
+## 数据资格
+
+- `training_eligibility=INTERNAL_RESEARCH_PILOT_ONLY`
+- `production_training_eligibility=NOT_APPROVED`
+- `training_started=false`
+
+本报告不构成对 OASST1 用于正式训练或产品训练的许可批准。
+
+## 原始产物
+
+- Dialogue exposure audit artifact：ID `18318529168`（SHA-256 zip: `0463301a761e280843b4dbe6464122a64bd002376f2bed366942f650a2cc5483`）
+- Prompt replay audit artifact：ID `18317699882`（SHA-256 zip: `abc800f78187e92a7431b48e62ab15b8d257a8b02a3e47e003e87877e58b72ba`）
