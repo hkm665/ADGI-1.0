@@ -6,6 +6,7 @@ import ctypes
 import hashlib
 import math
 import os
+import random
 import tempfile
 from itertools import chain
 from dataclasses import asdict, dataclass
@@ -421,11 +422,26 @@ def _validated_replay_buffer_state(value: Optional[Mapping[str, Any]]) -> Option
 
 
 def _capture_runtime_state() -> dict[str, Any]:
-    """Capture framework RNG state needed to resume the next training operation."""
+    """Capture Python, NumPy (when installed), and PyTorch RNG state."""
     _require_torch()
     cuda_states = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []
+    try:
+        import numpy as np
+    except ImportError:
+        numpy_state = None
+    else:
+        algorithm, keys, position, has_gauss, cached_gaussian = np.random.get_state()
+        numpy_state = {
+            "algorithm": str(algorithm),
+            "keys": torch.as_tensor(keys.astype("int64", copy=False)).clone(),
+            "position": int(position),
+            "has_gauss": int(has_gauss),
+            "cached_gaussian": float(cached_gaussian),
+        }
     return {
         "schema": "adgi-runtime-state-v1",
+        "python_random_state": random.getstate(),
+        "numpy_random_state": numpy_state,
         "torch_cpu_rng_state": torch.get_rng_state().clone(),
         "torch_cuda_rng_states": [state.clone() for state in cuda_states],
     }
@@ -445,15 +461,50 @@ def _validated_runtime_state(value: Any) -> Optional[dict[str, Any]]:
         for state in cuda_states
     ):
         raise ValueError("checkpoint CUDA RNG states must be a list of one-dimensional uint8 tensors")
+    python_state = value.get("python_random_state")
+    if python_state is not None:
+        try:
+            random.Random().setstate(python_state)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("checkpoint Python RNG state is invalid") from exc
+    numpy_state = value.get("numpy_random_state")
+    if numpy_state is not None:
+        if not isinstance(numpy_state, Mapping):
+            raise ValueError("checkpoint NumPy RNG state must be a mapping")
+        keys = numpy_state.get("keys")
+        if (
+            numpy_state.get("algorithm") != "MT19937"
+            or not isinstance(keys, torch.Tensor)
+            or keys.dtype != torch.int64
+            or keys.ndim != 1
+            or keys.numel() != 624
+        ):
+            raise ValueError("checkpoint NumPy RNG key state is invalid")
+        for field in ("position", "has_gauss"):
+            item = numpy_state.get(field)
+            if isinstance(item, bool) or not isinstance(item, int) or item < 0:
+                raise ValueError(f"checkpoint NumPy RNG {field} is invalid")
+        cached = numpy_state.get("cached_gaussian")
+        if isinstance(cached, bool) or not isinstance(cached, (int, float)) or not math.isfinite(float(cached)):
+            raise ValueError("checkpoint NumPy RNG cached Gaussian is invalid")
+        numpy_state = {
+            "algorithm": "MT19937",
+            "keys": keys.detach().cpu().clone(),
+            "position": int(numpy_state["position"]),
+            "has_gauss": int(numpy_state["has_gauss"]),
+            "cached_gaussian": float(cached),
+        }
     return {
         "schema": "adgi-runtime-state-v1",
+        "python_random_state": python_state,
+        "numpy_random_state": numpy_state,
         "torch_cpu_rng_state": cpu_state.detach().cpu().clone(),
         "torch_cuda_rng_states": [state.detach().cpu().clone() for state in cuda_states],
     }
 
 
 def _preflight_runtime_state_restore(value: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate RNG state against this runtime without changing global generators."""
+    """Validate all stored RNG states against this runtime without mutating globals."""
     validated = _validated_runtime_state(value)
     if validated is None:
         raise ValueError("checkpoint runtime state is missing")
@@ -467,11 +518,48 @@ def _preflight_runtime_state_restore(value: Mapping[str, Any]) -> dict[str, Any]
     for index, state in enumerate(cuda_states):
         cuda_probe = torch.Generator(device=f"cuda:{index}")
         cuda_probe.set_state(state)
+    if validated["numpy_random_state"] is not None:
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise ValueError("checkpoint contains NumPy RNG state but NumPy is unavailable") from exc
+        numpy_state = validated["numpy_random_state"]
+        probe = np.random.RandomState()
+        probe.set_state((
+            numpy_state["algorithm"],
+            numpy_state["keys"].numpy().astype("uint32", copy=False),
+            numpy_state["position"],
+            numpy_state["has_gauss"],
+            numpy_state["cached_gaussian"],
+        ))
     return validated
+
+
+def _runtime_state_is_complete(value: Mapping[str, Any]) -> bool:
+    """Whether the checkpoint covers every RNG provider available in this runtime."""
+    if value.get("python_random_state") is None:
+        return False
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        return True
+    return value.get("numpy_random_state") is not None
 
 
 def _restore_runtime_state(value: Mapping[str, Any]) -> None:
     validated = _preflight_runtime_state_restore(value)
+    if validated["python_random_state"] is not None:
+        random.setstate(validated["python_random_state"])
+    if validated["numpy_random_state"] is not None:
+        import numpy as np
+        numpy_state = validated["numpy_random_state"]
+        np.random.set_state((
+            numpy_state["algorithm"],
+            numpy_state["keys"].numpy().astype("uint32", copy=False),
+            numpy_state["position"],
+            numpy_state["has_gauss"],
+            numpy_state["cached_gaussian"],
+        ))
     torch.set_rng_state(validated["torch_cpu_rng_state"])
     if validated["torch_cuda_rng_states"]:
         torch.cuda.set_rng_state_all(validated["torch_cuda_rng_states"])
@@ -688,8 +776,10 @@ def load_native_checkpoint(
     if not isinstance(require_data_source_state, bool):
         raise TypeError("require_data_source_state must be a boolean")
     runtime_state = _validated_runtime_state(payload.get("runtime_state"))
-    if require_rng_state and runtime_state is None:
-        raise ValueError("checkpoint is missing runtime RNG state")
+    if require_rng_state and (
+        runtime_state is None or not _runtime_state_is_complete(runtime_state)
+    ):
+        raise ValueError("checkpoint is missing complete runtime RNG state")
     if runtime_state is not None:
         # Validate compatibility before any caller-owned or global state changes.
         _preflight_runtime_state_restore(runtime_state)
@@ -1088,7 +1178,9 @@ def load_native_checkpoint(
     if optimizer is not None and not legacy_lcsi_checkpoint:
         optimizer.load_state_dict(optimizer_state)
         optimizer_state_restored = True
-    rng_state_restored = runtime_state is not None
+    rng_state_restored = (
+        runtime_state is not None and _runtime_state_is_complete(runtime_state)
+    )
     if runtime_state is not None:
         _restore_runtime_state(runtime_state)
     if replay_state is not None and replay_buffer is not None:

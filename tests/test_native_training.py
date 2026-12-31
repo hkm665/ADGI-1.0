@@ -1277,6 +1277,45 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(result["global_step"], 4)
             self.assertEqual(result["history"][-1]["epoch"], 2)
 
+    def test_checkpoint_round_trip_restores_python_rng_state(self):
+        import random
+
+        source_model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "python-rng.pt"
+            random.seed(38191)
+            expected_state = random.getstate()
+            expected_values = [random.random() for _ in range(5)]
+            random.setstate(expected_state)
+            save_native_checkpoint(path, source_model)
+
+            random.seed(991)
+            self.assertNotEqual(random.getstate(), expected_state)
+            target_model = build_model(self.config())
+            restored = load_native_checkpoint(path, target_model, require_rng_state=True)
+            self.assertTrue(restored["rng_state_restored"])
+            self.assertEqual(random.getstate(), expected_state)
+            self.assertEqual([random.random() for _ in range(5)], expected_values)
+
+    def test_legacy_torch_only_rng_state_is_not_reported_as_complete(self):
+        source_model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-runtime-rng.pt"
+            save_native_checkpoint(
+                path,
+                source_model,
+                runtime_state={
+                    "schema": "adgi-runtime-state-v1",
+                    "torch_cpu_rng_state": torch.get_rng_state().clone(),
+                    "torch_cuda_rng_states": [],
+                },
+            )
+            target_model = build_model(self.config())
+            restored = load_native_checkpoint(path, target_model)
+            self.assertFalse(restored["rng_state_restored"])
+            with self.assertRaisesRegex(ValueError, "complete runtime RNG state"):
+                load_native_checkpoint(path, build_model(self.config()), require_rng_state=True)
+
     def test_cuda_rng_resume_mismatch_rejects_before_mutating_live_state(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "cuda-rng-state.pt"
