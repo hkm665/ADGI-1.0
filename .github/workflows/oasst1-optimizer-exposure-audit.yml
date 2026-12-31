@@ -56,14 +56,20 @@ jobs:
           python scripts/audit_oasst1_optimizer_exposure.py --help
       - name: Run full Native-loader exposure audit when source is supplied
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.source_path != '' }}
+        env:
+          SOURCE_PATH: ${{ inputs.source_path }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          MAX_SEQ_LEN: ${{ inputs.max_seq_len }}
+          GRAD_ACCUM: ${{ inputs.gradient_accumulation_steps }}
+          SEED: ${{ inputs.seed }}
         run: |
           python scripts/audit_oasst1_optimizer_exposure.py \
-            --source "${{ inputs.source_path }}" \
+            --source "$SOURCE_PATH" \
             --output reports/oasst1-optimizer-exposure-audit.json \
-            --batch-size "${{ inputs.batch_size }}" \
-            --max-seq-len "${{ inputs.max_seq_len }}" \
-            --gradient-accumulation-steps "${{ inputs.gradient_accumulation_steps }}" \
-            --seed "${{ inputs.seed }}"
+            --batch-size "$BATCH_SIZE" \
+            --max-seq-len "$MAX_SEQ_LEN" \
+            --gradient-accumulation-steps "$GRAD_ACCUM" \
+            --seed "$SEED"
       - name: Upload audit report
         if: ${{ always() && hashFiles('reports/oasst1-optimizer-exposure-audit.json') != '' }}
         uses: actions/upload-artifact@v4
