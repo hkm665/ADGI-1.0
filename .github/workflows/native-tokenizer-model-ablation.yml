@@ -47,7 +47,7 @@ jobs:
           python scripts/run_tokenizer_model_ablation.py --help
       - name: Download exact OASST1 pilot corpus artifact
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh api repos/hkm665/ADGI-1.0/actions/artifacts/17852282624/zip > /tmp/oasst1-pilot.zip
           mkdir -p /tmp/oasst1-pilot
@@ -63,8 +63,8 @@ jobs:
           test -s "$(cat /tmp/corpus-path.txt)"
       - name: Train 12-layer models from scratch and measure byte-normalized loss
         env:
-          VOCAB_SIZES: \${{ inputs.vocab_sizes || '1024,2048,4096' }}
-          EPOCHS: \${{ inputs.epochs || '1' }}
+          VOCAB_SIZES: ${{ inputs.vocab_sizes || '1024,2048,4096' }}
+          EPOCHS: ${{ inputs.epochs || '1' }}
         run: |
           python scripts/run_tokenizer_model_ablation.py \
             --data "$(cat /tmp/corpus-path.txt)" \
@@ -90,11 +90,11 @@ jobs:
             --minimum-pairs 50
       - name: Generate blind continuations for each from-scratch model
         run: |
-          for vocab in \${{ inputs.vocab_sizes || '1024,2048,4096' }}; do
+          for vocab in ${{ inputs.vocab_sizes || '1024,2048,4096' }}; do
             python scripts/evaluate_native_dialogue_holdout.py \
-              --checkpoint "build/tokenizer-model-ablation/native-12l-vocab-\${vocab}.pt" \
+              --checkpoint "build/tokenizer-model-ablation/native-12l-vocab-${vocab}.pt" \
               --records build/crosswoz-eval/records.jsonl \
-              --output "build/crosswoz-eval/vocab-\${vocab}-internal-evidence.jsonl" \
+              --output "build/crosswoz-eval/vocab-${vocab}-internal-evidence.jsonl" \
               --samples 50 --minimum-review-samples 50 \
               --max-prompt-tokens 128 --min-reference-tokens 16 \
               --max-new-tokens 80 --seed 1729
