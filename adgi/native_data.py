@@ -570,6 +570,99 @@ if torch is not None:
             return torch.tensor(self.blocks[index], dtype=torch.long)
 
 
+    class PairAwareDialogueWindowDataset(Dataset):
+        """Answer-only windows built from authoritative serialized message spans."""
+
+        def __init__(
+            self, documents, *, tokenizer, max_seq_len: int,
+            history_cap: int = 256, continuation_context_cap: int = 128,
+            allocation: str = "balanced",
+        ):
+            from .dialogue_windows import build_pair_aware_answer_windows
+            from .oasst1_message_spans import message_spans_to_tokenized_turns
+
+            self.windows = []
+            self.document_ids = []
+            self.metadata = []
+            user_header_ids = tokenizer.encode("User:\\n", add_bos=False, add_eos=False)
+            assistant_header_ids = tokenizer.encode("Assistant:\\n", add_bos=False, add_eos=False)
+            for document in documents:
+                if not document.message_spans:
+                    raise ValueError(
+                        f"document {document.document_id!r} has no authoritative message_spans"
+                    )
+                turns = message_spans_to_tokenized_turns(
+                    document.text, list(document.message_spans), tokenizer
+                )
+                windows = build_pair_aware_answer_windows(
+                    turns,
+                    bos_token_id=tokenizer.BOS,
+                    eos_token_id=tokenizer.EOS,
+                    user_header_ids=user_header_ids,
+                    assistant_header_ids=assistant_header_ids,
+                    max_seq_len=max_seq_len,
+                    history_cap=history_cap,
+                    continuation_context_cap=continuation_context_cap,
+                    allocation=allocation,
+                    dialogue_id=document.document_id,
+                )
+                for window in windows:
+                    self.windows.append(window)
+                    self.document_ids.append(document.document_id)
+                    self.metadata.append({
+                        key: window[key][0]
+                        for key in (
+                            "dialogue_id", "turn_index", "chunk_index",
+                            "supervised_target_tokens", "continuation_context_tokens",
+                            "user_tokens_original", "user_tokens_retained", "user_truncated",
+                        )
+                    })
+            if not self.windows:
+                raise ValueError("documents produced no pair-aware dialogue windows")
+            self.language_labels = [
+                _language_bucket(
+                    tokenizer.decode(
+                        [token for token, label in zip(w["input_ids"], w["labels"])
+                         if label != -100 and token != tokenizer.EOS],
+                        errors="replace",
+                    )
+                )
+                for w in self.windows
+            ]
+            self.target_token_counts = [
+                int(window["supervised_target_tokens"][0]) for window in self.windows
+            ]
+
+        def __len__(self):
+            return len(self.windows)
+
+        def __getitem__(self, index):
+            window = self.windows[index]
+            return {
+                "input_ids": torch.tensor(window["input_ids"], dtype=torch.long),
+                "labels": torch.tensor(window["labels"], dtype=torch.long),
+                "attention_mask": torch.tensor(window["attention_mask"], dtype=torch.long),
+            }
+
+
+    def collate_pair_aware_dialogue_windows(rows, *, pad_token_id: int = ByteTokenizer.PAD):
+        """Pad answer-only windows while keeping masked context and padding out of loss."""
+        if not rows:
+            raise ValueError("cannot collate an empty pair-aware batch")
+        width = max(int(row["input_ids"].numel()) for row in rows)
+        input_ids = torch.full((len(rows), width), pad_token_id, dtype=torch.long)
+        labels = torch.full((len(rows), width), -100, dtype=torch.long)
+        attention_mask = torch.zeros((len(rows), width), dtype=torch.long)
+        for index, row in enumerate(rows):
+            length = int(row["input_ids"].numel())
+            if row["labels"].numel() != length or row["attention_mask"].numel() != length:
+                raise ValueError("pair-aware row tensors must have identical lengths")
+            input_ids[index, :length] = row["input_ids"]
+            labels[index, :length] = row["labels"]
+            attention_mask[index, :length] = row["attention_mask"]
+        return {"input_ids": input_ids, "labels": labels, "attention_mask": attention_mask}
+
+
     class TokenBalancedLanguageSampler(Sampler):
         """Cover every block, then replay the minority language to realized token parity.
 
