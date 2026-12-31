@@ -1,0 +1,76 @@
+# Dynamic-capacity growth-event manifest contract
+
+**Status:** implementation contract / pre-integration audit. No native checkpoint schema or production training behavior is changed by this document.
+
+## 1. Why the current test is not the final manifest contract
+
+The passing growth-event store test currently records `growth_event` inside `training_state`. The durable store's outer manifest metadata records the native checkpoint schema, `model_config`, tokenizer metadata, and checkpoint-state digest. It does not expose a separately validated growth-history/architecture manifest. Consequently, the current test proves the event survives as training metadata, but not that the durable architecture manifest itself describes the growth history.
+
+Static source audit:
+- `save_native_checkpoint()` serializes `model_config`, `model_state`, optimizer/training/trainability/runtime/data states; it currently has no first-class capacity-growth manifest field.
+- `load_native_checkpoint()` validates the model config and state-dict shapes before mutating the model/optimizer. It currently does not validate a growth-event chain.
+- `save_native_checkpoint_to_store()` builds outer metadata from native schema, `model.config.to_dict()`, tokenizer metadata and a checkpoint-state digest.
+- `CheckpointStore.commit_checkpoint()` canonicalizes and hashes the complete outer manifest metadata as part of the idempotent commit request, and atomically advances the generation only after its lease/CAS checks.
+- `restore_native_checkpoint_candidate()` restores an isolated deep-copied model/optimizer candidate and returns training state, runtime state and store head. It can carry an additional validated manifest without mutating the live model.
+
+## 2. Required first-class representation
+
+The growth history must be a separate, versioned object, not an undocumented dictionary hidden in arbitrary training metadata.
+
+Top-level contract (schema v1):
+- `schema = "adgi-capacity-growth-manifest-v1"`
+- `representation = "shared_ffn_basis"`
+- `coordinate_id_scheme = "append_only_integer_v1"`
+- `initial_width`: positive integer.
+- `current_width`: positive integer, equal to the final event's `to_width`, or `initial_width` when there are no events.
+- `capacity_levels`: strictly increasing unique positive absolute capacities, each no larger than `current_width`.
+- `events`: ordered list of growth events.
+- `head_event_sha256`: null for no events, otherwise the final event digest.
+
+Each event:
+- `schema = "adgi-capacity-growth-event-v1"`
+- `sequence`: zero-based contiguous event index.
+- `from_width`, `to_width`: strictly increasing; `from_width` must equal the prior manifest width.
+- `added_coordinates`: exactly the append-only integer range [from_width, to_width).
+- `ewc_policy = "reject_growth_while_active"` for this pilot.
+- `previous_event_sha256`: null for first event, otherwise previous event digest.
+- `event_sha256`: SHA-256 of canonical JSON of the event with the digest field omitted.
+
+The event chain is immutable and append-only. Existing coordinate IDs are never renumbered, reused, or reinterpreted. Width reductions, coordinate compaction/reordering, and silent changes to capacity-level semantics are rejected by this schema and require a new explicit migration schema.
+
+## 3. Binding to model configuration and checkpoint
+
+The manifest's `current_width` must equal `model_config.dynamic_capacity_width`. Its `capacity_levels` must equal the model config's serialized absolute capacity levels. A mismatch must fail before any live model, optimizer, RNG, replay, or data-provider mutation.
+
+The native checkpoint payload should carry the validated manifest as a dedicated top-level field. The durable CheckpointStore outer metadata should include the same manifest plus its canonical digest. The duplicated values must be byte-for-byte canonical-equivalent; disagreement is corruption, not a precedence rule.
+
+Legacy checkpoints without this field remain loadable only when no dynamic-capacity growth manifest is expected. If the caller supplies an expected manifest, absence is a hard failure. A checkpoint that contains a manifest must validate it even if the caller did not request strict matching.
+
+The candidate restore result should expose the validated manifest explicitly, not force callers to extract it from `training_state`.
+
+## 4. Atomicity and idempotency
+
+- Validate the complete manifest, event chain, config binding, tensor shapes, optimizer parameter mapping, and EWC policy before mutating live objects.
+- Store commit metadata must include the manifest and its digest, so reusing an idempotency key with a different growth history is rejected by the existing request-digest contract.
+- A failed store commit must not advance the durable generation. It may leave only an unreferenced immutable object, consistent with existing CheckpointStore semantics.
+- Candidate restore must not alter live model/optimizer/RNG. Activation remains an explicit caller action after the candidate is accepted.
+- This manifest layer does not by itself make live model growth and store commit one atomic cross-object transaction. Growth must remain staged on candidate model/optimizer objects until the durable commit succeeds; only then may the trainer swap its active references.
+
+## 5. Required tests before any NativeTransformer forward integration
+
+1. Empty initial manifest validation and canonical digest stability.
+2. One growth event: append-only coordinate IDs and exact event digest.
+3. Multiple growth events: contiguous widths, sequence numbers and hash chain.
+4. Reject reordered/duplicated/missing coordinates, non-monotonic widths, invalid EWC policy, tampered event digest, broken parent digest, invalid capacity levels and unsupported schema.
+5. Reject model-config width/levels mismatch before any model/optimizer/RNG mutation.
+6. Native checkpoint round-trip carries the manifest as a dedicated payload field.
+7. Durable store outer metadata carries the same manifest and digest; idempotency conflict occurs if the event history changes.
+8. Candidate restore returns the validated manifest and leaves live model/optimizer/RNG untouched.
+9. Legacy checkpoint compatibility: no manifest accepted only for a non-growth target; strict expected-manifest restore rejects its absence.
+10. Failure injection between candidate growth and store commit proves active model/optimizer/config remain unchanged and store generation does not advance.
+11. After a committed growth, uninterrupted next optimizer update must match candidate restore + next update exactly, including optimizer moments and RNG stream.
+12. EWC-active growth is rejected before any candidate/live mutation.
+
+## 6. Scope boundary
+
+This contract covers metadata identity, history integrity, checkpoint compatibility, and recovery safety. It does not establish that dynamic capacity improves language-model quality, token efficiency, memory, throughput, or generalization. It does not authorize dynamic routing in the production Transformer forward path. The current Python sparse reference remains a correctness prototype; CPU measurements favor fixed-width compact dense execution. A fused sparse kernel and target-GPU evidence are separate gates.
