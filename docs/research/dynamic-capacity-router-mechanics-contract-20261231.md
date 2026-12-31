@@ -1,0 +1,104 @@
+# Dynamic-capacity router mechanics contract
+
+**Status:** implementation contract for the mechanics pilot only. It is not a training result and does not select a production architecture.
+
+## 1. Why this contract is needed
+
+The learning protocol names a learned router and a discrete capacity decision, but a confirmatory run cannot begin while the hard-routing rule, gradient estimator, and exact budget rule remain unspecified. This document freezes one pilot candidate so implementation tests do not silently change the algorithm.
+
+The pilot isolates capacity assignment. It does not claim a speedup: the first implementation may use dense masked arithmetic to test semantics and gradients.
+
+## 2. Shared coordinate basis and capacity levels
+
+Let the shared maximum FFN representation width be R, with R divisible by four. All arms use the same learned input/output basis and the same maximum FFN parameter shapes.
+
+Use three dynamic capacity levels:
+
+- low: R/4 active coordinates;
+- middle: R/2 active coordinates;
+- high: 3R/4 active coordinates.
+
+The full-width A0 reference uses R coordinates and is not part of the dynamic router's quota distribution.
+
+Within this first experiment, active coordinates are a nested prefix of the learned shared basis. This deliberately tests capacity amount, not arbitrary coordinate-subset discovery.
+
+## 3. Exact batch budget
+
+For N valid token positions in a batch, assign:
+
+- floor(N/2) positions to low capacity;
+- floor(N/2) positions to high capacity;
+- if N is odd, the one remaining position to middle capacity.
+
+The sum of active coordinates is exactly N*R/2, so the batch mean active capacity is exactly R/2. Padding positions are excluded from ranking, quota counts, and the budget. If N=0, return an all-inactive assignment and do not invoke the router loss.
+
+This quota is a deliberate first-pilot simplification. It creates a balanced low/high allocation around the fixed A1 budget and leaves only one middle assignment for odd N. It does not test a freely learned capacity histogram. A later experiment may test a learned histogram only after this controlled test is understood.
+
+## 4. Router score and hard assignment
+
+The router produces logits with shape [B,T,3], one logit per capacity level. Compute softmax probabilities over the three levels and an expected-capacity score using normalized capacities [1/4, 1/2, 3/4].
+
+For each batch independently:
+
+1. collect valid token positions only;
+2. rank positions by expected-capacity score, descending;
+3. assign the highest floor(N/2) scores to high capacity;
+4. assign the lowest floor(N/2) scores to low capacity;
+5. if N is odd, assign the remaining middle-ranked position to middle capacity.
+
+Use a stable sort with original flattened token index as the deterministic tie-break. The rule guarantees the exact R/2 mean budget in every nonempty batch. It also makes the assignment depend on the router's relative position scores, not on absolute confidence.
+
+## 5. Frozen gradient estimator for the pilot
+
+The hard rank assignment is non-differentiable. For the mechanics pilot, use a straight-through (ST) surrogate:
+
+- hard level one-hot: produced by the exact ranking/quota rule above;
+- soft level probabilities: ordinary softmax(router_logits);
+- ST level weights: hard_one_hot - stop_gradient(soft_probs) + soft_probs;
+- each level maps to its nested-prefix coordinate mask;
+- ST coordinate mask: hard_mask - stop_gradient(soft_mask) + soft_mask, where soft_mask is the probability-weighted sum of the three prefix masks.
+
+Forward values must equal the exact hard binary mask. Backward gradients flow through the soft probability-weighted mask. The same temperature (initially 1.0) is used for the whole mechanics pilot; no annealing or estimator substitution is allowed in this pilot.
+
+The pilot must explicitly test that:
+- forward capacity assignments obey the exact quota and exact mean budget;
+- hard forward masks are binary and nested prefixes;
+- router gradients are finite and nonzero under a non-degenerate differentiable masked-loss fixture;
+- padding positions receive no capacity and no router gradient;
+- ties are deterministic;
+- empty-valid-token batches are safe.
+
+This ST gradient is a candidate estimator, not a claim that it is unbiased or optimal. The confirmatory protocol must retain it unchanged or preregister a separate replacement before examining validation results.
+
+## 6. Controls
+
+- A1 fixed capacity: every valid token uses the R/2 prefix; no router.
+- A2 learned dynamic: ranking rule and ST estimator above.
+- A3 shuffled: take A2's exact per-batch hard level assignment and permute it among valid positions with a recorded deterministic seed; preserve the exact histogram and budget. For gradient comparison, the permutation is treated as fixed for that step.
+- A4 random/detached: generate a seeded random ranking over valid positions and apply the same quotas; no task gradient flows into a router. Use the same assignment seed schedule across paired arms.
+
+A3 and A4 must not alter padding positions or the active-coordinate budget.
+
+## 7. Mechanics-only implementation boundary
+
+The first pilot may construct the ST mask and apply it in dense masked FFN equations. This is solely to verify forward semantics and router gradients. It must be labeled dense execution and must not be reported as sparse compute or speedup.
+
+Do not integrate this code into NativeTransformer. Do not start language-model training until the following are separately checked:
+- shared-basis and router gradient flow;
+- exact inactive residual preservation;
+- finite logits and loss;
+- checkpoint save/restore for router parameters and routing configuration;
+- uninterrupted versus resumed optimizer-step equivalence;
+- A1/A2/A3 exact budget accounting.
+
+## 8. Failure conditions
+
+Reject or revise the pilot implementation if it:
+- counts padding positions in the budget;
+- fails exact mean capacity R/2 on any nonempty batch;
+- changes hard forward masks when the ST surrogate is enabled;
+- produces missing/non-finite router gradients in the non-degenerate fixture;
+- has nondeterministic tie handling;
+- silently changes temperature, quota, capacity levels, or gradient estimator after looking at validation metrics.
+
+No quality, efficiency, or general expandable-representation claim follows from passing these mechanics checks.
