@@ -1,6 +1,8 @@
 """Durable NativeCheckpointStore tests for registered capacity submodules."""
+import copy
 import tempfile
 import unittest
+from unittest.mock import patch
 from dataclasses import dataclass, replace
 
 try:
@@ -208,6 +210,32 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
             else:
                 self.assertEqual(restored_state[key], value)
 
+        # One identical post-growth optimizer step must match uninterrupted
+        # training exactly after candidate restore.
+        router_input = torch.linspace(-0.5, 0.5, 2 * 4 * 32).reshape(2, 4, 32)
+        basis_input = torch.linspace(-0.25, 0.25, 2 * 4 * 40).reshape(2, 4, 40)
+        for active_model, active_optimizer in (
+            (model, optimizer), (candidate.model, candidate.optimizer)
+        ):
+            active_optimizer.zero_grad(set_to_none=True)
+            next_loss = active_model.capacity_router(router_input).square().mean()
+            next_loss = next_loss + active_model.capacity_shared_basis(basis_input).square().mean()
+            next_loss.backward()
+            active_optimizer.step()
+        for name, value in model.state_dict().items():
+            torch.testing.assert_close(value, candidate.model.state_dict()[name], rtol=0, atol=0)
+        uninterrupted_optimizer_state = optimizer.state_dict()
+        resumed_optimizer_state = candidate.optimizer.state_dict()
+        self.assertEqual(uninterrupted_optimizer_state["param_groups"], resumed_optimizer_state["param_groups"])
+        self.assertEqual(uninterrupted_optimizer_state["state"].keys(), resumed_optimizer_state["state"].keys())
+        for parameter_id, state in uninterrupted_optimizer_state["state"].items():
+            for state_name, state_value in state.items():
+                resumed_value = resumed_optimizer_state["state"][parameter_id][state_name]
+                if isinstance(state_value, torch.Tensor):
+                    torch.testing.assert_close(state_value, resumed_value, rtol=0, atol=0)
+                else:
+                    self.assertEqual(state_value, resumed_value)
+
 
     def test_store_restore_rejects_different_growth_history_before_live_mutation(self):
         source = self.build(77)
@@ -300,6 +328,58 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
         for name, value in before.items():
             torch.testing.assert_close(value, target.state_dict()[name], rtol=0, atol=0)
+
+
+
+    def test_failed_store_commit_keeps_live_model_and_optimizer_unchanged(self):
+        live_model = self.build(90)
+        live_optimizer = torch.optim.AdamW(live_model.parameters(), lr=1e-3)
+        self.update(live_model, live_optimizer)
+        live_model_before = {
+            name: value.detach().clone() for name, value in live_model.state_dict().items()
+        }
+        live_optimizer_before = copy.deepcopy(live_optimizer.state_dict())
+        rng_before = torch.random.get_rng_state().clone()
+
+        candidate_model, candidate_optimizer = copy.deepcopy((live_model, live_optimizer))
+        grown = nn.Parameter(torch.zeros(32, 40))
+        grow_registered_parameters(
+            candidate_model, candidate_optimizer,
+            {"capacity_shared_basis.weight": (grown, 1)},
+        )
+        candidate_model.config = replace(
+            candidate_model.config,
+            dynamic_capacity_width=40,
+            dynamic_capacity_levels=(8, 16, 24, 32, 40),
+        )
+        manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
+        manifest = append_capacity_growth_event(manifest, 40)
+        with patch.object(self.store, "commit_checkpoint", side_effect=RuntimeError("injected commit failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected commit failure"):
+                save_native_checkpoint_to_store(
+                    self.store, "dynamic-capacity-store-session",
+                    self.lease["owner"], self.lease["fencing_token"],
+                    expected_generation=0, expected_parent_digest=None,
+                    idempotency_key="failed-growth-commit", model=candidate_model,
+                    optimizer=candidate_optimizer,
+                    training_state={"completed_epochs": 1, "global_step": 1},
+                    tokenizer_metadata={"vocab_size": 260, "tokenizer_fingerprint": "capacity-test-v1"},
+                    capacity_growth_manifest=manifest,
+                )
+        self.assertIsNone(self.store.get_head("dynamic-capacity-store-session"))
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
+        for name, value in live_model_before.items():
+            torch.testing.assert_close(value, live_model.state_dict()[name], rtol=0, atol=0)
+        live_optimizer_after = live_optimizer.state_dict()
+        self.assertEqual(live_optimizer_before["param_groups"], live_optimizer_after["param_groups"])
+        self.assertEqual(live_optimizer_before["state"].keys(), live_optimizer_after["state"].keys())
+        for parameter_id, state in live_optimizer_before["state"].items():
+            for state_name, state_value in state.items():
+                current = live_optimizer_after["state"][parameter_id][state_name]
+                if isinstance(state_value, torch.Tensor):
+                    torch.testing.assert_close(state_value, current, rtol=0, atol=0)
+                else:
+                    self.assertEqual(state_value, current)
 
 
     def test_store_idempotency_rejects_changed_router_state(self):
