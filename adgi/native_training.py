@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import ctypes
 import hashlib
+import json
 import math
 import os
 import tempfile
@@ -583,6 +584,32 @@ def _restore_data_source_state(data_stateful: Any, saved_state: Mapping[str, Any
     data_stateful.load_state_dict(saved_state)
 
 
+def _build_tokenizer_snapshot_manifest(tokenizer_metadata: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Bind the exact BPE metadata payload to a redundant checkpoint-level manifest."""
+    if tokenizer_metadata.get("tokenizer") != "utf8-byte-bpe-v1":
+        return None
+    fingerprint = tokenizer_metadata.get("fingerprint")
+    vocab_size = tokenizer_metadata.get("vocab_size")
+    if not isinstance(fingerprint, str) or len(fingerprint) != 64:
+        raise ValueError("BPE tokenizer metadata must contain a SHA-256 fingerprint")
+    if isinstance(vocab_size, bool) or not isinstance(vocab_size, int):
+        raise ValueError("BPE tokenizer metadata must contain an integer vocab_size")
+    encoded = json.dumps(
+        dict(tokenizer_metadata),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return {
+        "schema": "adgi-tokenizer-snapshot-manifest-v1",
+        "tokenizer": "utf8-byte-bpe-v1",
+        "vocab_size": vocab_size,
+        "fingerprint": fingerprint,
+        "metadata_sha256": hashlib.sha256(encoded).hexdigest(),
+    }
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -609,6 +636,7 @@ def save_native_checkpoint(
     _safe_metadata(profile, "execution_profile")
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
+    tokenizer_snapshot_manifest = _build_tokenizer_snapshot_manifest(tokenizer)
     named_parameters = dict(model.named_parameters())
     trainability_state = {
         "schema": 1,
@@ -652,6 +680,7 @@ def save_native_checkpoint(
         "training_state": state,
         "trainability_state": trainability_state,
         "tokenizer_metadata": tokenizer,
+        "tokenizer_snapshot_manifest": tokenizer_snapshot_manifest,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
         "execution_profile": profile,
@@ -734,12 +763,17 @@ def load_native_checkpoint(
         raise TypeError("require_data_source_preflight must be a boolean")
     if require_data_source_preflight and not require_data_source_state:
         raise ValueError("require_data_source_preflight requires require_data_source_state=True")
+    saved_tokenizer_metadata = payload.get("tokenizer_metadata", {})
+    if not isinstance(saved_tokenizer_metadata, Mapping):
+        raise ValueError("checkpoint tokenizer_metadata must be a mapping")
+    saved_snapshot_manifest = payload.get("tokenizer_snapshot_manifest")
+    if saved_snapshot_manifest is not None:
+        expected_snapshot_manifest = _build_tokenizer_snapshot_manifest(saved_tokenizer_metadata)
+        if expected_snapshot_manifest is None or dict(saved_snapshot_manifest) != expected_snapshot_manifest:
+            raise ValueError("checkpoint tokenizer metadata does not match its snapshot manifest")
     if expected_tokenizer_metadata is not None:
         if not isinstance(expected_tokenizer_metadata, Mapping):
             raise TypeError("expected_tokenizer_metadata must be a mapping")
-        saved_tokenizer_metadata = payload.get("tokenizer_metadata", {})
-        if not isinstance(saved_tokenizer_metadata, Mapping):
-            raise ValueError("checkpoint tokenizer_metadata must be a mapping")
         if dict(saved_tokenizer_metadata) != dict(expected_tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
     if data_source_validator is not None and not callable(data_source_validator):
