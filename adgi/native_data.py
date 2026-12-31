@@ -193,7 +193,7 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
             header_start, body_start, body_end, message_end = positions
             if (
                 header_start != previous_message_end + (2 if span_index else 0)
-                or not header_start < body_start <= body_end < message_end
+                or not header_start < body_start <= body_end == message_end
                 or message_end > len(text_value)
             ):
                 raise ValueError(f"message span offsets at {relative}:{line_number} are invalid")
