@@ -26,7 +26,7 @@ The new manifest remains complete: readers do not need to walk a parent chain to
 - Load the new generation and compare the complete reconstructed tensor.
 - Corrupt a parent shard that would otherwise be reused and assert incremental publication fails closed without advancing CURRENT.
 
-The tests are in `tests/test_disk_generation_store.py`. The first CI run [52970420581](https://github.com/hkm665/ADGI-1.0/actions/runs/52970420581) exposed a checksum-domain bug: serialized-file SHA-256 was compared with raw-tensor SHA-256, so reuse never triggered. The implementation now records `tensor_sha256` separately while retaining `sha256` for the serialized file. The corrected code is under [commit 02795a8](https://github.com/hkm665/ADGI-1.0/commit/02795a8dfcab4088a0c6b6a5dfd11b31a2129d8c), and [workflow run 52970572147](https://github.com/hkm665/ADGI-1.0/actions/runs/52970572147) is validating the correction. Do not treat this prototype as validated until that run succeeds.
+The tests are in `tests/test_disk_generation_store.py`. The first CI run [52970420581](https://github.com/hkm665/ADGI-1.0/actions/runs/52970420581) exposed a checksum-domain bug: serialized-file SHA-256 was compared with raw-tensor SHA-256, so reuse never triggered. The implementation now records `tensor_sha256` separately while retaining `sha256` for the serialized file. The corrected code is under [commit 02795a8](https://github.com/hkm665/ADGI-1.0/commit/02795a8dfcab4088a0c6b6a5dfd11b31a2129d8c), and [workflow run 52970572147](https://github.com/hkm665/ADGI-1.0/actions/runs/52970572147) completed successfully. Both new incremental-generation tests passed, along with the full CPU shard optimizer workflow. The follow-up benchmark now measures one-tile incremental publication and unique-inode storage; it is being validated in [workflow run 52970708761](https://github.com/hkm665/ADGI-1.0/actions/runs/52970708761).
 
 ## Important limits and lifecycle risks
 
@@ -46,3 +46,8 @@ No performance claim is made until CI and a repeated benchmark compare full rewr
 ## Scope boundary
 
 CPU-only storage experiment. No optimizer stepping, native trainer integration, CUDA, distributed/multi-host behavior, or production readiness.
+
+
+## Incremental benchmark extension
+
+The benchmark now publishes a baseline, changes exactly one logical tile, publishes a second generation, and restores/verifies every tile in that second generation. It reports reused versus newly written shards, logical file bytes (which double-count hard links), and unique-inode file bytes (which deduplicate shared payload inodes). This is intended to quantify payload reuse; it does not measure filesystem block allocation, directory metadata, or garbage-collection cost. CI run 52970708761 is pending.
