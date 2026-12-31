@@ -30,12 +30,18 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Run isolated forward/backward benchmark
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: |
+          set -euo pipefail
           mkdir -p benchmark-results
           python scripts/benchmark_native_vocab_forward_backward.py \
             --vocab-size ${{ matrix.vocab_size }} \
             --batch-size 1 --seq-len 128 --warmup 1 --repeats 3 \
             | tee benchmark-results/vocab-${{ matrix.vocab_size }}.json
+          test -s benchmark-results/vocab-${{ matrix.vocab_size }}.json
+          python -c 'import json, pathlib, sys; p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text()); required={"vocab_size","median_step_seconds","median_target_tokens_per_second","peak_rss_kib","trainable_parameters"}; missing=required-d.keys(); assert not missing, f"missing result fields: {sorted(missing)}"; assert d["vocab_size"] == int(sys.argv[2]), "vocab size mismatch"' \
+            benchmark-results/vocab-${{ matrix.vocab_size }}.json ${{ matrix.vocab_size }}
       - name: Upload benchmark result
         uses: actions/upload-artifact@v4
         with:
