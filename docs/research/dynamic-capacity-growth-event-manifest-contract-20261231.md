@@ -90,3 +90,17 @@ Added `tests/test_experimental_capacity_manifest.py` with eight focused cases co
 Cloud PR workflow [52952709493](https://github.com/hkm665/ADGI-1.0/actions/runs/52952709493) passed on commit `479720f5a9e6974951a0be795bee433936ae5a7a`: compile passed, all **56/56** focused tests passed (including the new 8-case manifest suite), and the CPU benchmark completed. The benchmark continues to show fixed-width compact dense outperforming grouped dynamic sparse across most sampled conditions; for 12.5% activity, fixed compact forward was ~0.0566ms versus grouped sparse ~0.1524ms with one mask, and greater mask diversity increased grouped latency. This is CPU microbenchmark evidence only.
 
 This remains an isolated manifest utility: native checkpoint payload, store metadata, restore candidate, and production training are not yet wired to it.
+
+
+## First-class native checkpoint/store integration prototype (CI pending)
+
+The manifest is now wired as an optional first-class field, while preserving legacy checkpoint compatibility when no manifest is present:
+- `save_native_checkpoint()` validates manifest schema and binds current width/capacity levels to `model.config`, then stores the manifest in a dedicated payload field.
+- `load_native_checkpoint()` validates any saved manifest before model/optimizer mutation; an explicitly expected manifest must be present and canonically identical.
+- `save_native_checkpoint_to_store()` writes the same manifest into durable outer metadata and stores its canonical SHA-256 digest, so idempotency includes growth history.
+- `restore_native_checkpoint_candidate()` verifies outer metadata digest, requires payload/outer-manifest equality, and exposes the validated manifest on the isolated candidate.
+- `NativeCheckpointStoreWriter` accepts and forwards the optional manifest.
+
+The growth-event store round-trip test now asserts first-class payload/store persistence and candidate exposure. A second test constructs two valid but different growth histories with identical final width and capacity levels, then verifies that an explicitly requested alternate history is rejected without changing live model or RNG. The first integration CI attempt found a fixture-level config/manifest mismatch and was correctly rejected; the test fixture has been corrected. Latest PR workflow [52953384293](https://github.com/hkm665/ADGI-1.0/actions/runs/52953384293) on `5c726b655a715b637cc4f0ece72f27a16f9c4231` is still in progress. No pass is claimed for the native integration yet.
+
+Scope remains optional checkpoint metadata only. The dynamic router/basis is still not connected to NativeTransformer forward or formal training.
