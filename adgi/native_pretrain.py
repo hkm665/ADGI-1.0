@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -68,6 +69,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
     return parser
+
+
+def _tokenizer_sample_sha256(samples):
+    """Fingerprint the ordered UTF-8 tokenizer training sample without ambiguity."""
+    digest = hashlib.sha256()
+    digest.update(b"adgi-tokenizer-sample-v1")
+    for sample in samples:
+        if not isinstance(sample, str):
+            raise TypeError("tokenizer samples must contain strings")
+        encoded = sample.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return digest.hexdigest()
 
 
 def _build_tokenizer_corpus(
@@ -268,6 +282,7 @@ def main(argv=None) -> int:
                 "requested_bytes": args.tokenizer_sample_bytes,
                 "actual_bytes": sum(len(sample.encode("utf-8")) for sample in samples),
                 "sample_count": len(samples),
+                "sample_sha256": _tokenizer_sample_sha256(samples),
                 "sample_bytes_by_language": {
                     language: sum(
                         len(sample.encode("utf-8")) for sample in samples
