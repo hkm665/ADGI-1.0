@@ -106,7 +106,8 @@ The prior BPE implementation repeatedly rescanned full token sequences for each 
 2. **Measured:** the 200KB sample tracks major script/character proportions closely, but several very rare scripts present in the full corpus were absent from the sample. See `docs/research/oasst1_tokenizer_coverage_results_20261231.md`.
 3. Decide what additional rights-cleared corpora are needed before claiming general language coverage.
 4. **Completed implementation and equivalence tests:** incremental BPE training/encoding has been added; the full tokenizer and pretraining regression suites passed in cloud run `52936388249`.
-5. **In progress:** run a full-training-partition capacity sweep at 1K, 2K, 8K, 16K and 32K vocabularies; inspect runtime, actual vocabulary reached, held-out tokens/byte and byte-fallback rates. These are measurement points, not an upper bound.
+5. **Completed:** full-training-partition capacity sweep at 1K, 2K, 8K, 16K and 32K passed. Validation tokens/byte fell from 0.402231 at 1K to 0.185461 at 32K, with exact round-trip; no optimum was reached because the curve was still improving.
+6. Extend the sweep beyond 32K (48K, 64K, 96K and 128K candidate points) and add richer script/genre breakdowns before selecting any tokenizer for model training.
 6. Only after tokenizer-only evidence is sound, select a few candidates for equal-compute model training and independent generation review.
 
 No production pretraining is authorized by this audit. OASST1 remains internal-research-pilot-only.
