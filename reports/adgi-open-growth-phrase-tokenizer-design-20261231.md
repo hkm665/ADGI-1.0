@@ -114,6 +114,16 @@ The process RSS values are Linux `ru_maxrss` converted from KiB to bytes and inc
 
 The first profiling attempt (Run 52965414083) was a false green: the script could not import the repository package, and the shell pipeline did not propagate the Python failure. Its empty artifact was discarded as invalid evidence. The import path was fixed in commit `91799b39ba88dd424aec5919ce6aa8f026af76a3`; the workflow was hardened with `set -o pipefail` in commit `ae55d5f18b31647deac78f863d67c89c9df47d32`. Only the latter successful run above is used for measurements.
 
+A second, fail-closed validation was run after hardening the workflow to set `PYTHONPATH`, enable `set -euo pipefail`, validate each JSON record, and require exactly three profile files. Exact workflow HEAD `a3a26d0245318a274413c3b14d8cdba8207d49c2`; [Run 52966033803](https://github.com/hkm665/ADGI-1.0/actions/runs/52966033803) succeeded and ran 157 tests. Artifact ID: `18329538560`.
+
+| Scenario | Input payload | Candidate descriptors | Work units | Elapsed | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| repetitive | 48,000 B | 5,989 | 102,008 | 0.068356 s | 4,135,620 B | 42,795,008 B |
+| high-cardinality | 90,000 B | 0 | 107,999 | 0.059838 s | 3,914,944 B | 41,717,760 B |
+| periodic | 17,000 B | 5,995 | 102,022 | 0.079903 s | 4,199,960 B | 41,881,600 B |
+
+This second run independently reproduces the approximate 4 MB Python-tracked allocation and 41.7–42.8 MB process RSS range on the same runner class. It is still candidate-discovery-only and must not be interpreted as a complete miner or OASST1 resource bound.
+
 These measurements show no obvious resource blow-up for these three 6,000-span synthetic inputs, but they do not establish OASST1-scale feasibility. Do not run BAPL on OASST1 until full-mining resource behavior, actual dictionary-cost accounting, realistic-length latency, and the train-only interface have been reviewed.
 
 ## 7. Falsifiable hypotheses
