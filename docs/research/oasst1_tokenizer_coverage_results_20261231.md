@@ -120,11 +120,13 @@ No production training was started. The audit workflow uploaded aggregate report
 
 - Legacy equal-quota audit: run `52932950432`, commit `bcc351130942197e17c309b09911883aa5940763`, artifact `18315528546`.
 - Corrected byte-proportional audit: run `52933609804`, commit `399c343d5abd5d7bb65d95bb25921168009fba54`, artifact `18315449338`, conclusion `success`.
+- Final full-regression audit: run `52934324583`, commit `d5d7fd9e5398bcd61d6f5e340e20f7e4ce6ab106`, artifact `18317142604`, conclusion `success`. It also ran the tokenizer corpus audit, tokenizer quality/sampling tests, tokenizer API tests, and pretraining CLI tests.
 - Workflow steps included compile/test contracts, pinned source download and SHA verification, corpus preparation, audit-only execution and artifact upload. No training job exists in this workflow.
 
 Artifact links:
 - [Original sampler audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52932950432/artifacts/18315528546)
 - [Corrected proportional-sampling audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52933609804/artifacts/18315449338)
+- [Final full-regression audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52934324583/artifacts/18317142604)
 
 ## 8. Next work
 
