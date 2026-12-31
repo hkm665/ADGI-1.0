@@ -84,6 +84,9 @@ def _token_language_contributions(tokenizer, token_ids, text: str) -> list[dict[
     cursor = 0
     for token_id in token_ids:
         token_id = _require_integer(token_id, "token ID")
+        if token_id == 2 or token_id == 3:
+            contributions.append({"zh": 0.0, "en": 0.0, "other": 1.0})
+            continue
         if token_id < 4:
             piece = b""
         elif isinstance(pieces, list) and token_id < len(pieces):
@@ -682,7 +685,8 @@ if torch is not None:
                 "language_exposure_measurement": "per_token_utf8_byte_attribution_v1",
                 "samples_drawn": sum(self._sampled_blocks.values()),
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
-                "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
+                "dataset_target_tokens_by_block_label_proxy": dict(sorted(self._dataset_tokens.items())),
+                "dataset_actual_language_token_contributions": dict(sorted(self._dataset_language_contributions.items())),
                 "sampled_block_count_by_language": dict(sorted(self._sampled_blocks.items())),
                 "sampled_unique_block_count_by_language": dict(sorted(self._sampled_unique_counts.items())),
                 "sampled_target_tokens_by_block_label_proxy": dict(sorted(self._sampled_tokens.items())),
