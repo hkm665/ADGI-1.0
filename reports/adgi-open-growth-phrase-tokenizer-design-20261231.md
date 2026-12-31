@@ -280,3 +280,40 @@ Required extension gate before claiming append-only growth is cost-aware:
 Until this is implemented and independently tested, `train()` exact-cost scoring is a bounded prototype result only; `extend()` remains an unvalidated growth path. No OASST1 fitting/held-out comparison, model training, sampler modification, or weight update is authorized.
 
 
+
+
+## 11. Exact candidate enumeration, safe gain bounds, and greedy oracle (2026-12-31)
+
+### Correctness refinement
+
+The suffix automaton's previous longest-representative-only output was sufficient to expose repeated substrings, but not sufficient to rank every candidate under the exact serialized-cost objective. A shorter suffix can have a better net gain when a longer representative contains an already-selected phrase token. The exact miner now lazily enumerates every repeated length in each suffix-automaton state's interval `(link.length, state.length]`. Enumeration remains lazy (no quadratic candidate list is materialized), while the work guard accounts for every yielded candidate. The randomized multi-document oracle was strengthened to compare the complete set of repeated substrings against brute-force enumeration.
+
+A separate brute-force greedy oracle now enumerates all substrings on a compact corpus with a long repeated prefix and a shorter suffix, then independently applies exact full-corpus serialization cost. The production miner's selected phrase order is compared against that oracle. This specifically guards against choosing a long concatenated phrase when two shorter candidates have better combined marginal value.
+
+### Safe pruning refinement
+
+A first pruning idea based only on occurrences in the current lexical-span sequence could undercount actual byte-level matches inside longer lexical spans: the encoder is longest-match over raw bytes and can match a phrase inside a larger word. That bound was therefore replaced.
+
+The current candidate gain upper bound:
+1. Counts non-overlapping raw-byte occurrences in every original document, including embedded occurrences inside longer lexical spans.
+2. Encodes the candidate in isolation with the current tokenizer; a longer contextual match crossing either boundary can only reduce actual marginal savings, so isolated token count is an upper bound.
+3. Computes optimistic stream savings minus the exact metadata-size delta.
+4. Skips a candidate only if this upper bound cannot beat the best exact gain already found (including deterministic phrase-byte tie-breaks).
+
+An adversarial test constructs a 1,000-byte phrase that occurs both as a standalone lexical span and inside 1,000 longer word spans. It verifies that the pruning bound counts the embedded byte matches and does not incorrectly reject a genuinely beneficial candidate. Pruned and unpruned greedy results are also compared across multiple deterministic English/Chinese/punctuation corpora.
+
+### Cloud validation
+
+- [Run 52968748440](https://github.com/hkm665/ADGI-1.0/actions/runs/52968748440): success, 166 tests passed; exact tested HEAD `beb9b11a0caabb57647a51b5f4c2ac4fc4cd0f89`.
+- Full-mining artifact `bapl-synthetic-full-mining-profile`, ID `18331971202`; three JSON files downloaded and parsed.
+- Each scenario: 256 lexical items, four documents, at most four selected phrases; fixed-width uint64 stream + canonical metadata objective:
+
+| Scenario | Baseline total | BAPL total | Reduction | Phrases | Time | tracemalloc peak | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| high-cardinality | 30,985 B | 30,985 B | 0 B | 0 | 0.015262 s | 307,908 B | 32,407,552 B |
+| periodic | 12,545 B | 1,032 B | 11,513 B | 4 | 1.792216 s | 572,586 B | 33,243,136 B |
+| repetitive | 16,649 B | 1,935 B | 14,714 B | 3 | 3.525151 s | 771,197 B | 33,333,248 B |
+
+Compared with the pre-branch-bound all-length profile (periodic 4.64 s; repetitive 11.86 s), this run is about 2.6x and 3.4x faster respectively on the same small synthetic scenarios, while preserving exact greedy output against the unpruned/brute-force oracles. It remains too slow to scale from this tiny benchmark to OASST1. The profile-only work budget remains 100,000,000; the default work guard remains 250,000. The phrase-discovery unit test now supplies an explicit 5,000,000 budget for this exact all-length path rather than silently relaxing the default.
+
+The all-length candidate stream can still have quadratic output/work on highly repetitive sequences even though it uses O(number of automaton states) working memory. This is an explicit scale limitation, not a linear-time claim. Before any OASST1 fitting, continue optimizing the exact scorer and profile at larger synthetic sizes; separately complete full parent-dictionary/lineage accounting for `extend()`. No OASST1 fitting/held-out comparison, model training, sampler change, or weight update occurred. Production eligibility remains `NOT_APPROVED`.
