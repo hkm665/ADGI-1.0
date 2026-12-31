@@ -485,13 +485,13 @@ class NativeTextCorpusTests(unittest.TestCase):
             )
 
         first = TokenBalancedLanguageSampler(
-            dataset, generator=torch.Generator().manual_seed(41), num_samples=4000
+            dataset, generator=torch.Generator().manual_seed(41)
         )
         second = TokenBalancedLanguageSampler(
-            dataset, generator=torch.Generator().manual_seed(41), num_samples=4000
+            dataset, generator=torch.Generator().manual_seed(41)
         )
         third = TokenBalancedLanguageSampler(
-            dataset, generator=torch.Generator().manual_seed(42), num_samples=4000
+            dataset, generator=torch.Generator().manual_seed(42)
         )
         first_indices = list(first)
         second_indices = list(second)
@@ -510,19 +510,36 @@ class NativeTextCorpusTests(unittest.TestCase):
             stats["sampled_unique_block_count_by_language"],
             stats["dataset_block_count_by_language"],
         )
-        self.assertEqual(stats["samples_drawn"], 4000)
+        self.assertEqual(stats["samples_drawn"], len(first_indices))
+        self.assertGreater(stats["samples_drawn"], len(dataset))
         self.assertTrue(stats["expected_zh_en_target_token_balance"])
-        sampled = stats["sampled_target_tokens_by_block_label_proxy"]
-        expected_other_ratio = dataset_totals["other"] / (
-            (dataset_totals["zh"] + dataset_totals["en"]) / 2
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_sampler_replays_blocks_by_actual_contribution_not_majority_label(self):
+        class MixedLabelDataset:
+            language_labels = ["zh", "zh", "en"]
+            target_token_counts = [100, 100, 100]
+            language_token_contributions = [
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 90.0, "en": 10.0, "other": 0.0},
+            ]
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            MixedLabelDataset(), generator=torch.Generator().manual_seed(913)
         )
-        sampled_other_ratio = sampled["other"] / (
-            (sampled["zh"] + sampled["en"]) / 2
+        indices = list(sampler)
+        stats = sampler.epoch_stats()
+        self.assertEqual(set(indices), {0, 1, 2})
+        self.assertEqual(indices.count(2), 2)
+        self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 1, "zh": 2})
+        self.assertEqual(
+            stats["sampled_actual_language_token_contributions"],
+            {"en": 190.0, "other": 0.0, "zh": 190.0},
         )
-        self.assertAlmostEqual(
-            sampled_other_ratio, expected_other_ratio,
-            delta=expected_other_ratio * 0.15,
-        )
+        self.assertEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 1.0)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_balanced_sampler_uses_realized_tokens_for_extreme_block_lengths(self):
