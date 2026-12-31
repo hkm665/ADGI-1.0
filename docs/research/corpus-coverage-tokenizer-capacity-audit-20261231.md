@@ -315,4 +315,45 @@ At batch 8 × sequence 768, raw full-sequence logits contain 201,326,592 element
 
 **Interpretation:** 32K → 128K reduces tokenizer validation tokens by about 15.1% on the selected pilot, but triples total unique model parameters in this 128-wide baseline and quadruples full-vocabulary logits elements. Weight tying avoids a duplicate output matrix, but does not avoid the output-distribution cost.
 
-The calculator is deliberately limited to the dense SwiGLU/GQA baseline; it does not silently estimate MoE or LCSI branches. CI verified the analytical parameter count against actual model instances. No forward/backward throughput or peak-memory benchmark has yet been run, and no capacity is selected as optimal. The next required comparison is measured forward/backward memory and throughput under identical hardware, precision, batch, sequence, optimizer and data exposure, followed by equal-compute held-out learning-quality evaluation.
+The calculator is deliberately limited to the dense SwiGLU/GQA baseline; it does not silently estimate MoE or LCSI branches. CI verified the analytical parameter count against actual model instances. An isolated CPU FP32 forward/backward/optimizer microbenchmark has now been completed for these three capacities; see Section 13. It does not replace the required GPU/production-shape benchmark or equal-compute held-out learning-quality evaluation. No capacity is selected as optimal.
+
+
+## 13. Native model forward/backward cost benchmark — completed
+
+The first attempt (workflow run `52943986606`) was invalid: its Python commands failed to import the `adgi` package, while the shell pipeline allowed the `tee` process to mask the failure. The uploaded JSON files were empty. Those outputs were explicitly discarded and are not used below.
+
+The workflow was corrected to set `PYTHONPATH`, enable `set -euo pipefail`, and validate non-empty JSON contents and required result fields before upload. The corrected run completed all three isolated matrix jobs successfully:
+- Workflow: [52944446867](https://github.com/hkm665/ADGI-1.0/actions/runs/52944446867), all 3 jobs successful.
+- Exact tested HEAD: `1a088be2b313aa6cfeebad9aa5acd3730f8bc814`.
+- 32K artifact: `18320253403`, 420-byte ZIP; SHA-256 `7b3431a36129999189ed1ed8cc7f849b7cdb77b6c037e7bb212e75ac34b246f5`.
+- 64K artifact: `18321905418`, 419-byte ZIP; SHA-256 `6338bfda0595c5bd7b11dc14b37d5569dfe98d4cf241ee6da5436f6f9634e99c`.
+- 128K artifact: `18322020927`, 420-byte ZIP; SHA-256 `f5786b00b85bd4fe0793237d708da9c1845bde9372907bbc2ad5166aa433b42b`.
+- All three archives were downloaded and inspected. Each contains a non-empty, parseable JSON result with the requested vocabulary size and required fields.
+
+### Measurement protocol
+
+- Actual ADGI native model: 12 Transformer layers, d_model 128, d_ff 352, 4 query heads, 2 KV heads, tied embedding/output weights.
+- CPU, FP32, batch size 1, sequence length 128.
+- One warmup optimizer step, then three measured steps; report the median.
+- Each vocabulary capacity ran in its own GitHub-hosted runner process to isolate process peak RSS.
+- Each step includes forward pass, loss, backward pass, and AdamW optimizer update.
+- Inputs are synthetic token IDs, not OASST1 text.
+
+### Results
+
+| Vocabulary | Median step time | Target tokens/s | Peak process RSS | Unique trainable parameters |
+|---:|---:|---:|---:|---:|
+| 32,768 | 0.12189 s | 1,041.9 | 592.6 MiB | 6,410,112 |
+| 65,536 | 0.17129 s | 741.4 | 726.0 MiB | 10,604,416 |
+| 131,072 | 0.25584 s | 496.4 | 892.3 MiB | 18,993,024 |
+
+### Interpretation and limitations
+
+Within this specific CPU microbenchmark:
+- 32K → 64K: median step time rises about 40.5%, target-token throughput falls about 28.8%, and process peak RSS rises about 22.5%.
+- 64K → 128K: median step time rises about 49.3%, target-token throughput falls about 33.0%, and process peak RSS rises about 22.9%.
+- 32K → 128K: median step time is about 2.10× as long, target-token throughput is about 52.4% lower, and process peak RSS is about 50.6% higher.
+
+The process RSS includes Python/PyTorch runtime and model/optimizer allocations; it is not a direct measurement of accelerator peak memory. This test uses batch 1 and sequence length 128, whereas the native pretraining CLI baseline uses batch 8 and sequence length 768. It is therefore a controlled directional comparison, not a production memory forecast. Three repeats per capacity are sufficient for an initial systems signal but not a high-confidence performance characterization. The small CPU-only run does not establish GPU scaling, mixed-precision behavior, activation-memory behavior at the production sequence length, or model learning quality.
+
+**Decision:** this benchmark confirms that enlarging the vocabulary materially increases the cost of the current dense full-vocabulary output path, even with tied embeddings. It does not prove that 32K is the best tokenizer: larger vocabularies also shorten sequences, and the tokenizer pilot measured that benefit. The next fair comparison must measure full training steps at realistic batch/sequence settings (including actual accelerator memory if available), then compare held-out bits per byte/character and generation quality under a fixed compute budget. Keep 32K/64K/128K as experimental points; do not hard-code a final capacity from this microbenchmark. OASST1 remains `INTERNAL_RESEARCH_PILOT_ONLY`, and production training remains `NOT_APPROVED`.
