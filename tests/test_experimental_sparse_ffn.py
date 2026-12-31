@@ -62,13 +62,30 @@ class BlockSparseSwiGLUResidualTests(unittest.TestCase):
         for actual_grad, expected_grad in zip(actual_grads, expected_grads):
             torch.testing.assert_close(actual_grad, expected_grad, rtol=1e-9, atol=1e-9)
 
-    def test_inactive_residual_coordinates_keep_identity_gradient(self):
+    def test_independent_ffn_input_leaves_inactive_residual_with_identity_gradient(self):
         values = self._fixture()
         coeff = torch.randn_like(values[0])
         output = self._run(values, values[-1])
         grad_residual = torch.autograd.grad((output * coeff).sum(), values[0])[0]
         inactive = ~values[-1].repeat_interleave(2, dim=-1)
         torch.testing.assert_close(grad_residual[inactive], coeff[inactive], rtol=0, atol=0)
+
+    def test_prenorm_can_couple_inactive_residual_into_active_ffn_gradient(self):
+        torch.manual_seed(2027)
+        residual = torch.randn(1, 1, 8, dtype=torch.float64, requires_grad=True)
+        normalized = residual * torch.rsqrt(residual.square().mean(-1, keepdim=True) + 1e-5)
+        gate = torch.randn(6, 8, dtype=torch.float64, requires_grad=True)
+        up = torch.randn(6, 8, dtype=torch.float64, requires_grad=True)
+        down = torch.randn(8, 6, dtype=torch.float64, requires_grad=True)
+        blocks = torch.tensor([[[True, False, False, False]]])
+        output = block_sparse_swiglu_residual(
+            residual, normalized, gate, up, down, blocks, block_size=2
+        )
+        grad_residual = torch.autograd.grad(output.sum(), residual)[0]
+        inactive = ~blocks.repeat_interleave(2, dim=-1)
+        # RMSNorm's full-width scale couples inactive residual coordinates to
+        # active normalized coordinates; the total gradient need not be one.
+        self.assertTrue(torch.any((grad_residual[inactive] - 1.0).abs() > 1e-10).item())
 
     def test_inactive_ffn_input_coordinates_have_no_ffn_branch_gradient(self):
         values = self._fixture()
