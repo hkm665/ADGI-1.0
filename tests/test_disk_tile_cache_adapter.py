@@ -1,0 +1,83 @@
+import tempfile
+import unittest
+
+import torch
+
+from adgi.bounded_tile_cache import BoundedTileCache
+from adgi.disk_generation_store import DiskTensorGenerationStore
+from adgi.disk_tile_cache_adapter import cache_tile_key, publish_cached_tiles
+
+
+class DiskTileCacheAdapterTests(unittest.TestCase):
+    def _make_cache(self, store):
+        def load(key):
+            for tile in store.iter_current_tiles():
+                if cache_tile_key(tile["key"], tile["start"]) == key:
+                    return tile["tensor"]
+            raise KeyError(key)
+
+        return BoundedTileCache(max_bytes=8, loader=load, writer=lambda key, value: None)
+
+    def test_dirty_tile_overlay_publishes_one_complete_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            self.assertEqual(store.publish({"moment_m": initial}, step=1,
+                                            expected_parent=None), 0)
+            cache = self._make_cache(store)
+            replacement = torch.tensor([20.0, 21.0])
+            cache.write(cache_tile_key("moment_m", 2), replacement)
+            generation = publish_cached_tiles(cache, store, step=2)
+            self.assertEqual(generation, 1)
+            tensors, manifest = store.load_current()
+            expected = initial.clone()
+            expected[2:4] = replacement
+            self.assertTrue(torch.equal(tensors["moment_m"], expected))
+            self.assertEqual(manifest["parent_generation"], 0)
+            self.assertFalse(cache.flush_transaction(lambda _: self.fail("must be clean")))
+
+    def test_failed_publication_keeps_current_and_dirty_cache_for_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            cache = self._make_cache(store)
+            replacement = torch.tensor([30.0, 31.0])
+            cache.write(cache_tile_key("moment_m", 0), replacement)
+
+            def fail_before_commit(stage):
+                if stage == "after_manifest":
+                    raise OSError("injected generation failure")
+
+            with self.assertRaisesRegex(OSError, "injected generation"):
+                publish_cached_tiles(cache, store, step=2, stage_hook=fail_before_commit)
+            tensors, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 0)
+            self.assertTrue(torch.equal(tensors["moment_m"], initial))
+            self.assertTrue(torch.equal(
+                cache.read(cache_tile_key("moment_m", 0)), replacement
+            ))
+
+            generation = publish_cached_tiles(cache, store, step=2)
+            self.assertEqual(generation, 1)
+            tensors, _ = store.load_current()
+            expected = initial.clone()
+            expected[:2] = replacement
+            self.assertTrue(torch.equal(tensors["moment_m"], expected))
+
+    def test_unknown_dirty_tile_fails_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            store.publish({"moment_m": torch.arange(5, dtype=torch.float32)},
+                          step=1, expected_parent=None)
+            cache = self._make_cache(store)
+            cache.write("not-a-real-tile", torch.ones(2))
+            with self.assertRaisesRegex(ValueError, "do not match"):
+                publish_cached_tiles(cache, store, step=2)
+            _, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 0)
+            self.assertEqual(cache.resident_tiles, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
