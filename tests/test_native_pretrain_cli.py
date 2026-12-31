@@ -123,6 +123,55 @@ class NativePretrainCliResumeTests(unittest.TestCase):
             self.assertEqual(report["completed_epochs"], 0)
             self.assertEqual(report["history"], [])
 
+    def test_native_pretrain_cli_trains_with_pair_aware_dialogue_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "oasst1-like.jsonl"
+            checkpoint = root / "pair-aware.pt"
+            rows = []
+            for index in range(10):
+                user = f"question {index}"
+                answer = f"answer {index}"
+                text_value = f"User:\\n{user}\\n\\nAssistant:\\n{answer}"
+                user_start = len("User:\\n")
+                user_end = user_start + len(user)
+                assistant_start = user_end + 2
+                assistant_body_start = assistant_start + len("Assistant:\\n")
+                answer_end = assistant_body_start + len(answer)
+                rows.append({
+                    "id": f"dialogue-{index}", "text": text_value,
+                    "message_spans": [
+                        {"role": "User", "header_start": 0, "body_start": user_start,
+                         "body_end": user_end, "message_end": user_end},
+                        {"role": "Assistant", "header_start": assistant_start,
+                         "body_start": assistant_body_start, "body_end": answer_end,
+                         "message_end": answer_end},
+                    ],
+                })
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            args = [
+                "--data", str(corpus), "--output", str(checkpoint),
+                "--epochs", "1", "--batch-size", "2", "--max-seq-len", "64",
+                "--validation-fraction", "0.2", "--seed", "71",
+                "--learning-rate", "0.001", "--d-model", "32", "--layers", "1",
+                "--heads", "4", "--kv-heads", "2", "--d-ff", "64",
+                "--tokenizer-vocab-size", "300", "--tokenizer-sample-bytes", "50000",
+                "--device", "cpu", "--pair-aware-dialogue",
+                "--dialogue-history-cap", "16",
+                "--dialogue-continuation-context-cap", "8",
+            ]
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(args), 0)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["status"], "training_completed")
+            self.assertTrue(report["corpus"]["pair_aware_dialogue"])
+            self.assertEqual(report["corpus"]["dialogue_history_cap"], 16)
+            self.assertTrue(checkpoint.exists())
+
     def test_native_pretrain_cli_saves_and_restores_stateful_loader(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
