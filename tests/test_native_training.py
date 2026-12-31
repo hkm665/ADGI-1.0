@@ -2343,6 +2343,47 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertGreaterEqual(token_stats["max"], token_stats["min"])
         self.assertGreater(token_stats["mean"], 0.0)
 
+    def test_update_telemetry_attributes_effective_tokens_to_source_dialogues(self):
+        model = build_model(self.config())
+        batches = self.batches()
+        batches[0]["data_provenance"] = [{
+            "dialogue_id": "dialogue-A", "supervised_target_tokens": 4,
+            "turn_index": 0, "chunk_index": 0,
+        }]
+        batches[1]["data_provenance"] = [{
+            "dialogue_id": "dialogue-B", "supervised_target_tokens": 4,
+            "turn_index": 2, "chunk_index": 0,
+        }]
+        result = train_native_transformer(
+            model, batches,
+            config=NativeTrainingConfig(epochs=1, track_update_telemetry=True, seed=314),
+        )
+        record = result["history"][0]
+        updates = record["update_telemetry"]
+        self.assertEqual(updates[0]["dialogue_target_tokens"], {"dialogue-A": 4})
+        self.assertEqual(updates[1]["dialogue_target_tokens"], {"dialogue-B": 4})
+        summary = record["update_telemetry_summary"]
+        self.assertEqual(summary["dialogue_count"], 2)
+        self.assertEqual(
+            summary["dialogue_target_tokens_top"],
+            [
+                {"dialogue_id": "dialogue-A", "target_tokens": 4},
+                {"dialogue_id": "dialogue-B", "target_tokens": 4},
+            ],
+        )
+
+    def test_update_telemetry_rejects_source_token_count_mismatch(self):
+        model = build_model(self.config())
+        batch = self.batches()[0]
+        batch["data_provenance"] = [{
+            "dialogue_id": "dialogue-A", "supervised_target_tokens": 3,
+        }]
+        with self.assertRaisesRegex(ValueError, "does not match model loss_token_count"):
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, track_update_telemetry=True, seed=315),
+            )
+
     def test_update_telemetry_is_opt_in(self):
         model = build_model(self.config())
         result = train_native_transformer(
