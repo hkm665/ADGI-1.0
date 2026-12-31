@@ -419,6 +419,26 @@ class TiledAdamWTests(unittest.TestCase):
                 f"cosine={cosine:.8f}, "
                 f"max_abs={(actual-expected).abs().max().item():.6g}"
             )
+            print(
+                f"BF16 long-run {name} zeros: "
+                f"stored={(compressed_state[name] == 0).sum().item()}, "
+                f"reference={(expected == 0).sum().item()}"
+            )
+            if name == "exp_avg_sq":
+                for lower, upper in ((1e-8, 1e-6), (1e-6, 1e-4),
+                                     (1e-4, 1e-2), (1e-2, 1.0)):
+                    mask = (scales >= lower) & (scales < upper)
+                    bucket_actual = actual[mask]
+                    bucket_expected = expected[mask]
+                    bucket_rel = (
+                        (bucket_actual - bucket_expected).norm()
+                        / bucket_expected.norm().clamp_min(1e-30)
+                    )
+                    print(
+                        f"BF16 long-run exp_avg_sq scale-bin=[{lower:g},{upper:g}): "
+                        f"n={mask.sum().item()}, relative_l2={bucket_rel.item():.6g}, "
+                        f"stored_zeros={(compressed_state[name][mask] == 0).sum().item()}"
+                    )
         update_ref = reference_param.detach() - initial
         update_compressed = compressed_param.detach() - initial
         update_cosine = torch.nn.functional.cosine_similarity(
