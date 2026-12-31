@@ -299,3 +299,22 @@ This protocol assumes local filesystem semantics that support same-filesystem at
 - No deletion/compaction of old generations until publication and recovery tests pass.
 
 The next implementation slice should be a standalone CPU-only generation store with these contracts, then fault-injection tests. Only after that should it be adapted to hold optimizer moment shards. This avoids conflating storage correctness, optimizer arithmetic, and CUDA transport in one change.
+
+
+## First disk-backed generation-store prototype (2026-12-31)
+
+Added `adgi/disk_generation_store.py` and `tests/test_disk_generation_store.py`. This is a standalone CPU-only storage primitive; it is deliberately not integrated with `CPUShardAdamW` or the native trainer.
+
+Implemented contract:
+- Accepts named dense CPU FP16/BF16/FP32/FP64 tensors and writes immutable tensor tiles into a unique generation directory.
+- Writes and fsyncs each shard, writes/fsyncs the manifest, fsyncs the temporary generation directory, renames it into place, and fsyncs the generations parent.
+- Publishes the generation only by atomically replacing `CURRENT` after writing/fsyncing the pointer temp file, then fsyncs the store root.
+- Uses an exclusive POSIX `flock` around parent comparison and publication; stale expected-parent writers fail with a conflict.
+- Loader follows only `CURRENT`, validates manifest digest, metadata, safe filenames, contiguous tile coverage, byte lengths, SHA-256, and decoded tensor dtype/shape before returning tensors.
+- Orphaned generation directories are not selected by readers and their identifiers are not reused by later writers.
+
+Tests cover uneven tile round-trip, parent progression, stale writer rejection, corrupt shard fail-closed behavior, orphan generation handling, and invalid input rejection.
+
+**Validation status:** code and tests are committed, but no cloud workflow result is available yet for these new files. The CPU workflow was updated to compile and run this test module; the commit-triggered workflow lookup did not return a run. Do not report the prototype as tested until a run is observed and passes.
+
+**Scope and limits:** this prototype assumes a local POSIX filesystem with working `flock`, same-filesystem atomic rename, and file/directory fsync semantics. It is not validated for NFS, object stores, Windows, sudden power loss, or concurrent multi-host writers. It stores arbitrary named CPU tensors, not yet optimizer moments bound to a stable model parameter manifest. It also does not implement garbage collection or reader leases. Those remain separate work before production use.
