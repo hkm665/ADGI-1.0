@@ -294,3 +294,25 @@ From 1K to 128K, validation tokens decline about 61.4%. From 32K to 64K, tokens/
 Han script-run tokens/byte: 0.6847 (1K), 0.2433 (32K), 0.2197 (64K), 0.2048 (128K). Latin: 0.5061, 0.2866, 0.2723, 0.2653. These are contiguous Unicode-script diagnostics, not language identification or bilingual quality scores.
 
 No model was trained. Embedding/output-head parameter costs, optimizer state, logits cost, rare-token sample efficiency, fixed-compute quality and generation quality remain unmeasured. The selected OASST1 pilot remains `INTERNAL_RESEARCH_PILOT_ONLY`; production training remains `NOT_APPROVED`. The 128K result is a measured tokenizer point, not a selected optimum.
+
+
+## 12. Native model vocabulary-cost audit
+
+Repository inspection confirmed the actual bootstrap CLI defaults: 12 layers, width 128, FFN width 352, 4 query heads, 2 KV heads, batch 8, sequence length 768; native model embedding/output weights are tied by default.
+
+A new analytical calculator and unit test were added:
+- `scripts/analyze_native_vocab_cost.py`
+- `tests/test_native_vocab_cost.py`
+- CI workflow [52943763965](https://github.com/hkm665/ADGI-1.0/actions/runs/52943763965), success. It compiled the code, installed CPU PyTorch, verified estimates against actual instantiated model parameter counts, and emitted the baseline capacity table.
+
+| Vocab | Token matrix params (tied) | Total unique model params | Output MACs / token |
+|---:|---:|---:|---:|
+| 32,768 | 4,194,304 | 6,410,112 | 4,194,304 |
+| 65,536 | 8,388,608 | 10,604,416 | 8,388,608 |
+| 131,072 | 16,777,216 | 18,993,024 | 16,777,216 |
+
+At batch 8 × sequence 768, raw full-sequence logits contain 201,326,592 elements at 32K, 402,653,184 at 64K, and 805,306,368 at 128K. If materialized as FP32, these correspond to 0.75, 1.50, and 3.00 GiB respectively (half those sizes for BF16/FP16). These are tensor-size calculations, not measured peak memory; gradients, loss intermediates, activations and allocator overhead are additional.
+
+**Interpretation:** 32K → 128K reduces tokenizer validation tokens by about 15.1% on the selected pilot, but triples total unique model parameters in this 128-wide baseline and quadruples full-vocabulary logits elements. Weight tying avoids a duplicate output matrix, but does not avoid the output-distribution cost.
+
+The calculator is deliberately limited to the dense SwiGLU/GQA baseline; it does not silently estimate MoE or LCSI branches. CI verified the analytical parameter count against actual model instances. No forward/backward throughput or peak-memory benchmark has yet been run, and no capacity is selected as optimal. The next required comparison is measured forward/backward memory and throughput under identical hardware, precision, batch, sequence, optimizer and data exposure, followed by equal-compute held-out learning-quality evaluation.
