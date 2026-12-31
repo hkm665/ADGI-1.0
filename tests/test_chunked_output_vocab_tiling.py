@@ -134,5 +134,47 @@ class VocabularyTiledGradientTests(unittest.TestCase):
                         )
 
 
+    def test_tied_embedding_receives_input_and_vocab_tiled_output_gradients(self):
+        torch.manual_seed(271828)
+        vocab, width = 29, 8
+        token_ids = torch.tensor([1, 3, 5, 7, 9, 11, 13], dtype=torch.long)
+        targets = torch.tensor([3, 5, -100, 9, 11, 13, 15], dtype=torch.long)
+        for dtype, atol, rtol in (
+            (torch.bfloat16, 2e-2, 2e-2),
+            (torch.float16, 5e-3, 5e-3),
+        ):
+            with self.subTest(dtype=dtype):
+                dense_embedding = torch.nn.Embedding(vocab, width, dtype=dtype)
+                tiled_embedding = torch.nn.Embedding(vocab, width, dtype=dtype)
+                tiled_embedding.load_state_dict(dense_embedding.state_dict())
+
+                dense_hidden = dense_embedding(token_ids)
+                tiled_hidden = tiled_embedding(token_ids)
+                dense_loss = F.cross_entropy(
+                    F.linear(dense_hidden, dense_embedding.weight),
+                    targets,
+                    ignore_index=-100,
+                )
+                tiled_loss = chunked_linear_cross_entropy(
+                    tiled_hidden,
+                    tiled_embedding.weight,
+                    targets,
+                    chunk_size=3,
+                    vocab_chunk_size=7,
+                )
+                dense_loss.backward()
+                tiled_loss.backward()
+
+                self.assertTrue(torch.allclose(
+                    dense_loss.float(), tiled_loss.float(), atol=atol, rtol=rtol
+                ))
+                self.assertTrue(torch.allclose(
+                    dense_embedding.weight.grad.float(),
+                    tiled_embedding.weight.grad.float(),
+                    atol=atol,
+                    rtol=rtol,
+                ))
+
+
 if __name__ == "__main__":
     unittest.main()
