@@ -1,0 +1,59 @@
+name: ADGI OASST1 Corpus Coverage Audit
+
+on:
+  push:
+    branches:
+      - chatgpt/open-language-encoding-spec-20261231
+    paths:
+      - "scripts/audit_oasst1_corpus.py"
+      - "tests/test_oasst1_corpus_audit.py"
+      - ".github/workflows/oasst1-corpus-coverage-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install audit test dependency
+        run: python -m pip install pytest
+      - name: Run focused audit tests
+        run: python -m pytest -q tests/test_oasst1_corpus_audit.py
+      - name: Download and verify pinned OASST1 pilot artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl --fail --location \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/hkm665/ADGI-1.0/actions/artifacts/17985001010/zip \
+            --output /tmp/oasst1-pilot-artifact.zip
+          echo "d7eeed577bafedc05ad5bdb7724be1f041847994fd509e93ddc0df9ee8ed7890  /tmp/oasst1-pilot-artifact.zip" | sha256sum --check
+          mkdir -p /tmp/oasst1-pilot
+          unzip -q /tmp/oasst1-pilot-artifact.zip -d /tmp/oasst1-pilot
+          test -s /tmp/oasst1-pilot/documents.jsonl
+          test -s /tmp/oasst1-pilot/source-manifest.json
+      - name: Generate corpus coverage report
+        run: |
+          python scripts/audit_oasst1_corpus.py \
+            --documents /tmp/oasst1-pilot/documents.jsonl \
+            --manifest /tmp/oasst1-pilot/source-manifest.json \
+            --output-dir build/oasst1-corpus-coverage
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-oasst1-corpus-coverage-${{ github.sha }}
+          path: |
+            build/oasst1-corpus-coverage/corpus-coverage.json
+            build/oasst1-corpus-coverage/corpus-coverage.md
+          if-no-files-found: error
+          retention-days: 30
