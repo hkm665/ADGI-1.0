@@ -237,6 +237,42 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
                     self.assertEqual(state_value, resumed_value)
 
 
+    def test_store_restore_rejects_outer_model_config_manifest_type_mismatch(self):
+        source = self.build(818)
+        optimizer = torch.optim.AdamW(source.parameters(), lr=1e-3)
+        manifest = create_capacity_growth_manifest(32, [8, 16, 24, 32])
+        committed = save_native_checkpoint_to_store(
+            self.store,
+            "dynamic-capacity-store-session",
+            self.lease["owner"],
+            self.lease["fencing_token"],
+            expected_generation=0,
+            expected_parent_digest=None,
+            idempotency_key="outer-config-type-mismatch",
+            model=source,
+            optimizer=optimizer,
+            training_state={"completed_epochs": 1, "global_step": 0},
+            capacity_growth_manifest=manifest,
+        )
+        head = self.store.get_head("dynamic-capacity-store-session")
+        forged_head = copy.deepcopy(head)
+        forged_head["manifest"]["metadata"]["model_config"]["dynamic_capacity_width"] = True
+        live_model = self.build(919)
+        live_optimizer = torch.optim.AdamW(live_model.parameters(), lr=1e-3)
+        before = {key: value.detach().clone() for key, value in live_model.state_dict().items()}
+        rng_before = torch.random.get_rng_state().clone()
+        with patch.object(self.store, "get_head", return_value=forged_head):
+            with self.assertRaisesRegex(ValueError, "model configuration"):
+                restore_native_checkpoint_candidate(
+                    self.store,
+                    "dynamic-capacity-store-session",
+                    live_model,
+                    optimizer=live_optimizer,
+                )
+        self.assertTrue(torch.equal(torch.random.get_rng_state(), rng_before))
+        for key, value in before.items():
+            torch.testing.assert_close(value, live_model.state_dict()[key], rtol=0, atol=0)
+
     def test_store_restore_rejects_different_growth_history_before_live_mutation(self):
         source = self.build(77)
         optimizer = torch.optim.AdamW(source.parameters(), lr=1e-3)
