@@ -29,7 +29,7 @@ class NativeGenerationEvaluationIdentityTests(unittest.TestCase):
             self.assertEqual(first["tokenizer"], "utf8-byte-v1")
             self.assertEqual(first["vocab_size"], ByteTokenizer().vocab_size)
             self.assertEqual(len(first["tokenizer_fingerprint"]), 64)
-            self.assertIsNone(first["prompt_contract_version"])
+            self.assertEqual(first["prompt_contract_version"], "adgi-semantic-frame-v1")
 
     def test_missing_model_version_falls_back_to_checkpoint_digest_prefix(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -42,6 +42,22 @@ class NativeGenerationEvaluationIdentityTests(unittest.TestCase):
             )
             self.assertEqual(
                 manifest["model_version"], manifest["checkpoint_sha256"][:16]
+            )
+
+    def test_manifest_preserves_explicit_prompt_contract_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "checkpoint.pt"
+            checkpoint.write_bytes(b"checkpoint-with-prompt-version")
+            manifest = _checkpoint_identity_manifest(
+                checkpoint,
+                {"tokenizer_metadata": {
+                    "kind": "byte-utf8-v1",
+                    "prompt_contract_version": "adgi-semantic-frame-v2",
+                }},
+                ByteTokenizer(),
+            )
+            self.assertEqual(
+                manifest["prompt_contract_version"], "adgi-semantic-frame-v2"
             )
 
     def test_manifest_changes_when_checkpoint_bytes_change(self):
