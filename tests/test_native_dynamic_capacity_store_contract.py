@@ -98,7 +98,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         self.assertEqual(committed["generation"], 1)
         metadata = committed["manifest"]["metadata"]
         self.assertEqual(metadata["model_config"]["dynamic_capacity_schema"], "router-basis-v1")
-        self.assertEqual(metadata["model_config"]["dynamic_capacity_levels"], [8, 16, 24])
+        self.assertEqual(metadata["model_config"]["dynamic_capacity_levels"], [8, 16, 24, 32])
         self.assertEqual(len(metadata["checkpoint_state_sha256"]), 64)
 
         live_before = {k: v.detach().clone() for k, v in model.state_dict().items()}
