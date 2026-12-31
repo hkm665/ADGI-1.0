@@ -1,0 +1,59 @@
+import unittest
+
+from adgi.native_transformer import ByteTokenizer
+
+
+class ByteTokenizerContractTests(unittest.TestCase):
+    def test_utf8_round_trip_for_multilingual_and_extended_text(self):
+        tokenizer = ByteTokenizer()
+        samples = [
+            "中文与English混合",
+            "emoji 😀 🧠",
+            "e\u0301 and é are distinct byte sequences",
+            "罕见字𠮷",
+            "def f(x): return x * 2\n",
+            "العربية Ελληνικά हिन्दी",
+        ]
+        for sample in samples:
+            with self.subTest(sample=sample):
+                ids = tokenizer.encode(sample)
+                self.assertEqual(tokenizer.decode(ids, errors="strict"), sample)
+                self.assertEqual(tokenizer.decode(ids, errors="strict"), sample)
+
+    def test_metadata_round_trip_is_stable(self):
+        tokenizer = ByteTokenizer()
+        metadata = tokenizer.to_metadata()
+        self.assertEqual(metadata, {
+            "tokenizer": "utf8-byte-v1",
+            "kind": "byte-utf8-v1",
+            "vocab_size": 260,
+        })
+        restored = ByteTokenizer.from_metadata(metadata)
+        self.assertEqual(restored.to_metadata(), metadata)
+
+    def test_metadata_rejects_wrong_vocab_or_kind(self):
+        tokenizer = ByteTokenizer()
+        for metadata in (
+            {"tokenizer": "utf8-byte-v1", "kind": "byte-utf8-v1", "vocab_size": 259},
+            {"tokenizer": "utf8-byte-v1", "kind": "other", "vocab_size": 260},
+        ):
+            with self.subTest(metadata=metadata):
+                with self.assertRaises(ValueError):
+                    ByteTokenizer.from_metadata(metadata)
+
+    def test_strict_decode_rejects_invalid_utf8(self):
+        tokenizer = ByteTokenizer()
+        with self.assertRaises(UnicodeDecodeError):
+            tokenizer.decode([0xFF + 4], errors="strict")
+        self.assertIn("\\ufffd", tokenizer.decode([0xFF + 4], errors="replace"))
+
+    def test_decode_rejects_out_of_range_ids(self):
+        tokenizer = ByteTokenizer()
+        for token_id in (-1, 260, 999):
+            with self.subTest(token_id=token_id):
+                with self.assertRaisesRegex(ValueError, "outside"):
+                    tokenizer.decode([token_id])
+
+
+if __name__ == "__main__":
+    unittest.main()
