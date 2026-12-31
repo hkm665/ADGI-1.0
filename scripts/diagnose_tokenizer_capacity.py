@@ -98,8 +98,14 @@ def run_diagnostic(data: str, output: str, *, vocab_sizes: list[int],
     samples = _build_tokenizer_corpus(
         train_docs, include_context=False, max_bytes=sample_bytes, seed=seed
     )
-    sample_payload = "\n".join(samples).encode("utf-8")
-    sample_digest = hashlib.sha256(sample_payload).hexdigest()
+    sample_digest_builder = hashlib.sha256()
+    actual_sample_bytes = 0
+    for sample in samples:
+        encoded_sample = sample.encode("utf-8")
+        actual_sample_bytes += len(encoded_sample)
+        sample_digest_builder.update(len(encoded_sample).to_bytes(8, "big"))
+        sample_digest_builder.update(encoded_sample)
+    sample_digest = sample_digest_builder.hexdigest()
     report = {
         "schema": "adgi-tokenizer-capacity-diagnostic-v1",
         "corpus_document_count": len(documents),
@@ -111,7 +117,7 @@ def run_diagnostic(data: str, output: str, *, vocab_sizes: list[int],
         "tokenizer_fit_partition": "train_only",
         "tokenizer_sample_seed": seed,
         "tokenizer_sample_target_bytes": sample_bytes,
-        "tokenizer_sample_actual_bytes": len(sample_payload),
+        "tokenizer_sample_actual_bytes": actual_sample_bytes,
         "tokenizer_sample_sha256": sample_digest,
         "validation_fraction": validation_fraction,
         "sequence_length": seq_len,
