@@ -2075,6 +2075,41 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(resumed_provider.cursor, 6)
             self.assertEqual(result["history"][-1]["current_batch_count"], 2)
 
+    def test_epoch_auxiliary_loss_metrics_use_valid_target_token_weighting(self):
+        class UnequalAuxiliaryLossModel(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.tensor(0.5))
+
+            def forward(self, input_ids, labels=None, attention_mask=None):
+                target_tokens = int(input_ids[0, 1].item())
+                auxiliary = input_ids[0, 0].to(dtype=self.weight.dtype)
+                language_model_loss = self.weight.square()
+                return {
+                    "loss": language_model_loss + auxiliary,
+                    "language_model_loss": language_model_loss,
+                    "moe_aux_loss": auxiliary,
+                    "loss_token_count": target_tokens,
+                }
+
+        model = UnequalAuxiliaryLossModel()
+        batches = [
+            {"input_ids": torch.tensor([[10, 1]])},
+            {"input_ids": torch.tensor([[0, 9]])},
+        ]
+        result = train_native_transformer(
+            model, batches,
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=1e-3, weight_decay=0.0,
+                gradient_accumulation_steps=2, seed=127,
+            ),
+        )
+        record = result["history"][-1]
+        # (10 * 1 + 0 * 9) / (1 + 9) = 1.0; an unweighted
+        # per-batch mean would incorrectly report 5.0.
+        self.assertAlmostEqual(record["moe_aux_loss"], 1.0, places=6)
+        self.assertAlmostEqual(record["ewc_penalty"], 0.0, places=6)
+
     def test_gradient_accumulation_weights_batches_by_valid_target_token_count(self):
         class UnequalTargetModel(torch.nn.Module):
             def __init__(self):
