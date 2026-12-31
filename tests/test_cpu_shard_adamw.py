@@ -90,5 +90,32 @@ class CPUShardAdamWTests(unittest.TestCase):
             opt.step()
 
 
+    def test_invalid_checkpoint_is_rejected_before_live_state_mutation(self):
+        source_param = torch.nn.Parameter(torch.tensor([1.0, 2.0]))
+        source = CPUShardAdamW([source_param], tile_size=2, lr=3e-4)
+        source_param.grad = torch.tensor([0.5, -0.25])
+        source.step()
+        malformed = source.state_dict()
+        malformed["cpu_shard_steps"] = [True]
+
+        target_param = torch.nn.Parameter(torch.tensor([4.0, 5.0]))
+        target = CPUShardAdamW([target_param], tile_size=3, lr=9e-4)
+        target_param.grad = torch.tensor([0.1, 0.2])
+        target.step()
+        before_parameter = target_param.detach().clone()
+        before_store = target.store.state_dict()
+        before_lr = target.param_groups[0]["lr"]
+        before_steps = dict(target._steps)
+
+        with self.assertRaisesRegex(ValueError, "non-negative integers"):
+            target.load_state_dict(malformed)
+
+        self.assertTrue(torch.equal(target_param, before_parameter))
+        self.assertEqual(target.store.state_dict()["tile_size"], before_store["tile_size"])
+        self.assertEqual(target.store.state_dict()["entries"].keys(), before_store["entries"].keys())
+        self.assertEqual(target.param_groups[0]["lr"], before_lr)
+        self.assertEqual(target._steps, before_steps)
+
+
 if __name__ == "__main__":
     unittest.main()
