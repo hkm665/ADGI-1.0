@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -67,6 +68,14 @@ def main(argv=None) -> int:
 
     actual = stats["sampled_actual_language_token_contributions"]
     ratio = stats["zh_en_actual_token_contribution_balance_ratio"]
+    minimum_replayed_zh_blocks = max(1, math.ceil(unique_zh_blocks * 0.25))
+    maximum_allowed_block_multiplicity = max(
+        16, math.ceil(4 * len(indices) / max(1, len(dataset)))
+    )
+    replay_diversity_met = (
+        repeated_zh_blocks >= minimum_replayed_zh_blocks
+        and max(multiplicity.values(), default=0) <= maximum_allowed_block_multiplicity
+    )
     result = {
         "schema": "adgi-native-language-sampler-simulation-v1",
         "training_performed": False,
@@ -91,6 +100,9 @@ def main(argv=None) -> int:
             "actual_en_contribution": actual["en"],
             "all_unique_blocks_covered": sum(stats["sampled_unique_block_count_by_language"].values()) == len(dataset),
             "ratio_target_met": ratio is not None and ratio >= 0.95,
+            "minimum_replayed_zh_blocks": minimum_replayed_zh_blocks,
+            "maximum_allowed_block_multiplicity": maximum_allowed_block_multiplicity,
+            "replay_diversity_met": replay_diversity_met,
         },
     }
     output = Path(args.output)
@@ -105,6 +117,8 @@ def main(argv=None) -> int:
         raise SystemExit("sampler simulation did not cover every unique training block")
     if not result["acceptance"]["ratio_target_met"]:
         raise SystemExit("sampler simulation did not meet the 0.95 actual contribution target")
+    if not result["acceptance"]["replay_diversity_met"]:
+        raise SystemExit("sampler replay concentration failed the diversity acceptance gate")
     return 0
 
 
