@@ -21,33 +21,27 @@ from adgi.open_growth_tokenizer import BoundaryAwarePhraseTokenizer
 
 
 def _corpora(seed: int):
-    rng = random.Random(seed)
-    subjects = ["视觉条件", "因果关系", "语言模型", "动态表示", "记忆检索", "词表扩展"]
-    train = []
-    for i in range(32):
-        subject = subjects[i % len(subjects)]
-        template = (
-            "当{subject}发生变化时，模型需要根据上下文预测结果。",
-            "如果{subject}缺少证据，模型应保留不确定性。",
-            "模型通过训练学习{subject}中的规律。",
-            "我们需要验证{subject}是否能够稳定泛化。",
-        )[i % 4]
-        train.append(template.format(subject=subject) + f" 样本编号{i % 4}。")
-    rng.shuffle(train)
+    # Keep tokenizer mining bounded: this experiment isolates embedding
+    # learning and append-only growth, not large-corpus phrase-miner scaling.
+    train = [
+        "模型根据上下文预测结果。",
+        "模型根据上下文预测结果。",
+        "模型根据上下文判断变化。",
+        "模型根据上下文判断变化。",
+    ]
     validation = [
-        "当视觉条件发生变化时，模型需要根据上下文预测结果。",
-        "如果记忆检索缺少证据，模型应保留不确定性。",
-        "模型通过训练学习因果关系中的规律。",
-        "我们需要验证动态表示是否能够稳定泛化。",
+        "模型根据上下文预测变化。",
+        "如果证据缺失，模型保留不确定性。",
+        "模型学习语言结构并预测结果。",
+        "新的上下文会改变模型判断。",
     ]
     growth = [
-        "跨模态表征需要整合新的上下文证据。",
-        "开放词表扩展不应破坏旧有向量表示。",
-        "新增长语义短语必须获得可训练的嵌入。",
-        "模型应学习多粒度语言结构之间的联系。",
+        "跨模态表征整合上下文证据。",
+        "跨模态表征整合上下文证据。",
+        "开放词表扩展必须保留旧表示。",
+        "开放词表扩展必须保留旧表示。",
     ]
     return train, validation, growth
-
 
 def _batch(tokenizer, texts: Iterable[str], device):
     encoded = [tokenizer.encode(text, add_bos=True, add_eos=True) for text in texts]
@@ -141,7 +135,7 @@ def run_experiment(*, seed=1729, steps=32, device="cpu"):
     if device != "cpu" and not (device.startswith("cuda") and torch.cuda.is_available()):
         raise ValueError("requested device is unavailable")
     train, validation, growth = _corpora(seed)
-    bapl = BoundaryAwarePhraseTokenizer.train(train, max_mining_work=2_000_000, max_new_tokens=24)
+    bapl = BoundaryAwarePhraseTokenizer.train(train, max_mining_work=250_000, max_new_tokens=8)
     bpe = ByteBPETokenizer.train(train, vocab_size=bapl.vocab_size, min_frequency=2)
     matched = bapl.vocab_size == bpe.vocab_size
     if not matched:
