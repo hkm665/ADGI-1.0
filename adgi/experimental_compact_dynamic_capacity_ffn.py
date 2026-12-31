@@ -366,3 +366,153 @@ def compact_router_st_swiglu_residual(
     return _CompactProbabilitySwiGLU.apply(
         residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, probabilities
     )
+
+
+class _GroupedCoordinateSwiGLU(torch.autograd.Function):
+    """Grouped compact FFN returning the full coordinate-mask VJP."""
+
+    @staticmethod
+    def forward(ctx, residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask):
+        width = residual.shape[-1]
+        if st_mask.requires_grad:
+            if width % 4:
+                raise ValueError("router-gradient mode requires representation width divisible by four")
+            support = 3 * width // 4
+            if hard_mask[..., support:].any().item():
+                raise ValueError("hard_mask exceeds the router's maximum 3/4-capacity support")
+        else:
+            support = 0
+        _validate_prefix_capacity_mask(hard_mask, width)
+        if not torch.equal(st_mask.detach(), hard_mask.to(st_mask.dtype)):
+            raise ValueError("st_mask forward values must equal hard_mask")
+        ctx.router_support_width = support
+        ctx.save_for_backward(ffn_input, gate_weight, up_weight, down_weight, hard_mask)
+
+        flat_residual = residual.reshape(-1, width)
+        flat_input = ffn_input.reshape(-1, width)
+        flat_hard = hard_mask.reshape(-1, width)
+        active_counts = flat_hard.sum(dim=-1)
+        flat_output = flat_residual.clone()
+        for active_width in (width // 4, width // 2, 3 * width // 4):
+            rows = (active_counts == active_width).nonzero(as_tuple=False).flatten()
+            if rows.numel() == 0:
+                continue
+            x_active = flat_input.index_select(0, rows)[:, :active_width]
+            gate = F.linear(x_active, gate_weight[:, :active_width])
+            up = F.linear(x_active, up_weight[:, :active_width])
+            hidden = F.silu(gate) * up
+            delta = F.linear(hidden, down_weight[:active_width, :])
+            flat_output[rows, :active_width] += delta
+        return flat_output.reshape_as(residual)
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        ffn_input, gate_weight, up_weight, down_weight, hard_mask = ctx.saved_tensors
+        width = ffn_input.shape[-1]
+        flat_input = ffn_input.reshape(-1, width)
+        flat_grad = grad_output.reshape(-1, width)
+        flat_hard = hard_mask.reshape(-1, width)
+        active_counts = flat_hard.sum(dim=-1)
+        support = ctx.router_support_width
+        need_mask_vjp = ctx.needs_input_grad[6]
+
+        grad_input = torch.zeros_like(ffn_input) if ctx.needs_input_grad[1] else None
+        flat_grad_input = grad_input.reshape(-1, width) if grad_input is not None else None
+        grad_mask = (
+            torch.zeros_like(hard_mask, dtype=ffn_input.dtype) if need_mask_vjp else None
+        )
+        flat_grad_mask = grad_mask.reshape(-1, width) if grad_mask is not None else None
+        grad_gate_weight = torch.zeros_like(gate_weight) if ctx.needs_input_grad[2] else None
+        grad_up_weight = torch.zeros_like(up_weight) if ctx.needs_input_grad[3] else None
+        grad_down_weight = torch.zeros_like(down_weight) if ctx.needs_input_grad[4] else None
+
+        for active_width in (width // 4, width // 2, 3 * width // 4):
+            rows = (active_counts == active_width).nonzero(as_tuple=False).flatten()
+            if rows.numel() == 0:
+                continue
+            x_full = flat_input.index_select(0, rows)
+            grad_full = flat_grad.index_select(0, rows)
+            x_active = x_full[:, :active_width]
+            grad_delta_active = grad_full[:, :active_width]
+            gate_active_weight = gate_weight[:, :active_width]
+            up_active_weight = up_weight[:, :active_width]
+            down_active_weight = down_weight[:active_width, :]
+
+            gate = F.linear(x_active, gate_active_weight)
+            up = F.linear(x_active, up_active_weight)
+            silu_gate = F.silu(gate)
+            hidden = silu_gate * up
+            grad_hidden = grad_delta_active.matmul(down_active_weight)
+            sigmoid_gate = torch.sigmoid(gate)
+            silu_derivative = sigmoid_gate * (1.0 + gate * (1.0 - sigmoid_gate))
+            grad_gate = grad_hidden * up * silu_derivative
+            grad_up = grad_hidden * silu_gate
+
+            if grad_gate_weight is not None:
+                grad_gate_weight[:, :active_width] += grad_gate.transpose(0, 1).matmul(x_active)
+            if grad_up_weight is not None:
+                grad_up_weight[:, :active_width] += grad_up.transpose(0, 1).matmul(x_active)
+            if grad_down_weight is not None:
+                grad_down_weight[:active_width, :] += grad_delta_active.transpose(0, 1).matmul(hidden)
+
+            if need_mask_vjp:
+                delta_support = F.linear(hidden, down_weight[:support, :])
+                vjp_support = F.linear(grad_gate, gate_weight[:, :support].transpose(0, 1))
+                vjp_support = vjp_support + F.linear(grad_up, up_weight[:, :support].transpose(0, 1))
+                flat_grad_mask[rows, :support] = (
+                    grad_full[:, :support] * delta_support
+                    + x_full[:, :support] * vjp_support
+                )
+                if flat_grad_input is not None:
+                    flat_grad_input[rows, :active_width] = vjp_support[:, :active_width]
+            elif flat_grad_input is not None:
+                vjp_active = F.linear(grad_gate, gate_active_weight.transpose(0, 1))
+                vjp_active = vjp_active + F.linear(grad_up, up_active_weight.transpose(0, 1))
+                flat_grad_input[rows, :active_width] = vjp_active
+
+        return (
+            grad_output if ctx.needs_input_grad[0] else None,
+            grad_input,
+            grad_gate_weight,
+            grad_up_weight,
+            grad_down_weight,
+            None,
+            grad_mask,
+        )
+
+
+def compact_grouped_coordinate_vjp_swiglu_residual(
+    residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask
+):
+    """Grouped compact FFN with a full coordinate-mask gradient output.
+
+    This is the matched control for `compact_router_st_swiglu_residual`: both
+    use the same capacity-grouped batched forward/backward projections, while
+    this path materializes the [..., R] mask VJP and lets the router reduce it
+    to three probabilities through its ordinary soft-mask graph.
+    """
+    if torch is None:
+        raise RuntimeError("PyTorch is required") from _TORCH_IMPORT_ERROR
+    tensors = (residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask)
+    if not all(isinstance(value, torch.Tensor) for value in tensors):
+        raise TypeError("all inputs must be torch tensors")
+    if residual.ndim < 2 or residual.shape != ffn_input.shape or hard_mask.shape != residual.shape or st_mask.shape != residual.shape:
+        raise ValueError("residual, ffn_input, hard_mask, and st_mask must share [..., R] shape")
+    if hard_mask.dtype != torch.bool:
+        raise TypeError("hard_mask must have bool dtype")
+    if not st_mask.is_floating_point():
+        raise TypeError("st_mask must be floating point")
+    width = residual.shape[-1]
+    if gate_weight.ndim != 2 or up_weight.shape != gate_weight.shape or gate_weight.shape[1] != width:
+        raise ValueError("gate_weight and up_weight must have [H, R] shape")
+    if down_weight.shape != (width, gate_weight.shape[0]):
+        raise ValueError("down_weight must have [R, H] shape")
+    if any(value.device != residual.device for value in tensors):
+        raise ValueError("all inputs must share a device")
+    if any(value.dtype != residual.dtype for value in (ffn_input, gate_weight, up_weight, down_weight, st_mask)):
+        raise ValueError("all floating inputs must share residual dtype")
+    if not all(torch.isfinite(value).all().item() for value in (residual, ffn_input, gate_weight, up_weight, down_weight, st_mask)):
+        raise ValueError("all floating inputs must be finite")
+    return _GroupedCoordinateSwiGLU.apply(
+        residual, ffn_input, gate_weight, up_weight, down_weight, hard_mask, st_mask
+    )
