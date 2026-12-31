@@ -352,9 +352,10 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             first_stats["branch_bound_pruned_candidates"],
         )
         self.assertGreaterEqual(
-            first_stats["candidate_document_reencodes"],
+            first_stats["candidate_document_boundary_scans"],
             first_stats["exact_candidate_evaluations"],
         )
+        self.assertEqual(first_stats["candidate_document_reencodes"], 0)
 
     def test_incremental_scoring_reencodes_only_documents_with_candidate_bytes(self):
         documents = ["rare shared rare shared"] * 2 + [
