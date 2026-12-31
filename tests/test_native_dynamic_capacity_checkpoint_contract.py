@@ -20,7 +20,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_training import load_native_checkpoint, save_native_checkpoint
 
 
-@dataclass
+@dataclass(frozen=True)
 class CapacityNativeConfig(NativeTransformerConfig):
     dynamic_capacity_enabled: bool = True
     dynamic_capacity_schema: str = "router-basis-v1"
@@ -37,11 +37,12 @@ class CapacityNativeConfig(NativeTransformerConfig):
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeDynamicCapacityCheckpointContractTests(unittest.TestCase):
-    def build(self, seed):
+    def build(self, seed, temperature=1.0):
         torch.manual_seed(seed)
         config = CapacityNativeConfig(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            dynamic_capacity_temperature=temperature,
         )
         model = build_model(config)
         # These modules are genuine registered children: named_parameters(),
@@ -133,8 +134,7 @@ class NativeDynamicCapacityCheckpointContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "manifest.pt"
             save_native_checkpoint(path, source, optimizer=optimizer)
-            target = self.build(606)
-            target.config.dynamic_capacity_temperature = 0.5
+            target = self.build(606, temperature=0.5)
             before = {k: v.detach().clone() for k, v in target.state_dict().items()}
             target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
             with self.assertRaisesRegex(ValueError, "model configuration does not match"):
