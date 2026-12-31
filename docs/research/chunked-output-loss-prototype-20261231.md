@@ -556,3 +556,17 @@ The benchmark workflow's initial attempt also failed because the script import p
 The corrected equivalence workflow [run 52955797206](https://github.com/hkm665/ADGI-1.0/actions/runs/52955797206) completed successfully on commit `8fa799af606e8d889fbb81346793fba8e9160c3f`: compilation passed and all 26 tests passed. The new three-step BF16 direct-parameter AdamW test passed with matched optimizer hyperparameters and finite-parameter assertions. This is a narrow CPU test; it does not validate FP16 optimizer updates, FP32-master AMP, CUDA behavior, or large-model optimizer state.
 
 Benchmark scope adjustment: the first queued matrix included tile size 256 at vocabulary 16K, which forces 64 complete projection/softmax recomputations per backward step and risks making the exploratory CPU job excessively long. The initial matrix was narrowed to tile sizes 1024/4096, d_model=32, 128 positions, and two measured repetitions after one warmup. This is a bounded screening benchmark, not a final throughput claim; if it reveals a useful memory/compute tradeoff, later replicated runs can expand the grid.
+
+
+### Vocabulary-tiled backward: source-level memory boundary review
+
+A source review confirms the vocabulary-tiled branch does **not** tile the vocabulary dimension of the forward logits or the softmax normalization. For each vocabulary-gradient tile it still materializes full-vocabulary `[position_chunk, vocab]` logits and probabilities, because exact softmax normalization requires the full vocabulary denominator (unless a separate numerically stable online log-sum-exp algorithm is introduced). It then slices `probabilities[:, vocab_start:vocab_end]` for the gradient matrix products.
+
+Consequently, this path targets only the additional FP32 output-weight-gradient accumulator:
+- Standard low-precision path: full FP32 `[V,D]` accumulator plus full low-precision returned `[V,D]` gradient.
+- Vocabulary-tiled path: FP32 `[V_tile,D]` accumulator plus full low-precision returned `[V,D]` gradient.
+- Both paths still require full `[position_chunk,V]` logits/probabilities during backward, full `[N,D]` hidden-gradient accumulation, and the full output weight.
+
+The trade-off is explicit: approximately `ceil(V/V_tile)` repetitions of the projection and full-vocabulary softmax in backward, in exchange for shrinking only the extra FP32 `[V,D]` accumulator. This is not a general vocabulary-logit memory solution and should not be described as one. A future online-softmax/streaming-vocabulary algorithm would be a distinct design requiring its own exact loss/gradient proof and tests.
+
+The benchmark matrix [run 52955810283](https://github.com/hkm665/ADGI-1.0/actions/runs/52955810283) remains queued/pending with no jobs assigned; no benchmark result is available yet. The older three-seed position-chunk replication [run 52954392080](https://github.com/hkm665/ADGI-1.0/actions/runs/52954392080) remains in progress and its log retrieval currently returns a missing-blob response. Neither should be reported as completed.
