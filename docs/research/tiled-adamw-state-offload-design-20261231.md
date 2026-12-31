@@ -160,3 +160,16 @@ The adapter now has a three-phase update path:
 The implementation change passed compile and the existing focused equivalence suite in [run 52961934261](https://github.com/hkm665/ADGI-1.0/actions/runs/52961934261). A dedicated injected mid-computation read failure test passed in [run 52961963189](https://github.com/hkm665/ADGI-1.0/actions/runs/52961963189); the complete focused workflow ran 61 tests successfully, including the new failure-injection case.
 
 This is scoped exception safety for failures during validation and candidate computation. It is not a claim of crash consistency or a fully transactional persistent checkpoint. The commit phase still uses in-memory writes and parameter copies, and the adapter is a CPU-only correctness reference, not a production optimizer.
+
+
+## Staging-memory cost and runner audit (2026-12-31)
+
+The staged CPU reference implementation is safer against failures during candidate computation, but it deliberately retains all candidate moment tiles and a candidate parameter copy until commit. For a parameter set with P FP32 elements, this adds approximately:
+- 8P bytes for staged FP32 first/second moments;
+- 4P bytes for candidate parameter copies.
+
+The live CPU moment store already occupies approximately 8P bytes. Thus, during staging, the adapter can temporarily require about 20P bytes for live moments + staged moments + candidate parameters, excluding live parameters, gradients, Python objects, and allocator overhead. This is an explicit correctness-versus-host-memory tradeoff, not a bounded-by-tile transient-memory design. It must not be presented as the eventual GPU-parameter/CPU-moment offload implementation.
+
+Before any CUDA implementation, this staging strategy must be redesigned around bounded tile buffers and a clearly stated failure/commit contract. Do not simply transplant this CPU reference step into the GPU training path.
+
+Runner audit: the current branch's focused test workflow and the inspected output-memory/streaming benchmark workflows use `ubuntu-latest` and explicitly install CPU-only PyTorch. No CUDA-enabled runner or CUDA test job is configured in the inspected workflow set. This confirms the absence of a configured GPU path in these inspected workflows; it does not establish that no separately managed self-hosted runner exists outside the repository configuration. GPU memory, transfer throughput, and CUDA optimizer parity remain unmeasured.
