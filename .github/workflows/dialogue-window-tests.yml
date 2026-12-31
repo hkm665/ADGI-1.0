@@ -80,6 +80,29 @@ jobs:
           name: bapl-synthetic-extension-cost-profile
           path: artifacts/bapl-extension-cost/*.json
           if-no-files-found: error
+      - name: Profile BAPL sparse-document and adversarial scale
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bapl-scaling
+          profile() {
+            name="$1"; shift
+            PYTHONPATH="$GITHUB_WORKSPACE" python scripts/profile_bapl_scaling.py "$@" | tee "artifacts/bapl-scaling/$name.json"
+            python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == "adgi-bapl-scaling-profile-v1"; assert d["input_lexical_items"] > 0; assert d["work_units_consumed"] > 0; assert d["tracemalloc_peak_bytes"] > 0; assert d["process_peak_rss_bytes"] > 0; assert d["status"] in ("completed","budget_exhausted"); assert d["status"] != "completed" or d["result_total_cost_bytes"] <= d["baseline_total_cost_bytes"]; assert d["status"] != "budget_exhausted" or d["work_units_consumed"] > d["max_mining_work"]' "artifacts/bapl-scaling/$name.json"
+          }
+          profile sparse-repetitive-128 --scenario sparse-repetitive --documents 128 --items-per-document 4 --max-mining-work 5000000
+          profile sparse-repetitive-512 --scenario sparse-repetitive --documents 512 --items-per-document 4 --max-mining-work 10000000
+          profile sparse-repetitive-2048 --scenario sparse-repetitive --documents 2048 --items-per-document 4 --max-mining-work 20000000
+          profile sparse-unique-2048 --scenario sparse-unique --documents 2048 --items-per-document 4 --max-mining-work 5000000
+          profile overlap-adversarial-128 --scenario overlap-adversarial --documents 1 --items-per-document 128 --max-mining-work 5000000
+          profile overlap-adversarial-256 --scenario overlap-adversarial --documents 1 --items-per-document 256 --max-mining-work 20000000
+          profile nested-prefix-adversarial-512 --scenario nested-prefix-adversarial --documents 512 --items-per-document 1 --max-mining-work 5000000
+          test "$(find artifacts/bapl-scaling -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 7
+      - name: Upload BAPL sparse and adversarial scale profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: bapl-sparse-adversarial-scaling-profile
+          path: artifacts/bapl-scaling/*.json
+          if-no-files-found: error
       - name: Compare BAPL and byte-BPE at matched vocabulary on held-out synthetic data
         run: |
           set -euo pipefail
