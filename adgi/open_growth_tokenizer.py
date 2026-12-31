@@ -230,11 +230,38 @@ def _candidate_stream_saving_upper_bound(
     return occurrences * 8 * max(0, len(phrase) - 1)
 
 
+def _candidate_cannot_pay_metadata(
+    phrase: bytes,
+    nonoverlap_occurrences: int,
+    current_tokenizer: "BoundaryAwarePhraseTokenizer",
+    candidate_tokenizer: "BoundaryAwarePhraseTokenizer",
+    *,
+    consume_work,
+) -> bool:
+    """Safely prune only when even an optimistic stream saving cannot pay metadata.
+
+    Encoding the candidate substring in isolation can only overestimate its
+    marginal token savings in a surrounding document: a longer existing match
+    may cross either boundary. Replacing the entire isolated encoding by one
+    phrase ID is therefore an upper bound on possible stream-byte savings.
+    """
+    candidate_text = phrase.decode("utf-8", errors="strict")
+    current_ids = current_tokenizer.encode(candidate_text, add_bos=False, add_eos=False)
+    consume_work(max(1, len(phrase) + len(current_ids)))
+    max_stream_savings = max(0, len(current_ids) - 1) * nonoverlap_occurrences * 8
+    metadata_delta = (
+        _canonical_tokenizer_metadata_size(candidate_tokenizer)
+        - _canonical_tokenizer_metadata_size(current_tokenizer)
+    )
+    return max_stream_savings <= metadata_delta
+
+
 def _mine_phrases(
     documents: Sequence[str],
     *,
     max_mining_work: int,
     max_new_tokens: int | None = None,
+    enable_pruning: bool = True,
 ) -> tuple[bytes, ...]:
     # Sorting makes candidate selection independent of input iterable order.
     sequences = sorted(
@@ -257,10 +284,10 @@ def _mine_phrases(
                 "or raise the explicit work budget after review"
             )
 
-    baseline_tokenizer = BoundaryAwarePhraseTokenizer()
+    current_tokenizer = BoundaryAwarePhraseTokenizer()
     current_cost = _serialized_corpus_cost(
         documents_text,
-        baseline_tokenizer,
+        current_tokenizer,
         consume_work=consume_work,
     )
     current_metadata_size = _canonical_tokenizer_metadata_size(baseline_tokenizer)
