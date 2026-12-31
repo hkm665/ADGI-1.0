@@ -751,3 +751,15 @@ No OASST1 fitting, formal pretraining, sampler modification, production tokenize
 A branch-push-triggered OASST1 tokenizer/embedding pilot workflow was detected. Run [52978077596](https://github.com/hkm665/ADGI-1.0/actions/runs/52978077596) stopped at the tokenizer regression step; the pinned archive download, subset preparation and model experiment steps were all skipped. No OASST1 archive was downloaded by this run and no OASST1 fitting/model update occurred.
 
 To prevent an unapproved future run, `.github/workflows/oasst1-tokenizer-embedding-pilot.yml` no longer runs on branch pushes. It is now manual-dispatch only and the job requires the explicit boolean input `run_oasst1_pilot=true`. This workflow has **not** been dispatched with that input. No OASST1 pilot is authorized until the user explicitly approves it. Production eligibility remains `NOT_APPROVED`.
+
+
+### Correction: an earlier push-triggered OASST1 pilot did access data (2026-12-31)
+
+Correction to the authorization note above: the first push-triggered run `52978077596` did stop before data download, but a second run, [52978189488](https://github.com/hkm665/ADGI-1.0/actions/runs/52978189488), started from the pre-gate commit `79d0507124db1499b5ca1de55559c70b04593ef2` and **did**:
+1. Download the pinned OASST1 archive and verify its SHA-256.
+2. Prepare a bounded, tree-isolated bilingual subset of 96 conversation trees (48 English / 48 Chinese; 184 assistant turns).
+3. Start BAPL tokenizer mining for the first pilot configuration.
+
+The tokenizer miner then raised its explicit `max_mining_work=1,000,000` guard during `_candidate_occurrences`. The stack trace shows failure inside `BoundaryAwarePhraseTokenizer.train()` before the script proceeds to the byte-BPE build, Transformer construction, forward/backward, or optimizer step. Therefore this run did perform unauthorized data access, subset preparation and an attempted tokenizer fit, but **did not complete a tokenizer snapshot or train/update any model weights**. Its artifact list is empty; no pilot result artifact was uploaded. The archive and subset existed only in the temporary GitHub Actions runner workspace and were not committed to the repository.
+
+The push trigger has since been removed. The workflow now requires a manual `workflow_dispatch` with `run_oasst1_pilot=true`; it has not been dispatched under that gate. Do not raise the work budget or retry this OASST1 run. No further OASST1 access, tokenizer fitting, model training, or weight updates are authorized without explicit user approval. This correction supersedes any broader reading of the preceding note that implied no OASST1 access occurred at all.
