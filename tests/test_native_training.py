@@ -2412,6 +2412,7 @@ class NativeTrainingTests(unittest.TestCase):
                 model, [batch],
                 config=NativeTrainingConfig(epochs=1, track_update_telemetry=True, seed=315),
             )
+        self.assertTrue(all(parameter.grad is None for parameter in model.parameters()))
 
     def test_update_telemetry_is_opt_in(self):
         model = build_model(self.config())
