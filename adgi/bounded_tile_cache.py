@@ -94,9 +94,33 @@ class BoundedTileCache:
             self._resident_bytes += size
 
     def flush(self):
+        """Write dirty tiles independently; this is not a multi-tile transaction."""
         with self._lock:
             for key, entry in list(self._entries.items()):
                 self._flush_entry(key, entry)
+
+    def flush_transaction(self, commit):
+        """Commit all dirty tiles in one caller-defined transaction.
+
+        commit receives detached CPU tensor clones keyed by stable tile key.
+        It must return only after the complete transaction is authoritative.
+        If it raises, all entries remain dirty. Cache mutation is serialized
+        for the duration of the callback.
+        """
+        if not callable(commit):
+            raise TypeError("commit must be callable")
+        with self._lock:
+            dirty = {
+                key: entry.tensor.detach().clone()
+                for key, entry in self._entries.items()
+                if entry.dirty
+            }
+            if not dirty:
+                return False
+            commit(dirty)
+            for key in dirty:
+                self._entries[key].dirty = False
+            return True
 
     def invalidate(self, key, *, discard_dirty=False):
         with self._lock:
