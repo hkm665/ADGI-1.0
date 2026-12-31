@@ -173,7 +173,10 @@ def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8, 
     if device != "cpu" and not (device.startswith("cuda") and torch.cuda.is_available()):
         raise ValueError("requested device is unavailable")
     train, validation, growth = _corpora(seed)
-    bapl = BoundaryAwarePhraseTokenizer.train(train, max_mining_work=250_000, max_new_tokens=bapl_max_new_tokens)
+    bapl = BoundaryAwarePhraseTokenizer.train(
+        train, max_mining_work=250_000, max_new_tokens=bapl_max_new_tokens,
+        max_phrase_units=bapl_max_phrase_units,
+    )
     bpe = ByteBPETokenizer.train(train, vocab_size=bapl.vocab_size, min_frequency=2)
     matched = bapl.vocab_size == bpe.vocab_size
     if not matched:
@@ -203,7 +206,11 @@ def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8, 
         "pretrained_weights_used": False,
         "initial_vocab_matched": matched,
         "initial_bapl_phrases": [
-            {"text": phrase.decode("utf-8", errors="replace"), "utf8_bytes": len(phrase)}
+            {
+                "text": phrase.decode("utf-8", errors="replace"),
+                "utf8_bytes": len(phrase),
+                "lexical_units": len(__import__("adgi.open_growth_tokenizer", fromlist=["_lexical_spans"])._lexical_spans(phrase.decode("utf-8"))),
+            }
             for phrase in bapl.phrases
         ],
         "model_config": {"layers": 2, "d_model": 64, "heads": 4, "d_ff": 128},
