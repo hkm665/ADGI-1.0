@@ -62,7 +62,26 @@ The corrected cloud audit reported:
 
 The coarse character-bucket distribution now tracks the training partition closely. This verifies the specific sampling correction; it does not prove that a 4.1% sample covers all rare phrases, genres, scripts, or source families.
 
-## 3. Legacy 512 BPE diagnostic
+## 3. Script-level coverage caveat
+
+The corrected sample also tracks the dominant Unicode script mix reasonably closely:
+
+| Script / character class | Training partition | Corrected sample |
+|---|---:|---:|
+| Latin | 70.10% | 70.45% |
+| CJK | 8.32% | 8.12% |
+| Whitespace | 16.31% | 16.23% |
+| Punctuation | 4.07% | 3.96% |
+| Numbers | 0.72% | 0.78% |
+| Symbols | 0.41% | 0.43% |
+
+However, the 200KB sample contained no sampled codepoints from several very rare script classes present in the full training partition, including Arabic, Bengali, Cyrillic, Devanagari, Hebrew and Hiragana. Their total source counts are very small in this OASST1 extraction, but this proves that proportional sampling at 4.1% does not guarantee every long-tail symbol or script appears.
+
+The byte-level base vocabulary still losslessly encodes those characters through UTF-8 byte fallback; absence from the BPE sample means the tokenizer did not learn script-specific merges for those examples. This is an encoding-safety guarantee, not equivalent to good representation efficiency or learned language coverage.
+
+The next tokenizer data stage must compare a larger sample or full-training-partition tokenizer build, and separately report long-tail coverage. It must not silently inject an arbitrary language/script quota and call the result representative.
+
+## 4. Legacy 512 BPE diagnostic
 
 The 512-vocabulary run is retained only to measure the old small-vocabulary configuration. It is not a recommended size, a ceiling, or a model capability baseline.
 
@@ -77,7 +96,7 @@ The audit trained a 512-token Byte-BPE on the corrected 200KB sample. Token metr
 
 These are tokenizer-only diagnostics on small document subsets. They are not full-corpus totals, do not compare larger vocabularies, and do not measure model learning or generation quality.
 
-## 4. Rights and research boundary
+## 5. Rights and research boundary
 
 The source manifest declares:
 - source revision: `a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb`;
@@ -88,7 +107,7 @@ The source manifest declares:
 
 No production training was started. The audit workflow uploaded aggregate reports and manifests only, not the raw dialogue corpus.
 
-## 5. Engineering conclusions
+## 6. Engineering conclusions
 
 1. The former equal language-bucket tokenizer sampler materially distorted the data distribution. The byte-proportional replacement corrected this measurable problem.
 2. The present OASST1 subset is a small, dialogue-dominated, English-heavy pilot. It is not a sufficient general-purpose pretraining corpus.
@@ -97,7 +116,7 @@ No production training was started. The audit workflow uploaded aggregate report
 5. Vocabulary capacity must remain a measured variable. The next sweep must include candidates well beyond 512, but no fixed alternative size should be declared sufficient in advance.
 6. The 3-million-record MTC plan is a future task/capability-evaluation target, not an existing general-language pretraining corpus.
 
-## 6. Exact cloud evidence
+## 7. Exact cloud evidence
 
 - Legacy equal-quota audit: run `52932950432`, commit `bcc351130942197e17c309b09911883aa5940763`, artifact `18315528546`.
 - Corrected byte-proportional audit: run `52933609804`, commit `399c343d5abd5d7bb65d95bb25921168009fba54`, artifact `18315449338`, conclusion `success`.
@@ -107,7 +126,7 @@ Artifact links:
 - [Original sampler audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52932950432/artifacts/18315528546)
 - [Corrected proportional-sampling audit](https://github.com/hkm665/ADGI-1.0/actions/runs/52933609804/artifacts/18315449338)
 
-## 7. Next work
+## 8. Next work
 
 1. Complete the updated report schema run that clarifies the `other` bucket is a character class, not a language.
 2. Expand the rights-cleared corpus inventory beyond dialogue; do not promote OASST1 to production use without separate approval.
