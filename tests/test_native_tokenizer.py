@@ -26,6 +26,11 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertLess(len(encoded), byte_length)
         self.assertGreater(tokenizer.vocab_size, 260)
 
+    def test_training_without_vocab_cap_stops_by_min_frequency(self):
+        tokenizer = ByteBPETokenizer.train(["open vocabulary growth", "open vocabulary growth"] * 4)
+        self.assertGreater(tokenizer.vocab_size, ByteBPETokenizer.BASE_VOCAB_SIZE)
+        text = "open vocabulary growth — 新词与 emoji 🙂"
+        self.assertEqual(tokenizer.decode(tokenizer.encode(text)), text)
     def test_training_is_deterministic_and_metadata_round_trips(self):
         corpus = ["员工部门查询", "员工部门调整", "查询员工部门"] * 3
         first = ByteBPETokenizer.train(corpus, vocab_size=350)
