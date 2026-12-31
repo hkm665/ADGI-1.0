@@ -1,0 +1,48 @@
+# Incremental immutable-generation storage prototype (2026-12-31)
+
+## Motivation
+
+The current complete-generation publisher rewrites every optimizer-state tile even when only a small subset changed. That preserves a simple self-contained generation format but makes checkpoint I/O proportional to the full state size.
+
+The experimental incremental path keeps each new generation's manifest complete and independently readable, while reusing unchanged parent shard payloads through same-filesystem hard links.
+
+## Implemented behavior
+
+In `DiskTensorGenerationStore.publish_tiles`:
+
+1. Read and validate the current pointer's parent manifest digest while holding the existing exclusive publication lock.
+2. Index parent shards by tensor key and logical tile start.
+3. For each incoming tile, compare tensor shape/dtype/numel, interval end, and source tile SHA-256 against the corresponding parent shard.
+4. If identical, verify the parent shard file's basename, size, and SHA-256, then hard-link it into the new generation directory.
+5. If changed or absent, serialize and fsync a new shard file.
+6. Publish a complete new manifest and atomically replace CURRENT using the existing protocol.
+7. Record `storage_summary.reused_parent_shards` and `storage_summary.written_shards`, plus a per-shard `reused_from_parent` marker.
+
+The new manifest remains complete: readers do not need to walk a parent chain to reconstruct the tensor state. Only payload blocks are shared physically.
+
+## Tests added
+
+- Publish a baseline with four shards, change exactly one tile, publish a second generation, and assert three unchanged shards share inode identity with the parent while the changed shard has a different inode.
+- Load the new generation and compare the complete reconstructed tensor.
+- Corrupt a parent shard that would otherwise be reused and assert incremental publication fails closed without advancing CURRENT.
+
+The tests are in `tests/test_disk_generation_store.py`. CI is running under [workflow run 52970420581](https://github.com/hkm665/ADGI-1.0/actions/runs/52970420581); do not treat this prototype as validated until the run completes successfully.
+
+## Important limits and lifecycle risks
+
+- Hard links require source and destination to be on the same filesystem and require filesystem support. This is a POSIX-local-filesystem experiment, not a network/object-store abstraction.
+- Parent and child generation directories contain separate names for shared inodes. Deleting either directory unlinks only that name; the data remains while another link exists. However, a future garbage collector must reason about live generations, open readers, and active publication before deleting directories.
+- This does not yet implement generation retention, reader leases, reference counting, or garbage collection. Do not delete generations as a space-reclamation strategy yet.
+- The publisher still consumes and hashes every incoming tile to determine whether it changed. This reduces payload writes and fsyncs, but not the CPU work needed to inspect a full state snapshot.
+- The current manifest and shard checksum validation remains mandatory. A corrupt parent shard selected for reuse aborts publication.
+- A process crash / power-loss guarantee beyond the existing POSIX fsync and atomic-rename assumptions has not been established.
+
+## Expected benefit
+
+If a checkpoint changes only a small fraction of optimizer tiles, unchanged payload data should not be rewritten. Actual disk-block savings depend on filesystem hard-link behavior and the fraction of changed tiles. The new storage summary is intended to make that fraction measurable.
+
+No performance claim is made until CI and a repeated benchmark compare full rewrite against incremental publish at multiple changed-tile ratios.
+
+## Scope boundary
+
+CPU-only storage experiment. No optimizer stepping, native trainer integration, CUDA, distributed/multi-host behavior, or production readiness.
