@@ -9,18 +9,9 @@ from pathlib import Path
 
 import torch
 
-from adgi.dialogue_windows import build_pair_aware_answer_windows
 from adgi.dialogue_weight_audit import audit_dialogue_window_exposure
-from adgi.native_data import (
-    document_ids_fingerprint,
-    load_text_documents,
-    ordered_document_ids_fingerprint,
-    split_text_documents,
-)
+from adgi.native_data import build_stateful_text_dataloaders, load_text_documents
 from adgi.native_tokenizer import ByteBPETokenizer
-from scripts.audit_oasst1_prompt_replay_windows import (
-    _authoritative_message_turns,
-)
 
 
 def _percentile(values: list[int], fraction: float) -> float:
@@ -86,72 +77,39 @@ def audit(
     tokenizer = ByteBPETokenizer.from_metadata(metadata)
 
     loaded = load_text_documents(documents_path)
-    train_docs, validation_docs = split_text_documents(
-        loaded, validation_fraction=validation_fraction, seed=seed
+    train_source, validation_loader, loader_manifest = build_stateful_text_dataloaders(
+        documents_path,
+        batch_size=8,
+        max_seq_len=max_seq_len,
+        validation_fraction=validation_fraction,
+        seed=seed,
+        tokenizer=tokenizer,
+        pair_aware_dialogue=True,
+        dialogue_history_cap=history_cap,
+        dialogue_continuation_context_cap=continuation_context_cap,
     )
-    span_records = {}
-    with documents_path.open("r", encoding="utf-8") as source:
-        for line_number, line in enumerate(source, 1):
-            if not line.strip():
-                continue
-            record = json.loads(line)
-            document_id = record.get("id")
-            spans = record.get("message_spans")
-            if not isinstance(document_id, str) or not isinstance(spans, list):
-                raise ValueError(f"line {line_number}: missing document id/message_spans")
-            if document_id in span_records:
-                raise ValueError(f"duplicate document id: {document_id}")
-            span_records[document_id] = (record, spans)
-
-    all_windows = []
-    source_turns = 0
-    source_answer_body_tokens = 0
-    docs_without_pairs = 0
-    for document in train_docs:
-        pair = span_records.get(document.document_id)
-        if pair is None:
-            raise ValueError(f"{document.document_id}: authoritative spans missing")
-        record, message_spans = pair
-        turns = _authoritative_message_turns(
-            document.text, message_spans, list(document.assistant_turn_end_offsets)
-        )
-        token_turns = []
-        for user_span, assistant_span in turns:
-            user_text = document.text[user_span["body_start"]:user_span["body_end"]]
-            assistant_text = document.text[assistant_span["body_start"]:assistant_span["body_end"]]
-            user_ids = tokenizer.encode(user_text, add_bos=False, add_eos=False)
-            assistant_ids = tokenizer.encode(assistant_text, add_bos=False, add_eos=False)
-            if not user_ids or not assistant_ids:
-                continue
-            token_turns.append({"user_ids": user_ids, "assistant_ids": assistant_ids})
-            source_answer_body_tokens += len(assistant_ids)
-        if not token_turns:
-            docs_without_pairs += 1
-            continue
-        source_turns += len(token_turns)
-        windows = build_pair_aware_answer_windows(
-            token_turns,
-            bos_token_id=tokenizer.BOS,
-            eos_token_id=tokenizer.EOS,
-            user_header_ids=tokenizer.encode("User:\n", add_bos=False),
-            assistant_header_ids=tokenizer.encode("Assistant:\n", add_bos=False),
-            max_seq_len=max_seq_len,
-            history_cap=history_cap,
-            allocation="balanced",
-            continuation_context_cap=continuation_context_cap,
-            dialogue_id=document.document_id,
-        )
-        all_windows.extend(windows)
-
+    train_dataset = train_source._loader.dataset
+    validation_dataset = validation_loader.dataset
+    all_windows = train_dataset.windows
+    source_turn_keys = {
+        (row["dialogue_id"], row["turn_index"])
+        for row in train_dataset.metadata
+    }
+    source_turns = len(source_turn_keys)
+    source_answer_body_tokens = sum(train_dataset.target_token_counts) - source_turns
+    docs_without_pairs = (
+        loader_manifest["train_document_count"]
+        - len(set(train_dataset.document_ids))
+    )
     exposure = audit_dialogue_window_exposure(all_windows)
     dialogue_rows = exposure["dialogues"]
     unique_turns = {}
-    for window in all_windows:
-        key = (window["dialogue_id"][0], window["turn_index"][0])
+    for row in train_dataset.metadata:
+        key = (row["dialogue_id"], row["turn_index"])
         unique_turns.setdefault(key, {
-            "original": window["user_tokens_original"][0],
-            "retained": window["user_tokens_retained"][0],
-            "truncated": window["user_truncated"][0],
+            "original": row["user_tokens_original"],
+            "retained": row["user_tokens_retained"],
+            "truncated": row["user_truncated"],
         })
     truncated_turns = [item for item in unique_turns.values() if item["truncated"]]
     window_counts = [row["windows"] for row in dialogue_rows]
@@ -160,20 +118,30 @@ def audit(
     total_targets = exposure["supervised_target_tokens"]
     uniform_dialogue_rows = sorted(dialogue_rows, key=lambda row: row["dialogue_id"])
     manifest_path = documents_path.parent / "source-manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    source_manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     summary = {
-        "schema": "adgi-oasst1-dialogue-exposure-audit-v1",
+        "schema": "adgi-oasst1-dialogue-exposure-audit-v2",
         "source": {
             "documents_path": str(documents_path),
-            "source_document_count": len(loaded),
-            "train_document_count": len(train_docs),
-            "validation_document_count": len(validation_docs),
-            "train_document_ids_sha256": document_ids_fingerprint(train_docs),
-            "train_document_order_sha256": ordered_document_ids_fingerprint(train_docs),
-            "validation_document_ids_sha256": document_ids_fingerprint(validation_docs),
-            "validation_document_order_sha256": ordered_document_ids_fingerprint(validation_docs),
+            "source_document_count": loader_manifest["document_count"],
+            "train_document_count": loader_manifest["train_document_count"],
+            "validation_document_count": loader_manifest["validation_document_count"],
+            "train_document_ids_sha256": loader_manifest["train_document_ids_sha256"],
+            "train_document_order_sha256": loader_manifest["train_document_order_sha256"],
+            "validation_document_ids_sha256": loader_manifest["validation_document_ids_sha256"],
+            "validation_document_order_sha256": loader_manifest["validation_document_order_sha256"],
             "tokenizer_vocab_size": tokenizer.vocab_size,
             "tokenizer_id": metadata.get("tokenizer"),
+        },
+        "native_loader": {
+            "dataset_class": type(train_dataset).__name__,
+            "pair_aware_dialogue": loader_manifest["pair_aware_dialogue"],
+            "source_fingerprint": train_source.source_fingerprint,
+            "sampler_fingerprint": train_source.sampler_fingerprint,
+            "train_window_count": len(train_dataset),
+            "validation_window_count": len(validation_dataset),
+            "train_target_tokens": sum(train_dataset.target_token_counts),
+            "validation_target_tokens": sum(validation_dataset.target_token_counts),
         },
         "window_policy": {
             "name": "pair-aware-balanced",
@@ -243,7 +211,7 @@ def audit(
             "Equal-dialogue weighting is counterfactual and is not enabled."
         ),
         "eligibility": {
-            "training_eligibility": manifest.get("training_eligibility", "see source-manifest.json"),
+            "training_eligibility": source_manifest.get("training_eligibility", "see source-manifest.json"),
             "production_training_eligibility": "NOT_APPROVED",
             "training_started": False,
         },
