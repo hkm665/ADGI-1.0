@@ -196,7 +196,7 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         target = torch.tensor([[RAW_UNICODE_BASE + scalar]], dtype=torch.long)
         loss = model.objective(hidden, target)["loss"]
         loss.backward()
-        high_grad = model.objective.high_context.weight.grad[0]
+        high_grad = model.objective.high_context.weight.grad[1]
         middle_grad = model.objective.middle_context.weight.grad[0xF6]
         self.assertGreater(float(high_grad.abs().sum()), 0.0)
         self.assertGreater(float(middle_grad.abs().sum()), 0.0)
