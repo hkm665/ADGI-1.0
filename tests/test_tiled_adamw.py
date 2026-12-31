@@ -54,6 +54,53 @@ class TiledAdamWTests(unittest.TestCase):
             with self.subTest(tile_size=tile_size):
                 self._compare(torch.bfloat16, 1e-4, tile_size)
 
+
+    def test_state_dict_resume_matches_uninterrupted_adamw(self):
+        torch.manual_seed(20270101)
+        initial = torch.randn(9, 13, dtype=torch.float32)
+        reference_param = torch.nn.Parameter(initial.clone())
+        tiled_param = torch.nn.Parameter(initial.clone())
+        resumed_param = torch.nn.Parameter(initial.clone())
+        kwargs = dict(lr=7e-4, betas=(0.87, 0.995), eps=1e-8, weight_decay=0.021)
+        reference = torch.optim.AdamW([reference_param], **kwargs)
+        tiled = TiledAdamW([tiled_param], tile_size=17, **kwargs)
+
+        gradients = [torch.randn_like(initial) for _ in range(6)]
+        for grad in gradients[:3]:
+            reference.zero_grad(set_to_none=True)
+            tiled.zero_grad(set_to_none=True)
+            reference_param.grad = grad.clone()
+            tiled_param.grad = grad.clone()
+            reference.step()
+            tiled.step()
+
+        resumed = TiledAdamW([resumed_param], tile_size=3, **kwargs)
+        resumed_param.data.copy_(tiled_param.detach())
+        resumed.load_state_dict(tiled.state_dict())
+        self.assertEqual(resumed.param_groups[0]["tile_size"], 17)
+
+        for grad in gradients[3:]:
+            reference.zero_grad(set_to_none=True)
+            resumed.zero_grad(set_to_none=True)
+            reference_param.grad = grad.clone()
+            resumed_param.grad = grad.clone()
+            reference.step()
+            resumed.step()
+
+        self.assertTrue(torch.allclose(
+            reference_param, resumed_param, atol=2e-6, rtol=2e-6
+        ))
+        for key in ("exp_avg", "exp_avg_sq"):
+            self.assertTrue(torch.allclose(
+                reference.state[reference_param][key],
+                resumed.state[resumed_param][key],
+                atol=2e-6, rtol=2e-6,
+            ))
+        self.assertEqual(
+            reference.state[reference_param]["step"].item(),
+            resumed.state[resumed_param]["step"],
+        )
+
     def test_parameters_without_grad_are_not_initialized_or_updated(self):
         p = torch.nn.Parameter(torch.tensor([1.0, 2.0]))
         opt = TiledAdamW([p], tile_size=1)
