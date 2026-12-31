@@ -6,7 +6,6 @@ import argparse
 import json
 import math
 from pathlib import Path
-from statistics import median
 
 import torch
 
@@ -150,8 +149,9 @@ def audit(
     target_counts = [row["target_tokens"] for row in dialogue_rows]
     total_windows = exposure["window_count"]
     total_targets = exposure["supervised_target_tokens"]
-    rows_by_id = {row["dialogue_id"]: row for row in dialogue_rows}
     uniform_dialogue_rows = sorted(dialogue_rows, key=lambda row: row["dialogue_id"])
+    manifest_path = documents_path.parent / "source-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     summary = {
         "schema": "adgi-oasst1-dialogue-exposure-audit-v1",
         "source": {
@@ -226,7 +226,7 @@ def audit(
             "Equal-dialogue weighting is counterfactual and is not enabled."
         ),
         "eligibility": {
-            "training_eligibility": record.get("training_eligibility", "see source-manifest.json"),
+            "training_eligibility": manifest.get("training_eligibility", "see source-manifest.json"),
             "production_training_eligibility": "NOT_APPROVED",
             "training_started": False,
         },
