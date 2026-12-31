@@ -96,6 +96,19 @@ class NativeTransformerLanguageProvider:
         ):
             raise TypeError("LCSI-enabled model must expose encode_cognitive_state_records()")
 
+    @property
+    def checkpoint_manifest(self) -> dict[str, Any]:
+        """Return the inference identity binding model checkpoint and tokenizer snapshot."""
+        return {
+            "schema": "adgi-native-inference-manifest-v1",
+            "checkpoint_sha256": self.checkpoint_digest,
+            "model_version": self.model_version,
+            "tokenizer": self.tokenizer_id,
+            "tokenizer_fingerprint": self.tokenizer_fingerprint,
+            "vocab_size": self.tokenizer.vocab_size,
+            "prompt_contract_version": self.prompt_contract_version,
+        }
+
     @classmethod
     def from_checkpoint(cls, path: str | os.PathLike[str], *, device: str = "cpu"):
         """Load a versioned native checkpoint using the restricted weights-only loader."""
