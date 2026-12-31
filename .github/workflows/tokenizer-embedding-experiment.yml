@@ -24,6 +24,8 @@ jobs:
           python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
       - name: Compile integration experiment and model
         run: python -m compileall -q scripts/experiment_tokenizer_embedding_transformer.py adgi/native_transformer.py adgi/native_tokenizer.py adgi/open_growth_tokenizer.py
+      - name: Test phrase-length constraint regression
+        run: PYTHONPATH="$GITHUB_WORKSPACE" python -m unittest discover -s tests -p test_open_growth_tokenizer.py
       - name: Run from-scratch tokenizer embedding growth experiment
         run: |
           set -euo pipefail
