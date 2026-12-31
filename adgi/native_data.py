@@ -1,6 +1,7 @@
 """Document-level text ingestion and causal next-token batches for ADGI."""
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import math
@@ -609,6 +610,21 @@ if torch is not None:
             self._dataset_tokens = totals
             self._dataset_language_contributions = actual_totals
             self._block_language_contributions = language_contributions
+            # Sort replay candidates by their net effect on zh-en exposure.
+            # Binary search then finds the block that most reduces the current
+            # gap, avoiding a full-dataset scan for every replay.
+            self._replay_candidates = {
+                "zh": sorted(
+                    (float(item["zh"]) - float(item["en"]), index)
+                    for index, item in enumerate(language_contributions)
+                    if float(item["zh"]) > float(item["en"])
+                ),
+                "en": sorted(
+                    (float(item["en"]) - float(item["zh"]), index)
+                    for index, item in enumerate(language_contributions)
+                    if float(item["en"]) > float(item["zh"])
+                ),
+            }
             self._indices_by_language = indices_by_language
             self._sampled_blocks = {}
             self._sampled_tokens = {}
@@ -637,24 +653,28 @@ if torch is not None:
                 while min(sampled.values()) / max(sampled.values()) < 0.90:
                     minority = "zh" if sampled["zh"] < sampled["en"] else "en"
                     current_gap = abs(sampled["zh"] - sampled["en"])
-                    best_score = current_gap
-                    best_indices = []
-                    for candidate_index, contribution in enumerate(self._block_language_contributions):
-                        minority_gain = float(contribution[minority])
-                        if minority_gain <= 0:
-                            continue
-                        next_zh = sampled["zh"] + float(contribution["zh"])
-                        next_en = sampled["en"] + float(contribution["en"])
-                        score = abs(next_zh - next_en)
-                        if score < best_score - 1e-12:
-                            best_score = score
-                            best_indices = [candidate_index]
-                        elif best_indices and abs(score - best_score) <= 1e-12:
-                            best_indices.append(candidate_index)
-                    if not best_indices:
+                    candidates = self._replay_candidates[minority]
+                    candidate_deltas = [item[0] for item in candidates]
+                    position = bisect.bisect_left(candidate_deltas, current_gap)
+                    nearby = []
+                    if position < len(candidates):
+                        nearby.append(candidates[position])
+                    if position > 0:
+                        nearby.append(candidates[position - 1])
+                    if not nearby:
                         break
-                    choice = int(torch.randint(len(best_indices), (1,), generator=preview).item())
-                    chosen = best_indices[choice]
+                    best_delta = min(
+                        nearby,
+                        key=lambda item: abs(current_gap - item[0]),
+                    )[0]
+                    if abs(current_gap - best_delta) >= current_gap - 1e-12:
+                        break
+                    tied = [
+                        index for delta, index in nearby
+                        if abs(abs(current_gap - delta) - abs(current_gap - best_delta)) <= 1e-12
+                    ]
+                    choice = int(torch.randint(len(tied), (1,), generator=preview).item())
+                    chosen = tied[choice]
                     indices.append(chosen)
                     sampled["zh"] += float(self._block_language_contributions[chosen]["zh"])
                     sampled["en"] += float(self._block_language_contributions[chosen]["en"])
