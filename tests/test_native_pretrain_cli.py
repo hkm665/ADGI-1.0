@@ -10,11 +10,18 @@ try:
 except ImportError:
     torch = None
 
-from adgi.native_pretrain import main
+from adgi.native_pretrain import build_parser, main
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativePretrainCliResumeTests(unittest.TestCase):
+    def test_new_training_requires_explicit_tokenizer_capacity_and_sample_budget(self):
+        args = build_parser().parse_args(["--data", "missing-corpus", "--output", "unused.pt"])
+        self.assertIsNone(args.tokenizer_vocab_size)
+        self.assertIsNone(args.tokenizer_sample_bytes)
+        with self.assertRaisesRegex(ValueError, "no fixed default vocabulary ceiling"):
+            main(["--data", "missing-corpus", "--output", "unused.pt"])
+
     def test_native_pretrain_cli_commits_and_resumes_from_checkpoint_store(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
