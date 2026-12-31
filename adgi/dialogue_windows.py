@@ -44,6 +44,8 @@ def _history_pair(
         user_budget = body_budget // 3
     else:
         raise ValueError("allocation must be balanced, user_priority, or assistant_priority")
+    # Never let a priority policy consume the entire body budget on one role.
+    user_budget = min(max(user_budget, 1), body_budget - 1)
     assistant_budget = body_budget - user_budget
     user_budget = min(len(user_ids), user_budget)
     assistant_budget = min(len(assistant_ids), assistant_budget)
