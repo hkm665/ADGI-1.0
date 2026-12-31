@@ -128,6 +128,24 @@ if torch is not None:
             self.unicode_mid_context = nn.Embedding(UNICODE_MID_SIZE, d_model)
             self.unicode_low_head = nn.Linear(d_model, UNICODE_LOW_SIZE)
 
+        def _load_from_state_dict(
+            self, state_dict, prefix, local_metadata, strict,
+            missing_keys, unexpected_keys, error_msgs,
+        ):
+            # Older checkpoints used independent Unicode byte heads. Zero
+            # conditioning embeddings preserve their original distribution.
+            for name, parameter in (
+                ("unicode_high_context.weight", self.unicode_high_context.weight),
+                ("unicode_mid_context.weight", self.unicode_mid_context.weight),
+            ):
+                key = prefix + name
+                if key not in state_dict:
+                    state_dict[key] = torch.zeros_like(parameter)
+            super()._load_from_state_dict(
+                state_dict, prefix, local_metadata, strict,
+                missing_keys, unexpected_keys, error_msgs,
+            )
+
         def set_active_dictionary_codes(self, active_codes):
             """Set the exact active dictionary support by stable code identity."""
             values = list(active_codes)
