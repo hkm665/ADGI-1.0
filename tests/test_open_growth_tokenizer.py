@@ -414,7 +414,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             first_stats["branch_bound_pruned_candidates"],
         )
         self.assertGreaterEqual(
-            first_stats["candidate_document_boundary_scans"],
+            first_stats["candidate_occurrence_documents_scanned"],
             first_stats["exact_candidate_evaluations"],
         )
         self.assertEqual(first_stats["candidate_document_reencodes"], 0)
