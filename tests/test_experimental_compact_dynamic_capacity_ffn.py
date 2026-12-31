@@ -7,7 +7,10 @@ except ImportError:  # pragma: no cover
 
 from adgi.experimental_capacity_router import route_capacity_levels
 from adgi.experimental_dynamic_capacity_ffn import dense_st_swiglu_residual
-from adgi.experimental_compact_dynamic_capacity_ffn import compact_st_swiglu_residual
+from adgi.experimental_compact_dynamic_capacity_ffn import (
+    compact_st_swiglu_residual,
+    compact_router_st_swiglu_residual,
+)
 from adgi.experimental_sparse_ffn import block_sparse_swiglu_residual
 
 
@@ -59,6 +62,45 @@ class CompactDynamicCapacityFFNTests(unittest.TestCase):
         torch.testing.assert_close(compact, dense, rtol=1e-10, atol=1e-10)
         for actual, expected in zip(compact_grads, dense_grads):
             torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
+
+    def test_direct_probability_vjp_matches_dense_router_gradients(self):
+        values = self._fixture()
+        residual, x, gate, up, down, logits, _, hard, st = values
+        _, _, _, probabilities = route_capacity_levels(
+            logits, torch.tensor([[True] * 5, [True, True, True, False, False]]),
+            representation_width=16,
+        )
+        probe = torch.randn_like(residual)
+        compact = compact_router_st_swiglu_residual(
+            residual, x, gate, up, down, hard, probabilities
+        )
+        compact_grads = torch.autograd.grad(
+            (compact * probe).sum(), (residual, x, gate, up, down, logits)
+        )
+
+        values2 = self._fixture()
+        r2, x2, g2, u2, d2, logits2, _, _, st2 = values2
+        dense = dense_st_swiglu_residual(r2, x2, g2, u2, d2, st2)
+        dense_grads = torch.autograd.grad(
+            (dense * probe).sum(), (r2, x2, g2, u2, d2, logits2)
+        )
+        torch.testing.assert_close(compact, dense, rtol=1e-10, atol=1e-10)
+        for actual, expected in zip(compact_grads, dense_grads):
+            torch.testing.assert_close(actual, expected, rtol=1e-9, atol=1e-9)
+
+    def test_direct_probability_vjp_rejects_non_prefix_capacity(self):
+        residual = torch.randn(1, 2, 8, dtype=torch.float64)
+        x = torch.randn_like(residual)
+        gate = torch.randn(4, 8, dtype=torch.float64)
+        up = torch.randn_like(gate)
+        down = torch.randn(8, 4, dtype=torch.float64)
+        hard = torch.zeros_like(residual, dtype=torch.bool)
+        hard[..., 0] = True
+        probabilities = torch.full((1, 2, 3), 1 / 3, dtype=torch.float64, requires_grad=True)
+        with self.assertRaisesRegex(ValueError, "nested prefixes"):
+            compact_router_st_swiglu_residual(
+                residual, x, gate, up, down, hard, probabilities
+            )
 
     def test_fixed_mask_uses_compact_backward_and_matches_dense_gradients(self):
         torch.manual_seed(41)
