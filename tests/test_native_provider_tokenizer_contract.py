@@ -15,7 +15,7 @@ from adgi.native_transformer import ByteTokenizer
 
 class MinimalModel:
     def __init__(self, vocab_size=260):
-        self.config = SimpleNamespace(vocab_size=vocab_size, enable_lcsi=False)
+        self.config = SimpleNamespace(vocab_size=vocab_size, enable_lcsi=False, max_seq_len=128)
 
     def generate(self, input_ids, *, max_new_tokens, eos_token_id):
         target = json.dumps(
