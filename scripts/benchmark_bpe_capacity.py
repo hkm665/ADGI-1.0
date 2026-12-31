@@ -30,7 +30,7 @@ def _sha256_texts(documents) -> str:
     return digest.hexdigest()
 
 
-def run(documents_path: Path, manifest_path: Path, output_dir: Path, capacities: list[int], seed: int = 17) -> dict:
+def run(documents_path: Path, manifest_path: Path, output_dir: Path, capacities: list[int], seed: int = 17, timing_repeats: int = 3, warmup_passes: int = 1) -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     actual_docs_sha = sha256_file(documents_path)
     if actual_docs_sha != manifest.get("documents_sha256"):
@@ -38,6 +38,10 @@ def run(documents_path: Path, manifest_path: Path, output_dir: Path, capacities:
     if not capacities or any(isinstance(value, bool) or value < ByteBPETokenizer.BASE_VOCAB_SIZE for value in capacities):
         raise ValueError("capacities must be integers >= the 260-token byte vocabulary")
     capacities = sorted(set(capacities))
+    if isinstance(timing_repeats, bool) or timing_repeats < 1:
+        raise ValueError("timing_repeats must be >= 1")
+    if isinstance(warmup_passes, bool) or warmup_passes < 0:
+        raise ValueError("warmup_passes must be >= 0")
 
     documents = load_text_documents(str(documents_path))
     train, validation = split_text_documents(documents, validation_fraction=0.1, seed=seed)
@@ -55,7 +59,9 @@ def run(documents_path: Path, manifest_path: Path, output_dir: Path, capacities:
     train_bytes = sum(len(item.text.encode("utf-8")) for item in train)
     validation_bytes = sum(len(item.text.encode("utf-8")) for item in validation)
     rows = []
-    for requested_capacity in capacities:
+    capacity_order = list(capacities)
+    random.Random(seed).shuffle(capacity_order)
+    for requested_capacity in capacity_order:
         actual_capacity = min(requested_capacity, maximum_tokenizer.vocab_size)
         prefix_merges = maximum_tokenizer.merges[: actual_capacity - ByteBPETokenizer.BASE_VOCAB_SIZE]
         tokenizer = ByteBPETokenizer(prefix_merges)
