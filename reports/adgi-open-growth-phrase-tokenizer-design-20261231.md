@@ -480,37 +480,27 @@ For repetitive data, 1,667 of 2,751 candidate descriptors were branch-bound prun
 These remain synthetic-only microprofiles. No OASST1 fit, held-out evaluation on real dialogue data, model training, sampler change, or weight update occurred. Production eligibility remains `NOT_APPROVED`.
 
 
+### Candidate-scoring fast path: path-copied trie and exact metadata sizing (2026-12-31)
+
+The scorer now builds a candidate trie by copying only the path to the newly appended phrase, leaving the base trie unchanged. Exact document token-stream sizing then runs against that candidate trie without constructing a complete tokenizer object for every candidate. Canonical metadata byte growth is computed from the exact serialized layout (including phrase hex bytes, commas, vocabulary-size digit-width transitions, parent fingerprint and lineage) and is regression-tested against actual canonical JSON serialization, including digit-boundary cases.
+
+Cloud validation: [Run 52973147666](https://github.com/hkm665/ADGI-1.0/actions/runs/52973147666), **176 tests passed**. Candidate-scoring hotspot artifact `18331589622` was downloaded and parsed. Same cProfile harness versus the preceding implementation:
+
+| Scenario | Prior _mine_phrases | Path-copy fast path | Change |
+|---|---:|---:|---:|
+| periodic | 1.075 s | 0.772 s | -28% |
+| repetitive | 3.280 s | 2.195 s | -33% |
+
+For repetitive data, exact candidate stream sizing fell from about 2.226 s to 1.208 s; full-tokenizer construction for every candidate was removed. The dominant remaining cost is still exact candidate-document tokenization and occurrence evaluation. This is a measured optimization, not a claim that BAPL is yet competitive with byte-BPE training throughput.
+
 ### Tokenizer-to-Embedding-to-Transformer integration gate (2026-12-31)
 
-The first end-to-end embedding experiment has now been added; it is deliberately separate from the tokenizer-only compression profiles.
+The synthetic from-scratch integration diagnostic now completes: [Run 52973813665](https://github.com/hkm665/ADGI-1.0/actions/runs/52973813665), artifact `tokenizer-embedding-transformer-experiment` ID `18333089287`.
 
-- Script: `scripts/experiment_tokenizer_embedding_transformer.py`
-- Dedicated cloud workflow: `.github/workflows/tokenizer-embedding-experiment.yml`
-- Cloud run: [Run 52973465181](https://github.com/hkm665/ADGI-1.0/actions/runs/52973465181), queued/in progress at the time this note was written.
-- Comparison: BAPL and the repository's actual byte-BPE tokenizer are trained on the same synthetic training corpus and required to reach the same initial vocabulary size.
-- Model: initialized from scratch with the native ADGI Transformer (2 layers, width 64, 4 attention heads); this is an integration diagnostic, not the 12–16-layer language baseline.
-- Learning path: token IDs -> shared token embedding -> native Transformer -> next-token loss -> backward -> AdamW update.
-- Vocabulary growth: each tokenizer is extended using separate growth examples; `resize_token_embeddings(..., optimizer=...)` must preserve every old embedding row, preserve tied embedding/output-head identity, expand optimizer state, and allow the new rows to receive finite nonzero gradients.
-- The script records validation loss before/after initial training, growth-set loss, training time, tokenizer fingerprints, and embedding/optimizer invariants.
+- Native Transformer: 2 layers, width 64, 4 heads; 32 AdamW steps; one seed; 4 training and 4 validation examples.
+- Both tokenizers started at the same vocabulary size (263); no pretrained weights were used.
+- BAPL appended 2 tokens (vocab 265); byte-BPE appended 8 (vocab 271).
+- Both paths preserved all old embedding rows, preserved tied embedding/output-head identity, expanded optimizer state, and produced finite nonzero gradients for new embedding rows (BAPL 6.55; byte-BPE 1.91).
+- BAPL validation loss changed from 5.6066 to 6.2514 after the short initial training run (worsened); byte-BPE changed from 5.6162 to 3.7265 (improved). This tiny, one-seed, synthetic comparison is not evidence of general language-learning superiority. It does show that BAPL's appended rows can participate in training and optimizer updates.
 
-**Acceptance is intentionally split:** (1) structural correctness of the embedding and optimizer migration; (2) whether short synthetic training reduces held-out loss; (3) comparative BAPL-vs-byte-BPE learning efficiency. Passing (1) does not imply (2) or (3). One seed and a tiny synthetic corpus cannot establish semantic representation quality or natural-language generalization.
-
-No OASST1 data, pretrained weights, production tokenizer, default training configuration, or existing model weights are touched. This is the first embedding integration experiment, not a production approval.
-
-
-**First cloud result:** [Run 52973813665](https://github.com/hkm665/ADGI-1.0/actions/runs/52973813665) completed successfully and uploaded artifact tokenizer-embedding-transformer-experiment (ID 18333089287). The structural checks passed for both tokenizers: old rows bitwise preserved, tied embedding/output-head identity preserved, AdamW row-shaped state expanded, and newly appended rows received finite nonzero gradients.
-
-| One-seed synthetic diagnostic | BAPL | Byte-BPE |
-|---|---:|---:|
-| Initial vocabulary | 263 | 263 |
-| Vocabulary after growth | 265 | 271 |
-| Added IDs | 2 | 8 |
-| Validation loss before training | 5.607 | 5.616 |
-| Validation loss after 32 updates | 6.251 | 3.727 |
-| New-row gradient norm | 6.553 | 1.906 |
-
-The BAPL validation loss worsened in this tiny run while byte-BPE improved. This is a negative signal that must be investigated, not averaged away. The four-example synthetic corpus and single seed are far too small to establish tokenizer quality; the initial run also did not yet report train/validation target-token exposure, so equal update count must not be mistaken for equal token supervision.
-
-A first attempt with 32 training examples exceeded the existing 2,000,000-work-unit mining cap before reaching the model. The experiment was redesigned around four short training examples and the existing 250,000-work-unit cap; the cap was not increased. A subsequent CI artifact serialization issue was fixed by redirecting the single JSON stdout stream to per-seed files.
-
-**Next controlled replication:** the dedicated workflow now runs five seeds (1729, 2718, 31415, 42424, 65537) and records train/validation target-token counts and train/validation losses, while keeping the same 32 optimizer updates. This is still a small integration diagnostic; its purpose is to test whether the initial BAPL learning regression repeats and to quantify the token-exposure mismatch. The workflow result is pending. Do not infer semantic quality or production readiness from this stage.
+This 2-layer model is an integration diagnostic only, not the required 12–16-layer language baseline. The result does not authorize OASST1 fitting or production training. No OASST1 data, pretrained weights, default training configuration, existing production tokenizer, sampler, or existing model weights were touched. Production eligibility remains `NOT_APPROVED`.
