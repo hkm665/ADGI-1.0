@@ -161,7 +161,6 @@ class ADGIJointCodeObjective(nn.Module):
             invalid_mid = torch.zeros_like(mid_logits, dtype=torch.bool)
             invalid_mid[:, 0xD8:0xE0] = True
             invalid_mid &= high.eq(0).unsqueeze(-1)
-            invalid_mid |= high.eq(16).unsqueeze(-1) & (torch.arange(256, device=mid_logits.device).unsqueeze(0) > 0x0F)
             mid = mid_logits.masked_fill(invalid_mid, float("-inf")).argmax(dim=-1)
             low_context = self.middle_context(mid)
             low = self.low(hu + high_context + low_context).argmax(dim=-1)
