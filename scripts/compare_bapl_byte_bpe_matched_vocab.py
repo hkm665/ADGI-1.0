@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Matched-vocabulary BAPL vs byte-BPE synthetic held-out cost comparison."""
 from __future__ import annotations
-import argparse, json, sys, time, tracemalloc
+import argparse, json, random, sys, time, tracemalloc
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adgi.native_tokenizer import ByteBPETokenizer
@@ -23,6 +23,34 @@ def _values(scenario: str, size: int, heldout: bool, seed: int) -> list[str]:
         pattern = ["自然语言", "因果推理", "模型学习", "Transformer", "上下文", "representation", "可扩展", "验证"]
         offset = (seed * 3 + (3 if heldout else 0)) % len(pattern)
         return [pattern[(index * 3 + offset) % len(pattern)] for index in range(size)]
+    if scenario == "independent-mixed":
+        # Train and held-out samples are independently drawn from the same
+        # motif/noise distribution. This tests transfer beyond rotated copies
+        # of one deterministic sequence; it remains synthetic, not natural data.
+        motifs = (
+            ("视觉", "初始", "条件"),
+            ("因果", "关系", "预测"),
+            ("model", "learns", "context"),
+            ("dynamic", "capacity", "growth"),
+            ("token", "stream", "cost"),
+            ("缺失", "证据", "不确定"),
+            ("language", "structure", "generalization"),
+            ("memory", "retrieval", "relevance"),
+        )
+        noise = (
+            "观察", "结果", "变量", "机制", "变化", "学习", "模型", "输入",
+            "output", "reasoning", "signal", "state", "update", "能力",
+            "扩展", "验证", "数据", "样本", "训练", "测试", "contextual",
+            "causal", "representation", "sequence",
+        )
+        rng = random.Random(seed * 1009 + (7919 if heldout else 0))
+        values = []
+        while len(values) < size:
+            if rng.random() < 0.72:
+                values.extend(motifs[rng.randrange(len(motifs))])
+            else:
+                values.append(noise[rng.randrange(len(noise))])
+        return values[:size]
     raise ValueError(f"unknown scenario: {scenario}")
 
 def _documents(scenario: str, size: int, heldout: bool, seed: int) -> list[str]:
@@ -75,7 +103,7 @@ def run_case(scenario,size,max_new_tokens,work_budget,seed):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--scenario",choices=("repetitive","periodic","high-cardinality","mixed-multilingual"),required=True)
+    parser.add_argument("--scenario",choices=("repetitive","periodic","high-cardinality","mixed-multilingual","independent-mixed"),required=True)
     parser.add_argument("--tokens",type=int,default=256); parser.add_argument("--max-new-tokens",type=int,default=4)
     parser.add_argument("--max-mining-work",type=int,default=100_000_000); parser.add_argument("--seed",type=int,default=0); args=parser.parse_args()
     if args.tokens<8 or args.max_new_tokens<0 or args.max_mining_work<1 or args.seed<0: parser.error("tokens must be >= 8, work positive, and max-new-tokens non-negative")
