@@ -1,0 +1,33 @@
+name: ADGI Native Vocabulary Cost Audit
+
+on:
+  push:
+    branches:
+      - chatgpt/open-language-encoding-spec-20261231
+    paths:
+      - "adgi/native_transformer.py"
+      - "scripts/analyze_native_vocab_cost.py"
+      - "tests/test_native_vocab_cost.py"
+      - ".github/workflows/native-vocab-cost-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile calculator and tests
+        run: python -m compileall -q adgi scripts tests
+      - name: Verify analytical parameter counts against actual model instances
+        run: python -m unittest tests.test_native_vocab_cost -v
+      - name: Emit baseline capacity cost table
+        run: python scripts/analyze_native_vocab_cost.py --vocab-sizes 32768 65536 131072
