@@ -723,3 +723,23 @@ Separately, the vocabulary-tiled-gradient benchmark [run 52957087026](https://gi
 ### Target-logit precision correction
 
 A source review found that the first streaming implementation recomputed the target logit as a separate FP32 dot product after the tiled projection. For FP16/BF16 this could differ from the actual rounded `F.linear` output used in the softmax normalizer. The forward pass now captures each target logit directly from the corresponding vocabulary tile's projected logits, ensuring target and normalizer use the same forward compute-dtype rounding. The equivalence workflow [run 52957504015](https://github.com/hkm665/ADGI-1.0/actions/runs/52957504015) passed after this correction, including all 29 tests. This is a correctness hardening change; it does not expand autocast support.
+
+
+### Serial 16K benchmark: five warmups, seven measured steps
+
+Serial run [52957403362](https://github.com/hkm665/ADGI-1.0/actions/runs/52957403362) completed all four FP32 configurations at vocab 16,384, 512 positions, width 64, position chunk 32, seed 1729. Jobs ran one at a time, with five warmups and seven measured steps:
+
+| Path | Vocab tile | Median step | Process RSS | Final loss |
+|---|---:|---:|---:|---:|
+| Dense | — | 77.30 ms | 386.37 MiB | 31.263813 |
+| Position-chunked | — | 42.50 ms | 311.31 MiB | 31.263817 |
+| Streaming | 1024 | 110.69 ms | 303.36 MiB | 31.263817 |
+| Streaming | 4096 | 37.98 ms | 310.83 MiB | 31.263817 |
+
+The streaming 4096 tile was faster than both dense and position-chunked in this one serial run, while RSS was similar to position-chunked and about 19.6% below dense. Streaming 1024 was the slowest, but had the lowest RSS. All losses matched to the displayed precision.
+
+This is more useful than the earlier parallel matrix, but it is still one seed and one CPU host. It suggests the larger tile may be a viable CPU configuration; it does **not** establish a general speedup. A three-seed serial replication with varied configuration order and recorded input fingerprints is the next gate.
+
+### Expanded streaming low-precision parity
+
+The equivalence workflow [run 52957683706](https://github.com/hkm665/ADGI-1.0/actions/runs/52957683706) passed on the branch with **31 tests**. The new streaming tests compare loss and both gradients against dense CE at vocabularies 4096 and 16384 for BF16 and FP16. The tested path remains no-autocast; this does not validate AMP or CUDA.
