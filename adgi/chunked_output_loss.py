@@ -22,8 +22,13 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
             raise ValueError("hidden and output weight dimensions must match")
         if hidden_states.device != weight.device or targets.device != hidden_states.device:
             raise ValueError("hidden, weight, and targets must share a device")
-        if hidden_states.dtype != weight.dtype or not hidden_states.is_floating_point():
-            raise TypeError("hidden and weight must share a floating-point dtype")
+        if not hidden_states.is_floating_point() or not weight.is_floating_point():
+            raise TypeError("hidden and weight must use floating-point dtypes")
+        autocast_enabled = torch.is_autocast_enabled(hidden_states.device.type)
+        if hidden_states.dtype != weight.dtype and not autocast_enabled:
+            raise TypeError(
+                "hidden and weight dtypes must match outside autocast"
+            )
         if targets.dtype != torch.int64:
             raise TypeError("targets must use torch.int64")
         if not isinstance(chunk_size, int) or chunk_size <= 0:
@@ -49,7 +54,7 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
         # Replay the forward autocast mode when recomputing logits in backward.
         # Without this, AMP forward can be followed by unintended FP32 recompute.
         ctx.autocast_device_type = hidden_states.device.type
-        ctx.autocast_enabled = torch.is_autocast_enabled(hidden_states.device.type)
+        ctx.autocast_enabled = autocast_enabled
         ctx.autocast_dtype = torch.get_autocast_dtype(hidden_states.device.type)
         return loss_sum / count
 
