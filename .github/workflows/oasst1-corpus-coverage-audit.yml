@@ -1,4 +1,4 @@
-name: ADGI OASST1 Corpus Coverage and BPE Capacity Audit\n# Benchmark code and tests are pinned to this branch revision for exact-head validation.
+name: ADGI OASST1 Corpus Coverage and BPE Capacity Audit\n# This workflow validates corpus provenance, tokenizer capacity, script coverage, and throughput.
 
 on:
   push:
