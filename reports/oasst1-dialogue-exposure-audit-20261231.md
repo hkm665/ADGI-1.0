@@ -109,3 +109,17 @@ Prompt replay 审计与先前 exact-context-length audit 使用完全相同的 t
 3. 将 stateful loader 的 fingerprint、sampler state、epoch cursor 与该 Dataset 正确绑定，确保 checkpoint resume 可复现。
 4. 在 OASST1 真实样本上做集成测试，证明 Native pretrain CLI 产生的窗口确实保留当前 user turn、监督 answer/EOS 恰好一次。
 5. 在上述集成测试通过前，不把 pair-aware exposure 审计当作 Native 预训练实际暴露审计，也不启动正式训练。
+
+## 集成状态更新（2026-12-31）
+
+上述“尚未接入 Native 预训练入口”的限制已在当前研究分支完成代码集成，现状如下：
+
+1. TextDocument 与 JSONL loader 现在保留 message_spans；loader 校验角色交替、整数偏移、消息连续性及完整 User/Assistant pair。corpus_fingerprint 将 spans 纳入哈希；无 spans 的旧文档继续保留旧 fingerprint 记录格式。
+2. 新增 PairAwareDialogueWindowDataset 和对应 collator。输入使用 authoritative character spans 切分并分别 tokenize user/assistant 正文；窗口仅监督 assistant answer 与最终 EOS，历史及 continuation replay context 不参与 loss。
+3. build_text_dataloaders / build_stateful_text_dataloaders 已支持 pair-aware 模式；训练集和验证集使用同一窗口策略。stateful source fingerprint 包含数据 manifest、窗口模式及 history/continuation caps；sampler fingerprint 绑定窗口计数、目标 token 统计与 loader 配置。
+4. native_pretrain.py 新增显式 --pair-aware-dialogue、--dialogue-history-cap、--dialogue-continuation-context-cap 参数。checkpoint 中原有 corpus/tokenizer metadata 比对因此也会拒绝不一致的窗口策略恢复。
+5. CI 已在真实 CPU PyTorch 环境运行，精确 HEAD 652a7c22f4b2728e41dc7c641c9da317fa851021 的 workflow run 52943603457 成功；编译检查通过，相关窗口、span、native data、stateful loader 与 CLI 测试共 71 项全部通过。CLI 测试包含一个小型合成 OASST1 格式语料的完整训练 smoke test。
+
+**证据边界：**以上证明 Native 数据链路具备 pair-aware 模式，并通过小型合成数据的训练/验证和 checkpoint 元数据链路测试；尚未证明完整 OASST1 数据集在该模式下已重新构建、重新审计或完成正式训练。之前的 2,700-dialogue exposure 数字仍应视为窗口策略审计结果，不能自动改称为 Native CLI 实际全量训练暴露统计。下一步需在相同 pinned OASST1 输入上通过 Native pair-aware loader 重新计算 train/validation window 与 target-token exposure，并逐项对照旧审计结果。
+
+生产语料资格仍为 NOT_APPROVED；本次 CI 的合成语料 smoke test 不等于 OASST1 训练获批，也不代表模型能力验证。
