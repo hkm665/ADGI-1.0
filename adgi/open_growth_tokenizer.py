@@ -384,6 +384,7 @@ def _mine_phrases(
     *,
     max_mining_work: int,
     max_new_tokens: int | None = None,
+    max_phrase_units: int | None = None,
     enable_pruning: bool = True,
     parent_tokenizer: "BoundaryAwarePhraseTokenizer | None" = None,
     stats: dict | None = None,
@@ -486,6 +487,8 @@ def _mine_phrases(
                 sequences[doc_index][end_position - candidate_length + 1:end_position + 1]
             )
             phrase = b"".join(candidate)
+            if max_phrase_units is not None and candidate_length > max_phrase_units:
+                continue
             if phrase in selected_set:
                 continue
             candidate_metadata_size = _metadata_size_after_appending_phrase(
@@ -695,6 +698,7 @@ class BoundaryAwarePhraseTokenizer:
         *,
         max_mining_work: int = 250_000,
         max_new_tokens: int | None = None,
+        max_phrase_units: int | None = None,
     ) -> "BoundaryAwarePhraseTokenizer":
         if isinstance(texts, (str, bytes, bytearray)):
             raise TypeError("training corpus must be an iterable of text documents")
@@ -713,8 +717,13 @@ class BoundaryAwarePhraseTokenizer:
             max_new_tokens = _integer(max_new_tokens, "max_new_tokens")
             if max_new_tokens < 0:
                 raise ValueError("max_new_tokens cannot be negative")
+        if max_phrase_units is not None:
+            max_phrase_units = _integer(max_phrase_units, "max_phrase_units")
+            if max_phrase_units < 1:
+                raise ValueError("max_phrase_units must be positive")
         phrases = _mine_phrases(
-            documents, max_mining_work=max_mining_work, max_new_tokens=max_new_tokens
+            documents, max_mining_work=max_mining_work,
+            max_new_tokens=max_new_tokens, max_phrase_units=max_phrase_units
         )
         return cls(phrases)
 
@@ -724,6 +733,7 @@ class BoundaryAwarePhraseTokenizer:
         *,
         max_mining_work: int = 250_000,
         max_new_tokens: int | None = None,
+        max_phrase_units: int | None = None,
     ) -> "BoundaryAwarePhraseTokenizer":
         if isinstance(texts, (str, bytes, bytearray)):
             raise TypeError("extension corpus must be an iterable of text documents")
@@ -737,6 +747,10 @@ class BoundaryAwarePhraseTokenizer:
             max_new_tokens = _integer(max_new_tokens, "max_new_tokens")
             if max_new_tokens < 0:
                 raise ValueError("max_new_tokens cannot be negative")
+        if max_phrase_units is not None:
+            max_phrase_units = _integer(max_phrase_units, "max_phrase_units")
+            if max_phrase_units < 1:
+                raise ValueError("max_phrase_units must be positive")
         max_mining_work = _integer(max_mining_work, "max_mining_work")
         if max_mining_work < 1:
             raise ValueError("max_mining_work must be positive")
@@ -746,6 +760,7 @@ class BoundaryAwarePhraseTokenizer:
             documents,
             max_mining_work=max_mining_work,
             max_new_tokens=max_new_tokens,
+            max_phrase_units=max_phrase_units,
             parent_tokenizer=self,
         )
         existing = set(self.phrases)
