@@ -132,17 +132,15 @@ def _suffix_automaton_candidates(
         if parent >= 0:
             states[parent]["occurrences"] += states[state_index]["occurrences"]
 
-    candidates = set()
+    # Keep only O(number of states) descriptors. Materializing every candidate
+    # phrase here could itself consume quadratic memory on repetitive inputs.
+    candidates = []
     for state in states[1:]:
         if state["occurrences"] < 2:
             continue
         doc_index, end_position = state["first_end"]
-        length = state["length"]
-        sequence = sequences[doc_index]
-        candidate = tuple(sequence[end_position - length + 1:end_position + 1])
-        if candidate:
-            candidates.add(candidate)
-    return tuple(sorted(candidates, key=lambda item: (b"".join(item), len(item))))
+        candidates.append((doc_index, end_position, state["length"]))
+    return tuple(candidates)
 
 
 def _candidate_occurrences(candidate, sequences, consume_work):
@@ -202,8 +200,12 @@ def _mine_phrases(
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
         candidates = _suffix_automaton_candidates(sequences, consume_work=consume_work)
-        ranked = []
-        for candidate in candidates:
+        best = None
+        for doc_index, end_position, candidate_length in candidates:
+            consume_work(candidate_length)
+            candidate = tuple(
+                sequences[doc_index][end_position - candidate_length + 1:end_position + 1]
+            )
             phrase = b"".join(candidate)
             if phrase in selected_set:
                 continue
@@ -218,11 +220,12 @@ def _mine_phrases(
             # Dictionary bytes plus a conservative fixed metadata allowance.
             net_gain = nonoverlap * (len(phrase) - 1) - (len(phrase) + 8)
             if net_gain > 0:
-                ranked.append((net_gain, phrase, candidate, by_doc))
-        if not ranked:
+                rank = (-net_gain, phrase)
+                if best is None or rank < best[0]:
+                    best = (rank, phrase, candidate, by_doc)
+        if best is None:
             break
-        ranked.sort(key=lambda item: (-item[0], item[1]))
-        _, phrase, candidate, by_doc = ranked[0]
+        _, phrase, candidate, by_doc = best
         selected.append(phrase)
         selected_set.add(phrase)
 
