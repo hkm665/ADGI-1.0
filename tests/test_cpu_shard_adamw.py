@@ -1,8 +1,10 @@
+import tempfile
 import unittest
 
 import torch
 
 from adgi.cpu_shard_adamw import CPUShardAdamW
+from adgi.disk_generation_store import DiskTensorGenerationStore
 
 
 class CPUShardAdamWTests(unittest.TestCase):
@@ -132,6 +134,69 @@ class CPUShardAdamWTests(unittest.TestCase):
         for before, after in zip(before_tiles, after_tiles):
             self.assertTrue(torch.equal(before["tensor"], after["tensor"]))
             self.assertEqual(before["sha256"], after["sha256"])
+
+
+    def test_disk_generation_checkpoint_resume_matches_uninterrupted_trajectory(self):
+        torch.manual_seed(20261231)
+        initial = [torch.randn(3, 5), torch.randn(7)]
+        ref_params = [torch.nn.Parameter(x.clone()) for x in initial]
+        live_params = [torch.nn.Parameter(x.clone()) for x in initial]
+        kwargs = dict(lr=7e-4, betas=(0.87, 0.995), eps=1e-8, weight_decay=0.021)
+        reference = torch.optim.AdamW(ref_params, **kwargs, foreach=False, fused=False)
+        live = CPUShardAdamW(live_params, tile_size=4, **kwargs)
+        batches = [[torch.randn_like(p) for p in ref_params] for _ in range(7)]
+
+        for batch in batches[:3]:
+            for p, g in zip(ref_params, batch):
+                p.grad = g.clone()
+            for p, g in zip(live_params, batch):
+                p.grad = g.clone()
+            reference.step()
+            live.step()
+
+        with tempfile.TemporaryDirectory() as directory:
+            disk = DiskTensorGenerationStore(directory, tile_numel=4)
+            generation = live.publish_shard_checkpoint(disk, expected_parent=None)
+            self.assertEqual(generation, 0)
+
+            resumed_params = [torch.nn.Parameter(p.detach().clone()) for p in live_params]
+            resumed = CPUShardAdamW(resumed_params, tile_size=4, **kwargs)
+            loaded_generation, loaded_step = resumed.restore_shard_checkpoint(disk)
+            self.assertEqual((loaded_generation, loaded_step), (0, 3))
+
+            for batch in batches[3:]:
+                for p, g in zip(ref_params, batch):
+                    p.grad = g.clone()
+                for p, g in zip(resumed_params, batch):
+                    p.grad = g.clone()
+                reference.step()
+                resumed.step()
+
+            for expected, actual in zip(ref_params, resumed_params):
+                self.assertTrue(torch.allclose(expected, actual, atol=2e-6, rtol=2e-6))
+            self.assertEqual(resumed.shard_checkpoint_metadata()["steps"], [7, 7])
+
+    def test_disk_restore_corruption_does_not_mutate_live_optimizer(self):
+        parameter = torch.nn.Parameter(torch.tensor([1.0, 2.0, 3.0, 4.0]))
+        source = CPUShardAdamW([parameter], tile_size=2)
+        parameter.grad = torch.tensor([0.1, -0.2, 0.3, -0.4])
+        source.step()
+        with tempfile.TemporaryDirectory() as directory:
+            disk = DiskTensorGenerationStore(directory, tile_numel=2)
+            source.publish_shard_checkpoint(disk, expected_parent=None)
+            current = disk._read_current()
+            generation_dir = disk.generations / f"gen-{current[0]:020d}"
+            shard = generation_dir / "parameter_0.exp_avg.00000000.pt"
+            shard.write_bytes(shard.read_bytes() + b"corruption")
+
+            target_parameter = torch.nn.Parameter(torch.tensor([8.0, 9.0, 10.0, 11.0]))
+            target = CPUShardAdamW([target_parameter], tile_size=2)
+            target_before = target_parameter.detach().clone()
+            before_metadata = target.shard_checkpoint_metadata()
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                target.restore_shard_checkpoint(disk)
+            self.assertTrue(torch.equal(target_parameter, target_before))
+            self.assertEqual(target.shard_checkpoint_metadata(), before_metadata)
 
     def test_parameters_without_grad_keep_no_shard_state(self):
         p1 = torch.nn.Parameter(torch.ones(3))
