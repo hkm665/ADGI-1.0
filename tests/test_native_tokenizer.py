@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+
+import torch
 from pathlib import Path
 
 from adgi.native_language_provider import NativeTransformerLanguageProvider
@@ -102,6 +104,38 @@ class ByteBPETokenizerTests(unittest.TestCase):
         metadata["merges"][0] = [4, 6]
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             ByteBPETokenizer.from_metadata(metadata)
+    def test_model_vocab_resize_preserves_tied_embedding_rows(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=270, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=32,
+        ))
+        old_weight = model.token_embedding.weight.detach().clone()
+        model.resize_token_embeddings(285)
+        self.assertEqual(model.config.vocab_size, 285)
+        self.assertIs(model.token_embedding.weight, model.lm_head.weight)
+        self.assertTrue(torch.equal(model.token_embedding.weight[:270], old_weight))
+        self.assertEqual(tuple(model.token_embedding.weight.shape), (285, 32))
+        with self.assertRaises(ValueError):
+            model.resize_token_embeddings(269)
+
+    def test_model_vocab_resize_migrates_optimizer_parameter_and_moments(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=270, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=32,
+        ))
+        optimizer = torch.optim.Adam(model.parameters())
+        old_parameter = model.token_embedding.weight
+        optimizer.state[old_parameter] = {
+            "step": torch.tensor(3.0),
+            "exp_avg": torch.ones_like(old_parameter),
+            "exp_avg_sq": torch.full_like(old_parameter, 2.0),
+        }
+        model.resize_token_embeddings(280, optimizer=optimizer)
+        new_parameter = model.token_embedding.weight
+        self.assertTrue(any(parameter is new_parameter for group in optimizer.param_groups for parameter in group["params"]))
+        self.assertNotIn(old_parameter, optimizer.state)
+        self.assertEqual(tuple(optimizer.state[new_parameter]["exp_avg"].shape), (280, 32))
+        self.assertTrue(torch.equal(optimizer.state[new_parameter]["exp_avg"][:270], torch.ones_like(old_parameter)))
+        self.assertEqual(float(optimizer.state[new_parameter]["exp_avg"][270:].abs().sum()), 0.0)
+        self.assertEqual(float(optimizer.state[new_parameter]["step"]), 3.0)
     def test_checkpoint_loader_restores_matching_bpe_tokenizer(self):
         tokenizer = ByteBPETokenizer.train(
             ["查询员工部门", "查询员工历史部门"] * 4,
