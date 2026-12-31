@@ -91,14 +91,14 @@ Cloud validation:
 - The existing synthetic tests continue to cover mixed English/Chinese phrase discovery, exact unseen-text reconstruction, longest-match encoding, byte fallback, deterministic snapshots, append-only IDs, metadata integrity, and work-budget rejection.
 
 Still required before any full-corpus fitting:
-- independent worst-case peak-memory measurement on repetitive and high-cardinality adversarial synthetic corpora;
+- independent worst-case peak-memory measurement on repetitive, high-cardinality, and periodic adversarial synthetic corpora (profiling harness and GitHub Actions artifact upload added; cloud Run 52965414083 is pending at time of this report update);
 - improve suffix-link ordering if N-log-N sorting cost is material (e.g. length counting sort);
-- validate generalized suffix-automaton occurrence semantics against a brute-force oracle on randomized tiny multi-document corpora;
+- validate generalized suffix-automaton occurrence semantics against a brute-force oracle on randomized tiny multi-document corpora (completed: 120 deterministic random cases; cloud workflow Run 52965190719 passed at code/test HEAD `9cbbc31b4f7f2893a48a07335bc9eb210ce70545`);
 - audit dictionary-cost accounting against actual serialized snapshot bytes and matched-size Byte-BPE;
 - confirm streaming/chunked corpus ingestion and train-only interface;
 - measure encode/decode latency and candidate-mining runtime at realistic lengths.
 
-The cloud workflow ran only synthetic tests. Do not run BAPL on OASST1 until the remaining correctness, memory, cost-accounting, and train-only interface reviews pass.
+The cloud workflow oracle validation used only tiny randomized synthetic documents. A separate cloud-runner profiling job measures candidate discovery with three synthetic adversarial patterns and reports `tracemalloc` peak plus process `ru_maxrss`; each scenario runs in its own Python process and the JSON profiles are uploaded as an Actions artifact. These are synthetic candidate-discovery measurements, not whole-tokenizer or full-mining peak-memory guarantees. Do not run BAPL on OASST1 until the remaining memory, cost-accounting, and train-only interface reviews pass.
 
 ## 7. Falsifiable hypotheses
 
