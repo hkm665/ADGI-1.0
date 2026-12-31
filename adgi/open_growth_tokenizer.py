@@ -322,7 +322,6 @@ def _mine_phrases(
         stats.update({
             "work_units_consumed": 0,
             "candidate_descriptors": 0,
-            "duplicate_candidate_phrases_skipped": 0,
             "branch_bound_pruned_candidates": 0,
             "exact_candidate_evaluations": 0,
             "candidate_document_reencodes": 0,
@@ -392,7 +391,6 @@ def _mine_phrases(
         )
         best = None
         best_gain = 0
-        seen_candidate_phrases: set[bytes] = set()
         for doc_index, end_position, candidate_length in candidates:
             if stats is not None:
                 stats["candidate_descriptors"] += 1
@@ -403,11 +401,6 @@ def _mine_phrases(
             phrase = b"".join(candidate)
             if phrase in selected_set:
                 continue
-            if phrase in seen_candidate_phrases:
-                if stats is not None:
-                    stats["duplicate_candidate_phrases_skipped"] += 1
-                continue
-            seen_candidate_phrases.add(phrase)
             candidate_tokenizer = type(current_tokenizer)(
                 (*current_tokenizer.phrases, phrase),
                 parent_fingerprint=result_parent_fingerprint,
