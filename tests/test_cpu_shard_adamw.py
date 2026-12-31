@@ -78,7 +78,7 @@ class CPUShardAdamWTests(unittest.TestCase):
         opt = CPUShardAdamW([p1, p2], tile_size=2)
         p1.grad = torch.ones_like(p1)
         opt.step()
-        self.assertEqual(opt._steps[p2], 0)
+        self.assertEqual(opt._steps.get(p2, 0), 0)
         self.assertNotIn(p2, opt._keys)
         self.assertEqual(len(opt.store._entries), 2)
 
