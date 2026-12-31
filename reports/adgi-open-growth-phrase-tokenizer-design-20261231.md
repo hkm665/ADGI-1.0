@@ -240,3 +240,17 @@ The total-cost reductions in the repetitive and periodic synthetic fixtures are 
 
 The exact scorer remains expensive: the repetitive fixture took 2.67 s and periodic 1.49 s on this runner, even at 256 lexical items. The explicit 100,000,000-unit profiling budget is synthetic-only; the default 250,000 work guard remains unchanged. The next algorithmic gate is to bound/prune candidate evaluation without changing exact marginal-cost decisions, then test against a brute-force small-corpus greedy oracle and adversarial runtime/RSS cases. No OASST1 BAPL fitting or held-out evaluation is authorized yet.
 
+### Extension-path audit: exact-cost scoring is not yet inherited
+
+A separate source audit confirms that `BoundaryAwarePhraseTokenizer.extend()` still calls `_mine_phrases()` on the extension documents with an empty baseline tokenizer, then filters additions that duplicate existing phrases. It does not seed candidate scoring with the existing phrase dictionary, does not evaluate the proposed extended snapshot's parent/lineage metadata, and does not ensure candidate enumeration operates on the current tokenization units. Therefore the exact marginal-cost guarantee established for initial `train()` must **not** be generalized to `extend()`.
+
+Required extension gate before claiming append-only growth is cost-aware:
+1. Candidate scoring must use the current tokenizer as the baseline and the full proposed append-only snapshot (including parent fingerprint and lineage) as the candidate state.
+2. Candidate discovery must account for existing phrase IDs as atomic current units; raw lexical-span counts cannot stand in for the number of current encoded IDs.
+3. Add a regression where an extension candidate is a long byte string that extends an already-existing phrase but saves only one current token per occurrence; exact stream-plus-metadata cost must reject it.
+4. Compare before/after total cost on the extension corpus and preserve every prior token ID and decode meaning.
+5. Add a multi-addition test proving each subsequent candidate is scored against the already-extended intermediate dictionary, not an empty dictionary.
+
+Until this is implemented and independently tested, `train()` exact-cost scoring is a bounded prototype result only; `extend()` remains an unvalidated growth path. No OASST1 fitting/held-out comparison, model training, sampler modification, or weight update is authorized.
+
+
