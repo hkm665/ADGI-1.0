@@ -1069,3 +1069,17 @@ The scale-binned cloud run `52961840478` passed compilation and all 60 tests. It
 - [1e-2, 1): 76.84%.
 
 This rules against explaining the observed 78.07% aggregate second-moment error solely as underflow in the smallest-gradient features. The error appears broadly distributed across the tested scale groups. The test now records error trajectory snapshots at 100, 500, 1,000, 2,500 and 5,000 steps, so the next run can distinguish rapid quantization bias from gradual accumulation. These are synthetic CPU diagnostics; no real-model training conclusion follows.
+
+
+### BF16 second-moment drift trajectory and compensation probe
+
+The trajectory-instrumented cloud run `52961982925` passed compilation and all 61 tests. The BF16 second-moment relative L2 error grew monotonically at the recorded checkpoints:
+- 100 steps: 1.476%;
+- 500 steps: 6.636%;
+- 1,000 steps: 14.326%;
+- 2,500 steps: 39.927%;
+- 5,000 steps: 78.069%.
+
+This is evidence of progressive divergence under this synthetic schedule, rather than an error that appears only at the final measurement. It is consistent with repeated quantization of the persistent second-moment state; it does not by itself prove a particular mathematical accumulation mechanism.
+
+Next, an isolated numerical probe has been added: compare the ordinary BF16 second-moment recurrence with an error-feedback variant that stores the discarded BF16 rounding residual in FP16. The extra residual costs 2 bytes per parameter for the second moment, so the two BF16 moments plus one FP16 residual consume 6 bytes/parameter versus 8 bytes for two FP32 moments (25% total moment-state reduction, not 50%). This probe does not modify TiledAdamW's production-like update path; it measures whether this compensation idea is numerically promising before considering implementation complexity. Await cloud CI before drawing a result.
