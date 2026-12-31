@@ -822,3 +822,25 @@ The cloud ledger [run 52958119180](https://github.com/hkm665/ADGI-1.0/actions/ru
 | FP32 hidden-gradient accumulator | 128 | 128 |
 
 This exposes an important ceiling: at this shape, switching from dense logits to streaming tiles reduces the logits intermediate from a theoretical 256 MiB to 64 KiB, but the output weight, full returned weight gradient, and AdamW moments remain hundreds of MiB to roughly 1 GiB. The logits optimization is valuable when logits are the active bottleneck, but it cannot by itself solve output-layer parameter/optimizer-state memory. The rows above are separate/overlapping allocations, not a single additive peak; the ledger explicitly excludes Transformer activations, attention, allocator fragmentation, CUDA workspaces, and optimizer implementation details. These are analytical byte counts, not measured GPU peaks.
+
+### Example storage arithmetic at a larger illustrative shape
+
+For `V=16,384`, `D=4,096`, `N=8,192`, position chunk `C=32`, and vocabulary tile `T=1,024`:
+
+| Component | FP32 master-weight regime | Direct BF16-parameter regime |
+|---|---:|---:|
+| Output parameter | 256 MiB | 128 MiB |
+| Returned output gradient | 256 MiB | 128 MiB |
+| Two AdamW moments (assuming parameter/state dtype match) | 512 MiB | 256 MiB |
+| Parameter + gradient + AdamW moments | 1,024 MiB | 512 MiB |
+| Full FP32 output-gradient accumulator | Same tensor as returned FP32 grad in the ordinary FP32 path | 256 MiB temporary before cast to BF16 grad |
+| Streaming FP32 tile accumulator | 16 MiB tile, additional to returned FP32 gradient | 16 MiB tile, additional to returned BF16 gradient |
+| Saved BF16 hidden states | 64 MiB | 64 MiB |
+| FP32 hidden-gradient accumulator | 128 MiB | 128 MiB |
+| Dense BF16 logits lower bound | 256 MiB | 256 MiB |
+| Position-chunk BF16 logits bound | 1 MiB | 1 MiB |
+| Streaming BF16 tile logits bound | 0.0625 MiB | 0.0625 MiB |
+
+This arithmetic highlights why the optimization decision differs by precision regime. For FP32 master weights, the ordinary full FP32 accumulator is also the returned gradient, so streaming does not remove that 256 MiB gradient tensor and may add a temporary tile. For direct BF16 parameters, the current position-chunked path needs a full FP32 accumulator and then a BF16 returned gradient; the streaming path instead holds the BF16 returned gradient plus one FP32 tile. At this illustrative shape, that changes the output-weight-gradient portion from roughly 384 MiB (256+128) to roughly 144 MiB (128+16), a theoretical reduction of 240 MiB during that backward phase.
+
+These are tensor-size estimates, not measured peaks. They assume AdamW moments have the same dtype as the parameters in the direct-BF16 case; actual optimizer implementations and master-weight policies must be inspected. The estimate also does not imply that the full 16K×4096×8192 training step fits on a particular GPU. The important next test is a real CUDA run on a supported GPU, measuring allocated and reserved peaks and verifying optimizer-step parity for the intended precision regime.
