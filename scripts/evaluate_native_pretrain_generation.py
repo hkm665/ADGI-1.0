@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import random
@@ -79,7 +80,7 @@ def _byte_generation_metrics(raw_bytes: bytes, *, ngram_size: int = 3):
     return {
         "unique_byte_ratio": len(set(raw_bytes)) / len(raw_bytes),
         "repeated_byte_ngram_ratio": (
-            sum(1 for gram in ngrams if ngrams.count(gram) > 1) / len(ngrams)
+            sum(count - 1 for count in Counter(ngrams).values()) / len(ngrams)
             if ngrams else 0.0
         ),
     }
@@ -268,7 +269,7 @@ def main(argv=None):
     tokenizer_metadata = restored.get("tokenizer_metadata") or {}
     tokenizer_identity = tokenizer.to_metadata()
     tokenizer_digest = _canonical_digest(tokenizer_identity)
-    tokenizer_kind = tokenizer_identity.get("kind", "byte-bpe-v1")
+    tokenizer_kind = tokenizer_identity.get("kind", tokenizer_identity.get("tokenizer", "unknown"))
     corpus_manifest = tokenizer_metadata.get("corpus")
     corpus_fingerprint = _canonical_digest(corpus_manifest) if corpus_manifest is not None else None
     generation_config = {
