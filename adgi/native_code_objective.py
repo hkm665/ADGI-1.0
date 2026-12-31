@@ -176,6 +176,86 @@ class ADGIJointCodeObjective(nn.Module):
 
         return output.reshape(shape)
 
+    @torch.no_grad()
+    def unicode_evaluation(self, hidden_states, target_codes):
+        """Return teacher-forced byte metrics and autoregressive codepoint validity.
+
+        Byte NLL/accuracy condition each byte on the *gold* preceding bytes.
+        Codepoint accuracy instead follows the actual greedy generation path,
+        conditioning middle and low predictions on their predicted prefixes.
+        """
+        if hidden_states.shape[:-1] != target_codes.shape:
+            raise ValueError("target shape must match hidden-state leading dimensions")
+        h = hidden_states.reshape(-1, hidden_states.shape[-1])
+        flat, active, special, dictionary, unicode, _ = self._targets(target_codes, True)
+        if not bool(unicode.any()):
+            return {
+                "unicode_codepoints": 0,
+                "unicode_nll_sum": 0.0,
+                "unicode_byte_correct": 0,
+                "unicode_codepoint_correct": 0,
+                "unicode_valid_codepoints": 0,
+            }
+
+        scalar = flat[unicode] - RAW_UNICODE_BASE
+        high, mid, low = scalar >> 16, (scalar >> 8) & 255, scalar & 255
+        hu = h[unicode]
+        high_logits = self.high(hu)
+        high_lp = F.log_softmax(high_logits, -1)
+        high_context = self.high_context(high) if self.conditional_unicode else 0.0
+        mid_logits = self.middle(hu + high_context).clone()
+        invalid_mid = torch.zeros_like(mid_logits, dtype=torch.bool)
+        invalid_mid[:, 0xD8:0xE0] = True
+        invalid_mid &= high.eq(0).unsqueeze(-1)
+        mid_lp = F.log_softmax(mid_logits.masked_fill(invalid_mid, float("-inf")), -1)
+        low_context = self.middle_context(mid) if self.conditional_unicode else 0.0
+        low_lp = F.log_softmax(self.low(hu + high_context + low_context), -1)
+
+        nll_sum = -(
+            high_lp.gather(1, high[:, None]).sum()
+            + mid_lp.gather(1, mid[:, None]).sum()
+            + low_lp.gather(1, low[:, None]).sum()
+        )
+        teacher_forced_byte_correct = (
+            high_logits.argmax(-1).eq(high).sum()
+            + mid_logits.masked_fill(invalid_mid, float("-inf")).argmax(-1).eq(mid).sum()
+            + self.low(hu + high_context + low_context).argmax(-1).eq(low).sum()
+        )
+
+        # Actual greedy path: each subsequent head consumes predicted prefixes.
+        predicted_high = high_logits.argmax(-1)
+        predicted_high_context = (
+            self.high_context(predicted_high) if self.conditional_unicode else 0.0
+        )
+        predicted_mid_logits = self.middle(hu + predicted_high_context).clone()
+        predicted_invalid_mid = torch.zeros_like(predicted_mid_logits, dtype=torch.bool)
+        predicted_invalid_mid[:, 0xD8:0xE0] = True
+        predicted_invalid_mid &= predicted_high.eq(0).unsqueeze(-1)
+        predicted_mid = predicted_mid_logits.masked_fill(
+            predicted_invalid_mid, float("-inf")
+        ).argmax(-1)
+        predicted_low_context = (
+            self.middle_context(predicted_mid) if self.conditional_unicode else 0.0
+        )
+        predicted_low = self.low(
+            hu + predicted_high_context + predicted_low_context
+        ).argmax(-1)
+        codepoint_correct = (
+            predicted_high.eq(high) & predicted_mid.eq(mid) & predicted_low.eq(low)
+        ).sum()
+        predicted_scalar = (predicted_high << 16) | (predicted_mid << 8) | predicted_low
+        valid = (
+            predicted_scalar.le(0x10FFFF)
+            & ~((predicted_scalar >= 0xD800) & (predicted_scalar <= 0xDFFF))
+        ).sum()
+        return {
+            "unicode_codepoints": int(unicode.sum().item()),
+            "unicode_nll_sum": float(nll_sum.item()),
+            "unicode_byte_correct": int(teacher_forced_byte_correct.item()),
+            "unicode_codepoint_correct": int(codepoint_correct.item()),
+            "unicode_valid_codepoints": int(valid.item()),
+        }
+
     def forward(self, hidden_states, target_codes, *, ignore_pad=True):
         if hidden_states.shape[:-1] != target_codes.shape:
             raise ValueError("target shape must match hidden-state leading dimensions")
