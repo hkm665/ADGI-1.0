@@ -87,9 +87,17 @@ jobs:
             --minimum-pairs 50
       - name: Generate blind continuations for each from-scratch model
         run: |
-          for vocab in ${{ inputs.vocab_sizes || '1024,2048,4096' }}; do
+          IFS=',' read -r -a VOCAB_ARRAY <<< "$VOCAB_SIZES"
+          for vocab in "${VOCAB_ARRAY[@]}"; do
+            vocab="$(echo "$vocab" | xargs)"
+            if [[ ! "$vocab" =~ ^[0-9]+$ ]]; then
+              echo "Invalid vocabulary size: $vocab" >&2
+              exit 2
+            fi
+            checkpoint="build/tokenizer-model-ablation/native-12l-vocab-${vocab}.pt"
+            test -s "$checkpoint"
             python scripts/evaluate_native_dialogue_holdout.py \
-              --checkpoint "build/tokenizer-model-ablation/native-12l-vocab-${vocab}.pt" \
+              --checkpoint "$checkpoint" \
               --records build/crosswoz-eval/records.jsonl \
               --output "build/crosswoz-eval/vocab-${vocab}-internal-evidence.jsonl" \
               --samples 50 --minimum-review-samples 50 \
