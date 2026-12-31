@@ -1118,3 +1118,11 @@ The corrected cloud run `52962701468` passed compilation and all 64 tests. It re
 - integrated compensated parameter maximum absolute deviation from FP32 AdamW: 0.00820055.
 
 The integrated second-moment result is strong evidence that the residual mechanism survives the full optimizer update loop under this deterministic synthetic schedule. It still does not prove pretraining suitability. The test has now been extended to report first-moment error and parameter-update cosine as well, because correcting the second moment alone does not guarantee that the overall parameter trajectory tracks FP32 closely. Await the next cloud run for those additional diagnostics. The prior failed run was due only to a missing return in the standalone test helper; the corrected run passed.
+
+
+The follow-up cloud run `52962877292` passed all 64 tests with the expanded trajectory diagnostics:
+- compensated second moment: relative L2 error 0.00258096%, cosine 0.99999994;
+- first moment (still BF16 without residual compensation): relative L2 error 0.38369%, cosine 0.99999267;
+- compensated parameter update vector: cosine 0.99421287 versus FP32 AdamW; parameter max absolute deviation 0.00820055.
+
+This exposes the remaining gap: the second-moment state is now extremely close, but the full parameter-update direction is not equally close. The first moment remains quantized BF16 and is a plausible contributor, but the current measurements do not prove it is the sole cause. The next test will compare the plain-BF16 and compensated parameter trajectories side by side, rather than assuming that second-moment correction automatically yields FP32-like parameters.
