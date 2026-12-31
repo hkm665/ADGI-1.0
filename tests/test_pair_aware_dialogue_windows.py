@@ -49,10 +49,17 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         self.assertEqual(supervised, list(range(50, 75)) + [2])
         self.assertTrue(all(len(w["input_ids"]) <= 12 for w in windows))
 
-    def test_oversized_current_question_fails_closed(self):
+    def test_oversized_current_question_keeps_suffix_and_reports_truncation(self):
         turns = [{"user_ids": list(range(30)), "assistant_ids": [40]}]
-        with self.assertRaisesRegex(ValueError, "leave no answer capacity"):
-            build_pair_aware_answer_windows(turns, **self.kwargs)
+        windows = build_pair_aware_answer_windows(turns, **self.kwargs)
+        self.assertEqual(len(windows), 1)
+        window = windows[0]
+        self.assertEqual(window["user_tokens_original"], [30])
+        self.assertEqual(window["user_tokens_retained"], [8])
+        self.assertEqual(window["user_truncated"], [True])
+        self.assertEqual(window["input_ids"][:11], [1, 10, 22, 23, 24, 25, 26, 27, 28, 29, 11])
+        self.assertEqual(window["labels"][-2:], [40, 2])
+        self.assertLessEqual(len(window["input_ids"]), self.kwargs["max_seq_len"])
 
     def test_invalid_history_allocation_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unknown history allocation"):
