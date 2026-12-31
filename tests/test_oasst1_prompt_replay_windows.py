@@ -4,6 +4,7 @@ from scripts.audit_oasst1_prompt_replay_windows import (
     _prompt_replay_turn, _prompt_replay_turn_with_history,
     _prompt_replay_turn_with_multiturn_history, _prior_turn_suffix_coverage,
     _summarize_prior_turn_pair_coverage, _authoritative_message_turns,
+    _allocate_previous_pair_budget, _prompt_replay_turn_with_pair_history,
 )
 
 
@@ -206,6 +207,45 @@ class PromptReplayWindowTests(unittest.TestCase):
                 question_count=2, header_count=2, prior_dialogue_count=3,
                 answer_count=4, max_seq_len=8, prior_history_cap=2,
                 min_answer_targets=0,
+            )
+
+    def test_pair_budget_is_split_and_unused_quota_is_redistributed(self):
+        self.assertEqual(_allocate_previous_pair_budget(20, 20, 10, "balanced"), (5, 5))
+        self.assertEqual(_allocate_previous_pair_budget(2, 20, 10, "balanced"), (2, 8))
+        self.assertEqual(_allocate_previous_pair_budget(20, 20, 9, "user_priority"), (6, 3))
+        self.assertEqual(_allocate_previous_pair_budget(20, 20, 9, "assistant_priority"), (3, 6))
+
+    def test_pair_aware_history_keeps_both_sides_under_same_budget(self):
+        result = _prompt_replay_turn_with_pair_history(
+            question_count=2, header_count=2, previous_user_tokens=6,
+            previous_assistant_tokens=12, answer_count=4, max_seq_len=20,
+            history_cap=8, pair_priority="balanced",
+            same_answer_history_cap=0, min_answer_targets=4,
+        )
+        self.assertEqual(result["answer_target_tokens"], 4)
+        self.assertEqual(result["answer_chunks"], 1)
+        self.assertEqual(result["prior_pair_history_tokens_per_chunk_total"], 8)
+        coverage = result["prior_turn_pair_coverage_per_chunk"][0]
+        self.assertTrue(coverage["both_sides_present"])
+        self.assertAlmostEqual(coverage["previous_user"]["retained_fraction"], 4 / 6)
+        self.assertAlmostEqual(coverage["previous_assistant"]["retained_fraction"], 4 / 12)
+        self.assertFalse(coverage["complete_pair"])
+        self.assertEqual(result["total_model_input_tokens"], 15)
+
+    def test_pair_aware_history_preserves_all_answer_targets_and_rejects_bad_priority(self):
+        result = _prompt_replay_turn_with_pair_history(
+            question_count=3, header_count=2, previous_user_tokens=5,
+            previous_assistant_tokens=7, answer_count=25, max_seq_len=16,
+            history_cap=6, pair_priority="assistant_priority",
+            same_answer_history_cap=1, min_answer_targets=4,
+        )
+        self.assertEqual(sum(result["chunk_target_tokens"]), 25)
+        self.assertEqual(result["answer_target_tokens"], 25)
+        with self.assertRaises(ValueError):
+            _prompt_replay_turn_with_pair_history(
+                question_count=1, header_count=1, previous_user_tokens=1,
+                previous_assistant_tokens=1, answer_count=2, max_seq_len=8,
+                history_cap=2, pair_priority="unknown",
             )
 
     def test_prior_turn_suffix_can_retain_only_assistant_answer_tail(self):
