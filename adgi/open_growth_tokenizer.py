@@ -81,6 +81,7 @@ def _mine_phrases(
     if not sequences:
         return ()
     selected: list[bytes] = []
+    selected_set: set[bytes] = set()
     work = 0
     while max_new_tokens is None or len(selected) < max_new_tokens:
         occurrences: dict[tuple[bytes, ...], list[tuple[int, int]]] = defaultdict(list)
@@ -102,6 +103,8 @@ def _mine_phrases(
             if len(positions) < 2:
                 continue
             phrase = b"".join(candidate)
+            if phrase in selected_set:
+                continue
             # Greedy left-to-right non-overlap count, independently per document.
             used_until: dict[int, int] = {}
             nonoverlap = 0
@@ -118,6 +121,9 @@ def _mine_phrases(
         ranked.sort(key=lambda item: (-item[0], item[1]))
         _, phrase, candidate, positions = ranked[0]
         selected.append(phrase)
+        selected_set.add(phrase)
+        if len(candidate) == 1:
+            continue
 
         by_doc: dict[int, list[int]] = defaultdict(list)
         for doc_index, start in positions:
