@@ -602,9 +602,28 @@ class TiledAdamWTests(unittest.TestCase):
         self.assertLess(comp_error.item(), plain_error.item() * 0.1)
         self.assertTrue(torch.isfinite(compensated_param).all())
         self.assertTrue(torch.isfinite(comp_state["exp_avg_sq_residual"]).all())
+        first_actual = comp_state["exp_avg"].float()
+        first_expected = ref_state["exp_avg"]
+        first_relative_l2 = (
+            (first_actual - first_expected).norm()
+            / first_expected.norm().clamp_min(1e-30)
+        )
+        first_cosine = torch.nn.functional.cosine_similarity(
+            first_actual.reshape(1, -1), first_expected.reshape(1, -1)
+        ).item()
+        reference_update = reference_param.detach() - initial
+        compensated_update = compensated_param.detach() - initial
+        update_cosine = torch.nn.functional.cosine_similarity(
+            compensated_update.reshape(1, -1), reference_update.reshape(1, -1)
+        ).item()
         print(
-            "Integrated error-feedback parameter deviation: "
-            f"max_abs={(compensated_param-reference_param).abs().max().item():.6g}"
+            "Integrated error-feedback first moment: "
+            f"relative_l2={first_relative_l2.item():.6g}, cosine={first_cosine:.8f}"
+        )
+        print(
+            "Integrated error-feedback parameter trajectory: "
+            f"max_abs={(compensated_param-reference_param).abs().max().item():.6g}, "
+            f"update_cosine={update_cosine:.8f}"
         )
 
     def test_error_feedback_state_dict_resume_preserves_residual(self):
