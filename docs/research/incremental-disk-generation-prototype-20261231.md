@@ -71,3 +71,8 @@ Successful CPU workflow [52970708761](https://github.com/hkm665/ADGI-1.0/actions
 The unique-inode byte count is lower than the logical sum because seven payload files are hard-linked between generations. The increase over the first generation is approximately one 4 MiB payload plus manifest and filesystem bookkeeping. This is direct evidence that the tested local filesystem reuses unchanged payload inodes. It is not a measurement of physical allocated blocks, and it does not establish behavior on other filesystems.
 
 This is one synthetic run, not a stable performance estimate. The benchmark confirms correctness and payload reuse for a one-tile update; next compare multiple changed-tile ratios and repeat runs before deciding whether the optimization is worthwhile at realistic optimizer-state sizes.
+
+
+## Partial-update benchmark extension
+
+The benchmark has been extended to publish a third generation after modifying approximately half of the logical tiles (for very small test shapes, at least one tile per tensor is changed). It restores and verifies every tile and reports reused/written shard counts plus logical and unique-inode bytes. The code is committed in `d1352cd`; CI [run 52970906619](https://github.com/hkm665/ADGI-1.0/actions/runs/52970906619) is pending. No result is claimed until it completes.
