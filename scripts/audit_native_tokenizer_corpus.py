@@ -123,19 +123,28 @@ def audit_corpus(data, *, sample_bytes, seed, validation_fraction, diagnostic_vo
     tokenizer = ByteBPETokenizer.train(samples, vocab_size=diagnostic_vocab_size)
 
     def token_metrics(texts):
+        # The current encoder applies every merge over a document. Use a
+        # deterministic hash-selected sample here rather than making this
+        # audit perform an unbounded full-corpus tokenization pass.
+        selected = sorted(
+            texts,
+            key=lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        )[:32]
         token_count = 0
         byte_tokens = 0
-        for text in texts:
+        for text in selected:
             ids = tokenizer.encode(text)
             token_count += len(ids)
             byte_tokens += sum(1 for token_id in ids if 4 <= token_id < 260)
-        byte_count = sum(len(text.encode("utf-8")) for text in texts)
+        byte_count = sum(len(text.encode("utf-8")) for text in selected)
         return {
-            "utf8_bytes": byte_count,
+            "documents_sampled": len(selected),
+            "utf8_bytes_sampled": byte_count,
             "tokens_including_bos": token_count,
             "tokens_per_utf8_byte": round(token_count / byte_count, 6) if byte_count else 0.0,
             "base_byte_token_count": byte_tokens,
             "base_byte_token_share": round(byte_tokens / token_count, 6) if token_count else 0.0,
+            "sampling": "lowest_32_sha256_of_document_text",
         }
 
     source_manifest = None
