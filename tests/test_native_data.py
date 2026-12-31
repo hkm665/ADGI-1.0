@@ -85,7 +85,12 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertTrue(torch.all(batch["labels"][0, :1] == -100))
         supervised = int((batch["labels"][:, 1:] != -100).sum().item())
         self.assertEqual(supervised, sum(dataset.target_token_counts))
-        expected_targets = (\n            len(tokenizer.encode("answer one", add_bos=False))\n            + len(tokenizer.encode("answer two", add_bos=False))\n            + 2\n        )\n        self.assertEqual(sum(dataset.target_token_counts), expected_targets)
+        expected_targets = (
+            len(tokenizer.encode("answer one", add_bos=False))
+            + len(tokenizer.encode("answer two", add_bos=False))
+            + 2
+        )
+        self.assertEqual(sum(dataset.target_token_counts), expected_targets)
         self.assertEqual([m["turn_index"] for m in dataset.metadata], [0, 1])
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
