@@ -131,7 +131,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         metadata_delta = _canonical_tokenizer_metadata_size(candidate) - _canonical_tokenizer_metadata_size(current)
         upper_gain = _candidate_gain_upper_bound(
             b"ab",
-            documents,
+            sum(map(len, documents)),
             current,
             metadata_delta,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
@@ -332,7 +332,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertTrue(phrases)
         self.assertGreater(stats["exact_candidate_evaluations"], 0)
         self.assertGreater(stats["branch_bound_pruned_candidates"], 0)
-        self.assertEqual(stats["max_affected_documents_per_candidate"], 2)
+        self.assertEqual(stats["max_affected_documents_per_candidate"], 1)
         self.assertLess(stats["candidate_document_reencodes"], stats["exact_candidate_evaluations"] * len(documents))
 
     def test_incremental_scoring_finds_substring_inside_existing_phrase_id(self):
