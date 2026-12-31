@@ -23,10 +23,16 @@ python -m adgi.native_pretrain \
   --layers 12 \
   --max-seq-len 256 \
   --language-sampling token_balanced \
+  --tokenizer-vocab-size "$TOKENIZER_VOCAB_SIZE" \
+  --tokenizer-sample-bytes "$TOKENIZER_SAMPLE_BYTES" \
   --device cpu
 ```
 
 Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary checkpoint. Resume restores model and optimizer state, the saved Python/PyTorch runtime RNG state, and the stateful training DataLoader's shuffle-generator state. Mid-epoch snapshots and restarts are deliberately rejected. Same-environment epoch-boundary replay is covered by tests; bitwise identity across different hardware, drivers, or execution profiles is not guaranteed.
+
+## Tokenizer capacity must be explicit
+
+New training runs have no silent vocabulary-size or tokenizer-sample-size defaults. Pass `--tokenizer-vocab-size` and `--tokenizer-sample-bytes` explicitly after reviewing the corpus coverage report. The historical 512-token CLI default and 200,000-byte sample are not accepted as implicit settings or capability baselines. A 512-vocabulary run may be retained only as a legacy diagnostic control. Do not infer that 8K, 32K, 64K, or any other fixed size is sufficient before measuring the actual corpus and model-cost trade-offs. Resume runs reuse the tokenizer saved in the checkpoint and do not relearn it.
 
 ## Data semantics
 
