@@ -596,11 +596,22 @@ if torch is not None:
             if num_samples is not None:
                 if isinstance(num_samples, bool) or not isinstance(num_samples, int) or num_samples <= 0:
                     raise ValueError("num_samples must be a positive integer")
-            self.weights = torch.tensor([
-                (totals["zh"] + totals["en"]) / (2.0 * totals[label])
-                if label in ("zh", "en") else 1.0
-                for label in labels
-            ], dtype=torch.double)
+            if num_samples is None:
+                # Full-coverage mode does not use replacement weights.
+                self.weights = torch.ones(len(labels), dtype=torch.double)
+            else:
+                proxy_zh = totals.get("zh", 0)
+                proxy_en = totals.get("en", 0)
+                if proxy_zh <= 0 or proxy_en <= 0:
+                    raise ValueError(
+                        "fixed-size weighted mode requires both majority-label buckets; "
+                        "use full-coverage token_balanced sampling for actual exposure balance"
+                    )
+                self.weights = torch.tensor([
+                    (proxy_zh + proxy_en) / (2.0 * totals[label])
+                    if label in ("zh", "en") else 1.0
+                    for label in labels
+                ], dtype=torch.double)
             self.generator = generator
             self.num_samples = num_samples
             self._coverage_mode = num_samples is None
@@ -754,7 +765,7 @@ if torch is not None:
                 "sampled_actual_language_token_contributions": dict(sorted(self._sampled_language_contributions.items())),
                 "zh_en_block_label_proxy_ratio": proxy_ratio,
                 "zh_en_actual_token_contribution_balance_ratio": balance_ratio,
-                "expected_zh_en_target_token_balance": True,
+                "expected_zh_en_target_token_balance": self._coverage_mode,
             }
 
     def collate_token_blocks(blocks, *, pad_token_id: int = ByteTokenizer.PAD):
