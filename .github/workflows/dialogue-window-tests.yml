@@ -112,8 +112,10 @@ jobs:
           profile sparse-unique-2048 --scenario sparse-unique --documents 2048 --items-per-document 4 --max-mining-work 5000000
           profile overlap-adversarial-128 --scenario overlap-adversarial --documents 1 --items-per-document 128 --max-mining-work 5000000
           profile overlap-adversarial-256 --scenario overlap-adversarial --documents 1 --items-per-document 256 --max-mining-work 20000000
+          profile overlap-adversarial-512 --scenario overlap-adversarial --documents 1 --items-per-document 512 --max-mining-work 5000000
+          profile overlap-adversarial-1024 --scenario overlap-adversarial --documents 1 --items-per-document 1024 --max-mining-work 5000000
           profile nested-prefix-adversarial-512 --scenario nested-prefix-adversarial --documents 512 --items-per-document 1 --max-mining-work 5000000
-          test "$(find artifacts/bapl-scaling -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 7
+          test "$(find artifacts/bapl-scaling -maxdepth 1 -name '*.json' -type f | wc -l)" -eq 9
       - name: Upload BAPL sparse and adversarial scale profiles
         uses: actions/upload-artifact@v4
         with:
