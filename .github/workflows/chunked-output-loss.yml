@@ -1,4 +1,5 @@
 name: ADGI Chunked Output Loss Equivalence
+# Includes vocabulary-tiled gradient parity and tied-embedding regression coverage.
 
 on:
   push:
