@@ -488,5 +488,11 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             self.assertTrue((Path(directory) / "generations" /
                              "gen-00000000000000000000").is_dir())
 
+    def test_collect_garbage_on_empty_store_is_noop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            self.assertEqual(store.collect_garbage(keep_latest=2), ())
+
+
 if __name__ == "__main__":
     unittest.main()
