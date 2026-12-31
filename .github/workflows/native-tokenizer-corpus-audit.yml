@@ -10,9 +10,11 @@ on:
       - "adgi/native_tokenizer.py"
       - "scripts/prepare_oasst1_causal_corpus.py"
       - "scripts/audit_native_tokenizer_corpus.py"
+      - "scripts/benchmark_native_tokenizer_capacity.py"
       - "tests/test_native_tokenizer_corpus_audit.py"
       - "tests/test_native_pretraining_quality.py"
       - "tests/test_native_tokenizer.py"
+      - "tests/test_native_tokenizer_capacity_benchmark.py"
       - ".github/workflows/native-tokenizer-corpus-audit.yml"
   workflow_dispatch:
 
@@ -46,6 +48,7 @@ jobs:
           python -m unittest tests.test_native_tokenizer_corpus_audit -v
           python -m unittest tests.test_native_pretraining_quality -v
           python -m unittest tests.test_native_tokenizer -v
+          python -m unittest tests.test_native_tokenizer_capacity_benchmark -v
           python -m unittest tests.test_native_pretrain_cli -v
       - name: Download pinned OASST1 archive and verify source digest
         run: |
@@ -80,6 +83,15 @@ jobs:
             --tokenizer-sample-bytes 0 \
             --legacy-diagnostic-vocab-size 512 \
             --validation-fraction 0.1 --seed 17
+      - name: Benchmark larger vocabularies on the full training partition
+        run: |
+          python scripts/benchmark_native_tokenizer_capacity.py \
+            --data "$DATA_DIR" \
+            --source-manifest "$DATA_DIR/source-manifest.json" \
+            --output-json build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.json \
+            --output-markdown build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.md \
+            --vocab-sizes "1024,2048,8192,16384,32768" \
+            --max-eval-documents 32 --validation-fraction 0.1 --seed 17 --min-frequency 2
       - name: Upload audit reports (no raw corpus)
         if: always()
         uses: actions/upload-artifact@v4
@@ -89,3 +101,5 @@ jobs:
             build/oasst1-tokenizer-audit/source-manifest.json
             build/oasst1-tokenizer-audit/corpus-coverage.json
             build/oasst1-tokenizer-audit/corpus-coverage.md
+            build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.json
+            build/oasst1-tokenizer-audit/tokenizer-capacity-sweep.md
