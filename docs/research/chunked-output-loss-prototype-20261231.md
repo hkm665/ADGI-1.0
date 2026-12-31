@@ -628,3 +628,28 @@ The earlier vocabulary-tiled CPU benchmark [run 52956136926](https://github.com/
 Added `scripts/benchmark_streaming_vocab_cross_entropy.py` and `.github/workflows/streaming-vocab-memory-benchmark.yml`. The isolated CPU matrix compares dense CE, the existing position-chunked implementation, and online streaming-vocabulary CE at matched synthetic shapes. It records median step time, valid-token throughput, process peak RSS, and final loss. The initial matrix is deliberately bounded (4K/8K vocab, 256 positions, width 64, FP32 plus a BF16 4K subset, one warmup and two measured steps) to avoid an unbounded CPU job.
 
 The benchmark is intended to answer whether avoiding full-vocabulary logits/probabilities produces a meaningful RSS reduction and what time cost the tiled matrix products incur. CPU RSS is not GPU peak memory; the result is a screening measurement only. The benchmark workflow has been added but no completed run/artifact is available at this documentation point.
+
+### First streaming CPU benchmark results
+
+The first benchmark workflow [run 52956822370](https://github.com/hkm665/ADGI-1.0/actions/runs/52956822370) completed successfully (12/12 jobs). Each job used one warmup and two measured steps, so treat these as screening values rather than stable performance estimates.
+
+FP32, 256 positions, width 64:
+
+| Vocab | Path | Median step | Peak process RSS |
+|---:|---|---:|---:|
+| 4K | Dense | 10.86 ms | 301.8 MiB |
+| 4K | Position chunk 32 | 14.40 ms | 294.0 MiB |
+| 4K | Streaming tile 512 | 13.59 ms | 297.7 MiB |
+| 4K | Streaming tile 2048 | 11.37 ms | 293.6 MiB |
+| 8K | Dense | 21.55 ms | 320.0 MiB |
+| 8K | Position chunk 32 | 21.13 ms | 299.0 MiB |
+| 8K | Streaming tile 512 | 20.12 ms | 295.7 MiB |
+| 8K | Streaming tile 2048 | 13.78 ms | 302.3 MiB |
+
+At 8K FP32, observed process RSS was 5.5–7.6% lower for streaming than dense, depending on tile size; at 4K the reduction was only 1.4–2.7%. The 8K step-time measurements unexpectedly show streaming faster than dense in this tiny run, while the 4K measurements show a small slowdown for tile 2048 and a larger slowdown for tile 512. With only two repeats, this is not enough to infer a reliable speed advantage.
+
+BF16, 4K vocab: dense measured 3.38 ms / 298.0 MiB; streaming tile 512 measured 12.83 ms / 305.6 MiB; streaming tile 2048 measured 10.97 ms / 302.2 MiB. In this CPU setup, streaming BF16 was both slower and did not reduce process RSS. The position-chunked BF16 baseline measured 41.41 ms / 293.3 MiB, indicating this CPU BF16 kernel path is not representative of GPU AMP performance.
+
+All reported losses matched dense within the displayed precision (FP32 4K: 29.29382; FP32 8K: 30.33754; BF16 4K: 29.5). These are synthetic CPU measurements and process RSS includes a roughly 290–320 MiB Python/PyTorch baseline. No GPU peak-memory conclusion follows.
+
+Decision: streaming has passed a correctness gate and shows a modest FP32 RSS signal at 8K, but this first benchmark is too small/noisy to justify integration. Run a larger FP32 16K/512-position screen with more repeats before deciding whether to continue optimization.
