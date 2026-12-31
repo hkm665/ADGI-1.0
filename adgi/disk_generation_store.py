@@ -427,7 +427,7 @@ class DiskTensorGenerationStore:
             finally:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
-    def current_generation_metadata(self) -> tuple[dict, dict]:
+    def _current_generation_metadata_unlocked(self) -> tuple[dict, dict]:
         """Read generation-level metadata after validating CURRENT's manifest digest."""
         current = self._read_current()
         if current is None:
@@ -447,7 +447,7 @@ class DiskTensorGenerationStore:
             raise RuntimeError("generation metadata is invalid")
         return manifest.get("generation_metadata", {}), manifest
 
-    def iter_current_tiles(self):
+    def _iter_current_tiles_unlocked(self):
         """Validate CURRENT and yield one decoded CPU tile at a time.
 
         The consumer should build an isolated candidate store and install it
@@ -526,7 +526,7 @@ class DiskTensorGenerationStore:
             if cursor != numel:
                 raise RuntimeError("tensor shard coverage mismatch")
 
-    def load_current(self) -> tuple[dict[str, torch.Tensor], dict]:
+    def _load_current_unlocked(self) -> tuple[dict[str, torch.Tensor], dict]:
         current = self._read_current()
         if current is None:
             raise FileNotFoundError("no committed generation")
@@ -610,3 +610,38 @@ class DiskTensorGenerationStore:
                 raise RuntimeError("tensor shard coverage mismatch")
             result[key] = torch.cat(pieces).reshape(shape)
         return result, manifest
+
+    def current_generation_metadata(self) -> tuple[dict, dict]:
+        """Read current metadata while excluding concurrent generation collection."""
+        lock_path = self.root / ".publish.lock"
+        with lock_path.open("a+b") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_SH)
+            try:
+                return self._current_generation_metadata_unlocked()
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+    def iter_current_tiles(self):
+        """Stream current tiles while holding a shared generation-lifetime lease.
+
+        The shared flock remains held until the iterator is exhausted or closed.
+        A future collector must acquire the same lock exclusively before unlinking
+        any generation directory.
+        """
+        lock_path = self.root / ".publish.lock"
+        with lock_path.open("a+b") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_SH)
+            try:
+                yield from self._iter_current_tiles_unlocked()
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+    def load_current(self) -> tuple[dict[str, torch.Tensor], dict]:
+        """Load the current generation under a shared generation-lifetime lease."""
+        lock_path = self.root / ".publish.lock"
+        with lock_path.open("a+b") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_SH)
+            try:
+                return self._load_current_unlocked()
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
