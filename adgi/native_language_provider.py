@@ -59,8 +59,6 @@ class NativeTransformerLanguageProvider:
             raise RuntimeError("PyTorch is required for the native language provider") from _TORCH_IMPORT_ERROR
         if not callable(getattr(model, "generate", None)) or not hasattr(model, "config"):
             raise TypeError("model must expose config and generate()")
-        if not callable(getattr(tokenizer, "encode", None)) if tokenizer is not None else False:
-            raise TypeError("tokenizer must expose encode() and decode()")
         resolved_tokenizer = tokenizer if tokenizer is not None else ByteTokenizer()
         if not callable(getattr(resolved_tokenizer, "encode", None)) or not callable(getattr(resolved_tokenizer, "decode", None)):
             raise TypeError("tokenizer must expose encode() and decode()")
