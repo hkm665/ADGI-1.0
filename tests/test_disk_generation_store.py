@@ -125,6 +125,77 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
                 store.publish({"m": torch.ones(4)[::2]}, step=0, expected_parent=None)
 
 
+    def test_incremental_publish_hardlinks_unchanged_parent_shards(self):
+        from adgi.disk_generation_store import _tensor_checksum_for_disk
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            original = torch.arange(8, dtype=torch.float32)
+            metadata = {"m": {"shape": (8,), "dtype": torch.float32, "numel": 8}}
+
+            def records(value):
+                for start in range(0, value.numel(), 2):
+                    tile = value[start:start + 2].contiguous()
+                    yield {
+                        "key": "m", "shape": (8,), "dtype": torch.float32,
+                        "numel": 8, "start": start, "end": start + tile.numel(),
+                        "tensor": tile, "sha256": _tensor_checksum_for_disk(tile),
+                    }
+
+            self.assertEqual(store.publish_tiles(
+                records(original), tensor_metadata=metadata, step=1, expected_parent=None
+            ), 0)
+            first_dir = Path(directory) / "generations" / "gen-00000000000000000000"
+            first_manifest = json.loads((first_dir / "manifest.json").read_text())
+            changed = original.clone()
+            changed[2:4] = torch.tensor([99.0, 100.0])
+            self.assertEqual(store.publish_tiles(
+                records(changed), tensor_metadata=metadata, step=2, expected_parent=0
+            ), 1)
+
+            second_dir = Path(directory) / "generations" / "gen-00000000000000000001"
+            second_manifest = json.loads((second_dir / "manifest.json").read_text())
+            summary = second_manifest["storage_summary"]
+            self.assertEqual(summary["reused_parent_shards"], 3)
+            self.assertEqual(summary["written_shards"], 1)
+            for index in (0, 2, 3):
+                old_file = first_dir / first_manifest["tensors"]["m"]["shards"][index]["file"]
+                new_file = second_dir / second_manifest["tensors"]["m"]["shards"][index]["file"]
+                self.assertEqual(old_file.stat().st_ino, new_file.stat().st_ino)
+            old_changed = first_dir / first_manifest["tensors"]["m"]["shards"][1]["file"]
+            new_changed = second_dir / second_manifest["tensors"]["m"]["shards"][1]["file"]
+            self.assertNotEqual(old_changed.stat().st_ino, new_changed.stat().st_ino)
+
+            restored, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            self.assertTrue(torch.equal(restored["m"], changed))
+
+    def test_incremental_publish_rejects_corrupt_parent_shard_on_reuse(self):
+        from adgi.disk_generation_store import _tensor_checksum_for_disk
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            value = torch.arange(4, dtype=torch.float32)
+            metadata = {"m": {"shape": (4,), "dtype": torch.float32, "numel": 4}}
+
+            def records():
+                for start in (0, 2):
+                    tile = value[start:start + 2].contiguous()
+                    yield {
+                        "key": "m", "shape": (4,), "dtype": torch.float32,
+                        "numel": 4, "start": start, "end": start + 2,
+                        "tensor": tile, "sha256": _tensor_checksum_for_disk(tile),
+                    }
+
+            store.publish_tiles(records(), tensor_metadata=metadata, step=1, expected_parent=None)
+            generation_dir = Path(directory) / "generations" / "gen-00000000000000000000"
+            shard = generation_dir / "m.00000000.pt"
+            shard.write_bytes(b"tampered")
+            with self.assertRaisesRegex(RuntimeError, "parent generation shard is corrupt"):
+                store.publish_tiles(records(), tensor_metadata=metadata, step=2, expected_parent=0)
+            _, manifest = store.load_current() if False else (None, None)
+            self.assertEqual(store._read_current()[0], 0)
+
     def test_streaming_tile_publish_and_restore_round_trip(self):
         from adgi.optimizer_state_shards import InMemoryCPUShardStore
 
