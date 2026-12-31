@@ -49,7 +49,7 @@ class NativePretrainGenerationTokenizerTests(unittest.TestCase):
     def test_byte_metrics_are_tokenizer_independent(self):
         metrics = _byte_generation_metrics(b"abcabc")
         self.assertAlmostEqual(metrics["unique_byte_ratio"], 3 / 6)
-        self.assertAlmostEqual(metrics["repeated_byte_ngram_ratio"], 1.0)
+        self.assertAlmostEqual(metrics["repeated_byte_ngram_ratio"], 0.5)
 
 
 if __name__ == "__main__":
