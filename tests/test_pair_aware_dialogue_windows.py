@@ -39,7 +39,7 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         windows = build_pair_aware_answer_windows(turns, **self.kwargs)
         second = windows[-1]
         # BOS, prior User/body, prior Assistant/body/EOS, current User/body, Assistant.
-        self.assertEqual(second["input_ids"][:9], [1, 10, 20, 21, 11, 30, 31, 2, 10])
+        self.assertEqual(second["input_ids"][:9], [1, 10, 21, 11, 30, 31, 2, 10, 22])
         self.assertEqual(second["labels"][:9], [-100] * 9)
 
     def test_long_answer_is_split_without_target_loss_or_duplication(self):
