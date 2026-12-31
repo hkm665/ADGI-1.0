@@ -37,6 +37,7 @@ class NativeTrainingConfig:
     seed: int = 17
     cognitive_state_mode: str = "pooled"
     track_update_telemetry: bool = False
+    update_telemetry_max_records: int = 256
 
     def validate(self) -> None:
         integer_fields = (
@@ -77,6 +78,12 @@ class NativeTrainingConfig:
                 raise ValueError(f"{name} must be finite and {qualifier}")
         if not isinstance(self.track_update_telemetry, bool):
             raise ValueError("track_update_telemetry must be a boolean")
+        if (
+            isinstance(self.update_telemetry_max_records, bool)
+            or not isinstance(self.update_telemetry_max_records, int)
+            or self.update_telemetry_max_records <= 0
+        ):
+            raise ValueError("update_telemetry_max_records must be a positive integer")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
@@ -1612,6 +1619,12 @@ def train_native_transformer(
         replay_batch_count = 0
         learning_rate_history = []
         update_telemetry = []
+        update_telemetry_summary = {
+            "update_count": 0,
+            "total_effective_target_tokens": 0,
+            "partial_accumulation_update_count": 0,
+            "metrics": {},
+        }
         epoch_train_batches = (
             train_batch_factory(data_stateful)
             if train_batch_factory is not None else train_batches
@@ -1640,7 +1653,7 @@ def train_native_transformer(
                 update_microbatches = pending
                 optimizer.step()
                 sample_metrics = _sampled_parameter_update(parameter_snapshot)
-                update_telemetry.append({
+                telemetry_record = {
                     "global_step": global_step + 1,
                     "effective_target_tokens": update_tokens,
                     "microbatch_count": update_microbatches,
@@ -1649,7 +1662,25 @@ def train_native_transformer(
                     "grad_norm_pre_clip": float(pre_clip_norm.item()),
                     "grad_norm_post_clip": post_clip_norm,
                     **sample_metrics,
-                })
+                }
+                update_telemetry_summary["update_count"] += 1
+                update_telemetry_summary["total_effective_target_tokens"] += update_tokens
+                update_telemetry_summary["partial_accumulation_update_count"] += int(partial)
+                for metric_name in (
+                    "effective_target_tokens", "microbatch_count", "learning_rate",
+                    "grad_norm_pre_clip", "grad_norm_post_clip",
+                    "sampled_delta_norm", "sampled_parameter_norm_before",
+                    "sampled_relative_update",
+                ):
+                    metric_value = float(telemetry_record[metric_name])
+                    stats = update_telemetry_summary["metrics"].setdefault(
+                        metric_name, {"min": metric_value, "max": metric_value, "sum": 0.0}
+                    )
+                    stats["min"] = min(stats["min"], metric_value)
+                    stats["max"] = max(stats["max"], metric_value)
+                    stats["sum"] += metric_value
+                if len(update_telemetry) < config.update_telemetry_max_records:
+                    update_telemetry.append(telemetry_record)
             else:
                 optimizer.step()
             optimizer.zero_grad(set_to_none=True)
@@ -1740,7 +1771,21 @@ def train_native_transformer(
             "replay_batch_count": replay_batch_count,
             "global_step": global_step,
             "learning_rate_history": learning_rate_history,
-            **({"update_telemetry": update_telemetry} if config.track_update_telemetry else {}),
+            **({
+                "update_telemetry": update_telemetry,
+                "update_telemetry_summary": {
+                    **update_telemetry_summary,
+                    "trace_record_limit": config.update_telemetry_max_records,
+                    "trace_records_truncated": update_telemetry_summary["update_count"] > len(update_telemetry),
+                    "metrics": {
+                        name: {
+                            **stats,
+                            "mean": stats["sum"] / update_telemetry_summary["update_count"],
+                        }
+                        for name, stats in update_telemetry_summary["metrics"].items()
+                    },
+                },
+            } if config.track_update_telemetry else {}),
         }
         exposure_reader = getattr(data_stateful, "epoch_stats", None)
         if callable(exposure_reader):
