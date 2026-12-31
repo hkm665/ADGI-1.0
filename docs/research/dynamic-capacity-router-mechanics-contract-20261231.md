@@ -102,3 +102,20 @@ Reject or revise the pilot implementation if it:
 - silently changes temperature, quota, capacity levels, or gradient estimator after looking at validation metrics.
 
 No quality, efficiency, or general expandable-representation claim follows from passing these mechanics checks.
+
+
+## 9. Cloud mechanics-pilot implementation status (2026-12-31)
+
+Implemented in `adgi/experimental_capacity_router.py` as an isolated mechanics module; it is not imported by NativeTransformer and uses dense ST masks, not sparse execution.
+
+Cloud verification on GitHub Actions run `52947642416`, head commit `d757c4d6ee5fb50bffe46e364b4beecfbea8d87d`:
+
+- Python compile check: passed.
+- Existing sparse FFN and RMSNorm tests: 19/19 passed.
+- Router mechanics tests: 7/7 passed.
+- CPU microbenchmark step: completed successfully (this benchmark exercises the sparse FFN references, not router throughput).
+- Total focused correctness tests: 26/26 passed.
+
+The seven router tests cover exact mean budget for even and odd valid-token counts, deterministic tie handling, padding exclusion including zero padding gradients, finite nonzero router gradients under a differentiable fixture, empty batches, and invalid inputs.
+
+This validates the isolated mechanics contract only. It does not validate learning efficacy, unbiasedness of the straight-through estimator, sparse compute speedup, GPU performance, checkpoint/resume integration, or full-Transformer behavior. The language-model training gate remains closed.
