@@ -84,3 +84,24 @@ Within the same workflow `52945824569`, chunked output completed for 32K and 64K
 At 32K, the chunked run used about 29.0% less process RSS and was about 17.7% faster in this measurement. At 64K, it used about 36.6% less process RSS but was about 26.6% slower. Thus the speed result is not consistent across capacities; the memory result is directionally consistent so far.
 
 These are isolated CPU FP32 process-RSS measurements with one warmup and three timed steps, not accelerator peak-memory measurements. They include runtime overhead and are not a substitute for a matched GPU training run. 128K chunked is still pending. Do not generalize the 32K speedup to larger vocabularies.
+
+
+## Completed 128K comparison and current interpretation
+
+The final chunked matrix job completed in [workflow run 52945824569](https://github.com/hkm665/ADGI-1.0/actions/runs/52945824569):
+
+| Vocabulary | Path | Median step seconds | Valid target tokens/s | Peak process RSS | Final loss |
+|---:|---|---:|---:|---:|---:|
+| 131,072 | Dense | 0.67041 | 720.5 | 1,127.6 MiB | 50.67349 |
+| 131,072 | Chunked (64 positions) | 1.14443 | 422.0 | 548.4 MiB | 50.67350 |
+
+The final loss differs by about (7.6\times10^{-6}), consistent with floating-point accumulation order; the dedicated float64 gradient-parity tests remain the correctness gate. This benchmark does not itself establish model-level equivalence.
+
+Across this single CPU benchmark matrix:
+- 32K: chunked RSS lower by about 29.0%; step time was about 17.7% lower in this run.
+- 64K: chunked RSS lower by about 36.6%; step time was about 26.6% higher.
+- 128K: chunked RSS lower by about 51.4%; step time was about 70.7% higher.
+
+**Interpretation:** chunking is a memory-versus-compute trade, not a free optimization. Its memory advantage grows with vocabulary capacity, while recomputation overhead becomes material at 64K and 128K. The 32K speed result is not monotonic and should be treated as measurement noise or a workload-specific effect until replicated. All measurements are CPU FP32, synthetic, one warmup/three repeats, process RSS; none are GPU peak-memory results.
+
+**Current engineering decision:** keep the implementation isolated. Before considering production integration, repeat the benchmark with more repetitions and multiple randomized run orders, add model-level loss/gradient equivalence including attention-mask and context-prefix handling, and obtain a real accelerator benchmark. A configurable chunked loss may be valuable as a high-vocabulary memory fallback, but it should not become the default based on this evidence.
