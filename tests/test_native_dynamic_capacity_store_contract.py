@@ -220,7 +220,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         )
         source.config = replace(
             source.config, dynamic_capacity_width=40,
-            dynamic_capacity_levels=(8, 16, 24, 40),
+            dynamic_capacity_levels=(8, 16, 24, 32, 40),
         )
         committed = save_native_checkpoint_to_store(
             self.store, "dynamic-capacity-store-session",
