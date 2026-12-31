@@ -454,3 +454,37 @@ This is a reuse optimization, **not a reduction in the live full-size memory foo
 ### Forward validation synchronization
 
 A second CUDA synchronization point was found before the chunk loop. The forward path separately converted the valid-target count and the out-of-vocabulary check to Python values. These checks are required by the current error contract, but separate scalar conversions can force two device-to-host synchronizations per forward call. They are now combined into one stacked scalar transfer (commit `d5ee77d96a7b118dcdc6591941a700c7cf585a03`). This does not remove validation or change the accepted inputs; it only combines the host-visible check. Its correctness CI [run 52954392074](https://github.com/hkm665/ADGI-1.0/actions/runs/52954392074) completed successfully: all 20 loss/gradient tests passed.
+
+
+## Decision review: can the full FP32 output-gradient accumulator be removed?
+
+The answer depends on the parameter/master-weight dtype, and the two cases must not be conflated.
+
+### Standard AMP with FP32 master parameters
+
+In the usual mixed-precision setup, model parameters remain FP32 while eligible matrix operations execute in BF16/FP16 under autocast. The output weight therefore has dtype FP32, and the custom backward accumulates `grad_weight_accum` in FP32. The final `grad_weight_accum.to(weight.dtype)` does not need a lower-precision copy because the requested gradient dtype is already FP32. The full ([V,D]) gradient is required by the ordinary autograd interface, but there is not an additional full-size FP32 accumulator *on top of* a separate low-precision returned gradient in this standard case.
+
+This is the primary path validated by the native Transformer autocast tests. Reducing accumulation precision here would be a numerical regression risk without solving the actual full-gradient storage requirement.
+
+### Parameters stored directly in BF16/FP16
+
+When the parameter itself is low precision, FP32 accumulation is a deliberate accuracy safeguard. The final conversion to the parameter dtype creates a low-precision gradient while the FP32 accumulator exists. This is where an additional full-size buffer can occur transiently. Simply accumulating each chunk directly into the low-precision gradient buffer is not equivalent: every chunk update rounds the running sum, and the error can grow with the number of chunks and cancellation in the gradient contributions.
+
+No change to the existing accumulator is justified until a controlled experiment quantifies that error over realistic position counts, vocabulary sizes, chunk counts, and optimizer updates.
+
+### What would actually remove the full ([V,D]) gradient allocation?
+
+Under the standard autograd contract, a parameter gradient of shape ([V,D]) must be returned to the optimizer. A smaller accumulator alone cannot eliminate that required gradient tensor. A true reduction requires changing the training/optimizer interface, for example a vocabulary-row-tiled streaming update:
+
+1. Select a tile of output-weight rows.
+2. Recompute each position chunk's full-vocabulary logits and softmax (normalization still spans all (V) classes).
+3. Select the probability columns for the current weight-row tile and accumulate that tile's ([V_{tile},D]) gradient in FP32 across all positions.
+4. Once the tile's gradient is complete, apply the optimizer update to that parameter tile and release the accumulator before moving to the next tile.
+
+This can reduce gradient working memory from ([V,D]) to ([V_{tile},D]), but it repeats projection/softmax work for each vocabulary tile. It also changes optimizer integration and requires careful treatment of global gradient clipping/norms, distributed training, weight decay, optimizer state, tied embeddings, and atomic checkpoint semantics. It is not a drop-in change to this autograd function.
+
+### Decision
+
+Keep the current FP32/FP64 accumulation unchanged. Do not trade numerical stability for a superficial buffer reduction. First quantify whether the output-gradient buffer is a material part of measured accelerator peak memory. If it is, investigate a separate tiled optimizer prototype with explicit optimizer-equivalence tests; do not retrofit streaming updates into the production trainer at this stage.
+
+This decision is based on the current source-level tensor contract. CUDA allocator measurements are still required to establish whether gradient storage, logits/softmax temporaries, or other model activations dominate actual peak memory.
