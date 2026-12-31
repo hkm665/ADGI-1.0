@@ -611,6 +611,18 @@ class TiledAdamWTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(comp_state["exp_avg_sq_residual"]).all())
         first_actual = comp_state["exp_avg"].float()
         first_expected = ref_state["exp_avg"]
+        first_comp_reconstructed = (
+            first_comp_state["exp_avg"].float()
+            + first_comp_state["exp_avg_residual"].float()
+        )
+        first_comp_relative_l2 = (
+            (first_comp_reconstructed - first_expected).norm()
+            / first_expected.norm().clamp_min(1e-30)
+        )
+        print(
+            "Integrated first-moment feedback state: "
+            f"relative_l2={first_comp_relative_l2.item():.6g}"
+        )
         first_relative_l2 = (
             (first_actual - first_expected).norm()
             / first_expected.norm().clamp_min(1e-30)
@@ -648,7 +660,8 @@ class TiledAdamWTests(unittest.TestCase):
         print(
             "Integrated first-moment feedback parameter trajectory: "
             f"max_abs={(first_comp_param-reference_param).abs().max().item():.6g}, "
-            f"update_cosine={first_comp_update_cosine:.8f}"
+            f"update_cosine={first_comp_update_cosine:.8f}, "
+            f"vs_plain_max_abs={(first_comp_param-plain_param).abs().max().item():.6g}"
         )
 
     def test_error_feedback_state_dict_resume_preserves_residual(self):
