@@ -57,7 +57,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
             n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
             dynamic_capacity_temperature=temperature,
             dynamic_capacity_width=width,
-            dynamic_capacity_levels=(8, 16, 24) if width == 32 else (8, 16, 24, 40),
+            dynamic_capacity_levels=(8, 16, 24, 32) if width == 32 else (8, 16, 24, 32, 40),
         )
         model = build_model(config)
         model.capacity_router = nn.Linear(32, 3)
@@ -150,7 +150,7 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         model.config = replace(
             model.config,
             dynamic_capacity_width=40,
-            dynamic_capacity_levels=(8, 16, 24, 40),
+            dynamic_capacity_levels=(8, 16, 24, 32, 40),
         )
         growth_manifest = append_capacity_growth_event(growth_manifest, 40)
         training_state = {
