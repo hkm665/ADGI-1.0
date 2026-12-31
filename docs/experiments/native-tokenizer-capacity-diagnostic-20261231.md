@@ -42,7 +42,10 @@ Workflow: `.github/workflows/native-tokenizer-capacity-diagnostic.yml`
 - The initial failed run is not counted as validation. A subsequent run passed the focused tokenizer diagnostic test but failed artifact extraction because it referenced the checkpoint-only artifact `18236851957`, which contains no corpus documents.
 - The correct pinned corpus artifact is `17852282624` from run `51788677597`; its archive contains `documents.jsonl`, `source-manifest.json`, and the original pilot checkpoint.
 - A CJK feature range check in the imported grounding module also contained an over-escaped Unicode range. It has been corrected and a regression test added; the current workflow runs that test as well.
-- Corrected cloud run `52904793943` is in progress; results remain pending until the tokenizer comparison finishes and the artifact uploads.
+- Corrected run `52904793943` passed compilation, both focused tests, and corpus download, then exposed that direct script execution lacked the repository root on `sys.path`. The CLI now resolves the repository root itself, and a subprocess smoke test invokes it from a separate working directory.
+- A further smoke-test failure was caused by the test fixture writing literal `\\n` characters rather than JSONL line breaks; the fixture was corrected.
+- The original tokenizer encoder rescans the full token sequence once per merge, making full-corpus measurement at 4K vocabulary unnecessarily expensive. The diagnostic now uses a local heap-based encoder that preserves lowest-rank-first merge order. A regression test compares its token IDs exactly against the existing reference encoder on bilingual, repeated-pattern, and mixed samples.
+- Latest run `52905132216` has passed compilation and all focused tests; corpus artifact download is in progress. The full vocabulary comparison and uploaded artifact are still pending.
 - Output artifact (pending): `adgi-tokenizer-capacity-diagnostic`
 
 ## Decision rules
