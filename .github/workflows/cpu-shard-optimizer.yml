@@ -11,6 +11,7 @@ on:
       - "tests/test_disk_generation_store.py"
       - "tests/test_cpu_shard_adamw.py"
       - "tests/test_optimizer_state_shards.py"
+      - "scripts/benchmark_disk_generation_tiles.py"
       - ".github/workflows/cpu-shard-optimizer.yml"
   workflow_dispatch:
 
@@ -38,3 +39,5 @@ jobs:
         run: python -m unittest tests.test_cpu_shard_adamw -v
       - name: Validate disk generation publication and recovery
         run: python -m unittest tests.test_disk_generation_store -v
+      - name: Measure synthetic CPU tile checkpoint RSS and I/O
+        run: python scripts/benchmark_disk_generation_tiles.py --numel 262144 --tile-numel 4096
