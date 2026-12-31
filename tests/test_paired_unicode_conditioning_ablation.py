@@ -76,7 +76,7 @@ class PairedUnicodeConditioningAblationTests(unittest.TestCase):
                 d_model=8,
                 n_heads=2,
                 n_layers=1,
-                max_sequence_length=12,
+                max_sequence_length=32,
                 patience=1,
                 device="cpu",
             )
