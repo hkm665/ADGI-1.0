@@ -20,8 +20,11 @@ class TiledAdamW(Optimizer):
     Supported: dense gradients, decoupled weight decay, scalar step per tensor,
     optional maximize=False. AMSGrad, capturable/fused/foreach modes, sparse
     gradients, differentiable steps, and closures are intentionally unsupported.
-    State tensors use the parameter dtype, matching ordinary non-AMP AdamW
-    state initialization for direct low-precision parameters.
+    By default, state tensors use the parameter dtype. An explicit state_dtype
+    can store moments separately from FP32 parameters; in that mixed regime,
+    moment updates and denominator arithmetic are performed in FP32 per tile,
+    then moments are rounded back to the selected storage dtype. This is an
+    experimental quantized-state policy, not stock AdamW equivalence.
     """
 
     def __init__(
@@ -33,6 +36,7 @@ class TiledAdamW(Optimizer):
         eps: float = 1e-8,
         weight_decay: float = 1e-2,
         tile_size: int = 65536,
+        state_dtype: torch.dtype | None = None,
     ) -> None:
         for name, value in (("lr", lr), ("eps", eps), ("weight_decay", weight_decay)):
             if (
@@ -58,10 +62,14 @@ class TiledAdamW(Optimizer):
             )
         ):
             raise ValueError("betas must contain two finite values in [0, 1)")
+        if state_dtype is not None and state_dtype not in (
+            torch.float16, torch.bfloat16, torch.float32, torch.float64
+        ):
+            raise TypeError("state_dtype must be a supported floating-point dtype")
         defaults = dict(
             lr=float(lr), betas=tuple(float(b) for b in betas),
             eps=float(eps), weight_decay=float(weight_decay),
-            tile_size=tile_size,
+            tile_size=tile_size, state_dtype=state_dtype,
         )
         super().__init__(params, defaults)
 
@@ -75,6 +83,7 @@ class TiledAdamW(Optimizer):
             eps = group["eps"]
             weight_decay = group["weight_decay"]
             tile_size = group["tile_size"]
+            state_dtype = group["state_dtype"]
             for parameter in group["params"]:
                 grad = parameter.grad
                 if grad is None:
@@ -90,8 +99,9 @@ class TiledAdamW(Optimizer):
                 state = self.state[parameter]
                 if not state:
                     state["step"] = 0
-                    state["exp_avg"] = torch.zeros_like(parameter)
-                    state["exp_avg_sq"] = torch.zeros_like(parameter)
+                    moment_dtype = parameter.dtype if state_dtype is None else state_dtype
+                    state["exp_avg"] = torch.zeros_like(parameter, dtype=moment_dtype)
+                    state["exp_avg_sq"] = torch.zeros_like(parameter, dtype=moment_dtype)
                 state["step"] += 1
                 step = state["step"]
                 bias_correction1 = 1.0 - beta1 ** step
@@ -110,11 +120,22 @@ class TiledAdamW(Optimizer):
                     m = flat_avg[start:end]
                     v = flat_avg_sq[start:end]
 
-                    # Keep every temporary at most tile_size elements.
-                    p.mul_(decay_factor)
-                    m.mul_(beta1).add_(g, alpha=1.0 - beta1)
-                    v.mul_(beta2).addcmul_(g, g, value=1.0 - beta2)
-                    denominator = v.sqrt()
-                    denominator.div_(math.sqrt(bias_correction2)).add_(eps)
-                    p.addcdiv_(m, denominator, value=-step_size)
+                    # Keep every temporary at most tile_size elements. For
+                    # FP32 parameters with lower-precision state, widen moments
+                    # for arithmetic and round only when writing state back.
+                    if p.dtype == torch.float32 and m.dtype != torch.float32:
+                        m_work = m.float().mul(beta1).add(g, alpha=1.0 - beta1)
+                        v_work = v.float().mul(beta2).addcmul(g, g, value=1.0 - beta2)
+                        denominator = v_work.sqrt()
+                        denominator.div_(math.sqrt(bias_correction2)).add_(eps)
+                        p.mul_(decay_factor).addcdiv_(m_work, denominator, value=-step_size)
+                        m.copy_(m_work)
+                        v.copy_(v_work)
+                    else:
+                        p.mul_(decay_factor)
+                        m.mul_(beta1).add_(g, alpha=1.0 - beta1)
+                        v.mul_(beta2).addcmul_(g, g, value=1.0 - beta2)
+                        denominator = v.sqrt()
+                        denominator.div_(math.sqrt(bias_correction2)).add_(eps)
+                        p.addcdiv_(m, denominator, value=-step_size)
         return None
