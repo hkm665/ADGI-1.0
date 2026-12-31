@@ -380,7 +380,8 @@ def _mine_phrases(
             _, phrase, candidate, by_doc, current_cost, current_metadata_size,
             current_tokenizer, selected_document_stream_bytes,
         ) = best
-        current_document_stream_bytes.update(selected_document_stream_bytes)
+        for index, stream_size in selected_document_stream_bytes.items():
+            current_document_stream_bytes[index] = stream_size
         selected.append(phrase)
         selected_set.add(phrase)
 
