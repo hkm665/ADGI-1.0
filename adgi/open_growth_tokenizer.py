@@ -351,7 +351,7 @@ def _token_count_with_tokenizer_bytes(
 
 def _candidate_gain_upper_bound(
     phrase: bytes,
-    document_bytes: Sequence[bytes],
+    total_document_bytes: int,
     current_tokenizer: "BoundaryAwarePhraseTokenizer",
     metadata_delta: int,
     *,
@@ -359,10 +359,10 @@ def _candidate_gain_upper_bound(
 ) -> int:
     """Return a safe net-gain upper bound without scanning document contents.
 
-    A document of N bytes can contain at most floor(N / phrase_bytes) disjoint
+    The corpus can contain at most floor(total_bytes / phrase_bytes) disjoint
     matches. Isolated current-tokenizer encoding upper-bounds the token savings
     per occurrence; contextual longest-match interactions can only reduce it.
-    This deliberately loose bound is cheap and safe for pre-KMP pruning.
+    This deliberately loose O(1) bound is safe for pre-KMP pruning.
     """
     phrase.decode("utf-8", errors="strict")
     isolated_token_count = _token_count_with_tokenizer_bytes(
@@ -371,10 +371,7 @@ def _candidate_gain_upper_bound(
     consume_work(max(1, len(phrase) + isolated_token_count))
     if not phrase:
         return -metadata_delta
-    max_occurrences = 0
-    for document in document_bytes:
-        consume_work(1)
-        max_occurrences += len(document) // len(phrase)
+    max_occurrences = total_document_bytes // len(phrase)
     max_stream_savings = max(0, isolated_token_count - 1) * max_occurrences * 8
     return max_stream_savings - metadata_delta
 
@@ -427,6 +424,8 @@ def _mine_phrases(
                 "phrase miner exceeded max_mining_work; reduce the synthetic corpus "
                 "or raise the explicit work budget after review"
             )
+
+    total_document_bytes = sum(map(len, document_bytes))
 
     # Exact, compact document candidate index. Any occurrence of a phrase
     # contains both its first and last byte-pair, so intersecting these
@@ -508,7 +507,7 @@ def _mine_phrases(
             # exact-position work for candidates that cannot beat best_gain.
             upper_gain = _candidate_gain_upper_bound(
                 phrase,
-                document_bytes,
+                total_document_bytes,
                 current_tokenizer,
                 metadata_delta,
                 consume_work=consume_work,
