@@ -130,3 +130,16 @@ Two regression tests cover float sequence tampering with a recomputed valid even
 
 
 A follow-up review also found that the append helper silently sorted/deduplicated caller-supplied capacity levels. This could conceal invalid configuration rather than reject it. The append API now rejects unsorted, duplicate, boolean, or otherwise invalid supplied levels; only the internally added target width is appended. A regression test covers these cases. The corrected empty-manifest fixture was updated to include the initial maximum level. A previous run on `160b444382f604ded93bb6d5b25e98f52ef53dfa` failed only because one test fixture still used levels ending below its declared width; the validator's rejection was correct. Current head `cff3eaefec0fc9b623fe16371929b0d441d54bab` has **62 expected focused tests**; PR CI is queued/in progress. No pass claimed for the strict-validation batch yet.
+
+
+## Checkpoint manifest safety and legacy compatibility gate passed
+
+Exact-head GitHub Actions push run [52956557366](https://github.com/hkm665/ADGI-1.0/actions/runs/52956557366) and PR run [52956562443](https://github.com/hkm665/ADGI-1.0/actions/runs/52956562443) both completed successfully on commit `376f62c6498a164ed9e259ef7564434f02440fd9`. Compile passed and **66/66 focused tests passed across eight suites**. This includes:
+- legacy checkpoint without a manifest remains loadable when no manifest is expected;
+- an explicit expected manifest rejects a legacy checkpoint missing that manifest before mutating model, optimizer, or RNG;
+- durable restore rejects an outer model-config/manifest type mismatch before live mutation;
+- existing payload/outer metadata digest, alternate history, expanded-shape optimizer restore, post-growth exact-resume, and injected failed-commit isolation tests remain passing.
+
+The CPU benchmark completed on CPU/float32 at width 128, FFN width 256, batch 2, sequence 32. Fixed-width compact forward medians were approximately **0.082/0.098/0.131 ms** at 12.5/25/50% active width. Grouped sparse medians ranged from **0.249 to 0.868 ms** at 12.5%, **0.283 to 2.747 ms** at 25%, and **0.327 to 3.447 ms** at 50% as mask diversity increased; dense masked execution was about 0.198–0.204 ms. Thus this Python grouped-sparse implementation remains slower than fixed-width compact and even dense masked execution in these measured cases. This is a CPU microbenchmark only, not GPU or end-to-end evidence.
+
+A PyTorch warning noted NumPy was unavailable in the CI environment; it did not fail the tests or benchmark. The run does not establish model quality or justify production integration. Dynamic-capacity forward remains isolated, and no formal language-model training was started. PR #377 remains Draft and unmerged.
