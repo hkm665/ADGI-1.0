@@ -449,3 +449,8 @@ The backward source review found that the rounded output-weight operand was bein
 For FP32 master weights under BF16/FP16 autocast, this performs a full \([V,D]\) quantize-and-promote conversion repeatedly. It does not scale with chunk size and can add avoidable conversion work and allocator churn. The implementation now creates this operand once before the chunk loop and reuses it for all chunks (commit `e8db73d712e1d7c5d13803fafc98cc4ed785c848`).
 
 This is a reuse optimization, **not a reduction in the live full-size memory footprint**: the converted \([V,D]\) operand remains live throughout backward. It may reduce repeated allocation/copy overhead, but could extend that buffer's lifetime relative to the prior loop-local temporary. The correctness workflow and benchmark workflows triggered by this commit are pending; no performance benefit is claimed until their results are available. The optimization remains isolated from the production trainer.
+
+
+### Forward validation synchronization
+
+A second CUDA synchronization point was found before the chunk loop. The forward path separately converted the valid-target count and the out-of-vocabulary check to Python values. These checks are required by the current error contract, but separate scalar conversions can force two device-to-host synchronizations per forward call. They are now combined into one stacked scalar transfer (commit `d5ee77d96a7b118dcdc6591941a700c7cf585a03`). This does not remove validation or change the accepted inputs; it only combines the host-visible check. Its correctness CI has not yet appeared in the workflow listing, so it is pending verification.
