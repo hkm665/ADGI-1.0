@@ -16,9 +16,10 @@
 
 1. `adgi/native_transformer.py` 中 `ADGINativeTransformer` 的 token 输入是 `nn.Embedding(config.vocab_size, config.d_model)`，输出层是 `nn.Linear(config.d_model, config.vocab_size)`；tied embeddings 时二者共享权重。
 2. 同一文件内已经存在简单 `ByteTokenizer`，使用 PAD/BOS/EOS/UNK + 256 byte IDs（共 260 类），但 `decode` 当前使用 `errors="replace"`，不适合当作严格字节正确性验收接口。
-3. 现有生产式 pilot 训练路径 `adgi/native_pretrain.py` 导入 `ByteBPETokenizer`；`scripts/run_tokenizer_model_ablation.py` 也显式使用 Byte-BPE。因此“模型类里有 ByteTokenizer”不代表当前云端预训练流水线已经支持纯字节训练。
-4. 现有模型输出完整 `vocab_size` logits。纯字节基线的输出空间可以固定为 260 类，避免 1024/2048/4096 BPE 词表输出头；但需要明确控制符、byte ID、loss mask 和生成终止契约。
-5. 当前 byte decoder 的替换解码会把非法 UTF-8 隐藏成 U+FFFD。研究路径必须同时记录原始输出 bytes、严格 UTF-8 decode 结果、错误位置和是否在不完整码点处结束，不能仅检查 decode 后文本。
+3. `adgi/native_data.py` 的 `build_text_dataloaders` 在未传 tokenizer 时默认使用 `ByteTokenizer`，所以底层 block dataset/collator 可以处理 260 类 byte IDs；但 `adgi/native_pretrain.py` 的 fresh-training 分支会主动训练并传入 `ByteBPETokenizer`，因此当前标准 fresh pretraining CLI 默认仍是 BPE。resume/checkpoint-store 分支虽识别 `kind="byte-utf8-v1"`，却没有现成的 fresh-byte CLI 初始化契约。
+4. `ByteTokenizer` 目前没有与 BPE tokenizer 对称的 `to_metadata/from_metadata` 稳定序列化接口；checkpoint 保存、恢复、数据指纹和 tokenizer 身份校验必须补齐，不能只靠模型配置里的 `vocab_size=260` 猜测。
+5. 现有模型输出完整 `vocab_size` logits。纯字节基线的输出空间可以固定为 260 类，避免 1024/2048/4096 BPE 词表输出头；但需要明确控制符、byte ID、loss mask 和生成终止契约。
+6. 当前 byte decoder 的替换解码会把非法 UTF-8 隐藏成 U+FFFD。研究路径必须同时记录原始输出 bytes、严格 UTF-8 decode 结果、错误位置和是否在不完整码点处结束，不能仅检查 decode 后文本。
 
 ## B. B1：纯字节模型（必须先做）
 
