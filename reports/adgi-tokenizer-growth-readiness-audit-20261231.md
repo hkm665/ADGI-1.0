@@ -246,9 +246,20 @@ Cloud validation:
 - An intermediate run exposed a stale test expectation (it expected a missing prompt version to remain null); the test was corrected to assert the provider-compatible default. The final run above includes that corrected regression and passed.
 
 Next: inspect the generic live NLP evaluator's persisted per-case provenance. It can use different provider types, so manifest propagation must be optional and must not invent identity fields for providers that do not expose them. This remains provenance-only.
+### Generic live NLP evaluation provenance
+
+The generic live evaluator now extracts an optional checkpoint_manifest from the provider audit record, supporting both a direct audit field and the nested response_body.raw_response.checkpoint_manifest form emitted by native inference audit serialization. It writes the manifest into each turn_trace entry and the persisted per-case result. Other provider types without a manifest retain null; no checkpoint/tokenizer identity is synthesized.
+
+Regression tests cover nested audit extraction, absent-manifest compatibility, and propagation into both turn-level and case-level persisted records. The cloud workflow now compiles scripts/evaluate_nlp_model.py and executes tests/test_nlp_model_benchmark.py.
+
+Cloud validation:
+- Exact code/workflow HEAD 99152fd509440c9c6e96fa69d2fb9dc48e8bc460.
+- Pair-aware workflow [Run 52961539466](https://github.com/hkm665/ADGI-1.0/actions/runs/52961539466): success; 144 tests passed.
+
+Checkpoint identity propagation is now covered in the native inference response/audit record, saved native multi-turn evaluation, native pretraining generation evaluation, native semantic holdout evaluation, and generic live NLP per-case/turn traces. This closes the currently identified persisted-evaluator manifest gaps; it is not a cryptographic attestation mechanism.
 
 ## Current decision
 
-**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should audit the generic live NLP evaluator's persisted per-case provenance, propagating checkpoint manifests only when the configured provider exposes them. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should move from identity plumbing back to tokenizer research: define a frozen held-out multilingual comparison protocol for the open-growth tokenizer against standard byte-BPE, measuring compression, round-trip fidelity, and encode/decode cost before changing tokenization behavior. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
 
 No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
