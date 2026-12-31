@@ -1,0 +1,44 @@
+name: ADGI Actual Language Token Attribution Contracts
+
+on:
+  push:
+    branches:
+      - chatgpt/true-language-token-attribution-20261231
+  pull_request:
+    branches:
+      - chatgpt/oasst1-balanced-exposure-pilot-20261230
+    paths:
+      - "adgi/native_data.py"
+      - "scripts/verify_native_language_exposure.py"
+      - "tests/test_native_data.py"
+      - "tests/test_native_language_exposure.py"
+      - ".github/workflows/native-language-attribution-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  attribution-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile changed Python modules
+        run: |
+          python -m py_compile adgi/native_data.py scripts/verify_native_language_exposure.py tests/test_native_data.py tests/test_native_language_exposure.py
+      - name: Verify exposure contracts reject proxy-only measurements
+        run: python -m unittest tests.test_native_language_exposure -v
+      - name: Verify byte and BPE attribution, mixed blocks, and sampler compatibility
+        run: |
+          python -m unittest \
+            tests.test_native_data.NativeTextCorpusTests.test_token_language_contributions_attribute_utf8_bytes_across_tokens \
+            tests.test_native_data.NativeTextCorpusTests.test_bpe_token_contributions_split_merged_tokens_by_utf8_language_bytes \
+            tests.test_native_data.NativeTextCorpusTests.test_block_language_contributions_sum_to_causal_target_count \
+            tests.test_native_data.NativeTextCorpusTests.test_token_balanced_sampler_reproducibly_equalizes_zh_en_target_tokens -v
