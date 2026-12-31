@@ -1308,7 +1308,12 @@ def evaluate_native_transformer(
     try:
         with torch.no_grad():
             for batch in batches:
-                prepared = _prepare_batch(batch, device)
+                batch_provenance = batch.get("data_provenance") if isinstance(batch, Mapping) else None
+            model_batch = (
+                {key: value for key, value in batch.items() if key != "data_provenance"}
+                if batch_provenance is not None else batch
+            )
+            prepared = _prepare_batch(model_batch, device)
                 has_state = any(key in prepared for key in (
                     "cognitive_state_vectors", "cognitive_state_input_ids",
                 ))
@@ -1619,10 +1624,14 @@ def train_native_transformer(
         replay_batch_count = 0
         learning_rate_history = []
         update_telemetry = []
+        pending_dialogue_target_tokens = {}
+        epoch_dialogue_target_tokens = {}
         update_telemetry_summary = {
             "update_count": 0,
             "total_effective_target_tokens": 0,
             "partial_accumulation_update_count": 0,
+            "dialogue_count": 0,
+            "dialogue_target_tokens_top": [],
             "metrics": {},
         }
         epoch_train_batches = (
@@ -1651,6 +1660,7 @@ def train_native_transformer(
                 parameter_snapshot = _sample_parameter_snapshot(model)
                 update_tokens = pending_target_tokens
                 update_microbatches = pending
+                dialogue_contributions = dict(sorted(pending_dialogue_target_tokens.items()))
                 optimizer.step()
                 sample_metrics = _sampled_parameter_update(parameter_snapshot)
                 telemetry_record = {
@@ -1661,6 +1671,8 @@ def train_native_transformer(
                     "learning_rate": learning_rate,
                     "grad_norm_pre_clip": float(pre_clip_norm.item()),
                     "grad_norm_post_clip": post_clip_norm,
+                    "dialogue_count": len(dialogue_contributions),
+                    "dialogue_target_tokens": dialogue_contributions,
                     **sample_metrics,
                 }
                 update_telemetry_summary["update_count"] += 1
@@ -1679,6 +1691,10 @@ def train_native_transformer(
                     stats["min"] = min(stats["min"], metric_value)
                     stats["max"] = max(stats["max"], metric_value)
                     stats["sum"] += metric_value
+                for dialogue_id, token_count in dialogue_contributions.items():
+                    epoch_dialogue_target_tokens[dialogue_id] = (
+                        epoch_dialogue_target_tokens.get(dialogue_id, 0) + token_count
+                    )
                 if len(update_telemetry) < config.update_telemetry_max_records:
                     update_telemetry.append(telemetry_record)
             else:
@@ -1687,6 +1703,7 @@ def train_native_transformer(
             global_step += 1
             pending = 0
             pending_target_tokens = 0
+            pending_dialogue_target_tokens = {}
 
         iterator_sentinel = object()
         current_item = next(batch_iterator, iterator_sentinel)
@@ -1718,6 +1735,27 @@ def train_native_transformer(
             (loss * target_tokens).backward()
             pending += 1
             pending_target_tokens += target_tokens
+            if batch_provenance is not None:
+                if not isinstance(batch_provenance, (list, tuple)):
+                    raise TypeError("data_provenance must be a sequence of per-window mappings")
+                provenance_target_tokens = 0
+                for item in batch_provenance:
+                    if not isinstance(item, Mapping):
+                        raise TypeError("each data_provenance item must be a mapping")
+                    dialogue_id = item.get("dialogue_id")
+                    item_tokens = item.get("supervised_target_tokens")
+                    if not isinstance(dialogue_id, str) or not dialogue_id:
+                        raise ValueError("data_provenance dialogue_id must be a non-empty string")
+                    if isinstance(item_tokens, bool) or not isinstance(item_tokens, int) or item_tokens <= 0:
+                        raise ValueError("data_provenance supervised_target_tokens must be positive")
+                    provenance_target_tokens += item_tokens
+                    pending_dialogue_target_tokens[dialogue_id] = (
+                        pending_dialogue_target_tokens.get(dialogue_id, 0) + item_tokens
+                    )
+                if provenance_target_tokens != target_tokens:
+                    raise ValueError(
+                        "data_provenance target-token total does not match model loss_token_count"
+                    )
             batch_count += 1
             if is_replay_batch:
                 replay_batch_count += 1
@@ -1775,6 +1813,13 @@ def train_native_transformer(
                 "update_telemetry": update_telemetry,
                 "update_telemetry_summary": {
                     **update_telemetry_summary,
+                    "dialogue_count": len(epoch_dialogue_target_tokens),
+                    "dialogue_target_tokens_top": [
+                        {"dialogue_id": dialogue_id, "target_tokens": token_count}
+                        for dialogue_id, token_count in sorted(
+                            epoch_dialogue_target_tokens.items(), key=lambda item: (-item[1], item[0])
+                        )[:20]
+                    ],
                     "trace_record_limit": config.update_telemetry_max_records,
                     "trace_records_truncated": update_telemetry_summary["update_count"] > len(update_telemetry),
                     "metrics": {
