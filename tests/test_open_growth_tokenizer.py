@@ -34,21 +34,56 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(actual, expected_stream + expected_metadata)
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
 
-    def test_exact_marginal_cost_rejects_old_heuristic_false_positive(self):
-        # The old formula reports positive gain: 2 * (40 - 1) - (40 + 8) = 30.
-        long_word = "a" * 1000
-        corpus = [f"{long_word} {long_word}"]
-        old_heuristic_gain = 2 * (len(long_word.encode("utf-8")) - 1) - (
-            len(long_word.encode("utf-8")) + 8
-        )
+    def test_exact_marginal_cost_rejects_long_existing_phrase_extension(self):
+        import json
+
+        long_phrase = b"a" * 1000
+        extension = long_phrase + b"!"
+        corpus = [long_phrase.decode("utf-8") + "! " + long_phrase.decode("utf-8") + "!"]
+        current = BoundaryAwarePhraseTokenizer([long_phrase])
+        proposed = BoundaryAwarePhraseTokenizer([long_phrase, extension])
+
+        # The old byte-length heuristic treats the 1001-byte candidate as
+        # strongly beneficial, but the current tokenizer already emits the
+        # 1000-byte prefix as one ID. The new phrase saves only one ID per
+        # occurrence while adding a 2002-character hex dictionary entry.
+        old_heuristic_gain = 2 * (len(extension) - 1) - (len(extension) + 8)
         self.assertGreater(old_heuristic_gain, 0)
-        tokenizer = BoundaryAwarePhraseTokenizer.train(
-            corpus, max_new_tokens=1, max_mining_work=1_000_000
+
+        current_cost = _serialized_corpus_cost(
+            corpus, current, consume_work=lambda amount=1: None
         )
-        # One occurrence becomes a two-byte phrase ID, but its hex dictionary
-        # entry and canonical metadata exceed the real token-stream savings.
-        self.assertEqual(tokenizer.phrases, ())
-        self.assertEqual(tokenizer.decode(tokenizer.encode(corpus[0])), corpus[0])
+        proposed_cost = _serialized_corpus_cost(
+            corpus, proposed, consume_work=lambda amount=1: None
+        )
+        self.assertGreater(proposed_cost, current_cost)
+        self.assertEqual(
+            current.decode(current.encode(corpus[0], add_bos=False)),
+            corpus[0],
+        )
+        self.assertEqual(
+            proposed.decode(proposed.encode(corpus[0], add_bos=False)),
+            corpus[0],
+        )
+
+    def test_metadata_json_uses_unescaped_utf8_bytes(self):
+        import json
+
+        tokenizer = BoundaryAwarePhraseTokenizer(["员工🙂".encode("utf-8")])
+        expected = json.dumps(
+            tokenizer.to_metadata(),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+        escaped = json.dumps(
+            tokenizer.to_metadata(),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+        self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), len(expected))
+        self.assertLess(len(expected), len(escaped))
 
     def test_phrase_discovery_reduces_repeated_english_and_chinese_text(self):
         corpus = [
