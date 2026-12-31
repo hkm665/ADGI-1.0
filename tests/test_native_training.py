@@ -1297,6 +1297,30 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(random.getstate(), expected_state)
             self.assertEqual([random.random() for _ in range(5)], expected_values)
 
+    def test_checkpoint_round_trip_restores_numpy_rng_state_when_available(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("NumPy is not installed")
+        source_model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "numpy-rng.pt"
+            np.random.seed(38192)
+            expected_state = np.random.get_state()
+            expected_values = np.random.random(5)
+            np.random.set_state(expected_state)
+            save_native_checkpoint(path, source_model)
+
+            np.random.seed(992)
+            target_model = build_model(self.config())
+            restored = load_native_checkpoint(path, target_model, require_rng_state=True)
+            self.assertTrue(restored["rng_state_restored"])
+            actual_state = np.random.get_state()
+            self.assertEqual(actual_state[0], expected_state[0])
+            self.assertTrue(np.array_equal(actual_state[1], expected_state[1]))
+            self.assertEqual(actual_state[2:], expected_state[2:])
+            self.assertTrue(np.array_equal(np.random.random(5), expected_values))
+
     def test_legacy_torch_only_rng_state_is_not_reported_as_complete(self):
         source_model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:

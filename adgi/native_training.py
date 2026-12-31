@@ -484,6 +484,10 @@ def _validated_runtime_state(value: Any) -> Optional[dict[str, Any]]:
             item = numpy_state.get(field)
             if isinstance(item, bool) or not isinstance(item, int) or item < 0:
                 raise ValueError(f"checkpoint NumPy RNG {field} is invalid")
+        if numpy_state["position"] > 624 or numpy_state["has_gauss"] not in (0, 1):
+            raise ValueError("checkpoint NumPy RNG position or Gaussian flag is invalid")
+        if (keys < 0).any().item() or (keys > 0xFFFFFFFF).any().item():
+            raise ValueError("checkpoint NumPy RNG keys are outside uint32 range")
         cached = numpy_state.get("cached_gaussian")
         if isinstance(cached, bool) or not isinstance(cached, (int, float)) or not math.isfinite(float(cached)):
             raise ValueError("checkpoint NumPy RNG cached Gaussian is invalid")
