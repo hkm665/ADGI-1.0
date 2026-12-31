@@ -53,6 +53,19 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "leave no answer capacity"):
             build_pair_aware_answer_windows(turns, **self.kwargs)
 
+    def test_allocation_policies_retain_at_least_one_token_from_both_roles(self):
+        previous = {"user_ids": [20, 21, 22], "assistant_ids": [30, 31, 32]}
+        for allocation in ("balanced", "user_priority", "assistant_priority"):
+            windows = build_pair_aware_answer_windows(
+                [previous, {"user_ids": [23], "assistant_ids": [40]}],
+                **{**self.kwargs, "allocation": allocation},
+            )
+            ids = windows[-1]["input_ids"]
+            self.assertIn(10, ids)
+            self.assertIn(11, ids)
+            # The prior assistant EOS must precede the current user header.
+            self.assertLess(ids.index(2), len(ids) - 2)
+
     def test_history_is_shrunk_to_preserve_current_question_and_answer_capacity(self):
         turns = [
             {"user_ids": [20, 21, 22], "assistant_ids": [30, 31]},
