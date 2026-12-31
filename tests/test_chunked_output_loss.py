@@ -172,6 +172,48 @@ class ChunkedOutputLossTests(unittest.TestCase):
                 msg=f"{label} gradient relative error: {relative_error}",
             )
 
+    def test_fp32_hidden_and_weight_under_bf16_autocast_match_dense(self):
+        torch.manual_seed(223607)
+        positions, width, vocab = 31, 32, 2048
+        hidden_dense = torch.randn(
+            positions, width, dtype=torch.float32, requires_grad=True
+        )
+        weight_dense = torch.randn(
+            vocab, width, dtype=torch.float32, requires_grad=True
+        )
+        hidden_chunked = hidden_dense.detach().clone().requires_grad_(True)
+        weight_chunked = weight_dense.detach().clone().requires_grad_(True)
+        targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+        targets[[5, 19]] = -100
+
+        with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+            dense_loss = F.cross_entropy(
+                F.linear(hidden_dense, weight_dense), targets, ignore_index=-100
+            )
+            chunked_loss = chunked_linear_cross_entropy(
+                hidden_chunked, weight_chunked, targets, chunk_size=7
+            )
+        dense_loss.backward()
+        chunked_loss.backward()
+
+        self.assertTrue(torch.allclose(
+            dense_loss.float(), chunked_loss.float(), atol=1e-5, rtol=1e-5
+        ))
+        self.assertEqual(hidden_chunked.grad.dtype, torch.float32)
+        self.assertEqual(weight_chunked.grad.dtype, torch.float32)
+        for dense_grad, chunked_grad, label in (
+            (hidden_dense.grad, hidden_chunked.grad, "hidden"),
+            (weight_dense.grad, weight_chunked.grad, "weight"),
+        ):
+            relative_error = (
+                (dense_grad - chunked_grad).norm()
+                / dense_grad.norm().clamp_min(1e-12)
+            )
+            self.assertLess(
+                float(relative_error), 1e-2,
+                msg=f"{label} gradient relative error: {relative_error}",
+            )
+
     def test_rejects_mixed_dtypes_without_autocast(self):
         hidden = torch.randn(3, 4, dtype=torch.bfloat16)
         weight = torch.randn(8, 4, dtype=torch.float32)
