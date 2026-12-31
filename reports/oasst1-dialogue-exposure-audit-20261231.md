@@ -294,3 +294,53 @@ Native pair-aware 数据路径已在固定 3,000 文档审计子集上完成实�
 ### 最终边界
 
 本次成功完成固定来源归档下所有当前过滤后可用树的 Native loader / update-boundary exposure audit。它不是 47,795 对话集合审计，不是模型训练或语言能力评估，也不是数据许可审批。生产训练资格仍为 `NOT_APPROVED`；正式预训练未启动。
+
+## 窗口监督密度与用户上下文预算审计（2026-12-31）
+
+### Exact-HEAD 云端复验
+
+- 全量审计 workflow：[Run 52953145600](https://github.com/hkm665/ADGI-1.0/actions/runs/52953145600)，success。
+- Pair-aware 回归 workflow：[Run 52953145201](https://github.com/hkm665/ADGI-1.0/actions/runs/52953145201)，success（71 项）。
+- 审计代码 HEAD：`39059f206f2b46a03d7cb098a1955b682889bb4f`。
+- Artifact：`18324338379`；SHA-256：`37072e616022c96e052f41d2d878c753e9460482abe5da2b178e6b46b5f7cea8`。
+
+### 全量窗口监督密度
+
+| 指标 | 结果 |
+|---|---:|
+| Train windows | 110,332 |
+| Supervised target tokens | 5,467,243 |
+| 每窗口监督 Token 数 P50 | 1 |
+| P90 | 71 |
+| P99 | 836 |
+| Max | 993 |
+| 监督目标不超过 1 Token 的窗口 | 97,848（88.69%） |
+| 不超过 4 Token 的窗口 | 97,984 |
+| 不超过 16 Token 的窗口 | 98,218 |
+| 不超过 64 Token 的窗口 | 99,103 |
+
+### 用户上下文预算证据
+
+- 用户上下文发生截断的窗口：73,698（66.80%）。
+- 用户上下文长度超过序列长度一半的窗口：98,649（89.41%）。
+- 原始用户 Token 长度：P50=1,169，P90=2,372，P99=9,573，max=9,890。
+- 保留用户 Token 长度：min=P50=P90=P99=max=1,004。
+
+与代码核对后，当前窗口构造的关键预算表达式为：先尽可能保留用户问题，`max_user_tokens = max_seq_len - 1 - len(user_header) - len(assistant_header) - 2`，这在 max_seq_len=1024 时把用户内容最多保留到 1,004 Token，只给新回答至少留下 1 个目标 Token。长用户问题由此可把回答容量挤压到每窗口 1 Token；每个 assistant 回合因此可能产生数千个低监督密度窗口。
+
+### 解释边界
+
+本次审计使用默认 ByteTokenizer（260 vocab，UTF-8 byte-level）来验证 Native DataLoader 的窗口暴露；它不是最终 tokenizer，也不是最终词表设计。字节级 token 长度不能直接代表未来可增长编码/子词或短语编码的 token 长度。因此：
+- 结果足以确认当前窗口预算策略在长上下文输入下存在结构性退化风险；
+- 不能把 88.69% 直接外推为最终 tokenizer 或最终训练语料的退化比例；
+- 也不能由此推断模型能力、梯度贡献或训练损失。
+
+### 后续设计要求（当前不改变 sampler）
+
+1. 将每窗口最低回答监督容量作为明确预算约束，而不是只保留“至少 1 个目标 Token”。
+2. 用户上下文、历史轮次、回答续接上下文和新回答目标共同竞争窗口预算；分配策略应可配置，并随 max_seq_len 变化。
+3. 任何截断都必须保留明确 provenance；回答目标仍须每个 Token 恰好监督一次，EOS 只监督一次。
+4. 在最终 tokenizer 冻结前，使用 ByteTokenizer 作为压力测试，同时使用候选 tokenizer 做对照；不得用字节级 token 统计替代真实编码长度。
+5. 先做窗口构造离线对照与专项回归，不改 sampler、不启动正式预训练。
+
+本次仅新增诊断和报告，没有更改窗口构造算法、采样策略或模型训练状态。生产训练资格仍为 `NOT_APPROVED`。
