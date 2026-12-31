@@ -75,11 +75,11 @@ jobs:
           PY
       - name: Audit actual dialogue and target-token exposure
         run: |
-          python scripts/audit_oasst1_dialogue_exposure.py \\
-            --documents build/oasst1-turn-eos/documents.jsonl \\
-            --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \\
-            --max-seq-len 1024 --history-cap 256 --continuation-context-cap 128 \\
-            --validation-fraction 0.1 --seed 17 \\
+          python scripts/audit_oasst1_dialogue_exposure.py \
+            --documents build/oasst1-turn-eos/documents.jsonl \
+            --checkpoint build/oasst1-turn-eos/native-12l-dialogue.pt.best \
+            --max-seq-len 1024 --history-cap 256 --continuation-context-cap 128 \
+            --validation-fraction 0.1 --seed 17 \
             --output build/oasst1-turn-eos/dialogue-exposure-audit.json
       - name: Audit prompt replay at matched context lengths
         run: |
