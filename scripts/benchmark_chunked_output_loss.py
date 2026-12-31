@@ -43,7 +43,7 @@ def main() -> int:
     targets[::19] = -100
     valid_tokens = int((targets != -100).sum().item())
 
-    def step() -> float:
+    def step() -> tuple[float, float]:
         hidden.grad = None
         weight.grad = None
         started = time.perf_counter()
@@ -57,11 +57,12 @@ def main() -> int:
         elapsed = time.perf_counter() - started
         if not torch.isfinite(loss).item():
             raise FloatingPointError("benchmark loss is non-finite")
-        return elapsed
+        return elapsed, float(loss.detach().item())
 
     for _ in range(args.warmup):
         step()
-    durations = [step() for _ in range(args.repeats)]
+    measurements = [step() for _ in range(args.repeats)]
+    durations = [item[0] for item in measurements]
     median_seconds = statistics.median(durations)
     peak_rss_kib = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     result = {
@@ -82,7 +83,7 @@ def main() -> int:
         "valid_target_tokens_per_second": valid_tokens / median_seconds,
         "peak_process_rss_kib": peak_rss_kib,
         "peak_process_rss_mib": peak_rss_kib / 1024.0,
-        "final_loss": float(loss.detach().item()),
+        "final_loss": measurements[-1][1],
         "synthetic_inputs": True,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
