@@ -371,3 +371,16 @@ These values remain synthetic and intentionally repetitive. The full-miner profi
 
 No OASST1 BAPL fitting/held-out comparison, model training, sampler modification, or weight update has occurred. Production eligibility remains `NOT_APPROVED`.
 
+
+## Matched-vocabulary byte-BPE comparison protocol (2026-12-31)
+
+A deterministic synthetic held-out comparison has been added in `scripts/compare_bapl_byte_bpe_matched_vocab.py` and wired into the cloud workflow. This uses the repository's actual `ByteBPETokenizer` implementation, not an external or hand-written proxy.
+
+Frozen protocol:
+- Both tokenizers train on exactly the same four training documents and are evaluated on a separately generated held-out set. The held-out set is never passed to either trainer.
+- BAPL is trained first with at most four new phrase entries. Byte-BPE is then trained on the same training documents to the exact vocabulary size BAPL actually reached; the result explicitly records and gates `matched_vocabulary=true`. This avoids claiming a fair comparison if the baseline cannot reach the same vocabulary size under its minimum-frequency rule.
+- Both token streams are costed at eight bytes per token ID (uint64), and the complete canonical UTF-8 metadata snapshot is included. Reports include train and held-out token counts, token-stream bytes, metadata bytes, total serialized bytes, training elapsed time, and Python tracemalloc peak.
+- Four scenarios are included: repetitive, periodic, high-cardinality, and mixed Chinese/English. The first three connect to existing BAPL synthetic stress fixtures; the multilingual case probes the current segmentation policy.
+- This is a tokenizer-only synthetic comparison. It does not claim matched compute, matched training time, model quality, natural-language generalization, or OASST1 performance. Wall-clock and Python allocation measurements are runner-specific.
+
+Cloud execution is pending at the time this protocol was committed. Do not quote any comparative result until the workflow completes and all four JSON artifacts pass schema and matched-vocabulary assertions. No OASST1 fitting or model training is part of this workflow.
