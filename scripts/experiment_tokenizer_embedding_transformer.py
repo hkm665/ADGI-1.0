@@ -169,7 +169,7 @@ def _run_one(name, tokenizer, train, validation, growth, *, seed, steps, device)
     }
 
 
-def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8, budget_mode="fixed"):
+def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8, bapl_max_phrase_units=4, budget_mode="fixed"):
     if device != "cpu" and not (device.startswith("cuda") and torch.cuda.is_available()):
         raise ValueError("requested device is unavailable")
     train, validation, growth = _corpora(seed)
@@ -199,6 +199,7 @@ def run_experiment(*, seed=1729, steps=32, device="cpu", bapl_max_new_tokens=8, 
         "schema": "adgi-tokenizer-embedding-transformer-v1",
         "seed": seed,
         "bapl_max_new_tokens": bapl_max_new_tokens,
+        "bapl_max_phrase_units": bapl_max_phrase_units,
         "budget_mode": budget_mode,
         "base_training_steps": steps,
         "device": device,
@@ -233,12 +234,18 @@ def main():
     parser.add_argument("--steps", type=int, default=32)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--bapl-max-new-tokens", type=int, default=8)
+    parser.add_argument("--bapl-max-phrase-units", type=int, default=4)
     parser.add_argument("--budget-mode", choices=("fixed", "target-matched"), default="fixed")
     parser.add_argument("--output")
     args = parser.parse_args()
-    if args.seed < 0 or args.steps < 1 or args.bapl_max_new_tokens < 1:
-        parser.error("seed must be non-negative; steps and BAPL max-new-tokens must be positive")
-    result = run_experiment(seed=args.seed, steps=args.steps, device=args.device, bapl_max_new_tokens=args.bapl_max_new_tokens, budget_mode=args.budget_mode)
+    if args.seed < 0 or args.steps < 1 or args.bapl_max_new_tokens < 1 or args.bapl_max_phrase_units < 1:
+        parser.error("seed must be non-negative; steps and BAPL phrase limits must be positive")
+    result = run_experiment(
+        seed=args.seed, steps=args.steps, device=args.device,
+        bapl_max_new_tokens=args.bapl_max_new_tokens,
+        bapl_max_phrase_units=args.bapl_max_phrase_units,
+        budget_mode=args.budget_mode,
+    )
     payload = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as handle:
