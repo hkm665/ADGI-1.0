@@ -45,6 +45,26 @@ jobs:
           repository: hkm665/ADGI-1.0
           run-id: 52418373500
           github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Regenerate pinned corpus with authoritative message spans
+        run: |
+          curl --fail --location --retry 3 \
+            https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13d4e7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz \
+            --output /tmp/oasst1-ready.trees.jsonl.gz
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  /tmp/oasst1-ready.trees.jsonl.gz" | sha256sum --check
+          python scripts/prepare_oasst1_causal_corpus.py \
+            --archive /tmp/oasst1-ready.trees.jsonl.gz --output-dir build/oasst1-turn-eos \
+            --max-trees 3000 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/oasst1-turn-eos")
+          rows = [json.loads(line) for line in (root / "documents.jsonl").read_text().splitlines() if line]
+          manifest = json.loads((root / "source-manifest.json").read_text())
+          assert rows and all(len(row["message_spans"]) == 2 * len(row["assistant_turn_end_offsets"]) for row in rows)
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          print(f"Regenerated {len(rows)} documents with authoritative message spans.")
+          PY
       - name: Audit prompt replay at matched context lengths
         run: |
           for seq_len in 128 256 512 1024; do
