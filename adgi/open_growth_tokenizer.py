@@ -48,12 +48,11 @@ def _lexical_spans(text: str) -> tuple[bytes, ...]:
         current_kind = None
 
     for char in text:
-        category = unicodedata.category(char)
         if char.isspace():
             kind = "space"
         elif _is_han(char):
             kind = "han"
-        elif category[0] in ("L", "M", "N"):
+        elif unicodedata.category(char)[0] in ("L", "M", "N"):
             kind = "word"
         else:
             kind = "symbol"
@@ -69,6 +68,41 @@ def _lexical_spans(text: str) -> tuple[bytes, ...]:
             current.append(char)
     flush()
     return tuple(spans)
+
+
+def _lexical_span_count(text: str, *, stop_after: int | None = None) -> int:
+    """Count reversible lexical spans without materializing or encoding them.
+
+    When stop_after is supplied, return as soon as the count exceeds that
+    threshold. This is equivalent to len(_lexical_spans(text)) but avoids
+    scanning the remainder of long candidates that already violate a small
+    max_phrase_units limit.
+    """
+    count = 0
+    current_kind: str | None = None
+    for char in text:
+        if char.isspace():
+            kind = "space"
+        elif _is_han(char):
+            kind = "han"
+        elif unicodedata.category(char)[0] in ("L", "M", "N"):
+            kind = "word"
+        else:
+            kind = "symbol"
+        if kind == "han" or kind == "symbol":
+            if current_kind is not None:
+                count += 1
+                current_kind = None
+            count += 1
+        elif kind != current_kind:
+            if current_kind is not None:
+                count += 1
+            current_kind = kind
+        if stop_after is not None and count > stop_after:
+            return count
+    if current_kind is not None:
+        count += 1
+    return count
 
 
 def _tokenizer_mining_sequence(
@@ -594,7 +628,7 @@ def _mine_phrases(
                 # Enforce the limit on the phrase's own reversible segmentation,
                 # not only on the source candidate span count.
                 phrase_text = phrase.decode("utf-8", errors="strict")
-                if len(_lexical_spans(phrase_text)) > max_phrase_units:
+                if _lexical_span_count(phrase_text, stop_after=max_phrase_units) > max_phrase_units:
                     continue
             if phrase in selected_set:
                 continue
