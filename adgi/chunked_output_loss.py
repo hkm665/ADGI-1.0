@@ -113,9 +113,11 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
                     logits.to(accumulation_dtype), dim=-1
                 )
                 valid = target != ignore_index
-                if valid.any():
-                    rows = torch.arange(end - start, device=target.device)[valid]
-                    probabilities[rows, target[valid]] -= 1
+                # Advanced indexing with an empty selection is valid, so avoid
+                # a tensor-to-host boolean branch here. On CUDA, valid.any()
+                # would synchronize the device once per chunk.
+                rows = torch.arange(end - start, device=target.device)[valid]
+                probabilities[rows, target[valid]] -= 1
                 probabilities[~valid] = 0
                 probabilities.mul_(scale)
                 hidden_compute = hidden.to(logits.dtype).to(accumulation_dtype)
