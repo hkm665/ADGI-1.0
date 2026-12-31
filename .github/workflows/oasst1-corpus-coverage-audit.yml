@@ -1,4 +1,4 @@
-name: ADGI OASST1 Corpus Coverage and BPE Capacity Audit\n# The benchmark script bootstraps the repository root on sys.path for direct execution.
+name: ADGI OASST1 Corpus Coverage and BPE Capacity Audit\n# Benchmarks include repeated throughput measurements and contiguous Unicode script-run diagnostics.
 
 on:
   push:
