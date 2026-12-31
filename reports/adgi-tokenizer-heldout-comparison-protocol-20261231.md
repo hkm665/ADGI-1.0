@@ -110,3 +110,18 @@ A pass here is tokenizer evidence only. It does not establish improved model lea
 - The phrase-first/word-next candidate has not yet been implemented or evaluated.
 - No tokenizer was selected, no production tokenizer was changed, no sampler was modified, and no model weights were updated.
 - OASST1 production eligibility remains `NOT_APPROVED`.
+
+
+## 9. Explicit serialized-cost convention (frozen before candidate scoring)
+
+For tokenizer-only representation/storage comparisons, use one reproducible training-input representation:
+
+- Encode each document independently to its text token IDs, excluding BOS/EOS and padding.
+- Serialize each token ID as a fixed-width unsigned 64-bit little-endian integer (8 bytes per ID). This matches the width of PyTorch `torch.long` tensors used by the native data pipeline; it is a comparison/storage convention, not a claim about a future packed on-disk corpus format.
+- Serialize tokenizer metadata as UTF-8 JSON from the tokenizer's canonical `to_metadata()` mapping, using sorted keys and separators `(',', ':')`, with no ASCII escaping. Count the exact resulting byte length, including all phrase/merge entries, fingerprints, lineage, schema and auxiliary metadata.
+- Total comparison bytes = concatenated per-document token-ID stream bytes + canonical tokenizer metadata bytes. Report token count and metadata bytes separately as well as the total.
+- Exclude BOS/EOS, batch padding, model weights, optimizer state and runtime process memory from this representation-size metric; measure runtime/memory separately as required in Section 5.
+
+For greedy BAPL phrase selection, each proposed addition must be evaluated by the exact marginal reduction in the above total bytes, not by subtracting token counts from an unrelated approximate dictionary-byte constant. Re-encode the affected training documents under the current and proposed phrase dictionaries (or prove an equivalent exact incremental calculation), and compute the canonical metadata byte delta from the actual metadata serializer. This is especially important after earlier phrase selections, when a later candidate may contain an existing phrase token. A candidate is eligible only when the exact marginal total-byte change is strictly beneficial. Keep the scoring algorithm deterministic and work-budgeted.
+
+If the native data pipeline later changes its token-ID representation or checkpoint metadata serialization, version this convention and report both the frozen comparison and actual deployment representation; do not silently mix units.
