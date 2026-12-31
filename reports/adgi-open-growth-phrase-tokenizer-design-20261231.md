@@ -254,6 +254,11 @@ Regression coverage includes an extension candidate whose phrase savings are pos
 
 This validates the bounded extension-scoring path on synthetic fixtures; it does not make BAPL ready for OASST1 or production.
 
+Cloud gate for the parent-aware extension implementation: [Run 52969404312](https://github.com/hkm665/ADGI-1.0/actions/runs/52969404312), tested code HEAD `07faa449f65461cfcdb35041a3de25b967e2bc61`, completed successfully with **169 tests passed**. It uploaded both `bapl-synthetic-full-mining-profile` (artifact ID `18331876414`) and `bapl-synthetic-memory-profile` (artifact ID `18331706776`). The extension-specific tests cover: charging parent/lineage overhead against the real parent snapshot; refusing a candidate whose savings cannot pay that overhead; treating existing phrases atomically; preserving phrase order and decoding; metadata round-trip; and sequential extension lineage.
+
+The same run's full-mining synthetic profiles were: repetitive 16,649 B baseline → 1,935 B BAPL (14,714 B reduction, 2.614 s); periodic 12,545 B → 1,032 B (11,513 B reduction, 1.283 s); high-cardinality 30,985 B → 30,985 B (no change, 0.018 s). Four synthetic documents/256 lexical items only; these results do not imply an OASST1 compression rate. Candidate-discovery-only 6,000-token profiles used about 3.9–4.2 MB tracemalloc and 40–43 MB process RSS. The full miner still used a profiling-only 100,000,000 work-unit ceiling; the default 250,000 guard remains unchanged.
+
+
 
 
 
