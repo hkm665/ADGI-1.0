@@ -192,7 +192,7 @@ class DiskTileStagingArea(MutableMapping):
         with self._locked():
             record = self._index["tiles"][key]
             path = self.root / record["file"]
-            if not path.is_file() or path.stat().st_size != record["bytes"]:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size != record["bytes"]:
                 raise RuntimeError(f"staged tile size mismatch: {key}")
             if _sha256_file(path) != record["sha256"]:
                 raise RuntimeError(f"staged tile checksum mismatch: {key}")
