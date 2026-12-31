@@ -1659,7 +1659,10 @@ def train_native_transformer(
                 parameter_snapshot = _sample_parameter_snapshot(model)
                 update_tokens = pending_target_tokens
                 update_microbatches = pending
-                dialogue_contributions = dict(sorted(pending_dialogue_target_tokens.items()))
+                dialogue_contributions = (
+                    dict(sorted(pending_dialogue_target_tokens.items()))
+                    if config.track_update_telemetry else {}
+                )
                 optimizer.step()
                 sample_metrics = _sampled_parameter_update(parameter_snapshot)
                 telemetry_record = {
@@ -1690,10 +1693,11 @@ def train_native_transformer(
                     stats["min"] = min(stats["min"], metric_value)
                     stats["max"] = max(stats["max"], metric_value)
                     stats["sum"] += metric_value
-                for dialogue_id, token_count in dialogue_contributions.items():
-                    epoch_dialogue_target_tokens[dialogue_id] = (
-                        epoch_dialogue_target_tokens.get(dialogue_id, 0) + token_count
-                    )
+                if config.track_update_telemetry:
+                    for dialogue_id, token_count in dialogue_contributions.items():
+                        epoch_dialogue_target_tokens[dialogue_id] = (
+                            epoch_dialogue_target_tokens.get(dialogue_id, 0) + token_count
+                        )
                 if len(update_telemetry) < config.update_telemetry_max_records:
                     update_telemetry.append(telemetry_record)
             else:
@@ -1753,9 +1757,10 @@ def train_native_transformer(
                     if isinstance(item_tokens, bool) or not isinstance(item_tokens, int) or item_tokens <= 0:
                         raise ValueError("data_provenance supervised_target_tokens must be positive")
                     provenance_target_tokens += item_tokens
-                    pending_dialogue_target_tokens[dialogue_id] = (
-                        pending_dialogue_target_tokens.get(dialogue_id, 0) + item_tokens
-                    )
+                    if config.track_update_telemetry:
+                        pending_dialogue_target_tokens[dialogue_id] = (
+                            pending_dialogue_target_tokens.get(dialogue_id, 0) + item_tokens
+                        )
                 if provenance_target_tokens != target_tokens:
                     raise ValueError(
                         "data_provenance target-token total does not match model loss_token_count"
