@@ -119,3 +119,19 @@ Cloud verification on GitHub Actions run `52947642416`, head commit `d757c4d6ee5
 The seven router tests cover exact mean budget for even and odd valid-token counts, deterministic tie handling, padding exclusion including zero padding gradients, finite nonzero router gradients under a differentiable fixture, empty batches, and invalid inputs.
 
 This validates the isolated mechanics contract only. It does not validate learning efficacy, unbiasedness of the straight-through estimator, sparse compute speedup, GPU performance, checkpoint/resume integration, or full-Transformer behavior. The language-model training gate remains closed.
+
+
+## 10. Dense FFN integration-boundary and pilot checkpoint tests (2026-12-31)
+
+Added an isolated dense mechanics path in `adgi/experimental_dynamic_capacity_ffn.py`. It applies the router's hard-forward/soft-backward mask to shared SwiGLU projections and preserves inactive residual coordinates exactly in the forward pass. Tests verify gradients reach the router logits, FFN input, and shared gate/up/down parameters, plus the all-inactive residual identity and input validation.
+
+Added `adgi/experimental_capacity_checkpoint.py` as a pilot-only, versioned checkpoint helper. It stores the routing manifest, model state, optimizer state, step, and RNG state. Restore validates the manifest and loads into deep-copied candidate model/optimizer objects, leaving live objects unchanged on preflight failure. It is deliberately separate from the native checkpoint schema pending a later integration design.
+
+Cloud run `52948209269` on commit `9242d55e0c777613aa1f875ee06dfcd446d660ce`:
+- compile check passed;
+- all four correctness-test commands passed, including sparse FFN/RMSNorm, router, dynamic FFN, and checkpoint/resume suites;
+- CPU microbenchmark step was still running at the time of this note.
+
+The checkpoint suite includes model/optimizer round-trip, routing-manifest mismatch rejection without live mutation, invalid manifest rejection, and bit-exact equality between a four-step uninterrupted AdamW run and a two-step save/restore/two-step continuation on identical fixed batches.
+
+This remains a small synthetic mechanics test. It does not prove equivalence of the full ADGI native trainer, native checkpoint store, data cursor, or distributed training resume. It does not authorize language-model training or NativeTransformer integration.
