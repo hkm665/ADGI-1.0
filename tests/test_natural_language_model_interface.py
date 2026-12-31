@@ -202,6 +202,20 @@ class FixedWidthCodeModelInterfaceTests(unittest.TestCase):
         predicted = head.predict_codes(torch.zeros((1, 1, 8)))
         self.assertLessEqual(int(predicted.item()), RAW_UNICODE_BASE + 0x10FFFF)
 
+    def test_output_head_masks_middle_bytes_above_unicode_maximum(self):
+        head = FixedWidthCodeOutputHead(self.codes, d_model=8)
+        with torch.no_grad():
+            head.kind_head.weight.zero_(); head.kind_head.bias[:] = torch.tensor([-100., -100., 100.])
+            head.unicode_high_head.weight.zero_(); head.unicode_high_head.bias.fill_(-100.)
+            head.unicode_high_head.bias[16] = 100.
+            head.unicode_mid_head.weight.zero_(); head.unicode_mid_head.bias.fill_(-100.)
+            head.unicode_mid_head.bias[255] = 100.
+            head.unicode_mid_head.bias[0x10] = 90.
+            head.unicode_low_head.weight.zero_(); head.unicode_low_head.bias.fill_(-100.)
+            head.unicode_low_head.bias[255] = 100.
+        predicted = head.predict_codes(torch.zeros((1, 1, 8)))
+        self.assertEqual(int(predicted.item()), RAW_UNICODE_BASE + 0x10FFFF)
+
     def test_output_head_keeps_maximum_unicode_scalar_trainable(self):
         head = FixedWidthCodeOutputHead(self.codes, d_model=8)
         hidden = torch.zeros((1, 1, 8), requires_grad=True)
