@@ -616,3 +616,13 @@ Latest full-mining profile artifact `18334146468`: repetitive 3.889 s, periodic 
 Artifacts from Run 52975172963: matched-vocabulary matrix `18333527399` (25 JSON records); full mining `18334146468`; hotspot profile `18334681113`; sparse/adversarial scaling `18334177513`; extension-cost profile `18333737266`; memory profile `18333971829`.
 
 This remains a tokenizer-only synthetic gate. No OASST1 fitting, model training, sampler changes or production weight updates occurred in this BAPL workflow. BAPL is not the default tokenizer; production eligibility remains `NOT_APPROVED`.
+
+### Dense-overlap scaling extension (2026-12-31; profile stage complete)
+
+The sparse/adversarial workflow was extended with 1,023- and 2,047-lexical-item single-document overlap fixtures. Artifact `18334392943` from Run 52975806255 shows:
+- 255 lexical items: 0.312 s, 517,391 work units, completed.
+- 511 lexical items: 1.474 s, 1,942,477 work units, completed.
+- 1,023 lexical items: 4.044 s, 5,000,630 work units, explicit 5,000,000-unit budget exhausted.
+- 2,047 lexical items: 3.815 s, 5,000,030 work units, explicit budget exhausted.
+
+The sparse controls remain practical at larger aggregate size: 2,048 documents / 14,336 lexical items completed in 1.164 s for sparse-repetitive (1,446,746 work units) and 0.793 s for sparse-unique (792,597 work units). This separates the current bottleneck: dense within-document overlap/candidate enumeration and scoring are the problematic shape; document count alone is not. Work-unit guards were not raised. The overall Run 52975806255 was still running its matched-vocabulary comparison and unit-test stages when these scale measurements were added; do not mark that run green until those stages complete.
