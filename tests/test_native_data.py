@@ -27,6 +27,7 @@ from adgi.native_data import (
     diagnose_near_duplicate_documents,
     split_text_documents,
     _target_block_language,
+    _token_language_contributions,
 )
 from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -305,6 +306,48 @@ class NativeTextCorpusTests(unittest.TestCase):
             TextDocument("gap", chr(0x2F000), "fixture")
         ])
         self.assertEqual(stats["codepoints_by_language"], {"zh": 0, "en": 0, "other": 1})
+
+    def test_token_language_contributions_attribute_utf8_bytes_across_tokens(self):
+        tokenizer = ByteTokenizer()
+        text = "汉A🙂"
+        token_ids = tokenizer.encode(text, add_bos=True, add_eos=True)
+        contributions = _token_language_contributions(tokenizer, token_ids, text)
+        totals = {
+            language: sum(item[language] for item in contributions)
+            for language in ("zh", "en", "other")
+        }
+        self.assertEqual(totals, {"zh": 3.0, "en": 1.0, "other": 5.0})
+        self.assertEqual(sum(totals.values()), len(token_ids) - 1)
+
+    def test_bpe_token_contributions_split_merged_tokens_by_utf8_language_bytes(self):
+        text = "汉A汉A🙂汉A"
+        tokenizer = ByteBPETokenizer.train([text, text], vocab_size=280)
+        token_ids = tokenizer.encode(text, add_bos=True, add_eos=True)
+        contributions = _token_language_contributions(tokenizer, token_ids, text)
+        self.assertTrue(any(len(tokenizer._pieces[token_id]) > 1 for token_id in token_ids))
+        self.assertAlmostEqual(
+            sum(item["zh"] + item["en"] + item["other"] for item in contributions),
+            len(token_ids) - 1,
+        )
+        self.assertGreater(sum(item["zh"] for item in contributions), 0)
+        self.assertGreater(sum(item["en"] for item in contributions), 0)
+
+    def test_block_language_contributions_sum_to_causal_target_count(self):
+        document = TextDocument("mixed-attribution", "汉A🙂" * 12, "fixture")
+        dataset = TokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=5
+        )
+        self.assertEqual(len(dataset.blocks), len(dataset.language_token_contributions))
+        for count, contribution in zip(
+            dataset.target_token_counts, dataset.language_token_contributions
+        ):
+            self.assertAlmostEqual(sum(contribution.values()), count)
+        self.assertGreater(
+            sum(item["zh"] for item in dataset.language_token_contributions), 0
+        )
+        self.assertGreater(
+            sum(item["en"] for item in dataset.language_token_contributions), 0
+        )
 
     def test_language_labels_use_source_text_when_byte_blocks_split_utf8(self):
         chinese = TextDocument("zh", "汉" * 12, "fixture")
