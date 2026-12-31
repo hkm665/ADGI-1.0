@@ -411,3 +411,24 @@ The 1,024-document / 4,096-item sparse synthetic case completed within the uncha
 The workflow now completes the sparse-docs gate rather than expecting an artificial work-budget failure. An earlier run failed because its assertion still expected the old failure status after the sparse token generator had been corrected; the current green run verifies the completed outcome and bounded affected-document re-encoding.
 
 **Decision:** keep BAPL as a research candidate, not a default tokenizer. The next gate should add multiple independent train/held-out splits and broader realistic distributions, measure the train/held-out gap, and reduce fitting time by orders of magnitude. Do not fit OASST1 or train the model until the synthetic generalization and compute-efficiency gates are stronger. No OASST1 fitting, model training, sampler modification, or weight update was performed; production eligibility remains `NOT_APPROVED`.
+
+### Three-seed matched-vocabulary rerun (12 profiles; 2026-12-31)
+
+A follow-up cloud run executed three deterministic seeds (0, 1, 2) for all four scenarios, with the same 256-item train/held-out design and exact vocabulary matching. The comparison step itself completed successfully and uploaded all 12 JSON records (artifact `bapl-byte-bpe-matched-vocabulary-profile`, ID `18333225798`). The enclosing workflow later failed in the downstream tokenizer unit-test step; therefore the comparison results below are valid for that completed step, but the workflow as a whole is not green.
+
+| Scenario | Held-out total-cost delta BAPL − byte-BPE (seed 0 / 1 / 2) | Mean delta | Direction |
+|---|---:|---:|---|
+| repetitive | +1,628 / +1,628 / +1,628 B | +1,628 B | BAPL worse in all three |
+| periodic | −7,660 / −7,933 / −7,837 B | −7,810 B | BAPL better in all three |
+| high-cardinality | +155 / +155 / +155 B | +155 B | BAPL worse in all three |
+| mixed multilingual | −16,633 / −16,665 / −16,634 B | −16,644 B | BAPL better in all three |
+
+The seeds are deterministic fixture transformations, not independent samples from a realistic corpus distribution. In particular, repetitive and high-cardinality outputs are identical across seeds, and periodic/multilingual variation is modest. This establishes direction consistency across the implemented fixtures only, not statistical robustness or generalization.
+
+BAPL fit time remains much higher in every case. Across seeds: repetitive 5.37–5.52 s vs byte-BPE 0.0123–0.0125 s; periodic 1.61–1.68 s vs 0.0087–0.0108 s; high-cardinality 0.039 s vs 0.00022–0.00023 s; mixed multilingual 8.37–8.48 s vs about 0.0090 s. Python tracemalloc peaks were also higher for BAPL (about 0.33–4.02 MB) than byte-BPE (about 0.03–0.06 MB). These are runner-specific microbenchmarks, not compute-matched training results.
+
+### Follow-up correctness gate
+
+The same enclosing workflow failed after the comparison step, in three existing tokenizer tests: (1) a duplicate-candidate counter assertion expected a positive count even though the current implementation no longer performs that optimization; (2) an incremental substring test expected a 100-byte substring to win even though exact re-encoding showed the profitable candidate includes a trailing space; and (3) an embedded-match test expected `abcx` although the exact greedy optimum on the old fixture was `abcxyz`. Follow-up commits removed the unsupported duplicate-counter expectation and changed the fixtures/assertions to reflect the exact greedy optimum. The latest branch head at report time is `870dc11948906a21e5cd229279fba58bb667a519`; its cloud workflow is still running. Do not mark this correctness gate passed until that run completes successfully.
+
+**Updated decision:** the compression direction is consistent across these constructed seed variants, but the fixture seeds are not independent evidence and fitting cost remains prohibitive. BAPL stays research-only. Do not promote, fit OASST1, or integrate into default training. First require the latest tokenizer correctness workflow to pass, then broaden the held-out data protocol with genuinely independent distributions and evaluate a more efficient candidate-scoring approach.
