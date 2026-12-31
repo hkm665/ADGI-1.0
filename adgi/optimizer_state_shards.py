@@ -1,0 +1,129 @@
+"""In-memory CPU shard store for experimental optimizer-state offload.
+
+This is a storage primitive only. It does not implement an optimizer or disk
+persistence. Each moment tensor is partitioned into non-overlapping flat shards
+held on CPU, and every read/write validates the shard checksum.
+"""
+from __future__ import annotations
+
+import hashlib
+from typing import Dict
+
+import torch
+
+
+def _tensor_checksum(tensor: torch.Tensor) -> str:
+    raw = tensor.detach().contiguous().view(torch.uint8).numpy().tobytes()
+    return hashlib.sha256(raw).hexdigest()
+
+
+class InMemoryCPUShardStore:
+    """Store optimizer moments as validated CPU-resident flat tensor shards."""
+
+    FORMAT_VERSION = 1
+
+    def __init__(self, tile_size: int) -> None:
+        if isinstance(tile_size, bool) or not isinstance(tile_size, int) or tile_size <= 0:
+            raise ValueError("tile_size must be a positive integer")
+        self.tile_size = tile_size
+        self._entries: Dict[str, dict] = {}
+
+    def initialize(self, key: str, shape: tuple[int, ...], dtype: torch.dtype) -> None:
+        if not isinstance(key, str) or not key:
+            raise ValueError("key must be a non-empty string")
+        if key in self._entries:
+            raise ValueError(f"state key already exists: {key}")
+        if not shape or any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in shape):
+            raise ValueError("shape must contain positive dimensions")
+        if dtype not in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+            raise TypeError("unsupported optimizer-state dtype")
+        count = 1
+        for n in shape:
+            count *= n
+        shards = []
+        for start in range(0, count, self.tile_size):
+            end = min(start + self.tile_size, count)
+            tensor = torch.zeros(end - start, dtype=dtype, device="cpu")
+            shards.append({"start": start, "end": end, "tensor": tensor,
+                           "sha256": _tensor_checksum(tensor)})
+        self._entries[key] = {"shape": tuple(shape), "dtype": dtype, "numel": count,
+                              "shards": shards}
+
+    def _find_shard(self, key: str, start: int, end: int) -> dict:
+        if key not in self._entries:
+            raise KeyError(f"unknown state key: {key}")
+        entry = self._entries[key]
+        if start < 0 or end <= start or end > entry["numel"]:
+            raise ValueError("requested interval is out of bounds")
+        for shard in entry["shards"]:
+            if shard["start"] == start and shard["end"] == end:
+                if _tensor_checksum(shard["tensor"]) != shard["sha256"]:
+                    raise RuntimeError("optimizer-state shard checksum mismatch")
+                return shard
+        raise KeyError("requested interval does not match a stored shard boundary")
+
+    def read_tile(self, key: str, start: int, end: int, *, device=None) -> torch.Tensor:
+        shard = self._find_shard(key, start, end)
+        result = shard["tensor"].clone()
+        return result.to(device=device) if device is not None else result
+
+    def write_tile(self, key: str, start: int, end: int, value: torch.Tensor) -> None:
+        shard = self._find_shard(key, start, end)
+        if not isinstance(value, torch.Tensor) or value.ndim != 1:
+            raise TypeError("value must be a one-dimensional tensor")
+        if value.numel() != end - start:
+            raise ValueError("value length does not match shard interval")
+        if value.dtype != self._entries[key]["dtype"]:
+            raise TypeError("value dtype does not match stored state dtype")
+        shard["tensor"] = value.detach().to(device="cpu").contiguous().clone()
+        shard["sha256"] = _tensor_checksum(shard["tensor"])
+
+    def state_dict(self) -> dict:
+        entries = {}
+        for key, entry in self._entries.items():
+            entries[key] = {
+                "shape": entry["shape"],
+                "dtype": str(entry["dtype"]),
+                "numel": entry["numel"],
+                "shards": [
+                    {"start": s["start"], "end": s["end"],
+                     "tensor": s["tensor"].clone(), "sha256": s["sha256"]}
+                    for s in entry["shards"]
+                ],
+            }
+        return {"format_version": self.FORMAT_VERSION, "tile_size": self.tile_size,
+                "entries": entries}
+
+    def load_state_dict(self, state: dict) -> None:
+        if not isinstance(state, dict) or state.get("format_version") != self.FORMAT_VERSION:
+            raise ValueError("unsupported optimizer-state shard format")
+        tile_size = state.get("tile_size")
+        if isinstance(tile_size, bool) or not isinstance(tile_size, int) or tile_size <= 0:
+            raise ValueError("invalid shard tile size")
+        incoming = state.get("entries")
+        if not isinstance(incoming, dict):
+            raise ValueError("invalid shard entries")
+        rebuilt = InMemoryCPUShardStore(tile_size)
+        for key, entry in incoming.items():
+            dtype_name = entry.get("dtype")
+            dtype = getattr(torch, dtype_name.removeprefix("torch."), None)
+            rebuilt.initialize(key, tuple(entry["shape"]), dtype)
+            expected = rebuilt._entries[key]["shards"]
+            supplied = entry.get("shards")
+            if not isinstance(supplied, list) or len(supplied) != len(expected):
+                raise ValueError("missing or extra optimizer-state shards")
+            for wanted, given in zip(expected, supplied):
+                if (given.get("start"), given.get("end")) != (wanted["start"], wanted["end"]):
+                    raise ValueError("optimizer-state shard intervals are not contiguous")
+                tensor = given.get("tensor")
+                if not isinstance(tensor, torch.Tensor) or tensor.device.type != "cpu":
+                    raise TypeError("serialized optimizer-state shards must be CPU tensors")
+                if tensor.dtype != dtype or tensor.ndim != 1 or tensor.numel() != wanted["end"] - wanted["start"]:
+                    raise ValueError("optimizer-state shard tensor metadata mismatch")
+                checksum = given.get("sha256")
+                if checksum != _tensor_checksum(tensor):
+                    raise RuntimeError("optimizer-state shard checksum mismatch")
+                wanted["tensor"] = tensor.detach().clone().contiguous()
+                wanted["sha256"] = checksum
+        self.tile_size = rebuilt.tile_size
+        self._entries = rebuilt._entries
