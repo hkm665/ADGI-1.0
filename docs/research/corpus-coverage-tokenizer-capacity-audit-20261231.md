@@ -373,3 +373,12 @@ Cloud verification:
 - The existing full tokenizer corpus audit was also triggered by its path filters and is tracked separately; it is not needed to establish the focused metadata-contract result.
 
 No tokenizer sampling algorithm or training behavior was changed in this correction. Existing checkpoints retain their original recorded metadata; this change corrects metadata for newly created checkpoints and does not rewrite historical checkpoint provenance.
+
+
+### Full corpus-audit workflow follow-up
+
+The accidentally triggered full corpus audit for the code commit completed successfully:
+- [Workflow run 52945016817](https://github.com/hkm665/ADGI-1.0/actions/runs/52945016817), head `74cfaa16c457b24f36e059e794a10c180817901b`, conclusion: success.
+- Artifact `adgi-tokenizer-corpus-audit-74cfaa16c457b24f36e059e794a10c180817901b` was uploaded (artifact ID `18321132885`).
+
+A second duplicate audit for the regression-test commit `6dd1cc3597d9a3f87cc4b68fbba291b451d060cd` is still running under [workflow run 52945022635](https://github.com/hkm665/ADGI-1.0/actions/runs/52945022635) as of this update. It is redundant for the metadata correction; the focused CI above is the required contract verification. The full-audit workflow path filters have since been narrowed to avoid retriggering this expensive corpus-wide job for unrelated pretraining test edits.
