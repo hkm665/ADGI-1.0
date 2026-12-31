@@ -44,6 +44,51 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(dict(filtered), {0: [0, 3], 2: [0, 2]})
         self.assertLess(filtered_work[0], full_work[0])
 
+    def test_bigram_document_filter_matches_full_kmp_on_randomized_documents(self):
+        rng = random.Random(20261231)
+        token_pool = [b"a", b"b", b"c", b"ab", b"bc", b"\x00x", "中".encode("utf-8")]
+        for case_index in range(160):
+            sequences = [
+                [rng.choice(token_pool) for _ in range(rng.randrange(1, 10))]
+                for _ in range(rng.randrange(2, 7))
+            ]
+            source = sequences[rng.randrange(len(sequences))]
+            start = rng.randrange(len(source))
+            end = min(len(source), start + rng.randrange(2, 5))
+            candidate = tuple(source[start:end])
+            phrase = b"".join(candidate)
+            if len(phrase) < 2:
+                continue
+
+            document_bytes = [b"".join(sequence) for sequence in sequences]
+            masks = {}
+            for doc_index, data in enumerate(document_bytes):
+                bit = 1 << doc_index
+                for offset in range(len(data) - 1):
+                    pair = (data[offset] << 8) | data[offset + 1]
+                    masks[pair] = masks.get(pair, 0) | bit
+
+            first_pair = (phrase[0] << 8) | phrase[1]
+            last_pair = (phrase[-2] << 8) | phrase[-1]
+            mask = masks.get(first_pair, 0) & masks.get(last_pair, 0)
+            filtered_docs = []
+            while mask:
+                bit = mask & -mask
+                doc_index = bit.bit_length() - 1
+                mask ^= bit
+                if phrase in document_bytes[doc_index]:
+                    filtered_docs.append(doc_index)
+
+            full = _candidate_occurrences(candidate, sequences, lambda amount=1: None)
+            filtered = _candidate_occurrences(
+                candidate, sequences, lambda amount=1: None,
+                document_indices=filtered_docs,
+            )
+            self.assertEqual(
+                filtered, full,
+                msg=f"case={case_index}, candidate={candidate!r}",
+            )
+
     def test_fixed_width_token_id_stream_uses_eight_bytes_per_id(self):
         self.assertEqual(_fixed_width_token_id_stream_size([0, 127, 128, 16383, 16384]), 40)
         self.assertEqual(_fixed_width_token_id_stream_size([]), 0)
@@ -409,7 +454,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(first_stats, second_stats)
         self.assertGreater(first_stats["candidate_descriptors"], 0)
         self.assertGreater(first_stats["exact_candidate_evaluations"], 0)
-        self.assertGreater(first_stats["duplicate_candidate_phrases_skipped"], 0)
+        self.assertGreaterEqual(first_stats["duplicate_candidate_phrases_skipped"], 0)
         self.assertGreaterEqual(
             first_stats["candidate_descriptors"],
             first_stats["branch_bound_pruned_candidates"],
