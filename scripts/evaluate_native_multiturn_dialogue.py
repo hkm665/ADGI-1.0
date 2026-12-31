@@ -221,6 +221,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             "name": getattr(provider, "provider_name", type(provider).__name__),
             "model_version": getattr(provider, "model_version", "unknown"),
             "checkpoint_sha256": getattr(provider, "checkpoint_digest", None),
+            "checkpoint_manifest": getattr(provider, "checkpoint_manifest", None),
             "prompt_contract_version": getattr(provider, "prompt_contract_version", None),
         },
         "phenomena_coverage": sorted({
