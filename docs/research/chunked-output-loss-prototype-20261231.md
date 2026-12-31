@@ -358,3 +358,19 @@ The prototype now:
 Added stress coverage with 257 positions, vocabulary 257, chunk size 1, and both BF16 and FP16, plus a float64-under-autocast dtype/gradient regression. Cloud equivalence workflow [52952948222](https://github.com/hkm665/ADGI-1.0/actions/runs/52952948222), exact HEAD `1d6454b163ce90cf9ee11fd5850ece2c1f7ad872`, completed successfully: compile passed and all 20 tests passed.
 
 This is a numerical-robustness improvement hypothesis supported by parity/stress tests, not a demonstrated training-quality improvement. The CPU benchmark workflows launched from the preceding implementation commit are still running; their results must be treated as measurements of the stable-accumulation implementation in commit `7f634155f90489add4611a92aa77f988b68f8056`, not of CUDA performance. The final dtype-preservation adjustment in `1d6454b` does not change the main accumulation arithmetic. No production trainer was modified.
+
+
+### CPU microbenchmark after stable-precision accumulation
+
+The six-job CPU microbenchmark workflow [52952774298](https://github.com/hkm665/ADGI-1.0/actions/runs/52952774298) completed successfully on the stable-accumulation implementation at commit `7f634155f90489add4611a92aa77f988b68f8056`. Workload: synthetic FP32 tensors, batch 2, sequence 256, model width 128, chunk size 64, one warmup and three measured forward+backward steps.
+
+| Vocabulary | Path | Median step | Peak process RSS |
+|---:|---|---:|---:|
+| 32,768 | Dense | 200.3 ms | 511.7 MiB |
+| 32,768 | Chunked | 146.9 ms | 372.3 MiB |
+| 65,536 | Dense | 259.8 ms | 702.9 MiB |
+| 65,536 | Chunked | 396.2 ms | 450.9 MiB |
+| 131,072 | Dense | 650.6 ms | 1,117.7 MiB |
+| 131,072 | Chunked | 842.4 ms | 548.4 MiB |
+
+In this short run, process RSS fell by approximately 27.2%, 35.9%, and 50.9% respectively. Timing was mixed: chunked was faster at 32K, but slower at 64K and 128K. These are single-run CPU measurements with very few repeats and must not be interpreted as stable speed claims. Process RSS is not logits-only memory or GPU peak allocation. A randomized multi-configuration sweep completed successfully [52952774394](https://github.com/hkm665/ADGI-1.0/actions/runs/52952774394); a three-seed replicated sweep [52952774248](https://github.com/hkm665/ADGI-1.0/actions/runs/52952774248) was still running at the time of this update. Do not use the short run to select a production chunk size.
