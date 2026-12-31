@@ -1,0 +1,39 @@
+name: ADGI Output Layer Memory Ledger
+on:
+  push:
+    branches:
+      - chatgpt/open-language-encoding-spec-20261231
+    paths:
+      - "scripts/estimate_output_layer_memory.py"
+      - ".github/workflows/output-layer-memory-ledger.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run FP32 master-weight and direct BF16 ledger cases
+        run: |
+          python scripts/estimate_output_layer_memory.py \
+            --vocab 16384 --d-model 4096 --positions 8192 \
+            --position-chunk 32 --vocab-tile 1024 \
+            --parameter-dtype fp32 --activation-dtype bf16 \
+            --gradient-dtype fp32 --accumulator-dtype fp32 \
+            --optimizer-state-dtype fp32 > fp32-master.json
+          python scripts/estimate_output_layer_memory.py \
+            --vocab 16384 --d-model 4096 --positions 8192 \
+            --position-chunk 32 --vocab-tile 1024 \
+            --parameter-dtype bf16 --activation-dtype bf16 \
+            --gradient-dtype bf16 --accumulator-dtype fp32 \
+            --optimizer-state-dtype bf16 > direct-bf16.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: output-layer-memory-ledger
+          path: "*.json"
