@@ -307,6 +307,10 @@ class DiskTensorGenerationStore:
                             or tensor.layout != torch.strided or tensor.dtype != dtype_map[metadata[key]["dtype"]]
                             or tensor.ndim != 1 or tensor.numel() != end - start or not tensor.is_contiguous()):
                         raise ValueError("tile payload must be a contiguous CPU tensor matching metadata")
+                    source_checksum = tile.get("sha256")
+                    if (not isinstance(source_checksum, str)
+                            or source_checksum != _tensor_checksum_for_disk(tensor)):
+                        raise RuntimeError("source tile checksum mismatch")
                     index = len(records[key])
                     filename = f"{key}.{index:08d}.pt"
                     target = temp_dir / filename
