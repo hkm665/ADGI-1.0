@@ -51,8 +51,8 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
         # current assistant header and is masked from supervision.
         self.assertEqual(later[0]["input_ids"][:8], [1, 60, 31, 70, 41, 2, 60, 32])
         self.assertEqual(later[0]["input_ids"][8], 70)
-        self.assertEqual(later[1]["input_ids"][-3:-1], [53, 54])
-        self.assertEqual(later[1]["labels"][-3:], [ -100, 54, 2 ][-3:]) if False else None
+        self.assertEqual(later[1]["input_ids"][-2:], [52, 53])
+        self.assertEqual(later[1]["labels"][-2:], [-100, 53])
 
     def test_rejects_negative_continuation_context_cap(self):
         with self.assertRaisesRegex(ValueError, "continuation_context_cap"):
