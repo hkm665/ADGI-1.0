@@ -36,8 +36,11 @@ Workflow: `.github/workflows/native-tokenizer-capacity-diagnostic.yml`
 
 - Workflow run: `52896018142`
 - Trigger: push on the isolated diagnostic branch.
-- Status at note creation: in progress; results must not be treated as complete until the artifact is uploaded.
-- Output artifact: `adgi-tokenizer-capacity-diagnostic`
+- First run: `52896018142` failed during focused-test imports, before downloading the corpus or fitting any tokenizer.
+- Root cause: eager `adgi` package initialization imported `adgi/induced_language_grounding.py`, which contained a malformed nested-quote f-string. The existing `is_cjk` value was already computed immediately above the malformed expression.
+- Fix committed on the diagnostic branch: replace the malformed expression with `f'is_cjk={is_cjk}'`; add this dependency to compile checks and workflow path filters.
+- The initial failed run is not counted as validation. A successful rerun and uploaded artifact are still required.
+- Output artifact (pending): `adgi-tokenizer-capacity-diagnostic`
 
 ## Decision rules
 
