@@ -534,3 +534,20 @@ This is still a prototype, not a production memory-offload path:
 - No connection to `CPUShardAdamW` or native training has been made.
 
 The CPU safety workflow includes the new adapter tests. The latest run for commit `882a7759b45ed41656fa88ff604762b37941477c` is [52967987568](https://github.com/hkm665/ADGI-1.0/actions/runs/52967987568), pending at the time of this note.
+
+
+### Adapter validation and benchmark update
+
+The adapter-inclusive CPU safety workflow for commit `9daefceebf63df2142916fd2698377b877d41306` passed: compile, shard-store tests, CPUShardAdamW parity/resume/failure tests, bounded-cache tests, disk-generation tests, adapter tests, and the synthetic checkpoint benchmark. Workflow: [52968073198](https://github.com/hkm665/ADGI-1.0/actions/runs/52968073198).
+
+Benchmark input was two FP32 moment tensors, each 4,194,304 elements (33,554,432 source-state bytes total), with 1,048,576 elements per disk tile:
+- serialized disk bytes: 33,565,519
+- publish: 0.216242 s
+- streamed restore: 0.065069 s
+- RSS before publish: 340,676 KiB
+- RSS after publish: 365,280 KiB
+- RSS after restore: 408,324 KiB
+
+These are one-run CPU measurements, not a memory-saving claim. The RSS increase reflects the source and restored candidate stores as well as runtime overhead; it reinforces that this prototype does not yet bound total host memory. CUDA was not tested.
+
+An additional fault-injection test now covers the ambiguous case where `CURRENT` has been replaced but the publisher raises before returning (for example, a post-replace failure). The cache correctly retains its dirty data; the caller must inspect the visible current generation and retry against that generation before the cache can be marked clean. Workflow for this additional test: [52968190876](https://github.com/hkm665/ADGI-1.0/actions/runs/52968190876), pending at the time of this update.
