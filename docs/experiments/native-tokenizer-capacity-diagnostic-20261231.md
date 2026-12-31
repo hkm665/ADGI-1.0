@@ -8,7 +8,7 @@ This is a measurement experiment only. It does not train model weights or change
 
 ## Controls and isolation
 
-- Source corpus: the exact OASST1 pilot `documents.jsonl` artifact from Actions artifact ID `18236851957` (the 10-epoch native 12-layer pilot).
+- Source corpus: the exact OASST1 pilot `documents.jsonl` artifact from Actions artifact ID `17852282624` (the 10-epoch native 12-layer pilot).
 - Document split: the repository's deterministic `split_text_documents` function, validation fraction 0.1, seed 17.
 - Tokenizer fit: training documents only. Validation documents are passed only to the metric routine after each tokenizer is fitted.
 - Tokenizer sample: 200,000 UTF-8 bytes, seed 17, using the existing deterministic language-stratified sample builder.
@@ -39,7 +39,10 @@ Workflow: `.github/workflows/native-tokenizer-capacity-diagnostic.yml`
 - First run: `52896018142` failed during focused-test imports, before downloading the corpus or fitting any tokenizer.
 - Root cause: eager `adgi` package initialization imported `adgi/induced_language_grounding.py`, which contained a malformed nested-quote f-string. The existing `is_cjk` value was already computed immediately above the malformed expression.
 - Fix committed on the diagnostic branch: replace the malformed expression with `f'is_cjk={is_cjk}'`; add this dependency to compile checks and workflow path filters.
-- The initial failed run is not counted as validation. A successful rerun and uploaded artifact are still required.
+- The initial failed run is not counted as validation. A subsequent run passed the focused tokenizer diagnostic test but failed artifact extraction because it referenced the checkpoint-only artifact `18236851957`, which contains no corpus documents.
+- The correct pinned corpus artifact is `17852282624` from run `51788677597`; its archive contains `documents.jsonl`, `source-manifest.json`, and the original pilot checkpoint.
+- A CJK feature range check in the imported grounding module also contained an over-escaped Unicode range. It has been corrected and a regression test added; the current workflow runs that test as well.
+- Corrected cloud run `52904793943` is in progress; results remain pending until the tokenizer comparison finishes and the artifact uploads.
 - Output artifact (pending): `adgi-tokenizer-capacity-diagnostic`
 
 ## Decision rules
