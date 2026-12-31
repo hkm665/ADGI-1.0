@@ -1,6 +1,6 @@
 # ADGI Open, High-Density Language Encoding System
 
-Status: research specification v0.2 (design only; not an implementation or validated result)
+Status: research specification v0.3 (design plus audit tooling; no tokenizer capability result validated yet)
 
 ## 1. Purpose
 
@@ -28,13 +28,16 @@ At the inspected revision, `adgi/native_tokenizer.py` implements deterministic U
 - Each learned merge adds one token whose byte piece is the concatenation of two earlier pieces.
 - Merge selection is driven by the most frequent adjacent token pair, with deterministic tie-breaking.
 - Encoding applies the learned merge sequence; decoding concatenates stored byte pieces and decodes UTF-8.
-- The pretraining CLI currently defaults to vocabulary size 512 and a 200,000-byte tokenizer sample.
+- The legacy pretraining CLI defaults were vocabulary size 512 and a 200,000-byte tokenizer sample. On this research branch, both defaults have been removed for new training runs: vocabulary size and sample-byte budget must be passed explicitly. Existing checkpoint resumes reuse the tokenizer saved in the checkpoint.
+- The existing OASST1 balanced-exposure workflow explicitly requests vocabulary size 1,024 and a 200,000-byte sample; this is a separate pilot configuration, not evidence that either value is adequate.
 
 This is a valid compact baseline and has universal byte fallback, but it is not yet a broad, high-coverage lexical inventory. Its merge objective is frequency-based; it does not directly optimize information density, compositional reuse, multilingual fairness, or downstream learning quality.
 
-**Important interpretation of 512:** 512 is an existing engineering/debug configuration, not an ADGI vocabulary target, not a maximum, and not an acceptable ceiling for formal natural-language capability experiments. It must not be used to conclude that the model architecture or training method has reached its learning limit. At that capacity, the experiment can be dominated by fragmentation and representation bottlenecks. The 512 run may be retained only as a historical diagnostic control to quantify the cost of the undersized setup; it is not the principal candidate or a fair standalone measure of model learning capacity.
+**Important interpretation of 512:** 512 is an existing engineering/debug configuration, not an ADGI vocabulary target, not a maximum, and not an acceptable ceiling for formal natural-language capability experiments. It must not be used to conclude that the model architecture or training method has reached its learning limit. At that capacity, the experiment can be dominated by fragmentation and representation bottlenecks. The 512 run is retained only as a historical diagnostic control to quantify the cost of the undersized setup; it is not the principal candidate or a fair standalone measure of model learning capacity.
 
-Likewise, the current 200,000-byte tokenizer sample is a CLI default, not evidence that the sample is representative or sufficient for a general-purpose vocabulary.
+On this research branch, new training commands fail closed if vocabulary capacity or tokenizer sample-byte budget is omitted. There is no silent 512 or 200,000-byte default. This code change is branch-local and does not alter the repository default branch until separately reviewed and promoted.
+
+Likewise, a 200,000-byte tokenizer sample is not evidence that the sample is representative or sufficient for a general-purpose vocabulary.
 
 ## 4. Proposed architecture
 
@@ -159,7 +162,7 @@ A lower token count alone is not proof of a better tokenizer. A tokenizer can sh
 
 ## 7. Controlled experiment sequence
 
-1. Freeze the current Byte-BPE implementation as a historical diagnostic baseline and record its exact revision, vocabulary, sample, and fingerprint.
+1. Freeze the current Byte-BPE implementation as a historical diagnostic baseline and record its exact revision, vocabulary, sample, and fingerprint. New runs must pass vocabulary capacity and sample-byte budget explicitly; no implicit small default is permitted.
 2. Build a representative tokenizer corpus report before changing algorithms.
 3. Determine a data-driven vocabulary-capacity sweep from corpus statistics; do not cap it at 512 or any other arbitrary legacy default.
 4. Implement and test candidate generation and scoring offline, without changing model training.
