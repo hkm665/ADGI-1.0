@@ -1178,3 +1178,22 @@ Interpretation:
 - These metrics describe the final 2,000-step displacement, not individual optimizer-step updates. Per-step update norm and direction diagnostics remain a separate possible experiment.
 
 Decision remains unchanged: FP32 moments are the reference/default; low-precision and residual-feedback variants remain opt-in research only. This CPU synthetic workload does not establish validation-loss, language-quality, GPU-memory, or throughput behavior on a real Transformer training workload.
+
+
+### Five-seed per-step update diagnostics
+
+Cloud run `52964298257` passed compilation and all 66 tests. In the same five-seed × 2,000-step synthetic screen, each optimizer step was compared with stock FP32 AdamW using the same gradient. The reported per-step norm error is the mean (or maximum) across all 2,000 stepwise relative differences in update-vector norm; cosine is likewise summarized across individual steps.
+
+| Variant | Mean per-step norm relative error | Maximum per-step norm relative error | Mean per-step cosine | Minimum per-step cosine |
+|---|---:|---:|---:|---:|
+| Plain BF16 moments | 5.99946% | 12.6345% | 0.99977404 | 0.99936998 |
+| First-moment BF16 + FP16 residual | 5.99970% | 12.6547% | 0.99977732 | 0.99937445 |
+| Second-moment BF16 + FP16 residual | 4.17611% | 9.86018% | 0.99925244 | 0.99727285 |
+
+Interpretation:
+- The per-step norm discrepancy is not negligible: about 6.0% on average for plain BF16, with a worst observed step of about 12.6%.
+- First-moment residual feedback is effectively indistinguishable from plain BF16 on these aggregate per-step metrics; it does not justify its extra state/complexity here.
+- Second-moment residual feedback reduces mean and maximum stepwise norm error, but its update direction is worse on average and its worst per-step cosine is notably lower. It therefore trades update magnitude fidelity against direction fidelity.
+- Combined with the cumulative displacement diagnostics, the data does not identify one universally superior residual-feedback variant. These are synthetic CPU tests, not representative Transformer-gradient or language-quality validation.
+
+Disposition: retain the variants only as isolated opt-in research implementations; keep FP32 moments as the reference/default. Do not integrate into native training. Next, close this numerical ablation and assess CPU-state offload separately; current GitHub Actions workflows inspected for this work run on `ubuntu-latest` with CPU-only PyTorch, so CUDA memory/throughput claims remain untested.
