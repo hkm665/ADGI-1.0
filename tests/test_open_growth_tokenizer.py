@@ -40,7 +40,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(actual, expected_stream + expected_metadata)
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
 
-    def test_candidate_phrase_stream_simulation_matches_real_longest_match(self):
+    def test_candidate_phrase_stream_simulation_matches_real_longest_match_without_mutation(self):
         current = BoundaryAwarePhraseTokenizer([b"abcdef", b"ab"])
         phrase = b"abc"
         candidate = BoundaryAwarePhraseTokenizer([b"abcdef", b"ab", phrase])
