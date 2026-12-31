@@ -21,8 +21,9 @@ class ADGIJointCodeObjective(nn.Module):
     P(code|h) = P(kind|h) * P(conditional code|kind,h).
     Unicode fallback uses an autoregressive byte factorization:
     P(high|h) * P(middle|high,h) * P(low|high,middle,h).
-    Only UTF-16 surrogate blocks are masked; the 17-way high-byte head bounds
-    Unicode to U+10FFFF.
+    Only UTF-16 surrogate blocks are masked. The 17-way high field selects
+    planes 0..16; all 256 middle-byte values remain valid on plane 16 because
+    U+10FFFF is encoded as high=0x10, middle=0xFF, low=0xFF.
     """
     SPECIAL, DICTIONARY, UNICODE = 0, 1, 2
 
