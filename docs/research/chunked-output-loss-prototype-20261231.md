@@ -787,3 +787,19 @@ No GPU runner or CUDA benchmark result has been established in this branch. Do n
 Added `scripts/estimate_output_layer_memory.py` and `.github/workflows/output-layer-memory-ledger.yml`. The ledger calculates byte-level sizes for output weights, returned gradients, two AdamW moment tensors, saved hidden states, hidden gradients, targets, alternative logits bounds (dense / position-chunked / streaming), and alternative FP32/FP64 gradient-accumulator sizes. It compares two explicitly different optimizer regimes: FP32 master weights with BF16 activations, and direct BF16 parameters/gradients with FP32 temporary accumulation.
 
 This is an accounting aid, not a peak-memory simulator. Component rows overlap or are alternative allocations and must not all be summed. It excludes Transformer activations, attention, allocator fragmentation, CUDA workspaces, kernel temporaries, and optimizer implementation overhead. The workflow runs both representative ledger cases and publishes the JSON output. The purpose is to distinguish model/gradient/optimizer storage—which grows with `V*D`—from logits storage—which grows with `N*V` or `C*V`. For a large output projection, the persistent `[V,D]` parameter, gradient, and AdamW moments can dominate the incremental memory left after position chunking.
+
+
+### Fingerprinted broader screen completed
+
+The broader matrix [run 52957894163](https://github.com/hkm665/ADGI-1.0/actions/runs/52957894163) completed all 16 jobs. For the FP32 16K / 512-position comparison, Dense, position-chunked, streaming-1024, and streaming-4096 reported identical SHA-256 fingerprints for hidden states, output weights, and targets. Their final losses differed by less than 4e-6:
+
+| Path | Tile | Median step | Process RSS | Loss |
+|---|---:|---:|---:|---:|
+| Dense | — | 67.56 ms | 386.36 MiB | 31.263815 |
+| Position-chunked | — | 88.57 ms | 317.25 MiB | 31.263816 |
+| Streaming | 1024 | 63.10 ms | 314.07 MiB | 31.263817 |
+| Streaming | 4096 | 59.21 ms | 313.95 MiB | 31.263819 |
+
+This confirms exact input pairing and suggests streaming can retain a process-RSS reduction of about 18.7% versus dense while being faster in this particular CPU run. However, the same run's timings differ substantially from the earlier serial screen (e.g. dense 67.6 ms here versus 77.3 ms earlier; position-chunked 88.6 ms here versus 42.5 ms earlier), demonstrating host/run variability. Treat the table as one-run exploratory data, not a speedup claim. The BF16 / 4K matched-input pair also showed dense 4.55 ms / 298.05 MiB versus streaming-512 33.99 ms / 312.13 MiB and streaming-2048 11.72 ms / 315.51 MiB: the current Python online reduction is not competitive for this CPU BF16 case.
+
+The three-seed serial workflow file now contains 12 matrix jobs (three seeds, varied order), but the first push-triggered run [52957894158](https://github.com/hkm665/ADGI-1.0/actions/runs/52957894158) was created before the workflow matrix edit landed and therefore contains only the original four seed-1729 jobs. A fresh run is being triggered against the corrected workflow revision; do not mistake the four-job run for the planned three-seed replication.
