@@ -668,3 +668,23 @@ Do not add generation deletion yet. Publication serializes writers with `.publis
 
 Before implementing retention or garbage collection, add a reader-lifetime protocol (for example, shared/exclusive advisory locking held for the complete iterator lifetime, with a documented process-crash release behavior) and test concurrent restore versus publication and collection. The collector must also distinguish committed generations from orphan directories left before CURRENT replacement, preserve the current generation, and avoid deleting a generation still held by any reader. Until then, disk usage grows with retained generation directories; this is an explicit limitation, not a silently assumed cleanup capability.
 
+
+
+### Reader-lifetime leases and lock-safe generation collection (2026-12-31)
+
+The generation store now uses the same POSIX advisory lock file, `.publish.lock`, for readers, publishers, and collection:
+
+- `current_generation_metadata()` and `load_current()` take a shared lock for the duration of their read.
+- `iter_current_tiles()` holds a shared lock across the complete generator lifetime, releasing it on exhaustion, explicit close, or an exception raised by the underlying iterator.
+- `publish_tiles()` and `collect_garbage()` take the exclusive lock. A publisher therefore waits for active readers, and collection cannot unlink generation directories while a streaming reader is using them.
+- `collect_garbage(keep_latest=N)` validates a positive integer retention count, retains the newest N generation directories plus CURRENT (even if CURRENT is not among the newest directory IDs), removes other generation directories, and fsyncs the generations directory after deletion. Hard-linked shard payloads referenced by retained generations remain available.
+
+The full CPU safety workflow [52971569533](https://github.com/hkm665/ADGI-1.0/actions/runs/52971569533) passed on commit `38f236bed7e90c0d7dcc5e6eacd9a433363229e4`. It includes tests for:
+- a streaming reader holding its shared lease until explicitly closed while collection waits;
+- iterator failure releasing the shared lease so a later publisher is not blocked;
+- collection preserving CURRENT when its ID is not the newest directory ID;
+- hard-linked payload validity after old generation directories are removed;
+- invalid retention values being rejected without mutation;
+- the broader CPU shard, AdamW, bounded-cache, transaction-adapter, staging/fault-recovery, and synthetic RSS/I/O suites.
+
+This closes the previously documented missing reader-lifetime/GC safety gate for the tested single-host POSIX filesystem workflow. It is not a distributed lock or a cross-host protocol. The lock depends on filesystem `flock` semantics; network filesystems, object stores, Windows, power-loss durability across arbitrary storage stacks, and concurrent independent staging writers remain outside the evidence. `keep_latest` is a directory-retention count, not a semantic rollback policy. GC is an explicit store operation and is not automatically invoked by publication. This remains an experimental checkpoint-store capability, not an integrated optimizer runtime or native-training feature.
