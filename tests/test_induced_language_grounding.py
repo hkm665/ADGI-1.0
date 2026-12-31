@@ -7,6 +7,14 @@ ROOT=Path(__file__).resolve().parents[1]
 DATA=json.loads((ROOT/'examples/language_grounding_zh/annotated_seed.json').read_text(encoding='utf-8'))
 
 class InducedLanguageGroundingTests(unittest.TestCase):
+
+    def test_extended_features_mark_cjk_characters(self):
+        from adgi.induced_language_grounding import _features_for
+        features = _features_for(["中", "A"], 0, "O", "extended")
+        self.assertIn("is_cjk=1", features)
+        latin_features = _features_for(["A"], 0, "O", "extended")
+        self.assertIn("is_cjk=0", latin_features)
+
     @classmethod
     def setUpClass(cls): cls.model=train_induced_language_model(DATA)
 
