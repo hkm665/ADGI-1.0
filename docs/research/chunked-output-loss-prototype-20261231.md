@@ -1101,3 +1101,11 @@ This is a promising numerical result, but it is not yet an optimizer result. The
 Based on the recurrence probe, an opt-in `second_moment_error_feedback=True` mode has now been added to `TiledAdamW`. It is restricted to FP32 parameters with BF16 moment storage. The second-moment update reconstructs the prior state from BF16 storage plus an FP16 residual, performs the recurrence in FP32, stores the rounded BF16 value, and saves the rounding residual in FP16. The default path is unchanged; no native trainer integration was made.
 
 The new cloud tests compare ordinary BF16 state, BF16+FP16 residual state, and stock FP32 AdamW for 5,000 identical mixed-scale/sparse-gradient updates, and test checkpoint restoration of the residual followed by exact continuation. The integrated test reports both second-moment error and parameter deviation. This is the first test of the compensation mechanism inside the optimizer update rather than only the isolated recurrence. Await workflow `52962552028` before treating the implementation as validated.
+
+
+The first integrated run `52962552028` compiled successfully and exercised the 5,000-step optimizer comparison. It printed:
+- plain BF16 second-moment relative L2 error: 80.0809%;
+- BF16+FP16 residual second-moment relative L2 error: 0.002581% (2.581e-5);
+- compensated parameter maximum absolute deviation from FP32 AdamW: 0.00820055.
+
+The run was marked failed because the earlier standalone recurrence test helper did not return its computed metric after a new assertion was added; this was a test-harness defect, not a failure of the integrated optimizer comparison. The missing return has been fixed in commit `39e6f81a38d7c77315a33681b80afd63d72954a2`. The corrected full suite still needs a fresh cloud run before these measurements are treated as validated.
