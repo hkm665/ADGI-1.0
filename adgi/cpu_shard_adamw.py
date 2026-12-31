@@ -137,6 +137,76 @@ class CPUShardAdamW(Optimizer):
             self._keys[parameter] = key
             self._steps[parameter] = next_step
 
+    def shard_checkpoint_metadata(self):
+        """Return JSON-safe identity and optimizer metadata for tile-stream persistence."""
+        parameters = [p for group in self.param_groups for p in group["params"]]
+        groups = []
+        offset = 0
+        for group in self.param_groups:
+            count = len(group["params"])
+            groups.append({
+                "parameter_indices": list(range(offset, offset + count)),
+                "lr": float(group["lr"]),
+                "betas": [float(x) for x in group["betas"]],
+                "eps": float(group["eps"]),
+                "weight_decay": float(group["weight_decay"]),
+            })
+            offset += count
+        return {
+            "format_version": 1,
+            "tile_size": self.store.tile_size,
+            "steps": [int(self._steps.get(p, 0)) for p in parameters],
+            "parameters": [
+                {"key": f"parameter_{i}", "shape": list(p.shape), "dtype": str(p.dtype)}
+                for i, p in enumerate(parameters)
+            ],
+            "groups": groups,
+        }
+
+    def iter_shard_checkpoint_tiles(self):
+        """Yield one validated moment tile at a time for external disk streaming."""
+        yield from self.store.iter_tiles()
+
+    def restore_shard_checkpoint_tiles(self, metadata, records):
+        """Validate a tile stream into an isolated candidate before swapping live state."""
+        if not isinstance(metadata, dict) or metadata.get("format_version") != 1:
+            raise ValueError("unsupported CPU shard checkpoint metadata")
+        parameters = [p for group in self.param_groups for p in group["params"]]
+        expected_parameters = [
+            {"key": f"parameter_{i}", "shape": list(p.shape), "dtype": str(p.dtype)}
+            for i, p in enumerate(parameters)
+        ]
+        if metadata.get("parameters") != expected_parameters:
+            raise ValueError("checkpoint parameter identity manifest mismatch")
+        steps = metadata.get("steps")
+        if (not isinstance(steps, list) or len(steps) != len(parameters)
+                or any(isinstance(s, bool) or not isinstance(s, int) or s < 0 for s in steps)):
+            raise ValueError("checkpoint parameter steps are invalid")
+        tile_size = metadata.get("tile_size")
+        if isinstance(tile_size, bool) or not isinstance(tile_size, int) or tile_size <= 0:
+            raise ValueError("checkpoint tile size is invalid")
+        expected_groups = self.shard_checkpoint_metadata()["groups"]
+        if metadata.get("groups") != expected_groups:
+            raise ValueError("checkpoint optimizer hyperparameters or groups mismatch")
+
+        candidate = InMemoryCPUShardStore.from_tiles(tile_size, records)
+        expected_keys = set()
+        for index, step in enumerate(steps):
+            if step:
+                expected_keys.update((f"parameter_{index}.exp_avg",
+                                      f"parameter_{index}.exp_avg_sq"))
+        if set(candidate._entries) != expected_keys:
+            raise ValueError("checkpoint moment keys do not match active parameter steps")
+
+        # No live mutation occurs before all metadata and tile payload checks pass.
+        self.store = candidate
+        self._keys.clear()
+        self._steps.clear()
+        for index, (parameter, step) in enumerate(zip(parameters, steps)):
+            if step:
+                self._keys[parameter] = f"parameter_{index}"
+            self._steps[parameter] = step
+
     def state_dict(self):
         result = super().state_dict()
         result["cpu_shard_store"] = self.store.state_dict()
