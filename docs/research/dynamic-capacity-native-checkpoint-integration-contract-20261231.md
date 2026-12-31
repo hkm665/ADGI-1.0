@@ -1,0 +1,53 @@
+# Dynamic-capacity pilot to native checkpoint integration contract
+
+**Status:** design/audit only. No NativeTransformer or native checkpoint code is changed by the dynamic-capacity pilot.
+
+## 1. Existing native checkpoint invariants
+
+Static audit of adgi/native_training.py and adgi/native_checkpoint_store.py confirms:
+
+1. Native save records a versioned native schema, model.config.to_dict(), strict model state, optional optimizer state, training state, trainability state, tokenizer metadata, continual-learning/EWC state, replay state, execution profile, runtime RNG state, and data-source state.
+2. Native load first checks schema and model configuration/state structure. It requires strict state-dict compatibility; adding/removing router parameters or changing tensor shapes is not a transparent restore.
+3. When an optimizer is supplied, native load deep-copies it and preflights load_state_dict before mutating the live model/optimizer. It then restores model state and optimizer state.
+4. train_native_transformer() creates AdamW from model.parameters() when no optimizer is supplied. A router intended to train with the model must therefore be registered as a model submodule before optimizer construction, not kept in an untracked side object.
+5. EWC/Fisher/anchor state is keyed by named parameters and tensor shapes. A router or expanded basis changes this contract and needs an explicit policy for old anchors and new parameters.
+6. The durable checkpoint store wraps the native payload and records model configuration and a stable payload digest; a dynamic architecture manifest must be part of the native payload/config before store-level compatibility can be meaningful.
+
+## 2. Required native integration shape
+
+Before integrating the router, the architecture must expose a stable, versioned configuration section, including representation maximum width and basis layout; capacity levels and coordinate-selection semantics; routing rule/version and deterministic tie-break; gradient estimator and temperature schedule; router module architecture and initialization version; and mask semantics plus whether execution is dense or sparse.
+
+The router and shared basis must be registered nn.Module children of the model so that named parameters, optimizer groups, model state, trainability snapshots, and strict checkpoint loading all see them.
+
+Do not hide routing configuration only in arbitrary Python attributes: it must be serialized in a schema-validated model config or an explicitly versioned training-state manifest with load-time compatibility checks.
+
+## 3. Optimizer identity and resume requirements
+
+- Build the optimizer only after all router and basis parameters have been registered.
+- Keep parameter-group ordering and hyperparameters deterministic across save and restore.
+- Validate that every trainable router/basis parameter appears exactly once in the optimizer and that no stale parameter object remains after model reconstruction.
+- If capacity growth adds parameters, do not rely on optimizer.load_state_dict() to infer how old state maps to changed parameter groups. Define a named-parameter migration table and explicit initialization for new optimizer moments, or reject resume.
+- Test both same-shape round-trip and a deliberately incompatible router manifest. The latter must fail before live model/optimizer mutation.
+
+## 4. EWC and continual-learning interaction
+
+A dynamic router must not silently enter an existing EWC run without matching Fisher/anchor entries. Decide and test one policy before integration: router included in EWC from a documented consolidation point; router excluded by an explicit, checkpointed policy; or router receives a separate consolidation lifecycle.
+
+For actual capacity growth, old parameter anchors must be shape-compatible and new coordinates need an explicit initial importance policy. Never pad Fisher/anchor tensors implicitly or silently drop old entries.
+
+## 5. Required validation sequence
+
+1. Mechanics checkpoint round-trip (already implemented in the isolated pilot helper).
+2. Native model config round-trip with router registered as a submodule.
+3. Native save/load with optimizer state and exact parameter-group mapping.
+4. Native save/load with trainability state and runtime RNG.
+5. EWC enabled/disabled compatibility, with router policy explicit.
+6. Durable checkpoint-store commit/restore and digest validation.
+7. Uninterrupted versus resumed multi-step training equivalence, including identical next-batch and RNG behavior.
+8. Negative tests for wrong routing manifest, missing router keys, changed capacity levels, stale optimizer groups, and incompatible EWC anchors.
+
+Only after these pass may a separate proposal consider a tiny language-model training pilot. No such training is authorized by this document.
+
+## 6. Boundary
+
+The standalone experimental_capacity_checkpoint.py file is a synthetic pilot checkpoint helper. It is not a native checkpoint adapter and does not migrate its file format into CHECKPOINT_SCHEMA. The native implementation remains unchanged. No GPU performance, language-model quality, or production-readiness claim follows from the static audit.
