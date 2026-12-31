@@ -1,0 +1,97 @@
+# Dynamic-capacity parameter growth and optimizer-state migration contract
+
+Date: 2026-12-31
+Status: design contract only; implementation and training are not authorized by this document.
+
+## 1. Why this gate is required
+
+The durable checkpoint/store contract now passes for a router and shared basis that are registered before optimizer construction. That is not yet true expandable capacity. train_native_transformer() creates AdamW from model.parameters() when no optimizer is supplied. Replacing a parameter tensor or changing its shape after that point does not automatically update optimizer parameter groups or AdamW moments. The current native checkpoint loader also validates model tensor shapes and optimizer state before mutating live objects.
+
+Therefore a growth event must be an explicit, versioned state transition. It must not silently replace a Parameter and leave AdamW holding the old object.
+
+## 2. Scope boundary
+
+The first growth experiment is limited to one shared FFN representation basis. It does not resize d_model, attention Q/K/V/O, RoPE, residual stream, RMSNorm, KV cache, embeddings, output head, LCSI, or MoE. Those remain fixed.
+
+This separates two ideas:
+- within-capacity allocation: router selects different active coordinate blocks from an already allocated maximum width;
+- capacity growth: the maximum allocated shared-basis width itself increases by one or more blocks.
+
+A mask change is not capacity growth. A wider tensor with no optimizer migration is not a valid growth implementation.
+
+## 3. Growth invariants
+
+For a growth from width R to R+g, with g a positive multiple of the configured block size:
+
+1. Existing coordinate indices [0, R) retain their identity and exact parameter values.
+2. New coordinates receive new stable coordinate IDs; IDs are never reused or renumbered.
+3. The expanded gate/up matrices append g input columns; the down matrix appends g output rows. Old submatrices remain bit-identical.
+4. Before any new coordinate is activated, the expanded model must produce exactly the same output as the pre-growth model within deterministic arithmetic tolerance. The preferred safe initialization is zero contribution from new coordinates at the growth boundary; later learning may move them away from zero.
+5. Growth changes the versioned architecture manifest and invalidates old shape assumptions. A checkpoint with the old manifest cannot be loaded as if it were the new architecture.
+6. Growth is all-or-nothing across all affected parameters, optimizer state, model config, router metadata, and checkpoint manifest.
+
+## 4. Router semantics are a separate design decision
+
+The current router pilot expresses levels as fractions of R (R/4, R/2, 3R/4) and enforces a batch mean of R/2. If R grows, these levels change even when the old coordinates are untouched. That changes allocation behavior and invalidates a simple function-preservation claim.
+
+Before implementation, freeze one explicit policy:
+- absolute capacity levels: existing active-coordinate counts remain stable and new levels are added only by a versioned policy; or
+- fractional levels: all levels are recomputed from the new R and the behavioral change is treated as an explicit new experimental condition.
+
+The initial growth pilot should prefer absolute levels and stable block IDs so old allocation semantics remain comparable. The budget and router output dimensionality must be specified in the new manifest; no implicit reinterpretation is allowed.
+
+## 5. AdamW migration contract
+
+For every expanded nn.Parameter:
+- replace the old Parameter object in exactly one optimizer param-group slot;
+- preserve that param group's hyperparameters and ordering;
+- migrate scalar state such as AdamW step unchanged;
+- for known moment tensors (exp_avg, exp_avg_sq, and max_exp_avg_sq when present), allocate a zero-initialized tensor with the new parameter shape and copy the old tensor into the exact old-coordinate slice;
+- reject unknown non-scalar optimizer-state tensors or shape mismatches rather than guessing how to pad them;
+- ensure no old Parameter remains in any optimizer group or state map;
+- ensure each new trainable Parameter occurs exactly once across optimizer groups;
+- preserve optimizer state for unaffected parameters bit-for-bit.
+
+The migration utility must support the actual optimizer variants used by ADGI or explicitly reject unsupported variants. It must not silently assume AdamW-only semantics for arbitrary optimizers.
+
+## 6. Atomicity and failure behavior
+
+Construct expanded model parameters, migrated optimizer groups/state, router metadata, and the next architecture manifest as isolated candidates. Validate all shapes, stable IDs, optimizer membership, finite values, and state tensor layouts before mutating the live model.
+
+On any failure:
+- live model parameters and object identities remain unchanged;
+- optimizer param groups and state remain unchanged;
+- model config/manifest remain unchanged;
+- RNG state remains unchanged;
+- no checkpoint-store generation is committed.
+
+On success, commit the model, optimizer, and manifest as one logical transition, then write a durable checkpoint. The checkpoint must contain both the growth event record and the resulting architecture manifest.
+
+## 7. EWC, replay, and resume
+
+EWC Fisher/anchor tensors are shape-bound. The first growth pilot must explicitly choose one of:
+- migrate old-coordinate Fisher/anchor values and initialize new-coordinate importance to zero;
+- keep EWC disabled for newly added coordinates while preserving old-coordinate constraints; or
+- reject growth while EWC is active.
+
+The choice must be recorded in the growth manifest and tested. No silent truncation, broadcast, or reset is allowed.
+
+Replay examples and tokenizer state are independent of FFN width, but checkpoint resume must verify that their fingerprints and data-source state still match. Growth must not reset training step, data cursor, RNG, replay state, or old optimizer moments.
+
+## 8. Required validation matrix before a growth implementation is accepted
+
+1. No-op equivalence: grow by one block with new coordinates inactive; compare old and expanded model outputs on fixed inputs.
+2. Parameter identity: old slices are bit-identical and new coordinate IDs are unique/stable.
+3. AdamW migration: after prior optimizer updates, compare preserved old moments/step and verify new moment slices are zero.
+4. Next-step behavior: run one deterministic update after growth; verify new parameters receive finite gradients and update while old parameters continue updating.
+5. Negative paths: reject wrong growth multiple, duplicate IDs, missing optimizer membership, duplicate optimizer membership, unsupported state layout, manifest mismatch, and non-finite candidate tensors.
+6. Atomic failure: inject failure at each pre-commit stage and prove live model/optimizer/config/RNG/store head unchanged.
+7. Checkpoint round-trip: save after growth, restore into the expanded architecture, and compare model, optimizer, RNG, manifest, EWC policy, replay/data state.
+8. Resume equivalence: compare uninterrupted training with a run that grows, checkpoints, restores, and continues from the same fixed batches.
+9. No-growth control: compare against an otherwise identical model that does not grow; growth is not presumed beneficial.
+
+## 9. Acceptance boundary
+
+Passing these tests would establish a safe parameter/optimizer migration mechanism only. It would not establish that growing width improves held-out NLL, sample efficiency, generalization, or wall-clock efficiency. Those require a separately preregistered fixed-capacity comparison at matched token exposure, parameter/compute budget, initialization, data order, and seeds.
+
+No production NativeTransformer path is changed by this contract. No formal language-model training is started.
