@@ -13,6 +13,7 @@ from adgi.disk_tile_staging import DiskTileStagingArea
 
 
 import multiprocessing
+import threading
 
 
 def _write_staging_tile_in_process(root, key, value, ready, start):
@@ -229,6 +230,73 @@ class DiskTileStagingAreaTests(unittest.TestCase):
 
 
 class DiskTileStagingAdapterTests(unittest.TestCase):
+    def test_staging_writer_waits_for_full_generation_publication_transaction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+            initial = torch.arange(4, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=0, expected_parent=None)
+            stage = DiskTileStagingArea(Path(directory) / "stage", base_generation=0,
+                                        max_bytes=100_000)
+            first_key = cache_tile_key("moment_m", 0)
+            second_key = cache_tile_key("moment_m", 2)
+            stage[first_key] = torch.tensor([10.0, 11.0])
+            cache = type("CleanCache", (), {"flush_transaction": lambda self, callback: False})()
+            entered_publish = threading.Event()
+            release_publish = threading.Event()
+            writer_attempting = threading.Event()
+            writer_done = threading.Event()
+            failures = []
+
+            def pause_after_shard(name):
+                if name == "after_shard":
+                    entered_publish.set()
+                    if not release_publish.wait(5):
+                        raise TimeoutError("test did not release generation publication")
+
+            def publish():
+                try:
+                    publish_cached_tiles(cache, store, step=1, expected_parent=0,
+                                         staged_tiles=stage, stage_hook=pause_after_shard)
+                except Exception as exc:
+                    failures.append(exc)
+
+            def concurrent_stage_write():
+                writer_attempting.set()
+                try:
+                    stage[second_key] = torch.tensor([20.0, 21.0])
+                except Exception as exc:
+                    failures.append(exc)
+                finally:
+                    writer_done.set()
+
+            publisher = threading.Thread(target=publish)
+            publisher.start()
+            self.assertTrue(entered_publish.wait(5))
+            writer = threading.Thread(target=concurrent_stage_write)
+            writer.start()
+            self.assertTrue(writer_attempting.wait(5))
+            # The writer has started but cannot mutate staging while the
+            # publisher owns the multi-operation transaction lease.
+            self.assertFalse(writer_done.wait(0.1))
+            release_publish.set()
+            publisher.join(10)
+            writer.join(10)
+            self.assertFalse(publisher.is_alive())
+            self.assertFalse(writer.is_alive())
+            self.assertEqual(failures, [])
+            self.assertTrue(writer_done.is_set())
+
+            tensors, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            expected = initial.clone()
+            expected[:2] = torch.tensor([10.0, 11.0])
+            self.assertTrue(torch.equal(tensors["moment_m"], expected))
+            # The write that waited for publication belongs to the new
+            # generation's staging owner and is not lost or folded into gen 1.
+            self.assertEqual(stage.base_generation, 1)
+            self.assertEqual(stage.keys(), (second_key,))
+            self.assertTrue(torch.equal(stage[second_key], torch.tensor([20.0, 21.0])))
+
     def test_generation_commit_streams_stage_and_clears_it(self):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
