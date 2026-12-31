@@ -1,6 +1,6 @@
 """ADGI-native decoder-only Transformer research implementation."""
 from __future__ import annotations
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import math
 import operator
 from typing import Optional
@@ -385,6 +385,60 @@ if torch is not None:
   @staticmethod
   def _init_weights(m):
    if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
+  def resize_token_embeddings(self,new_vocab_size,*,optimizer=None):
+   """Append vocabulary rows without changing existing weights.
+
+   If an optimizer is supplied, its parameter references and row-shaped state
+   tensors are migrated. Otherwise callers must rebuild any existing optimizer.
+   Vocabulary shrinking is intentionally unsupported.
+   """
+   if isinstance(new_vocab_size,bool) or not isinstance(new_vocab_size,int):
+    raise TypeError("new_vocab_size must be an integer")
+   if new_vocab_size < self.config.vocab_size:
+    raise ValueError("token embedding vocabulary cannot shrink")
+   if new_vocab_size == self.config.vocab_size:
+    return self.token_embedding
+   old_embedding=self.token_embedding
+   old_head=self.lm_head
+   old_embedding_weight=old_embedding.weight
+   old_head_weight=old_head.weight
+   new_embedding=nn.Embedding(new_vocab_size,self.config.d_model,device=old_embedding_weight.device,dtype=old_embedding_weight.dtype)
+   nn.init.normal_(new_embedding.weight,mean=0.0,std=0.02)
+   with torch.no_grad():
+    new_embedding.weight[:self.config.vocab_size].copy_(old_embedding_weight)
+   new_embedding.weight.requires_grad_(old_embedding_weight.requires_grad)
+   new_head=nn.Linear(self.config.d_model,new_vocab_size,bias=False,device=old_head_weight.device,dtype=old_head_weight.dtype)
+   if self.config.tie_embeddings:
+    new_head.weight=new_embedding.weight
+   else:
+    nn.init.normal_(new_head.weight,mean=0.0,std=0.02)
+    with torch.no_grad():
+     new_head.weight[:self.config.vocab_size].copy_(old_head_weight)
+    new_head.weight.requires_grad_(old_head_weight.requires_grad)
+   self.token_embedding=new_embedding
+   self.lm_head=new_head
+   self.config=replace(self.config,vocab_size=new_vocab_size)
+   if optimizer is not None:
+    replacements={old_embedding_weight:new_embedding.weight}
+    if old_head_weight is not old_embedding_weight:
+     replacements[old_head_weight]=new_head.weight
+    for group in optimizer.param_groups:
+     group["params"]=[replacements.get(parameter,parameter) for parameter in group["params"]]
+    for old_parameter,new_parameter in replacements.items():
+     old_state=optimizer.state.pop(old_parameter,{})
+     migrated={}
+     for key,value in old_state.items():
+      if isinstance(value,torch.Tensor) and value.shape==old_parameter.shape:
+       expanded=torch.zeros_like(new_parameter,memory_format=torch.preserve_format)
+       expanded[:old_parameter.shape[0]].copy_(value)
+       migrated[key]=expanded
+      elif isinstance(value,torch.Tensor):
+       migrated[key]=value.clone()
+      else:
+       migrated[key]=value
+     if migrated:
+      optimizer.state[new_parameter]=migrated
+   return self.token_embedding
   def encode_cognitive_state_records(self,input_ids,type_ids,attention_mask):
    """Encode typed state records with the model's shared token/type embeddings.
 
