@@ -139,8 +139,7 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
                     values = torch.arange(start, end, dtype=entry["dtype"])
                     source.write_tile(key, start, end, values + len(key))
             store = DiskTensorGenerationStore(directory, tile_numel=3)
-            generation = store.publish_tiles({key: {"shape": entry["shape"], "dtype": entry["dtype"], "numel": entry["numel"]}
-                                  for key, entry in source._entries.items()}, source.iter_tiles(), step=7, expected_parent=None)
+            generation = store.publish_tiles(source.iter_tiles(), step=7, expected_parent=None)
             self.assertEqual(generation, 0)
 
             restored = InMemoryCPUShardStore.from_tiles(3, store.iter_current_tiles())
@@ -162,8 +161,7 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             records = list(source.iter_tiles())
             records[-1]["sha256"] = "0" * 64
             with self.assertRaisesRegex(RuntimeError, "checksum"):
-                store.publish_tiles({key: {"shape": entry["shape"], "dtype": entry["dtype"], "numel": entry["numel"]}
-                                  for key, entry in source._entries.items()}, iter(records), step=2, expected_parent=0)
+                store.publish_tiles(iter(records), step=2, expected_parent=0)
             loaded, manifest = store.load_current()
             self.assertEqual(manifest["generation"], 0)
             self.assertTrue(torch.equal(loaded["m"], torch.ones(5)))
@@ -175,8 +173,7 @@ class DiskTensorGenerationStoreTests(unittest.TestCase):
             source = InMemoryCPUShardStore(tile_size=2)
             source.initialize("m", (5,), torch.float32)
             store = DiskTensorGenerationStore(directory, tile_numel=2)
-            store.publish_tiles({key: {"shape": entry["shape"], "dtype": entry["dtype"], "numel": entry["numel"]}
-                                  for key, entry in source._entries.items()}, source.iter_tiles(), step=1, expected_parent=None)
+            store.publish_tiles(source.iter_tiles(), step=1, expected_parent=None)
             generation_dir = Path(directory) / "generations" / "gen-00000000000000000000"
             shard_path = generation_dir / "m.00000002.pt"
             shard_path.write_bytes(b"tampered")
