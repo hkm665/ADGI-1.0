@@ -27,6 +27,7 @@ from adgi.native_data import (
     diagnose_near_duplicate_documents,
     split_text_documents,
     _target_block_language,
+    _token_language_contributions,
 )
 from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -306,6 +307,48 @@ class NativeTextCorpusTests(unittest.TestCase):
         ])
         self.assertEqual(stats["codepoints_by_language"], {"zh": 0, "en": 0, "other": 1})
 
+    def test_token_language_contributions_attribute_utf8_bytes_across_tokens(self):
+        tokenizer = ByteTokenizer()
+        text = "汉A🙂"
+        token_ids = tokenizer.encode(text, add_bos=True, add_eos=True)
+        contributions = _token_language_contributions(tokenizer, token_ids, text)
+        totals = {
+            language: sum(item[language] for item in contributions)
+            for language in ("zh", "en", "other")
+        }
+        self.assertEqual(totals, {"zh": 3.0, "en": 1.0, "other": 5.0})
+        self.assertEqual(sum(totals.values()), len(token_ids) - 1)
+
+    def test_bpe_token_contributions_split_merged_tokens_by_utf8_language_bytes(self):
+        text = "汉A汉A🙂汉A"
+        tokenizer = ByteBPETokenizer.train([text, text], vocab_size=280)
+        token_ids = tokenizer.encode(text, add_bos=True, add_eos=True)
+        contributions = _token_language_contributions(tokenizer, token_ids, text)
+        self.assertTrue(any(len(tokenizer._pieces[token_id]) > 1 for token_id in token_ids))
+        self.assertAlmostEqual(
+            sum(item["zh"] + item["en"] + item["other"] for item in contributions),
+            len(token_ids) - 1,
+        )
+        self.assertGreater(sum(item["zh"] for item in contributions), 0)
+        self.assertGreater(sum(item["en"] for item in contributions), 0)
+
+    def test_block_language_contributions_sum_to_causal_target_count(self):
+        document = TextDocument("mixed-attribution", "汉A🙂" * 12, "fixture")
+        dataset = TokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=5
+        )
+        self.assertEqual(len(dataset.blocks), len(dataset.language_token_contributions))
+        for count, contribution in zip(
+            dataset.target_token_counts, dataset.language_token_contributions
+        ):
+            self.assertAlmostEqual(sum(contribution.values()), count)
+        self.assertGreater(
+            sum(item["zh"] for item in dataset.language_token_contributions), 0
+        )
+        self.assertGreater(
+            sum(item["en"] for item in dataset.language_token_contributions), 0
+        )
+
     def test_language_labels_use_source_text_when_byte_blocks_split_utf8(self):
         chinese = TextDocument("zh", "汉" * 12, "fixture")
         english = TextDocument("en", "a" * 12, "fixture")
@@ -376,6 +419,23 @@ class NativeTextCorpusTests(unittest.TestCase):
         )
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_cognitive_blocks_expose_actual_language_token_contributions(self):
+        document = TextDocument(
+            "cognitive-mixed", "汉A🙂" * 10, "fixture",
+            (CognitiveContextItem(
+                channel="memory", text="context", source_ref="context-source"
+            ),),
+        )
+        dataset = CognitiveTokenBlockDataset(
+            [document], tokenizer=ByteTokenizer(), max_seq_len=7,
+            max_context_tokens=4,
+        )
+        self.assertEqual(len(dataset.blocks), len(dataset.language_token_contributions))
+        for count, contribution in zip(
+            dataset.target_token_counts, dataset.language_token_contributions
+        ):
+            self.assertAlmostEqual(sum(contribution.values()), count)
+
     def test_cognitive_block_target_count_matches_model_loss_targets(self):
         document = TextDocument(
             "context-targets", "汉字语言模型训练样本" * 4, "fixture",
@@ -419,19 +479,19 @@ class NativeTextCorpusTests(unittest.TestCase):
             [TextDocument("mono", "汉字" * 80, "fixture")],
             tokenizer=ByteTokenizer(), max_seq_len=17,
         )
-        with self.assertRaisesRegex(ValueError, "requires both zh and en"):
+        with self.assertRaisesRegex(ValueError, "positive actual zh and en token contributions"):
             TokenBalancedLanguageSampler(
                 monolingual, generator=torch.Generator().manual_seed(40)
             )
 
         first = TokenBalancedLanguageSampler(
-            dataset, generator=torch.Generator().manual_seed(41), num_samples=4000
+            dataset, generator=torch.Generator().manual_seed(41)
         )
         second = TokenBalancedLanguageSampler(
-            dataset, generator=torch.Generator().manual_seed(41), num_samples=4000
+            dataset, generator=torch.Generator().manual_seed(41)
         )
         third = TokenBalancedLanguageSampler(
-            dataset, generator=torch.Generator().manual_seed(42), num_samples=4000
+            dataset, generator=torch.Generator().manual_seed(42)
         )
         first_indices = list(first)
         second_indices = list(second)
@@ -442,7 +502,7 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(first_indices, second_indices)
         self.assertNotEqual(first_indices, third_indices)
         stats = first.epoch_stats()
-        ratio = stats["zh_en_target_token_balance_ratio"]
+        ratio = stats["zh_en_actual_token_contribution_balance_ratio"]
         self.assertIsNotNone(ratio)
         self.assertGreater(ratio, 0.90)
         self.assertLess(ratio, 1.10)
@@ -450,25 +510,116 @@ class NativeTextCorpusTests(unittest.TestCase):
             stats["sampled_unique_block_count_by_language"],
             stats["dataset_block_count_by_language"],
         )
-        self.assertEqual(stats["samples_drawn"], 4000)
+        self.assertEqual(stats["samples_drawn"], len(first_indices))
+        self.assertGreater(stats["samples_drawn"], len(dataset))
         self.assertTrue(stats["expected_zh_en_target_token_balance"])
-        sampled = stats["sampled_target_tokens_by_language"]
-        expected_other_ratio = dataset_totals["other"] / (
-            (dataset_totals["zh"] + dataset_totals["en"]) / 2
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_sampler_replays_blocks_by_actual_contribution_not_majority_label(self):
+        class MixedLabelDataset:
+            language_labels = ["zh", "zh", "en"]
+            target_token_counts = [100, 100, 100]
+            language_token_contributions = [
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 90.0, "en": 10.0, "other": 0.0},
+            ]
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            MixedLabelDataset(), generator=torch.Generator().manual_seed(913)
         )
-        sampled_other_ratio = sampled["other"] / (
-            (sampled["zh"] + sampled["en"]) / 2
+        indices = list(sampler)
+        stats = sampler.epoch_stats()
+        self.assertEqual(set(indices), {0, 1, 2})
+        self.assertEqual(indices.count(2), 2)
+        self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 1, "zh": 2})
+        self.assertEqual(
+            stats["sampled_actual_language_token_contributions"],
+            {"en": 200.0, "other": 0.0, "zh": 200.0},
         )
-        self.assertAlmostEqual(
-            sampled_other_ratio, expected_other_ratio,
-            delta=expected_other_ratio * 0.15,
+        self.assertEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 1.0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_full_coverage_sampler_handles_mixed_language_blocks_with_one_majority_label(self):
+        class AllEnglishLabelDataset:
+            language_labels = ["en", "en", "en"]
+            target_token_counts = [100, 100, 100]
+            language_token_contributions = [
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 90.0, "en": 10.0, "other": 0.0},
+            ]
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            AllEnglishLabelDataset(), generator=torch.Generator().manual_seed(914)
         )
+        indices = list(sampler)
+        stats = sampler.epoch_stats()
+        self.assertEqual(set(indices), {0, 1, 2})
+        self.assertEqual(indices.count(2), 2)
+        self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 3})
+        self.assertEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 1.0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_fixed_size_sampler_does_not_claim_actual_balance_guarantee(self):
+        class MixedLabelDataset:
+            language_labels = ["zh", "zh", "en"]
+            target_token_counts = [100, 100, 100]
+            language_token_contributions = [
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 10.0, "en": 90.0, "other": 0.0},
+                {"zh": 90.0, "en": 10.0, "other": 0.0},
+            ]
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            MixedLabelDataset(), generator=torch.Generator().manual_seed(915),
+            num_samples=30,
+        )
+        list(sampler)
+        self.assertFalse(sampler.epoch_stats()["expected_zh_en_target_token_balance"])
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_token_balanced_sampler_distributes_replays_across_minority_blocks(self):
+        class DiverseMinorityDataset:
+            language_labels = ["zh"] * 20 + ["en"]
+            target_token_counts = [100] * 20 + [10000]
+            language_token_contributions = [
+                {"zh": 100.0, "en": 0.0, "other": 0.0}
+                for _ in range(20)
+            ] + [{"zh": 0.0, "en": 10000.0, "other": 0.0}]
+
+            def __len__(self):
+                return len(self.language_labels)
+
+        sampler = TokenBalancedLanguageSampler(
+            DiverseMinorityDataset(), generator=torch.Generator().manual_seed(919)
+        )
+        indices = list(sampler)
+        replay_counts = {
+            index: count for index, count in __import__("collections").Counter(indices).items()
+            if count > 1
+        }
+        self.assertGreater(len(replay_counts), 10)
+        self.assertLessEqual(max(replay_counts.values()), 9)
+        self.assertGreaterEqual(sampler.epoch_stats()["zh_en_actual_token_contribution_balance_ratio"], 0.95)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_token_balanced_sampler_uses_realized_tokens_for_extreme_block_lengths(self):
         class UnevenDataset:
             language_labels = ["zh", "zh", "zh", "en"]
             target_token_counts = [1, 1, 1, 1000]
+            language_token_contributions = [
+                {"zh": 1.0, "en": 0.0, "other": 0.0},
+                {"zh": 1.0, "en": 0.0, "other": 0.0},
+                {"zh": 1.0, "en": 0.0, "other": 0.0},
+                {"zh": 0.0, "en": 1000.0, "other": 0.0},
+            ]
             def __len__(self):
                 return len(self.language_labels)
 
@@ -481,8 +632,8 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(set(indices), {0, 1, 2, 3})
         stats = sampler.epoch_stats()
         self.assertEqual(stats["sampled_unique_block_count_by_language"], {"en": 1, "zh": 3})
-        self.assertGreaterEqual(stats["sampled_target_tokens_by_language"]["zh"], 1000)
-        self.assertGreaterEqual(stats["zh_en_target_token_balance_ratio"], 0.99)
+        self.assertGreater(stats["sampled_target_tokens_by_block_label_proxy"]["zh"], 0)
+        self.assertGreaterEqual(stats["zh_en_actual_token_contribution_balance_ratio"], 0.99)
         self.assertEqual(stats["samples_drawn"], len(indices))
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
@@ -490,6 +641,12 @@ class NativeTextCorpusTests(unittest.TestCase):
         class UnevenDataset:
             language_labels = ["zh", "zh", "en", "en"]
             target_token_counts = [2, 7, 3, 80]
+            language_token_contributions = [
+                {"zh": 2.0, "en": 0.0, "other": 0.0},
+                {"zh": 7.0, "en": 0.0, "other": 0.0},
+                {"zh": 0.0, "en": 3.0, "other": 0.0},
+                {"zh": 0.0, "en": 80.0, "other": 0.0},
+            ]
             def __len__(self):
                 return len(self.language_labels)
 
@@ -541,9 +698,9 @@ class NativeTextCorpusTests(unittest.TestCase):
                 exposure["dataset_block_count_by_language"],
             )
             self.assertEqual(exposure["sampling_mode"], "full_coverage_with_realized_minority_token_replay")
-            self.assertGreater(exposure["sampled_target_tokens_by_language"].get("zh", 0), 0)
-            self.assertGreater(exposure["sampled_target_tokens_by_language"].get("en", 0), 0)
-            self.assertGreater(exposure["zh_en_target_token_balance_ratio"], 0.90)
+            self.assertGreater(exposure["sampled_actual_language_token_contributions"].get("zh", 0), 0)
+            self.assertGreater(exposure["sampled_actual_language_token_contributions"].get("en", 0), 0)
+            self.assertGreater(exposure["zh_en_actual_token_contribution_balance_ratio"], 0.90)
             self.assertLess(exposure["zh_en_target_token_balance_ratio"], 1.10)
             saved = source.state_dict()
 

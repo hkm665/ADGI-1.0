@@ -1,6 +1,7 @@
 """Document-level text ingestion and causal next-token batches for ADGI."""
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import math
@@ -64,6 +65,56 @@ def _language_bucket(text: str) -> str:
     if cjk == 0 and latin == 0:
         return "other"
     return "zh" if cjk >= latin else "en"
+
+def _token_language_contributions(tokenizer, token_ids, text: str) -> list[dict[str, float]]:
+    """Attribute each token's unit mass across languages represented by its UTF-8 bytes."""
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    raw = text.encode("utf-8")
+    byte_labels = []
+    for char in text:
+        if _is_cjk_ideograph(char):
+            label = "zh"
+        elif char.isascii() and char.isalpha():
+            label = "en"
+        else:
+            label = "other"
+        byte_labels.extend([label] * len(char.encode("utf-8")))
+    pieces = getattr(tokenizer, "_pieces", None)
+    contributions = []
+    cursor = 0
+    for token_id in token_ids:
+        token_id = _require_integer(token_id, "token ID")
+        vocab_size = getattr(tokenizer, "vocab_size", None)
+        if not isinstance(vocab_size, int) or token_id < 0 or token_id >= vocab_size:
+            raise ValueError("token ID is outside tokenizer vocabulary")
+        if token_id == 2 or token_id == 3:
+            contributions.append({"zh": 0.0, "en": 0.0, "other": 1.0})
+            continue
+        if token_id < 4:
+            piece = b""
+        elif isinstance(pieces, list) and token_id < len(pieces):
+            piece = pieces[token_id]
+        elif isinstance(tokenizer, ByteTokenizer) and token_id < tokenizer.vocab_size:
+            piece = bytes((token_id - 4,))
+        else:
+            raise TypeError("tokenizer must expose byte pieces for language attribution")
+        if not piece:
+            contributions.append({"zh": 0.0, "en": 0.0, "other": 0.0})
+            continue
+        end = cursor + len(piece)
+        if end > len(raw) or raw[cursor:end] != piece:
+            raise ValueError("tokenizer token bytes do not reconstruct source UTF-8 text")
+        counts = {"zh": 0, "en": 0, "other": 0}
+        for label in byte_labels[cursor:end]:
+            counts[label] += 1
+        width = float(len(piece))
+        contributions.append({key: value / width for key, value in counts.items()})
+        cursor = end
+    if cursor != len(raw):
+        raise ValueError("tokenizer token bytes do not cover complete source UTF-8 text")
+    return contributions
+
 
 def _target_block_language(tokenizer, target_token_ids, fallback_language: str) -> str:
     """Classify intact language evidence without losing valid text at UTF-8 edges."""
@@ -460,6 +511,7 @@ if torch is not None:
             self.document_ids: list[str] = []
             self.language_labels: list[str] = []
             self.target_token_counts: list[int] = []
+            self.language_token_contributions: list[dict[str, float]] = []
             for document in documents:
                 # Classify each target block for mixed-language documents. A block
                 # may begin/end inside a UTF-8 code point; replacement decoding in
@@ -467,6 +519,7 @@ if torch is not None:
                 # falls back to the document language only when evidence is absent.
                 document_language = _language_bucket(document.text)
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                token_contributions = _token_language_contributions(tokenizer, token_ids, document.text)
                 start = 0
                 while start < len(token_ids) - 1:
                     block = token_ids[start : start + max_seq_len]
@@ -477,6 +530,11 @@ if torch is not None:
                             _target_block_language(tokenizer, block[1:], document_language)
                         )
                         self.target_token_counts.append(len(block) - 1)
+                        block_contribution = {key: 0.0 for key in ("zh", "en", "other")}
+                        for token_contribution in token_contributions[start + 1:start + len(block)]:
+                            for key in block_contribution:
+                                block_contribution[key] += token_contribution[key]
+                        self.language_token_contributions.append(block_contribution)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
@@ -500,11 +558,14 @@ if torch is not None:
                 raise ValueError("language sampler requires an explicit CPU torch.Generator")
             labels = getattr(dataset, "language_labels", None)
             target_counts = getattr(dataset, "target_token_counts", None)
+            language_contributions = getattr(dataset, "language_token_contributions", None)
             if (
                 not isinstance(labels, list)
                 or not isinstance(target_counts, list)
                 or len(labels) != len(dataset)
                 or len(target_counts) != len(dataset)
+                or not isinstance(language_contributions, list)
+                or len(language_contributions) != len(dataset)
                 or not labels
             ):
                 raise ValueError("dataset must expose one language label and target-token count per block")
@@ -515,23 +576,42 @@ if torch is not None:
             totals = {}
             blocks = {}
             indices_by_language = {}
-            for index, (label, count) in enumerate(zip(labels, target_counts)):
+            actual_totals = {"zh": 0.0, "en": 0.0, "other": 0.0}
+            for index, (label, count, contribution) in enumerate(
+                zip(labels, target_counts, language_contributions)
+            ):
                 totals[label] = totals.get(label, 0) + count
                 blocks[label] = blocks.get(label, 0) + 1
                 indices_by_language.setdefault(label, []).append(index)
-            if totals.get("zh", 0) <= 0 or totals.get("en", 0) <= 0:
-                raise ValueError(
-                    "token_balanced sampling requires both zh and en target tokens; "
-                    "use language_sampling='none' for a monolingual corpus"
-                )
+                if not isinstance(contribution, dict) or set(contribution) != {"zh", "en", "other"}:
+                    raise ValueError("each block must expose zh/en/other token contribution weights")
+                for language, amount in contribution.items():
+                    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not math.isfinite(amount) or amount < 0:
+                        raise ValueError("language token contribution weights must be finite and non-negative")
+                    actual_totals[language] += float(amount)
+                if not math.isclose(sum(contribution.values()), count, rel_tol=1e-7, abs_tol=1e-7):
+                    raise ValueError("per-block language contributions must sum to its target-token count")
+            if actual_totals["zh"] <= 0 or actual_totals["en"] <= 0:
+                raise ValueError("token_balanced sampling requires positive actual zh and en token contributions")
             if num_samples is not None:
                 if isinstance(num_samples, bool) or not isinstance(num_samples, int) or num_samples <= 0:
                     raise ValueError("num_samples must be a positive integer")
-            self.weights = torch.tensor([
-                (totals["zh"] + totals["en"]) / (2.0 * totals[label])
-                if label in ("zh", "en") else 1.0
-                for label in labels
-            ], dtype=torch.double)
+            if num_samples is None:
+                # Full-coverage mode does not use replacement weights.
+                self.weights = torch.ones(len(labels), dtype=torch.double)
+            else:
+                proxy_zh = totals.get("zh", 0)
+                proxy_en = totals.get("en", 0)
+                if proxy_zh <= 0 or proxy_en <= 0:
+                    raise ValueError(
+                        "fixed-size weighted mode requires both majority-label buckets; "
+                        "use full-coverage token_balanced sampling for actual exposure balance"
+                    )
+                self.weights = torch.tensor([
+                    (proxy_zh + proxy_en) / (2.0 * totals[label])
+                    if label in ("zh", "en") else 1.0
+                    for label in labels
+                ], dtype=torch.double)
             self.generator = generator
             self.num_samples = num_samples
             self._coverage_mode = num_samples is None
@@ -539,9 +619,31 @@ if torch is not None:
             self._target_counts = target_counts
             self._dataset_blocks = blocks
             self._dataset_tokens = totals
+            self._dataset_language_contributions = actual_totals
+            self._block_language_contributions = language_contributions
+            # Sort replay candidates by their net effect on zh-en exposure.
+            # Binary search then finds the block that most reduces the current
+            # gap, avoiding a full-dataset scan for every replay.
+            self._replay_candidates = {
+                "zh": sorted(
+                    (float(item["zh"]) - float(item["en"]), index)
+                    for index, item in enumerate(language_contributions)
+                    if float(item["zh"]) > float(item["en"])
+                ),
+                "en": sorted(
+                    (float(item["en"]) - float(item["zh"]), index)
+                    for index, item in enumerate(language_contributions)
+                    if float(item["en"]) > float(item["zh"])
+                ),
+            }
+            self._replay_candidate_deltas = {
+                language: [delta for delta, _ in candidates]
+                for language, candidates in self._replay_candidates.items()
+            }
             self._indices_by_language = indices_by_language
             self._sampled_blocks = {}
             self._sampled_tokens = {}
+            self._sampled_language_contributions = {"zh": 0.0, "en": 0.0, "other": 0.0}
             self._sampled_unique_counts = {}
             self._sampled_seen = bytearray(len(labels))
             self._cached_plan = None
@@ -552,18 +654,74 @@ if torch is not None:
             preview.set_state(self.generator.get_state().clone())
             if self._coverage_mode:
                 indices = torch.randperm(len(self._labels), generator=preview).tolist()
-                sampled_tokens = {}
+                sampled = {"zh": 0.0, "en": 0.0}
                 for index in indices:
-                    label = self._labels[index]
-                    sampled_tokens[label] = sampled_tokens.get(label, 0) + self._target_counts[index]
-                lower = min(("zh", "en"), key=lambda key: self._dataset_tokens[key])
-                higher = "en" if lower == "zh" else "zh"
-                lower_indices = self._indices_by_language[lower]
-                while sampled_tokens.get(lower, 0) < self._dataset_tokens[higher]:
-                    offset = int(torch.randint(len(lower_indices), (1,), generator=preview).item())
-                    index = lower_indices[offset]
-                    indices.append(index)
-                    sampled_tokens[lower] = sampled_tokens.get(lower, 0) + self._target_counts[index]
+                    contribution = self._block_language_contributions[index]
+                    sampled["zh"] += float(contribution["zh"])
+                    sampled["en"] += float(contribution["en"])
+
+                # Replay is selected from measured token contributions, not
+                # majority-language block labels. Each accepted replay must
+                # strictly reduce the zh/en exposure gap.
+                max_replays = max(1000, 20 * len(self._labels))
+                initial_gap = abs(sampled["zh"] - sampled["en"])
+                replay_counts = {}
+                replay_caps = {}
+                for language in ("zh", "en"):
+                    deltas = self._replay_candidate_deltas[language]
+                    if deltas:
+                        mean_delta = sum(deltas) / len(deltas)
+                        estimated_draws = initial_gap / max(mean_delta, 1e-12)
+                        # Permit genuinely tiny datasets to reuse their few blocks,
+                        # but scale the per-block ceiling down as candidate diversity grows.
+                        replay_caps[language] = max(
+                            8, math.ceil(2.0 * estimated_draws / len(deltas))
+                        )
+                    else:
+                        replay_caps[language] = 0
+                replays = 0
+                while min(sampled.values()) / max(sampled.values()) < 0.95:
+                    minority = "zh" if sampled["zh"] < sampled["en"] else "en"
+                    current_gap = abs(sampled["zh"] - sampled["en"])
+                    candidates = self._replay_candidates[minority]
+                    deltas = self._replay_candidate_deltas[minority]
+                    # Only deltas strictly between zero and twice the current gap
+                    # reduce the absolute imbalance without making it worse.
+                    left = bisect.bisect_right(deltas, 0.0)
+                    right = bisect.bisect_left(deltas, 2.0 * current_gap)
+                    eligible = [
+                        (delta, index)
+                        for delta, index in candidates[left:right]
+                        if replay_counts.get(index, 0) < replay_caps[minority]
+                    ]
+                    if not eligible:
+                        break
+                    least_replayed = min(replay_counts.get(index, 0) for _, index in eligible)
+                    fair_candidates = [
+                        (delta, index) for delta, index in eligible
+                        if replay_counts.get(index, 0) == least_replayed
+                    ]
+                    best_distance = min(abs(current_gap - delta) for delta, _ in fair_candidates)
+                    tied = [
+                        index for delta, index in fair_candidates
+                        if abs(abs(current_gap - delta) - best_distance) <= 1e-12
+                    ]
+                    choice = int(torch.randint(len(tied), (1,), generator=preview).item())
+                    chosen = tied[choice]
+                    indices.append(chosen)
+                    sampled["zh"] += float(self._block_language_contributions[chosen]["zh"])
+                    sampled["en"] += float(self._block_language_contributions[chosen]["en"])
+                    replay_counts[chosen] = replay_counts.get(chosen, 0) + 1
+                    replays += 1
+                    if replays > max_replays:
+                        raise RuntimeError(
+                            "actual-language replay exceeded safety limit before reaching 0.95 balance"
+                        )
+                actual_ratio = min(sampled.values()) / max(sampled.values())
+                if actual_ratio < 0.95:
+                    raise ValueError(
+                        "actual-language block contributions cannot reach the 0.95 balance target"
+                    )
                 order = torch.randperm(len(indices), generator=preview).tolist()
                 indices = [indices[offset] for offset in order]
             else:
@@ -589,33 +747,43 @@ if torch is not None:
             self._cached_post_state = None
             self._sampled_blocks = {}
             self._sampled_tokens = {}
+            self._sampled_language_contributions = {"zh": 0.0, "en": 0.0, "other": 0.0}
             self._sampled_seen = bytearray(len(self._labels))
             self._sampled_unique_counts = {}
             for index in indices:
                 label = self._labels[index]
                 self._sampled_blocks[label] = self._sampled_blocks.get(label, 0) + 1
                 self._sampled_tokens[label] = self._sampled_tokens.get(label, 0) + self._target_counts[index]
+                for language, amount in self._block_language_contributions[index].items():
+                    self._sampled_language_contributions[language] += float(amount)
                 if not self._sampled_seen[index]:
                     self._sampled_seen[index] = 1
                     self._sampled_unique_counts[label] = self._sampled_unique_counts.get(label, 0) + 1
                 yield index
 
         def epoch_stats(self):
-            zh_tokens = self._sampled_tokens.get("zh", 0)
-            en_tokens = self._sampled_tokens.get("en", 0)
+            zh_tokens = self._sampled_language_contributions["zh"]
+            en_tokens = self._sampled_language_contributions["en"]
             balance_ratio = min(zh_tokens, en_tokens) / max(zh_tokens, en_tokens) if zh_tokens and en_tokens else None
+            proxy_zh = self._sampled_tokens.get("zh", 0)
+            proxy_en = self._sampled_tokens.get("en", 0)
+            proxy_ratio = min(proxy_zh, proxy_en) / max(proxy_zh, proxy_en) if proxy_zh and proxy_en else None
             return {
                 "sampler": "token_balanced",
                 "sampling_mode": "full_coverage_with_realized_minority_token_replay" if self._coverage_mode else "fixed_size_weighted_with_replacement",
                 "language_label_granularity": "target_block_majority_with_document_fallback",
+                "language_exposure_measurement": "per_token_utf8_byte_attribution_v1",
                 "samples_drawn": sum(self._sampled_blocks.values()),
                 "dataset_block_count_by_language": dict(sorted(self._dataset_blocks.items())),
-                "dataset_target_tokens_by_language": dict(sorted(self._dataset_tokens.items())),
+                "dataset_target_tokens_by_block_label_proxy": dict(sorted(self._dataset_tokens.items())),
+                "dataset_actual_language_token_contributions": dict(sorted(self._dataset_language_contributions.items())),
                 "sampled_block_count_by_language": dict(sorted(self._sampled_blocks.items())),
                 "sampled_unique_block_count_by_language": dict(sorted(self._sampled_unique_counts.items())),
-                "sampled_target_tokens_by_language": dict(sorted(self._sampled_tokens.items())),
-                "zh_en_target_token_balance_ratio": balance_ratio,
-                "expected_zh_en_target_token_balance": True,
+                "sampled_target_tokens_by_block_label_proxy": dict(sorted(self._sampled_tokens.items())),
+                "sampled_actual_language_token_contributions": dict(sorted(self._sampled_language_contributions.items())),
+                "zh_en_block_label_proxy_ratio": proxy_ratio,
+                "zh_en_actual_token_contribution_balance_ratio": balance_ratio,
+                "expected_zh_en_target_token_balance": self._coverage_mode,
             }
 
     def collate_token_blocks(blocks, *, pad_token_id: int = ByteTokenizer.PAD):
@@ -648,6 +816,7 @@ if torch is not None:
             self.document_ids = []
             self.language_labels = []
             self.target_token_counts = []
+            self.language_token_contributions = []
             for document in documents:
                 document_language = _language_bucket(document.text)
                 encoded_context = encode_cognitive_context(document.context, tokenizer)
@@ -664,6 +833,7 @@ if torch is not None:
                     context_ids.extend(encoded_context["input_ids"][start:end])
                     context_types.extend(encoded_context["type_ids"][start:end])
                 token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                token_contributions = _token_language_contributions(tokenizer, token_ids, document.text)
                 start = 0
                 while start < len(token_ids) - 1:
                     block = token_ids[start:start + max_seq_len]
@@ -678,6 +848,11 @@ if torch is not None:
                         # The context prefix conditions it but must not predict it;
                         # this also keeps the one-token block overlap context-only.
                         self.target_token_counts.append(len(block) - 1)
+                        block_contribution = {key: 0.0 for key in ("zh", "en", "other")}
+                        for token_contribution in token_contributions[start + 1:start + len(block)]:
+                            for key in block_contribution:
+                                block_contribution[key] += token_contribution[key]
+                        self.language_token_contributions.append(block_contribution)
                     start += max_seq_len - 1
             if not self.blocks:
                 raise ValueError("documents produced no next-token training blocks")
