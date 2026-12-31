@@ -5,6 +5,7 @@ from pathlib import Path
 
 import torch
 
+from adgi.bounded_tile_cache import BoundedTileCache
 from adgi.disk_generation_store import DiskTensorGenerationStore
 from adgi.disk_tile_cache_adapter import cache_tile_key, publish_cached_tiles
 from adgi.disk_tile_staging import DiskTileStagingArea
