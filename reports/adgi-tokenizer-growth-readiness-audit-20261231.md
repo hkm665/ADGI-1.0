@@ -198,8 +198,26 @@ Cloud validation:
 - Pair-aware workflow [Run 52958359618](https://github.com/hkm665/ADGI-1.0/actions/runs/52958359618): success; 94 tests passed.
 - The workflow compile step now explicitly includes `adgi/native_training.py`.
 
+### Inference and audit-record propagation
+
+The inference response now includes the provider's checkpoint_manifest under raw_response. The generic invoke_language_provider() audit serializer retains that nested field in audit.response_body.raw_response, so downstream evaluation consumers can associate a generated draft with the exact checkpoint and tokenizer identity rather than relying only on a model label.
+
+Legacy ByteTokenizer instances have no serialized tokenizer metadata. The provider now derives a stable SHA-256 tokenizer identity from a versioned canonical contract containing the tokenizer ID and vocabulary size. This fills the tokenizer fingerprint field without changing the byte encoding or token IDs. Byte-BPE fingerprints continue to use the verified snapshot content/lineage digest.
+
+Regression coverage verifies:
+- deterministic ByteTokenizer identity across provider instances;
+- a non-empty 64-character SHA-256 fingerprint;
+- manifest equality between provider property and inference response;
+- preservation of the exact manifest through the generic inference audit response serialization.
+
+Cloud validation:
+- Exact code HEAD 46ed9a22e2aad9768deed7a6aa4eea310813bd46.
+- Pair-aware workflow [Run 52960022237](https://github.com/hkm665/ADGI-1.0/actions/runs/52960022237): success; 95 tests passed.
+
+The test exercises audit serialization with semantic-draft validation isolated, because semantic intent validation is an independent contract and is not the subject of this identity-propagation test. This does not claim the minimal synthetic fixture is a valid production intent model.
+
 ## Current decision
 
-**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should ensure this checkpoint manifest is carried into inference and evaluation records, and audit the durable checkpoint-store restore path for the same tokenizer-manifest validation. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
+**NOT READY for final-tokenizer integration.** The current byte-BPE is a useful reversible baseline, but not yet an open-growth encoding system. The next engineering slice should extend identity provenance to downstream evaluation artifacts and verify that evaluation summaries retain the same checkpoint/tokenizer manifest. Keep legacy checkpoint compatibility explicit. Do not repeat the rejected HALC L2-L4 literal n-gram approach. Only after a candidate has a materially distinct mechanism and beats standard BPE on a frozen held-out split should it enter the pair-aware window-budget comparison.
 
 No production pretraining was started. No sampler or model weights were changed. OASST1 remains internal research pilot only; production training eligibility remains `NOT_APPROVED`.
