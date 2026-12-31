@@ -236,12 +236,15 @@ class NativeDynamicCapacityStoreContractTests(unittest.TestCase):
         self.assertEqual(committed["generation"], 1)
 
         target = self.build(78, width=40)
+        target.config = replace(
+            target.config, dynamic_capacity_levels=(8, 16, 24, 32, 36, 40)
+        )
         target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
         before = {name: value.detach().clone() for name, value in target.state_dict().items()}
         rng_before = torch.random.get_rng_state().clone()
         different_history = create_capacity_growth_manifest(32, [8, 16, 24, 32])
         different_history = append_capacity_growth_event(
-            different_history, 36, capacity_levels=[8, 16, 24, 32, 40]
+            different_history, 36
         )
         different_history = append_capacity_growth_event(
             different_history, 40, capacity_levels=[8, 16, 24, 32, 36, 40]
