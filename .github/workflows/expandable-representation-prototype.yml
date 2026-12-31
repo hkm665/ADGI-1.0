@@ -20,9 +20,11 @@ on:
       - "adgi/experimental_sparse_ffn.py"
       - "adgi/experimental_sparse_norm.py"
       - "adgi/experimental_capacity_router.py"
+      - "adgi/experimental_dynamic_capacity_ffn.py"
       - "tests/test_experimental_sparse_ffn.py"
       - "tests/test_experimental_sparse_norm.py"
       - "tests/test_experimental_capacity_router.py"
+      - "tests/test_experimental_dynamic_capacity_ffn.py"
       - "scripts/benchmark_expandable_sparse_ffn.py"
       - ".github/workflows/expandable-representation-prototype.yml"
   workflow_dispatch:
