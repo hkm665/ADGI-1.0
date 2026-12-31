@@ -53,7 +53,7 @@ python -m experiments.adgi_model_output.train_native_code_lm \
   --output-dir runs/native-adgi
 ```
 
-The corpus is UTF-8 JSONL with unique `document_id` and original `text`.
+The corpus is UTF-8 JSONL with unique `document_id` and original `text`. The training entry point defaults to a 12-layer natural-language prototype (with explicit CLI overrides available); low-layer settings should be used only for pipeline/debug checks.
 The codebook is the JSON output of `codec.to_metadata()`. The runner creates
 document-disjoint train/validation/test splits, encodes raw text directly into
 ADGI code values, trains the causal native model with AdamW, selects the best
