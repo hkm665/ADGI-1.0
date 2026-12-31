@@ -414,11 +414,13 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             first_stats["branch_bound_pruned_candidates"],
         )
         self.assertGreaterEqual(
-            first_stats["candidate_document_reencodes"],
+            first_stats["candidate_document_boundary_scans"],
             first_stats["exact_candidate_evaluations"],
         )
+        self.assertEqual(first_stats["candidate_document_reencodes"], 0)
+        self.assertEqual(first_stats["candidate_document_bytes_reencoded"], 0)
 
-    def test_incremental_scoring_reencodes_only_documents_with_candidate_bytes(self):
+    def test_incremental_scoring_rescans_only_affected_document_regions(self):
         documents = ["rare shared rare shared"] * 2 + [
             f"unique{index} other{index} third{index} fourth{index}"
             for index in range(38)
@@ -434,7 +436,14 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertGreater(stats["exact_candidate_evaluations"], 0)
         self.assertGreater(stats["branch_bound_pruned_candidates"], 0)
         self.assertEqual(stats["max_affected_documents_per_candidate"], 2)
-        self.assertLess(stats["candidate_document_reencodes"], stats["exact_candidate_evaluations"] * len(documents))
+        self.assertLess(
+            stats["candidate_document_boundary_scans"],
+            stats["exact_candidate_evaluations"] * len(documents),
+        )
+        self.assertGreater(stats["candidate_document_bytes_searched"], 0)
+        self.assertGreater(stats["candidate_document_bytes_retokenized"], 0)
+        self.assertEqual(stats["candidate_document_reencodes"], 0)
+        self.assertEqual(stats["candidate_document_bytes_reencoded"], 0)
 
     def test_incremental_scoring_finds_substring_inside_existing_phrase_id(self):
         existing = b"a" * 200
