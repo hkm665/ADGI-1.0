@@ -197,8 +197,8 @@ def _suffix_automaton_candidates(
     return tuple(candidates)
 
 
-def _candidate_occurrences(candidate, sequences, consume_work):
-    """Find exact non-overlapping occurrences using KMP in linear scan work."""
+def _candidate_occurrences(candidate, sequences, consume_work, *, document_indices=None):
+    """Find exact occurrences with KMP, optionally scanning a proven candidate-document superset."""
     prefix = [0] * len(candidate)
     matched = 0
     for index in range(1, len(candidate)):
@@ -211,7 +211,9 @@ def _candidate_occurrences(candidate, sequences, consume_work):
         prefix[index] = matched
 
     by_doc: dict[int, list[int]] = defaultdict(list)
-    for doc_index, sequence in enumerate(sequences):
+    indices = range(len(sequences)) if document_indices is None else document_indices
+    for doc_index in indices:
+        sequence = sequences[doc_index]
         matched = 0
         for position, token in enumerate(sequence):
             while matched and token != candidate[matched]:
@@ -605,7 +607,6 @@ def _mine_phrases(
                 if stats is not None:
                     stats["branch_bound_pruned_candidates"] += 1
                 continue
-            by_doc = _candidate_occurrences(candidate, sequences, consume_work)
             affected_documents: set[int] = set()
             if len(phrase) >= 2:
                 first_pair = (phrase[0] << 8) | phrase[1]
@@ -621,6 +622,11 @@ def _mine_phrases(
                     consume_work(max(1, len(document_bytes[doc_index])))
                     if phrase in document_bytes[doc_index]:
                         affected_documents.add(doc_index)
+                # Any exact token-sequence occurrence necessarily contains
+                # both byte-pair sentinels in the same raw document. The
+                # filter is therefore a no-false-negative superset; KMP still
+                # verifies exact token boundaries and positions.
+                candidate_document_indices = sorted(affected_documents)
             else:
                 # Single-byte phrases have no positive stream-saving upper
                 # bound, but retain exact behavior when pruning is disabled.
@@ -630,6 +636,11 @@ def _mine_phrases(
                         if phrase in span:
                             affected_documents.add(doc_index)
                             break
+                candidate_document_indices = range(len(sequences))
+            by_doc = _candidate_occurrences(
+                candidate, sequences, consume_work,
+                document_indices=candidate_document_indices,
+            )
             nonoverlap = 0
             for positions in by_doc.values():
                 last_end = -1
