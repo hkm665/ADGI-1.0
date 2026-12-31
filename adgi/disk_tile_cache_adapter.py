@@ -41,7 +41,9 @@ def publish_cached_tiles(
     cache_tile_key(tensor_key, tile_start). The adapter streams every baseline
     tile and overlays dirty snapshots, then DiskTensorGenerationStore publishes
     exactly one CURRENT pointer. Cache dirty flags clear only after publication
-    succeeds. The caller must ensure no optimizer update races this operation.
+    succeeds. Evicted dirty tiles can be supplied through staged_tiles, a
+    mutable mapping populated by the cache writer; it is cleared only after
+    publication. The caller must prevent optimizer updates during publication.
     """
     if not isinstance(store, DiskTensorGenerationStore):
         raise TypeError("store must be a DiskTensorGenerationStore")
