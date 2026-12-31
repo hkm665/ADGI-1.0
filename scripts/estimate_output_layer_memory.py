@@ -69,12 +69,21 @@ def build_ledger(*, vocab: int, d_model: int, positions: int,
             "optimizer_state": optimizer_state_dtype,
         },
         "adamw_included": include_adamw,
+        "output_parameter_gradient_adamw_bytes": (
+            entries["output_weight"] + entries["output_weight_gradient"]
+            + entries["adamw_first_and_second_moments"]
+        ),
+        "output_parameter_gradient_adamw_mib": round(mib(
+            entries["output_weight"] + entries["output_weight_gradient"]
+            + entries["adamw_first_and_second_moments"]
+        ), 4),
         "components_bytes": entries,
         "components_mib": {k: round(mib(v), 4) for k, v in entries.items()},
         "notes": [
             "Component rows are alternatives or overlapping live allocations; do not sum every row into a single peak.",
             "Dense/position/streaming logits rows are alternative intermediate bounds.",
-            "The full output-weight gradient is returned in every method; the FP32/FP64 accumulator rows describe additional temporary accumulation storage.",
+            "The full output-weight gradient is returned in every method. In position-chunked mode, when gradient dtype equals accumulator dtype, the full accumulator is itself the returned gradient; if they differ, casting can temporarily require both.",
+            "Streaming keeps a full returned gradient plus one FP32/FP64 vocabulary-tile accumulator; the tile is additional temporary storage.",
             "AdamW moments are assumed to be two full tensors with the selected optimizer-state dtype; actual optimizer implementation may differ.",
             "Excludes Transformer activations, attention, allocator fragmentation, CUDA workspaces, kernel temporaries, and optimizer implementation overhead.",
             "Analytic ledger only; it is not a measured PyTorch or CUDA peak.",
