@@ -1,0 +1,61 @@
+name: ADGI Native Bilingual Sampler Simulation
+
+on:
+  push:
+    branches:
+      - chatgpt/true-language-token-attribution-20261231
+
+permissions:
+  contents: read
+
+jobs:
+  sampler-simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      OASST1_ARCHIVE: /tmp/oasst1-ready.trees.jsonl.gz
+      DATA_DIR: build/oasst1-sampler-simulation
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile simulation and attribution modules
+        run: |
+          python -m py_compile adgi/native_data.py adgi/native_pretrain.py adgi/native_tokenizer.py scripts/prepare_oasst1_causal_corpus.py scripts/simulate_native_language_sampling.py
+      - name: Download pinned OASST1 and verify SHA-256
+        run: |
+          curl --fail --location --retry 3 https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/a2c461b87baf5f2c581c20ca75d13e4d7b21c5cb/2023-04-12_oasst_ready.trees.jsonl.gz --output "$OASST1_ARCHIVE"
+          echo "2a9a8fd343e9b28e04a895a669d3253f82d93e9c174d440199ae19d5fafbdff7  $OASST1_ARCHIVE" | sha256sum --check
+      - name: Prepare the deterministic 3000-tree pilot corpus
+        run: |
+          python scripts/prepare_oasst1_causal_corpus.py --archive "$OASST1_ARCHIVE" --output-dir "$DATA_DIR" --max-trees 3000 --seed 17
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest=json.loads(Path("build/oasst1-sampler-simulation/source-manifest.json").read_text())
+          assert manifest["training_eligibility"] == "INTERNAL_RESEARCH_PILOT_ONLY"
+          assert manifest["production_training_eligibility"] == "NOT_APPROVED"
+          assert manifest["selected_tree_count"] == 3000
+          PY
+      - name: Simulate one actual-contribution-balanced epoch (no model training)
+        run: |
+          python scripts/simulate_native_language_sampling.py \
+            --data "$DATA_DIR" \
+            --output "$DATA_DIR/sampler-simulation.json" \
+            --max-seq-len 128 --batch-size 8 --validation-fraction 0.1 \
+            --tokenizer-vocab-size 1024 --tokenizer-sample-bytes 200000 --seed 17
+      - name: Upload sampler simulation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-language-sampler-simulation-${{ github.sha }}
+          path: |
+            build/oasst1-sampler-simulation/source-manifest.json
+            build/oasst1-sampler-simulation/documents.jsonl
+            build/oasst1-sampler-simulation/sampler-simulation.json
