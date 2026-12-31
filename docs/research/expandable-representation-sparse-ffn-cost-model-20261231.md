@@ -93,3 +93,10 @@ C_{sparse}=2kH+kH=3kH
 - 已有固定掩码 reference kernel 与单元测试。
 - GitHub Actions 对应 PR 检查已触发，结果待完成。
 - 尚无性能测量、训练收益或真实 Transformer 集成证据。
+
+
+## Pre-norm integration boundary and reactivation
+
+The native Transformer block applies `ffn_norm(x)` before `SwiGLU`, then adds the FFN output to the original residual stream. The prototype now takes `residual` and `ffn_input` separately. This prevents a misleading equivalence in which the normalized tensor would accidentally be used as the residual output.
+
+The fixed-mask tests additionally cover two sequential local FFN updates: a coordinate inactive in the first layer remains unchanged in that layer, then can be selected and updated by a later layer. This establishes the intended reactivation semantics at the isolated FFN level only; it does not yet establish cross-position attention behavior or a complete Transformer implementation.
