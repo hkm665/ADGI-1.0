@@ -661,3 +661,44 @@ Interpretation is deliberately narrow:
 - The current evidence supports testing atomic character-sized units separately from multi-unit phrase mining. It does not justify selecting a default tokenizer or claiming general language superiority.
 
 The next controlled comparison should hold source-byte exposure / optimizer updates fixed while varying the same lexical-unit limits, then compare against the target-position-matched matrix above. Keep the tiny synthetic limitation explicit. No OASST1 fitting, sampler modification, production tokenizer replacement or production weight update is authorized; production eligibility remains `NOT_APPROVED`.
+
+### Fixed-source-byte / fixed-update phrase-unit ablation (2026-12-31; completed)
+
+Cloud run [52976877365](https://github.com/hkm665/ADGI-1.0/actions/runs/52976877365) completed successfully at HEAD `b6d26babc0793e76a5e38f48867c34a85691c506`; artifact `tokenizer-embedding-transformer-experiment` ID `18334666959` contains 60 configurations: 5 seeds × 6 phrase-unit caps (1/2/3/4/6/8) × 2 budget modes, with BAPL and matched-initial-vocabulary byte-BPE from-scratch models in every configuration. The phrase-length regression suite, compile step, experiment matrix and artifact upload all passed.
+
+The comparison uses a 2-layer width-64 native Transformer, 32 base updates for byte-BPE, and four synthetic training plus four synthetic validation examples. No pretrained weights are used. The training objective is summed next-token NLL normalized by source UTF-8 bytes. In `fixed` mode, both tokenizers receive exactly 32 updates and exactly 4,608 source UTF-8 bytes per seed. In `target-matched` mode, BAPL updates are increased to approximately match next-token target positions; this deliberately increases its source-byte exposure and is not a compute- or byte-matched comparison.
+
+**Fixed-update / fixed-source-byte result (primary controlled comparison):**
+
+| Maximum decoded lexical units | Mean BAPL validation BPB (± SD) | Mean byte-BPE validation BPB (± SD) | BAPL wins / 5 seeds | Mean BAPL target positions vs BPE |
+|---:|---:|---:|---:|---:|
+| 1 | 4.3031 ± 0.0424 | 4.8342 ± 0.1068 | 5/5 | 2,688 vs 3,456 |
+| 2 | 5.2941 ± 0.0782 | 4.8342 ± 0.1068 | 0/5 | 1,600 vs 3,456 |
+| 3 | 6.1306 ± 0.2537 | 4.8342 ± 0.1068 | 0/5 | 832 vs 3,456 |
+| 4 | 6.5029 ± 0.4276 | 4.8141 ± 0.1259 | 0/5 | 640 vs 3,712 |
+| 6 | 7.3165 ± 0.2606 | 4.7439 ± 0.0988 | 0/5 | 512 vs 3,968 |
+| 8 | 7.2439 ± 0.2844 | 4.8572 ± 0.1680 | 0/5 | 384 vs 4,096 |
+
+Every fixed-mode pair has equal optimizer-update count and equal raw source-byte exposure. Cap 1 therefore gives a reproducible positive result on this fixture: BAPL is lower by 0.5311 BPB on average (about 11.0% relative to byte-BPE), winning all five seeds. Caps 2–8 lose in every seed. As the phrase cap increases, BAPL target positions fall sharply; this is direct evidence that longer merged units reduce the number of supervised next-token decisions under the same raw-text exposure.
+
+**Target-position-matched companion matrix:**
+
+| Maximum decoded lexical units | Mean BAPL validation BPB (± SD) | Mean byte-BPE validation BPB (± SD) | BAPL wins / 5 seeds | Mean BAPL updates | BAPL / BPE source-byte exposure |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 4.2193 ± 0.0533 | 4.8342 ± 0.1068 | 5/5 | 42 | 1.31× |
+| 2 | 5.6725 ± 0.1231 | 4.8342 ± 0.1068 | 0/5 | 70 | 2.19× |
+| 3 | 7.8045 ± 0.5154 | 4.8342 ± 0.1068 | 0/5 | 133 | 4.16× |
+| 4 | 8.4883 ± 1.4247 | 4.8141 ± 0.1259 | 0/5 | 186 | 5.81× |
+| 6 | 10.8344 ± 0.5607 | 4.7439 ± 0.0988 | 0/5 | 248 | 7.75× |
+| 8 | 10.7210 ± 1.2908 | 4.8572 ± 0.1680 | 0/5 | 342 | 10.69× |
+
+The target-matched results reinforce the cap-1 observation but show severe validation degradation for longer phrases despite much greater repeated-example exposure. This is consistent with overfitting/memorization, not proof that the phrase tokenizer is universally inferior.
+
+Inspection of mined phrases shows the control is acting on decoded lexical spans: cap 1 yields single Chinese characters/punctuation; cap 2 includes pairs such as `上下` and `判断`; cap 3 includes `上下文`; cap 6 includes `型根据上下文`; cap 8 includes `模型根据上下文`. Thus the observed degradation tracks loss of intermediate sequence positions as phrase length grows.
+
+**Interpretation and decision:**
+- The embedding-growth integration is structurally sound in all 60 configurations: old embedding rows remain bitwise unchanged, tied embedding/output-head identity is preserved, optimizer state expands, and newly added embedding rows receive finite nonzero gradients.
+- On this tiny synthetic fixture, single-lexical-unit growth is a promising experimental condition. Multi-unit phrase merging is harmful under the tested setup.
+- This does not establish natural-language generalization: the corpus is only four synthetic examples per split, and the model is a 2-layer width-64 integration diagnostic, not the 12–16-layer language baseline.
+- Do not approve BAPL as the default tokenizer, do not change the production tokenizer or model weights, and do not claim an OASST1 result. Production eligibility remains `NOT_APPROVED`.
+- Next research step: expand to a bounded, diverse natural-text corpus and retain a strict fixed-source-byte / fixed-update comparison. Also compare atomic-character growth against a byte fallback without multi-character phrase mining, and inspect token-boundary coverage and held-out BPB. Only after that should this branch be considered for a 12–16-layer baseline experiment.
