@@ -77,3 +77,32 @@ python test_adgi_factorized_hierarchical_head.py
 ## 下一验收门
 
 在同一 ADGI 编码语料上，对比稠密共享基线与因子化分层候选；保持 Transformer 主体、数据划分、优化器、训练 Token 预算和随机种子一致。分组至少比较随机静态分组、表达向量静态聚类、周期性重聚类。只有质量不下降且端到端成本确实下降，才考虑集成。
+
+
+## 原生固定宽度模型的直接权重共享消融（2026-12-31）
+
+已将 exact weight tying 接入 `ADGINativeCodeLanguageModel`，训练参数为
+`tie_embeddings`，CLI 对应 `--tie-embeddings`。默认关闭，保持旧模型结构与
+旧 checkpoint 配置兼容。
+
+开启后，以下输入表与输出分类器权重引用同一 Parameter，而不是初始化相同的两份参数：
+
+- special code embedding ↔ special output weight
+- dictionary code embedding ↔ dictionary output weight
+- Unicode high-byte embedding ↔ high-byte output weight
+- Unicode middle-byte embedding ↔ middle-byte output weight
+- Unicode low-byte embedding ↔ low-byte output weight
+
+分类器 bias、kind router、Transformer 参数和 Unicode 前序字节条件化 embedding
+仍然独立。共享的是同一信息单元组件的输入/输出权重，不是整个输入向量与输出概率函数。
+
+训练入口默认仍不共享；需要显式传入 `tie_embeddings=True` 或 CLI
+`--tie-embeddings`。模型配置会记录开启状态，checkpoint resume 会据此拒绝
+结构不匹配的恢复。默认关闭时不写入新增配置键，以兼容既有 untied checkpoint。
+
+新增结构测试检查五组权重对象身份、数据存储指针、参数去重、反向传播梯度，以及
+默认 untied 行为。GitHub Actions 尚需完成后才能确认该实现通过。
+
+该改动只证明参数共享接线正确，不证明共享能提升语言建模质量或降低端到端成本。
+必须在相同真实语料、固定数据划分、12 层模型、优化器、训练预算和随机种子下，
+比较 tied/untied 的验证 NLL、Unicode 指标、训练吞吐、峰值显存、参数量和生成质量。
