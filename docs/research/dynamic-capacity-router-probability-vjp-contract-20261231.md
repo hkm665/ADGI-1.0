@@ -129,11 +129,11 @@ The ratios vary materially from the immediately preceding runner result, indicat
 
 ## 9. Matched grouped-coordinate control: isolate representation from batching
 
-The earlier CPU comparisons against `compact_coordinate_vjp` were confounded: that baseline uses a Python loop over every position, while the direct-probability implementation groups positions by capacity. A new `compact_grouped_coordinate_vjp_swiglu_residual` control now uses the same grouped forward/backward matrix operations but materializes the full `[B,T,R]` coordinate-mask gradient and lets the ordinary router graph reduce it to three probabilities. This isolates the effect of the gradient representation much more cleanly.
+The earlier CPU comparisons against `compact_coordinate_vjp` were confounded: that baseline uses a Python loop over every position, while the direct-probability implementation groups positions by capacity. A new `compact_grouped_coordinate_vjp_swiglu_residual` control uses the same grouped forward/backward matrix operations but materializes the full `[B,T,R]` coordinate-mask gradient and lets the ordinary router graph reduce it to three probabilities. This isolates the effect of gradient representation.
 
 Exact-head Push run [52962475150](https://github.com/hkm665/ADGI-1.0/actions/runs/52962475150) passed on `182417272fde507a054bb271fdae47be605f6834`:
 - compile passed;
-- **83/83 focused tests passed** across ten suites;
+- **82/82 focused tests passed** across ten suites;
 - grouped-coordinate gradients matched direct-probability gradients and the dense ST reference for residual, input, all FFN weights, and router logits;
 - both benchmark sizes and the existing sparse-mask benchmark completed.
 
@@ -149,42 +149,26 @@ This corrects the earlier interpretation:
 - when grouping is held constant, direct probability VJP is about **20.0% slower** in the small case and **11.5% slower** in the larger case than grouped coordinate VJP;
 - dense ST remains fastest in both cases.
 
-Therefore the direct probability path has **not** demonstrated a speed benefit over its matched grouped-coordinate control. Its only established advantage is the smaller returned router-gradient representation (three probability gradients instead of R coordinate gradients). Peak memory and target-GPU performance remain unmeasured. Keep the direct path experimental; next investigate whether a fused chunk-reduction kernel can preserve the smaller gradient interface without the observed CPU overhead.
+Therefore the direct probability path has **not** demonstrated a speed benefit over its matched grouped-coordinate control. Its potential advantage is the smaller saved router-gradient representation, not lower runtime. Keep it experimental; peak memory and target-GPU performance remain unmeasured.
 
+## 10. Saved-autograd-tensor accounting and exact-head validation
 
-## 10. Saved-tensor footprint test and exact-head repeat (2026-12-31)
+A test uses `torch.autograd.graph.saved_tensors_hooks` to count bytes retained by autograd for the original coordinate-mask and direct-probability custom Functions. On the float64 fixture (`B=2,T=5,R=16`), the measured saved-tensor byte difference was **3,600 bytes** in favor of direct-probability VJP. A lower-bound shape estimate from removing the residual and full ST-mask saves is 2,560 bytes; the hook accounting includes additional autograd-saved values, so the test asserts a net reduction of at least 2,560 bytes rather than assuming an exact delta. This is saved-tensor accounting, not a peak allocator measurement.
 
-A saved-tensor-hook test was added to compare tensors retained by autograd for the original coordinate-mask API and direct-probability API. On the float64 fixture, the initial measurement showed a 3,600-byte difference; the regression now asserts a conservative lower bound of **2,560 bytes fewer saved tensor bytes** for the direct path, rather than assuming the hook accounting equals only the obvious mask tensor. This is saved-tensor accounting for that fixture, not peak process/GPU memory.
-
-Exact-head commit `874624574d57bd38a88e9219d99281dd40dc6557` passed both Push [52962732715](https://github.com/hkm665/ADGI-1.0/actions/runs/52962732715) and PR [52962740181](https://github.com/hkm665/ADGI-1.0/actions/runs/52962740181) CI:
+Exact-head Push run [52962732715](https://github.com/hkm665/ADGI-1.0/actions/runs/52962732715) on `483e353d72d670721183cc30121f672e450483c8` and PR run [52962740181](https://github.com/hkm665/ADGI-1.0/actions/runs/52962740181) on `874624574d57bd38a88e9219d99281dd40dc6557` both passed:
 - compile passed;
 - **83/83 focused tests passed** across ten suites (compact FFN suite: 12/12);
 - grouped coordinate/direct/dense gradient equivalence passed;
 - saved-tensor footprint regression passed;
-- both CPU benchmark shapes and the existing sparse-mask benchmark completed.
+- both CPU benchmark sizes and the existing sparse-mask benchmark completed.
 
 Latest matched-control medians (Push run):
-- B=2,T=8,R=64,H=128: grouped coordinate 1.220 ms; grouped direct probability 1.463 ms; dense ST 0.636 ms.
-- B=2,T=32,R=128,H=256: grouped coordinate 2.174 ms; grouped direct probability 2.418 ms; dense ST 1.306 ms.
 
-The direct path remains about 19.9% slower and 11.2% slower than the grouped-coordinate control in these two cases, while reducing saved autograd tensor bytes in the test fixture. Thus the current tradeoff is memory representation versus some extra CPU runtime, not a speed improvement. A fused kernel and target-GPU peak-memory/profile run are still required.
+| CPU case | Per-position coordinate VJP | Grouped coordinate VJP | Grouped direct probability VJP | Dense ST |
+|---|---:|---:|---:|---:|
+| B=2,T=8,R=64,H=128; 15 valid | 2.960 ms | 1.220 ms | 1.463 ms | 0.636 ms |
+| B=2,T=32,R=128,H=256; 63 valid | 15.197 ms | 2.174 ms | 2.418 ms | 1.306 ms |
 
+The grouped coordinate VJP is faster than grouped direct-probability VJP in both CPU cases, despite retaining a larger coordinate-gradient representation. This shows that reducing saved tensor bytes / gradient dimensionality does not guarantee faster execution. Dense ST remains fastest. These are small CPU microbenchmarks, not target-GPU or full-model evidence.
 
-## 9. Saved-autograd-tensor accounting and exact-head validation
-
-A new test uses `torch.autograd.graph.saved_tensors_hooks` to count bytes of tensors retained through autograd's save-for-backward mechanism for the coordinate-mask and direct-probability custom Functions. This is a deterministic saved-tensor accounting test, not a peak allocator measurement.
-
-For the test fixture (`B=2,T=5,R=16`, float64), the measured saved-tensor byte difference was **3,600 bytes** in favor of direct-probability VJP. A lower-bound shape estimate from removing the residual and full ST-mask saves is 2,560 bytes; the hook accounting includes additional autograd-saved values, so the test asserts a net reduction at least as large as the lower bound rather than asserting an incorrect exact delta. This does not imply peak memory falls by the same amount: temporary backward tensors, returned input gradients, and allocator behavior are outside this counter.
-
-Exact-head commit `483e353d72d670721183cc30121f672e450483c8` passed both Push run [52962732715](https://github.com/hkm665/ADGI-1.0/actions/runs/52962732715) and PR run [52962740181](https://github.com/hkm665/ADGI-1.0/actions/runs/52962740181):
-- compile passed;
-- **83/83 focused tests passed** across ten suites;
-- all four benchmark variants completed, including compact per-position coordinate VJP, grouped coordinate VJP, grouped direct-probability VJP, and dense ST reference.
-
-Repeat cloud CPU forward+backward medians from the exact-head Push run:
-- `B=2,T=8,R=64,H=128`: per-position coordinate 2.960 ms; grouped coordinate 1.220 ms; direct probability 1.463 ms; dense ST 0.636 ms.
-- `B=2,T=32,R=128,H=256`: per-position coordinate 15.197 ms; grouped coordinate 2.174 ms; direct probability 2.418 ms; dense ST 1.306 ms.
-
-The grouped coordinate VJP is faster than the grouped direct-probability path in these two CPU cases, despite retaining a larger coordinate-gradient representation. This is an important result: reducing saved tensor bytes / gradient dimensionality does not guarantee faster execution. Dense ST remains fastest in both cases. These measurements remain small CPU microbenchmarks, not target-GPU or full-model evidence.
-
-**Updated decision:** retain both grouped implementations as research controls. Do not claim the direct-probability VJP is the fastest compact variant; its value is the measured reduction in saved autograd tensor bytes and smaller returned router-gradient representation. Next work should compare peak memory and target-GPU kernels before considering integration.
+**Updated decision:** retain both grouped implementations as research controls. Do not claim direct-probability VJP is the fastest compact variant; its demonstrated value is fewer saved autograd tensor bytes and a smaller returned router-gradient representation. Next compare peak memory and target-GPU fused kernels before considering integration.
