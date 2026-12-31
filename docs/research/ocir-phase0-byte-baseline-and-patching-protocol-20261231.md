@@ -141,7 +141,7 @@ B2 有效且没有信息损失后，再引入动态边界。
 
 ### 当前云端验证状态
 
-- ADGI test suite run：`52935771262`，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`。focused job 已 SUCCESS；新增 pure-byte tokenizer/CLI contract test、native Transformer 和 native training/checkpoint lifecycle 均 SUCCESS。full-suite job 仍在运行，不能将其标记为全套通过。
+- ADGI test suite run：`52935771262`，commit `1858b539332b597130ddc50bef1fb7cb82c2c72a`。focused 和 full-suite 两个 job 均 SUCCESS。
 - 专用纯字节 workflow 首次 smoke run `52935931692` 失败于测试脚本的 checkpoint 检查，而非训练本身：`--max-steps 2` 在 epoch 中间停止；trainer 只在 epoch 边界写 checkpoint，因此不会生成该文件。已修正为完成完整 epoch。
 - Fresh byte-mode smoke：run `52936200197` SUCCESS。完整 epoch，`global_step=4`；参数量 27,104；tokenizer 为 `utf8-byte-v1`，vocab_size 260；Checkpoint 存在且 metadata、corpus manifest 和 model vocab_size 断言通过。artifact ID：`18316928620`。
 - End-to-end resume smoke：run `52936415796` SUCCESS。先 fresh train 到 global_step 4，再从 checkpoint 恢复训练至 global_step 8；恢复后的 tokenizer identity 仍为 `utf8-byte-v1`、vocab_size 260。六项 byte tokenizer contract tests 全部通过；native data tests 也通过。
@@ -151,11 +151,11 @@ B2 有效且没有信息损失后，再引入动态边界。
 
 ### 尚未完成
 
-1. 等待 run `52935771262`，检查新 byte contract test、完整 focused/full-suite 结果。
-2. 若测试通过，再确认 fresh byte-mode tiny training smoke 真实执行成功；若全套 CI 未覆盖训练执行，需在本研究分支将专用 workflow 放入可触发的基线或采用已存在的可触发 runner。
-3. 增加 ByteTokenizer checkpoint resume 的端到端回归（fresh → save → resume），不只验证 metadata 单元往返。
-4. 在真实规模、真实语料的 B1 训练后，重复 raw-byte UTF-8、重复循环和人工可读性盲测；当前 smoke 只证明审计机制能捕获非法字节。
-5. 在这些正确性门槛通过前，不开始 B2/B3，也不声称纯字节模型语言能力有效。
+1. 工程正确性门槛已通过：focused/full-suite、fresh byte training、checkpoint resume、strict raw-byte generation audit。
+2. 当前生成评估脚本 `scripts/evaluate_native_pretrain_generation.py` 仍把 checkpoint tokenizer 硬编码为 Byte-BPE；需要先改为按 checkpoint metadata 同时恢复 BPE/ByteTokenizer，并为非法 UTF-8 生成保留原始 bytes 与审计字段。
+3. 建立 BPE vs pure-byte 的同一真实语料、同一 train/validation split、同一原始 UTF-8 数据暴露对照；必须同时报告 token/byte 暴露、optimizer steps、上下文覆盖的原始字节数、墙钟时间和峰值内存。相同 token context length 不代表相同原始字节上下文，不能把它当成完全公平比较。
+4. OASST1 4,047 文档 pilot 可用于第一轮工程/机制比较，但不能作为生产级通用语言能力证据；独立中文盲测和人工审阅仍需保留。
+5. B2 固定 patch 只有在 B1 对照指标可复核后再启动；B3 动态 patch 继续后置。
 
 ## 当前结论
 
