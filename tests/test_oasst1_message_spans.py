@@ -58,8 +58,9 @@ class OASST1MessageSpanTests(unittest.TestCase):
 
     def test_rejects_incomplete_final_pair(self):
         text, spans = fixture()
+        incomplete_text = text[:spans[2]["message_end"]]
         with self.assertRaisesRegex(ValueError, "complete User/Assistant pair"):
-            message_spans_to_tokenized_turns(text[:-7], spans[:-1], RecordingTokenizer())
+            message_spans_to_tokenized_turns(incomplete_text, spans[:-1], RecordingTokenizer())
 
     def test_rejects_uncovered_trailing_text(self):
         text, spans = fixture()
