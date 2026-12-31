@@ -71,6 +71,11 @@ class OptimizerExposureAuditTests(unittest.TestCase):
             )
             self.assertGreater(report["counts"]["supervised_target_tokens"], 0)
             self.assertGreater(report["dialogue_exposure"]["unique_dialogues"], 0)
+            self.assertEqual(
+                report["dialogue_window_exposure"]["total"],
+                report["counts"]["train_windows"],
+            )
+            self.assertGreater(report["dialogue_window_exposure"]["max"], 0)
             self.assertTrue(all(row["microbatch_count"] in (1, 2)
                                 for row in report["per_update"]))
 
