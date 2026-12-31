@@ -72,5 +72,5 @@ def test_audit_rejects_duplicate_document_ids(tmp_path):
 
 
 def test_unassigned_cjk_gap_is_not_classified_as_han():
-    assert audit_oasst1_corpus.script_bucket("\\U0002A6E0") == "control_or_unassigned"
+    assert audit_oasst1_corpus.script_bucket(chr(0x2A6E0)) == "control_or_unassigned"
     assert audit_oasst1_corpus.script_bucket("中") == "han"
