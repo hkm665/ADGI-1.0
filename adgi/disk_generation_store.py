@@ -458,7 +458,7 @@ class DiskTensorGenerationStore:
                     raise RuntimeError("tensor shard payload metadata mismatch")
                 yield {"key": key, "shape": tuple(shape), "dtype": dtype_map[dtype_name],
                        "numel": numel, "start": cursor, "end": end, "tensor": payload,
-                       "sha256": hashlib.sha256(bytes(payload.view(torch.uint8).untyped_storage())).hexdigest()}
+                       "sha256": _tensor_checksum_for_disk(payload)}
                 cursor = end
             if cursor != numel:
                 raise RuntimeError("tensor shard coverage mismatch")
