@@ -803,3 +803,22 @@ The broader matrix [run 52957894163](https://github.com/hkm665/ADGI-1.0/actions/
 This confirms exact input pairing and suggests streaming can retain a process-RSS reduction of about 18.7% versus dense while being faster in this particular CPU run. However, the same run's timings differ substantially from the earlier serial screen (e.g. dense 67.6 ms here versus 77.3 ms earlier; position-chunked 88.6 ms here versus 42.5 ms earlier), demonstrating host/run variability. Treat the table as one-run exploratory data, not a speedup claim. The BF16 / 4K matched-input pair also showed dense 4.55 ms / 298.05 MiB versus streaming-512 33.99 ms / 312.13 MiB and streaming-2048 11.72 ms / 315.51 MiB: the current Python online reduction is not competitive for this CPU BF16 case.
 
 The three-seed serial workflow file now contains 12 matrix jobs (three seeds, varied order), but the first push-triggered run [52957894158](https://github.com/hkm665/ADGI-1.0/actions/runs/52957894158) was created before the workflow matrix edit landed and therefore contains only the original four seed-1729 jobs. A fresh run is being triggered against the corrected workflow revision; do not mistake the four-job run for the planned three-seed replication.
+
+
+### Output-layer memory ledger: persistent state versus logits
+
+The cloud ledger [run 52958119180](https://github.com/hkm665/ADGI-1.0/actions/runs/52958119180) completed successfully for a representative configuration: V=16,384, D=4,096, N=8,192, position chunk=32, vocabulary tile=1,024. The byte accounting gives the following scale (MiB, binary):
+
+| Component | FP32 master + BF16 activations | Direct BF16 parameters |
+|---|---:|---:|
+| Output weights | 256 | 128 |
+| Returned output-weight gradient | 256 | 128 |
+| Two AdamW moments (assumed same dtype as params) | 512 | 256 |
+| Weight + gradient + AdamW moments | **1,024** | **512** |
+| Dense BF16 logits lower bound | 256 | 256 |
+| Position-chunk BF16 logits bound | 1 | 1 |
+| Streaming tile BF16 logits bound | 0.0625 | 0.0625 |
+| FP32 vocabulary-tile weight-gradient accumulator | 16 | 16 |
+| FP32 hidden-gradient accumulator | 128 | 128 |
+
+This exposes an important ceiling: at this shape, switching from dense logits to streaming tiles reduces the logits intermediate from a theoretical 256 MiB to 64 KiB, but the output weight, full returned weight gradient, and AdamW moments remain hundreds of MiB to roughly 1 GiB. The logits optimization is valuable when logits are the active bottleneck, but it cannot by itself solve output-layer parameter/optimizer-state memory. The rows above are separate/overlapping allocations, not a single additive peak; the ledger explicitly excludes Transformer activations, attention, allocator fragmentation, CUDA workspaces, and optimizer implementation details. These are analytical byte counts, not measured GPU peaks.
