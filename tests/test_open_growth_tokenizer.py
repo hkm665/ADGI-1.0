@@ -175,6 +175,35 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             )
             self.assertEqual(pruned, exhaustive)
 
+    def test_candidate_scoring_work_stats_are_deterministic(self):
+        corpus = ["alpha beta gamma alpha beta gamma"] * 4
+        first_stats = {}
+        second_stats = {}
+        first = _mine_phrases(
+            corpus,
+            max_mining_work=5_000_000,
+            max_new_tokens=3,
+            stats=first_stats,
+        )
+        second = _mine_phrases(
+            reversed(corpus),
+            max_mining_work=5_000_000,
+            max_new_tokens=3,
+            stats=second_stats,
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(first_stats, second_stats)
+        self.assertGreater(first_stats["candidate_descriptors"], 0)
+        self.assertGreater(first_stats["exact_candidate_evaluations"], 0)
+        self.assertGreaterEqual(
+            first_stats["candidate_descriptors"],
+            first_stats["branch_bound_pruned_candidates"],
+        )
+        self.assertGreaterEqual(
+            first_stats["candidate_document_reencodes"],
+            first_stats["exact_candidate_evaluations"],
+        )
+
     def test_greedy_selection_matches_bruteforce_suffix_oracle(self):
         from adgi.open_growth_tokenizer import _candidate_occurrences, _lexical_spans
 
