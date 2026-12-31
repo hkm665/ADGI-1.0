@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -36,6 +37,41 @@ def _tokenizer_from_metadata(metadata):
     if metadata.get("kind") == "byte-utf8-v1":
         return ByteTokenizer()
     raise ValueError("checkpoint has unsupported tokenizer metadata")
+
+
+def _checkpoint_identity_manifest(checkpoint_path, restored, tokenizer):
+    """Bind a persisted generation-evaluation artifact to its exact checkpoint/tokenizer."""
+    tokenizer_metadata = restored.get("tokenizer_metadata", {})
+    tokenizer_id = getattr(tokenizer, "tokenizer_id", None)
+    tokenizer_fingerprint = getattr(tokenizer, "fingerprint", None)
+    if tokenizer_id is None:
+        tokenizer_id = "utf8-byte-v1"
+    if tokenizer_fingerprint is None:
+        identity = {
+            "schema": "adgi-tokenizer-identity-v1",
+            "tokenizer": tokenizer_id,
+            "vocab_size": tokenizer.vocab_size,
+        }
+        canonical = json.dumps(
+            identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        tokenizer_fingerprint = hashlib.sha256(canonical).hexdigest()
+    training_state = restored.get("training_state", {})
+    model_version = (
+        training_state.get("model_version")
+        if isinstance(training_state, dict) else None
+    )
+    return {
+        "schema": "adgi-native-inference-manifest-v1",
+        "checkpoint_sha256": hashlib.sha256(
+            Path(checkpoint_path).read_bytes()
+        ).hexdigest(),
+        "model_version": model_version,
+        "tokenizer": tokenizer_id,
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "vocab_size": tokenizer.vocab_size,
+        "prompt_contract_version": tokenizer_metadata.get("prompt_contract_version"),
+    }
 
 
 def _language_bucket(text: str) -> str:
@@ -528,6 +564,9 @@ def main(argv=None):
     tokenizer = _tokenizer_from_metadata(tokenizer_metadata)
     if tokenizer.vocab_size != config.vocab_size:
         raise ValueError("checkpoint tokenizer/model vocabulary mismatch")
+    checkpoint_manifest = _checkpoint_identity_manifest(
+        args.checkpoint, restored, tokenizer
+    )
     model.eval()
 
     documents = load_text_documents(args.data)
@@ -690,6 +729,7 @@ def main(argv=None):
 
     summary = {
         "record_type": "evaluation_summary",
+        "checkpoint_manifest": checkpoint_manifest,
         "corpus_fingerprint": actual_corpus_fingerprint,
         "context_mode": context_mode,
         "trained_with_cognitive_context": trained_with_context,
