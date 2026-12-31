@@ -2372,6 +2372,35 @@ class NativeTrainingTests(unittest.TestCase):
             ],
         )
 
+    def test_update_telemetry_merges_dialogue_contributions_across_microbatches(self):
+        model = build_model(self.config())
+        batches = self.batches()
+        for batch in batches:
+            batch["data_provenance"] = [{
+                "dialogue_id": "dialogue-A", "supervised_target_tokens": 4,
+            }]
+        result = train_native_transformer(
+            model, batches,
+            config=NativeTrainingConfig(
+                epochs=1, gradient_accumulation_steps=2,
+                track_update_telemetry=True, seed=316,
+            ),
+        )
+        record = result["history"][0]
+        self.assertEqual(len(record["update_telemetry"]), 1)
+        update = record["update_telemetry"][0]
+        self.assertEqual(update["microbatch_count"], 2)
+        self.assertFalse(update["partial_accumulation_group"])
+        self.assertEqual(update["effective_target_tokens"], 8)
+        self.assertEqual(update["dialogue_count"], 1)
+        self.assertEqual(update["dialogue_target_tokens"], {"dialogue-A": 8})
+        summary = record["update_telemetry_summary"]
+        self.assertEqual(summary["dialogue_count"], 1)
+        self.assertEqual(
+            summary["dialogue_target_tokens_top"],
+            [{"dialogue_id": "dialogue-A", "target_tokens": 8}],
+        )
+
     def test_update_telemetry_rejects_source_token_count_mismatch(self):
         model = build_model(self.config())
         batch = self.batches()[0]
