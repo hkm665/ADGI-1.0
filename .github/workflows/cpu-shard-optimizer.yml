@@ -40,4 +40,4 @@ jobs:
       - name: Validate disk generation publication and recovery
         run: python -m unittest tests.test_disk_generation_store -v
       - name: Measure synthetic CPU tile checkpoint RSS and I/O
-        run: python scripts/benchmark_disk_generation_tiles.py --numel 4194304 --tile-numel 65536
+        run: python scripts/benchmark_disk_generation_tiles.py --numel 4194304 --tile-numel 1048576
