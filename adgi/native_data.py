@@ -91,6 +91,7 @@ class TextDocument:
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
     assistant_turn_end_offsets: tuple[int, ...] = ()
+    message_spans: tuple[dict, ...] = ()
 
 
 def encode_text_document(document: TextDocument, tokenizer) -> list[int]:
@@ -173,6 +174,41 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
             previous_offset = offset
         if turn_offsets and turn_offsets[-1] != len(text_value):
             raise ValueError(f"last assistant turn offset at {relative}:{line_number} must end the document")
+        raw_message_spans = record.get("message_spans", [])
+        if not isinstance(raw_message_spans, list):
+            raise ValueError(f"message_spans at {relative}:{line_number} must be a list")
+        message_spans = []
+        required_span_fields = ("role", "header_start", "body_start", "body_end", "message_end")
+        expected_roles = ("User", "Assistant")
+        previous_message_end = 0
+        for span_index, span in enumerate(raw_message_spans):
+            if not isinstance(span, dict) or any(field not in span for field in required_span_fields):
+                raise ValueError(f"message span {span_index} at {relative}:{line_number} is malformed")
+            role = span["role"]
+            if role != expected_roles[span_index % 2]:
+                raise ValueError(f"message span roles at {relative}:{line_number} must alternate User/Assistant")
+            positions = [span[field] for field in required_span_fields[1:]]
+            if any(isinstance(value, bool) or not isinstance(value, int) for value in positions):
+                raise ValueError(f"message span offsets at {relative}:{line_number} must be integers")
+            header_start, body_start, body_end, message_end = positions
+            if (
+                header_start != previous_message_end + (2 if span_index else 0)
+                or not header_start < body_start <= body_end < message_end
+                or message_end > len(text_value)
+            ):
+                raise ValueError(f"message span offsets at {relative}:{line_number} are invalid")
+            message_spans.append({
+                "role": role,
+                "header_start": header_start,
+                "body_start": body_start,
+                "body_end": body_end,
+                "message_end": message_end,
+            })
+            previous_message_end = message_end
+        if message_spans and (
+            len(message_spans) % 2 != 0 or previous_message_end != len(text_value)
+        ):
+            raise ValueError(f"message spans at {relative}:{line_number} must cover complete User/Assistant pairs")
         context_items = []
         for item_index, item in enumerate(raw_context):
             if not isinstance(item, dict):
@@ -190,7 +226,7 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
             context_items.append(context_item)
         documents.append(TextDocument(
             document_id.strip(), text_value, relative, tuple(context_items),
-            tuple(turn_offsets),
+            tuple(turn_offsets), tuple(message_spans),
         ))
 
     for path in files:
@@ -480,6 +516,8 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
         # Preserve legacy fingerprints for documents without turn metadata.
         if document.assistant_turn_end_offsets:
             record["assistant_turn_end_offsets"] = list(document.assistant_turn_end_offsets)
+        if document.message_spans:
+            record["message_spans"] = list(document.message_spans)
         canonical = json.dumps(
             record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
