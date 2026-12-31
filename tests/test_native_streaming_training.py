@@ -342,6 +342,36 @@ class NativeStreamingTrainerTests(unittest.TestCase):
             with self.assertRaisesRegex(TypeError, "conditional_unicode must be a bool"):
                 train_streaming(shard_dir, codec, root / "bad", **common, conditional_unicode="false")
 
+
+    def test_streaming_training_records_tied_embedding_architecture(self):
+        codec = FixedWidthNaturalLanguageCodec([])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); shard_dir = root / "shards"; shard_dir.mkdir()
+            hashes = {}; counts = {}
+            for split, rows in {
+                "train": [("t1", "alpha beta"), ("t2", "beta alpha")],
+                "validation": [("v1", "alpha beta")],
+                "test": [("e1", "beta alpha")],
+            }.items():
+                path = shard_dir / f"{split}.jsonl"
+                path.write_text("".join(json.dumps({"document_id": key, "text": value}) + "\\n" for key, value in rows), encoding="utf-8")
+                hashes[split] = hashlib.sha256(path.read_bytes()).hexdigest(); counts[split] = len(rows)
+            (shard_dir / "manifest.json").write_text(json.dumps({"schema": "adgi-native-corpus-shards-v1", "shard_sha256": hashes, "document_counts": counts}), encoding="utf-8")
+            common = dict(d_model=8, n_heads=2, n_layers=1, ff_dim=16, dropout=0.0, max_sequence_length=8, batch_size=1, epochs=1, patience=1, shuffle_buffer_size=0, device="cpu", seed=29)
+            out = root / "tied"
+            report = train_streaming(shard_dir, codec, out, **common, tie_embeddings=True)
+            self.assertTrue(report["model_config"]["tie_embeddings"])
+            self.assertTrue(report["training_config"]["tie_embeddings"])
+            last = torch.load(out / "last_stream.pt", map_location="cpu", weights_only=False)
+            best = torch.load(out / "best.pt", map_location="cpu", weights_only=False)
+            self.assertTrue(last["model_config"]["tie_embeddings"])
+            self.assertTrue(best["model_config"]["tie_embeddings"])
+            with self.assertRaisesRegex(ValueError, "resume model_config mismatch"):
+                train_streaming(shard_dir, codec, out, **common, tie_embeddings=False, resume_from=out / "last_stream.pt")
+            with self.assertRaisesRegex(TypeError, "tie_embeddings must be a bool"):
+                train_streaming(shard_dir, codec, root / "bad", **common, tie_embeddings="false")
+
+
     def test_manifest_hash_mismatch_fails_closed(self):
         codec=FixedWidthNaturalLanguageCodec([])
         with tempfile.TemporaryDirectory() as temp:
