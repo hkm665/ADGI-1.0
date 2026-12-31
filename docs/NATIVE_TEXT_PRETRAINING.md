@@ -36,7 +36,7 @@ New tokenizer samples are selected across source documents by byte-proportional 
 
 ## Tokenizer capacity must be explicit
 
-New training runs have no silent vocabulary-size or tokenizer-sample-size defaults. Pass `--tokenizer-vocab-size` and `--tokenizer-sample-bytes` explicitly after reviewing the corpus coverage report. The historical 512-token CLI default and 200,000-byte sample are not accepted as implicit settings or capability baselines. A 512-vocabulary run may be retained only as a legacy diagnostic control. Do not infer that 8K, 32K, 64K, or any other fixed size is sufficient before measuring the actual corpus and model-cost trade-offs. Resume runs reuse the tokenizer saved in the checkpoint and do not relearn it.
+New training runs have no silent vocabulary-size or tokenizer-sample-size defaults. Pass `--tokenizer-vocab-size` and `--tokenizer-sample-bytes` explicitly after reviewing the corpus coverage report. Set `--tokenizer-sample-bytes 0` to use the entire training partition; a positive value requests a deterministic byte-proportional sample. The historical 512-token CLI default and 200,000-byte sample are not accepted as implicit settings or capability baselines. A 512-vocabulary run may be retained only as a legacy diagnostic control. Do not infer that 8K, 32K, 64K, or any other fixed size is sufficient before measuring the actual corpus and model-cost trade-offs. Resume runs reuse the tokenizer saved in the checkpoint and do not relearn it.
 
 ## Data semantics
 
