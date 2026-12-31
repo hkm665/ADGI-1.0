@@ -1,0 +1,156 @@
+name: ADGI pure-byte pretraining correctness
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - chatgpt/open-compositional-representation-research-20261231
+    paths:
+      - "adgi/native_pretrain.py"
+      - "adgi/native_transformer.py"
+      - "tests/test_native_byte_tokenizer.py"
+      - "tests/test_native_pretrain_generation_byte.py"
+      - "scripts/evaluate_native_pretrain_generation.py"
+      - "scripts/run_byte_bpe_baseline.py"
+      - "tests/test_byte_bpe_baseline.py"
+      - ".github/workflows/native-byte-pretraining-correctness.yml"
+  pull_request:
+    branches:
+      - chatgpt/tokenizer-model-ablation-20261231
+    paths:
+      - "adgi/native_pretrain.py"
+      - "adgi/native_transformer.py"
+      - "tests/test_native_byte_tokenizer.py"
+      - "scripts/evaluate_native_pretrain_generation.py"
+      - "scripts/run_byte_bpe_baseline.py"
+      - "tests/test_native_pretrain_generation_byte.py"
+      - "tests/test_byte_bpe_baseline.py"
+      - ".github/workflows/native-byte-pretraining-correctness.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-byte-correctness-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  byte-correctness-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile modules and run byte tokenizer contract tests
+        run: |
+          python -m compileall -q adgi tests
+          python -m unittest discover -s tests -p 'test_native_byte_tokenizer.py' -v
+          python -m unittest discover -s tests -p 'test_native_pretrain_generation_byte.py' -v
+          python -m unittest discover -s tests -p 'test_byte_bpe_baseline.py' -v
+          python -m unittest discover -s tests -p 'test_native_data.py' -v
+          python -m adgi.native_pretrain --help
+      - name: Create isolated correctness-only corpus
+        run: |
+          mkdir -p build/byte-smoke
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [
+              {"id": "en-1", "text": "A small English document for byte-level language modeling."},
+              {"id": "zh-1", "text": "这是一个用于纯字节语言模型正确性检查的中文文档。"},
+              {"id": "mix-1", "text": "Mixed 中英文、emoji 😀、symbols !? and code x = 42."},
+              {"id": "en-2", "text": "Another independent document with punctuation, numbers 123, and words."},
+          ]
+          path = Path("build/byte-smoke/corpus.jsonl")
+          path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+          PY
+      - name: Run tiny from-scratch byte-mode training smoke
+        run: |
+          python -m adgi.native_pretrain \
+            --data build/byte-smoke/corpus.jsonl \
+            --output build/byte-smoke/byte-checkpoint.pt \
+            --tokenizer-type byte \
+            --epochs 1 \
+            --batch-size 2 --max-seq-len 32 \
+            --validation-fraction 0.25 --seed 17 \
+            --d-model 32 --layers 2 --heads 4 --kv-heads 2 --d-ff 64 \
+            --learning-rate 3e-4 --device cpu \
+            > build/byte-smoke/report.json
+          python - <<'PY'
+          import json, torch
+          from pathlib import Path
+          report = json.loads(Path("build/byte-smoke/report.json").read_text(encoding="utf-8"))
+          assert report["tokenizer"]["tokenizer"] == "utf8-byte-v1", report["tokenizer"]
+          assert report["tokenizer"]["vocab_size"] == 260
+          payload = torch.load("build/byte-smoke/byte-checkpoint.pt", map_location="cpu", weights_only=True)
+          metadata = payload["tokenizer_metadata"]
+          assert metadata["kind"] == "byte-utf8-v1"
+          assert metadata["corpus"] == report["corpus"]
+          assert payload["model_config"]["vocab_size"] == 260
+          print(json.dumps({"status": report["status"], "global_step": report["global_step"], "tokenizer": report["tokenizer"], "parameter_count": report["parameter_count"]}, ensure_ascii=False))
+          PY
+      - name: Generate and audit raw byte output without replacement decoding
+        run: |
+          python - <<'PY'
+          import json, torch
+          from pathlib import Path
+          from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+          payload = torch.load("build/byte-smoke/byte-checkpoint.pt", map_location="cpu", weights_only=True)
+          tokenizer = ByteTokenizer.from_metadata(payload["tokenizer_metadata"])
+          model = build_model(NativeTransformerConfig(**payload["model_config"]))
+          model.load_state_dict(payload["model_state"])
+          prompt = tokenizer.encode("你好", add_bos=True)
+          input_ids = torch.tensor([prompt], dtype=torch.long)
+          with torch.no_grad():
+              generated = model.generate(input_ids, max_new_tokens=24, eos_token_id=tokenizer.EOS)
+          new_ids = generated[0, len(prompt):].tolist()
+          audit = tokenizer.audit_decode(new_ids)
+          audit["generated_token_ids"] = new_ids
+          Path("build/byte-smoke/generation-audit.json").write_text(
+              json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          print(json.dumps({
+              "generated_token_count": len(new_ids),
+              "raw_byte_count": audit["raw_byte_count"],
+              "valid_utf8": audit["valid_utf8"],
+              "trailing_incomplete_codepoint": audit["trailing_incomplete_codepoint"],
+              "special_token_ids": audit["special_token_ids"],
+          }, ensure_ascii=False))
+          PY
+      - name: Resume pure-byte checkpoint and verify tokenizer identity
+        run: |
+          python -m adgi.native_pretrain \
+            --data build/byte-smoke/corpus.jsonl \
+            --output build/byte-smoke/resumed-checkpoint.pt \
+            --resume build/byte-smoke/byte-checkpoint.pt \
+            --tokenizer-type byte \
+            --epochs 1 \
+            --batch-size 2 --max-seq-len 32 \
+            --validation-fraction 0.25 --seed 17 \
+            --d-model 32 --layers 2 --heads 4 --kv-heads 2 --d-ff 64 \
+            --learning-rate 3e-4 --device cpu \
+            > build/byte-smoke/resume-report.json
+          python - <<'PY'
+          import json, torch
+          from pathlib import Path
+          first = json.loads(Path("build/byte-smoke/report.json").read_text(encoding="utf-8"))
+          resumed = json.loads(Path("build/byte-smoke/resume-report.json").read_text(encoding="utf-8"))
+          payload = torch.load("build/byte-smoke/resumed-checkpoint.pt", map_location="cpu", weights_only=True)
+          assert resumed["global_step"] > first["global_step"], (first["global_step"], resumed["global_step"])
+          assert resumed["tokenizer"] == first["tokenizer"]
+          assert payload["tokenizer_metadata"]["kind"] == "byte-utf8-v1"
+          assert payload["model_config"]["vocab_size"] == 260
+          print(json.dumps({"initial_global_step": first["global_step"], "resumed_global_step": resumed["global_step"], "tokenizer": resumed["tokenizer"]}, ensure_ascii=False))
+          PY
+      - name: Upload correctness-only report
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-pure-byte-correctness-${{ github.run_id }}
+          path: build/byte-smoke/*.json
+          if-no-files-found: error

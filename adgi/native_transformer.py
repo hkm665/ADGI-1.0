@@ -84,16 +84,70 @@ class NativeTransformerConfig:
 class ByteTokenizer:
  PAD,BOS,EOS,UNK=0,1,2,3
  vocab_size=260
+ tokenizer_id="utf8-byte-v1"
+ kind="byte-utf8-v1"
  def encode(self,text,*,add_bos=True,add_eos=False):
   if not isinstance(text,str): raise TypeError("text must be str")
   ids=[b+4 for b in text.encode("utf-8")]
   return ([self.BOS] if add_bos else [])+ids+([self.EOS] if add_eos else [])
- def decode(self,ids):
+ def decode(self,ids,*,errors="replace"):
+  if errors not in ("strict","replace","ignore"):
+   raise ValueError("errors must be 'strict', 'replace', or 'ignore'")
   data=bytearray()
   for token in ids:
    value=int(token)
+   if value < 0 or value >= self.vocab_size:
+    raise ValueError("token ID is outside the byte vocabulary")
    if value>=4: data.append(value-4)
-  return data.decode("utf-8",errors="replace")
+  return data.decode("utf-8",errors=errors)
+ def audit_decode(self,ids):
+  """Return raw byte evidence and strict UTF-8 status without hiding failures."""
+  raw=bytearray()
+  special_token_ids=[]
+  for token in ids:
+   value=int(token)
+   if value < 0 or value >= self.vocab_size:
+    raise ValueError("token ID is outside the byte vocabulary")
+   if value < 4:
+    special_token_ids.append(value)
+   else:
+    raw.append(value-4)
+  raw_bytes=bytes(raw)
+  try:
+   decoded=raw_bytes.decode("utf-8",errors="strict")
+  except UnicodeDecodeError as exc:
+   trailing_incomplete=(exc.end==len(raw_bytes) and exc.reason=="unexpected end of data")
+   return {
+    "valid_utf8":False,
+    "decoded_text":None,
+    "raw_bytes_hex":raw_bytes.hex(),
+    "raw_byte_count":len(raw_bytes),
+    "special_token_ids":special_token_ids,
+    "invalid_start":exc.start,
+    "invalid_end":exc.end,
+    "invalid_reason":exc.reason,
+    "trailing_incomplete_codepoint":trailing_incomplete,
+   }
+  return {
+   "valid_utf8":True,
+   "decoded_text":decoded,
+   "raw_bytes_hex":raw_bytes.hex(),
+   "raw_byte_count":len(raw_bytes),
+   "special_token_ids":special_token_ids,
+   "invalid_start":None,
+   "invalid_end":None,
+   "invalid_reason":None,
+   "trailing_incomplete_codepoint":False,
+  }
+ def to_metadata(self):
+  return {"tokenizer":self.tokenizer_id,"kind":self.kind,"vocab_size":self.vocab_size}
+ @classmethod
+ def from_metadata(cls,metadata):
+  if not isinstance(metadata,dict) or metadata.get("tokenizer") not in (cls.tokenizer_id,None):
+   raise ValueError("unsupported byte tokenizer metadata")
+  if metadata.get("kind") != cls.kind or metadata.get("vocab_size") != cls.vocab_size:
+   raise ValueError("byte tokenizer metadata does not match the UTF-8 byte vocabulary")
+  return cls()
 
 if torch is not None:
  class RMSNorm(nn.Module):

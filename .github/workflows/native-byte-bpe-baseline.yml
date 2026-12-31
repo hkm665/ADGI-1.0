@@ -1,0 +1,110 @@
+name: Native pure-byte vs BPE baseline
+
+on:
+  push:
+    branches:
+      - chatgpt/open-compositional-representation-research-20261231
+    paths:
+      - "scripts/run_byte_bpe_baseline.py"
+      - "tests/test_byte_bpe_baseline.py"
+      - ".github/workflows/native-byte-bpe-baseline.yml"
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: "Fresh model variants: bpe-2048,bpe-4096,byte"
+        required: true
+        default: "bpe-4096,byte"
+      epochs:
+        description: "Full passes over the same raw training documents"
+        required: true
+        default: "1"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: native-byte-bpe-baseline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  train-and-measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile and run baseline contract tests
+        run: |
+          python -m compileall -q adgi scripts tests
+          python -m unittest discover -s tests -p 'test_byte_bpe_baseline.py' -v
+          python -m unittest discover -s tests -p 'test_native_pretrain_generation_byte.py' -v
+          python scripts/run_byte_bpe_baseline.py --help
+      - name: Download pinned OASST1 pilot corpus artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/hkm665/ADGI-1.0/actions/artifacts/17852282624/zip > /tmp/oasst1-pilot.zip
+          mkdir -p /tmp/oasst1-pilot
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("/tmp/oasst1-pilot.zip") as archive:
+              matches = [name for name in archive.namelist() if name.endswith("documents.jsonl")]
+              if len(matches) != 1:
+                  raise SystemExit(f"expected exactly one documents.jsonl, got {matches}")
+              archive.extract(matches[0], "/tmp/oasst1-pilot")
+          PY
+          find /tmp/oasst1-pilot -name documents.jsonl -print -quit > /tmp/corpus-path.txt
+          test -s "$(cat /tmp/corpus-path.txt)"
+      - name: Train fresh 12-layer variants on identical raw corpus exposure
+        env:
+          VARIANTS: ${{ inputs.variants || 'bpe-4096,byte' }}
+          EPOCHS: ${{ inputs.epochs || '1' }}
+        run: |
+          python scripts/run_byte_bpe_baseline.py \
+            --data "$(cat /tmp/corpus-path.txt)" \
+            --output-dir build/byte-bpe-baseline \
+            --variants "$VARIANTS" \
+            --epochs "$EPOCHS" \
+            --batch-size 4 --max-seq-len 256 \
+            --validation-fraction 0.1 --seed 17 \
+            --learning-rate 3e-4 --warmup-steps 100 \
+            --sample-bytes 200000 \
+            --d-model 128 --layers 12 --heads 4 --kv-heads 2 --d-ff 352 \
+            --device cpu
+      - name: Verify comparison invariants and preserve run provenance
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/byte-bpe-baseline/byte-bpe-baseline-report.json").read_text(encoding="utf-8"))
+          assert report["status"] == "byte_bpe_baseline_completed"
+          runs = report["runs"]
+          assert len(runs) >= 2
+          assert len({item["corpus"]["corpus_fingerprint"] for item in runs}) == 1
+          assert len({item["train_utf8_bytes"] for item in runs}) == 1
+          assert len({item["validation_utf8_bytes"] for item in runs}) == 1
+          print(json.dumps({
+              "status": report["status"],
+              "variants": [item["variant"]["name"] for item in runs],
+              "train_utf8_bytes": runs[0]["train_utf8_bytes"],
+              "validation_utf8_bytes": runs[0]["validation_utf8_bytes"],
+              "bpb": {item["variant"]["name"]: item["validation_bits_per_byte"]["all"]["bits_per_byte"] for item in runs},
+              "steps": {item["variant"]["name"]: item["global_step"] for item in runs},
+              "wall_seconds": {item["variant"]["name"]: item["training_seconds_including_tokenizer_and_setup"] for item in runs},
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Upload baseline reports and fresh checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-byte-bpe-baseline-${{ github.run_id }}
+          path: build/byte-bpe-baseline/
+          if-no-files-found: warn
+          retention-days: 30
