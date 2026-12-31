@@ -184,3 +184,54 @@ conclusion.
 The workflow now sweeps active block counts 1, 2, and 4 (12.5%, 25%, and 50%
 of width) to test whether lower active capacity changes the result. The
 benchmark still does not include fixed-small-width or end-to-end model quality.
+
+
+## Active-capacity sweep: two cloud CPU runs
+
+Two successful cloud runs executed the expanded sweep (19 correctness tests plus
+benchmark) with W=128, H=256, B=2, T=32, block_size=16, float32, and one CPU
+thread. The actual unique-mask counts were 1/4/8/8 at 12.5% active, 1/4/16/28
+at 25%, and 1/4/16/32 at 50%.
+
+The important comparison is the grouped-sparse / dense-masked latency ratio.
+Across the two runs:
+
+| Active fraction | Unique masks | Forward ratio, run 1 | Forward ratio, run 2 |
+|---:|---:|---:|---:|
+| 12.5% | 1 | 0.62x | 1.09x |
+| 12.5% | 4 | 1.24x | 2.33x |
+| 12.5% | 8 | 2.04x / 1.99x | 3.86x / 3.91x |
+| 25% | 1 | 0.75x | 1.24x |
+| 25% | 4 | 1.30x | 2.70x |
+| 25% | 16 / 28 | 4.16x / 7.05x | 7.92x / 13.08x |
+| 50% | 1 | 1.00x | 1.54x |
+| 50% | 4 | 1.84x | 3.18x |
+| 50% | 16 / 32 | 5.07x / 9.65x | 9.13x / 15.28x |
+
+Ratios above 1 mean grouped sparse was slower than dense. The single-pattern
+12.5% and 25% cases looked faster in one run but did not reproduce in the
+second. Thus **there is no stable CPU speedup demonstrated**. Increasing mask
+diversity consistently hurts grouped execution, and the per-position reference
+is substantially slower than dense.
+
+Backward measurements show the same broad pattern: occasional first-run
+wins at low activity and one mask do not reproduce; grouped execution becomes
+increasingly slower as the number of mask groups rises. Per-position backward
+is much slower than dense.
+
+## Decision from current evidence
+
+- Keep both sparse implementations as correctness/research references only.
+- Do not describe the grouped candidate as a performance optimization.
+- Do not connect it to NativeTransformer.
+- The current Python-level grouping strategy is not a viable speed path based
+  on these CPU runs.
+- If research continues, the next meaningful candidate is a fused/block-sparse
+  kernel that avoids Python loops, repeated `torch.unique`, per-group weight
+  gathers, and repeated scatter. It must be compared on target GPU hardware
+  against dense and fixed-small-width baselines.
+- If such a kernel is not feasible or does not produce repeatable end-to-end
+  benefit, reject this branch of dynamic sparse FFN as an efficiency path.
+
+Runs: `52945276082` and `52945252731`, both successful. These are two cloud CPU
+measurements, not GPU or production evidence.
