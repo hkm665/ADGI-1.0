@@ -570,3 +570,18 @@ Cloud profile evidence from [Run 52974525262](https://github.com/hkm665/ADGI-1.0
 - 4,096-item shared-prefix adversarial case still hits the 10,000,000 work-unit guard (11.97 s in this run).
 
 The cProfile hotspot for `_candidate_gain_upper_bound` fell from about 0.553 s to 0.251 s in repetitive, and from 0.270 s to 0.123 s in periodic; `_token_count_with_tokenizer_bytes` accounts for the remaining portion without list allocation. The workflow's profile steps passed and uploaded artifacts, but the matched-vocabulary comparison and final unit-test step are still running at the time of this report update. Do not mark the overall workflow green until it completes.
+
+### BAPL phrase-count × Transformer learning ablation (2026-12-31)
+
+Cloud run [52974865799](https://github.com/hkm665/ADGI-1.0/actions/runs/52974865799) completed successfully at exact HEAD `19081b747515d43cad763ff9a454ce65431af941`; artifact `tokenizer-embedding-transformer-experiment` ID `18333503942` contains 20 configurations (5 seeds × BAPL phrase caps 1/2/4/8), each with both BAPL and byte-BPE models: 40 from-scratch model runs total. The experiment uses a synthetic corpus only (4 training and 4 validation examples), 2-layer width-64 Transformer, 32 AdamW steps, no pretrained weights. The training objective was normalized as summed next-token NLL per source UTF-8 byte; the reported validation metric is bits per source byte, so differing token counts do not directly determine the comparison.
+
+| BAPL phrase cap | Mined BAPL phrases | Initial matched vocab | BAPL validation bits/byte (mean ± population SD) | Byte-BPE validation bits/byte (mean ± population SD) |
+|---:|---:|---:|---:|---:|
+| 1 | 1 | 261 | 5.5319 ± 0.1202 | 4.8757 ± 0.1045 |
+| 2 | 2 | 262 | 6.1609 ± 0.0965 | 4.8090 ± 0.0489 |
+| 4 | 3 | 263 | 7.2439 ± 0.2543 | 4.8572 ± 0.1502 |
+| 8 | 3 | 263 | 7.2439 ± 0.2543 | 4.8572 ± 0.1502 |
+
+On this micro-corpus, BAPL's validation bits/byte were worse than byte-BPE at every tested phrase cap; increasing the cap beyond 4 did not discover additional phrases. This is a useful negative diagnostic, not evidence about open-domain language learning: the corpus is tiny, the model is deliberately a 2-layer integration probe, and the phrase candidates are highly corpus-specific. It argues against treating “more/longer phrase IDs” as an automatic learning improvement. The next tokenizer-only gate should inspect phrase selection and held-out coverage/efficiency before any OASST1 fitting; do not tune the model or sampling to rescue this synthetic result.
+
+The run verifies only the tokenizer-to-embedding growth integration and this controlled synthetic ablation. It does not authorize OASST1 model fitting, production training, sampler changes, or changes to production model weights. Production eligibility remains `NOT_APPROVED`.
