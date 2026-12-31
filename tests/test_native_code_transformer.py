@@ -210,6 +210,28 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
         self.assertTrue(bool((scalar <= 0x10FFFF).all()))
         self.assertFalse(bool(((scalar >= 0xD800) & (scalar <= 0xDFFF)).any()))
 
+    def test_greedy_decode_masks_middle_bytes_above_unicode_maximum(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        objective = model.objective
+        with torch.no_grad():
+            objective.kind.weight.zero_()
+            objective.kind.bias[:] = torch.tensor([-5.0, -5.0, 5.0])
+            objective.high.weight.zero_()
+            objective.high.bias.fill_(-10.0)
+            objective.high.bias[16] = 10.0
+            objective.middle.weight.zero_()
+            objective.middle.bias.fill_(-10.0)
+            objective.middle.bias[255] = 10.0
+            objective.middle.bias[0x10] = 9.0
+            objective.low.weight.zero_()
+            objective.low.bias.fill_(-10.0)
+            objective.low.bias[255] = 10.0
+        predicted = model.predict_next_code(torch.zeros((1, 8)))
+        self.assertEqual(int(predicted.item()), RAW_UNICODE_BASE + 0x10FFFF)
+
     def test_unicode_fallback_learns_conditional_byte_dependencies(self):
         torch.manual_seed(20261231)
         model = ADGINativeCodeLanguageModel(
