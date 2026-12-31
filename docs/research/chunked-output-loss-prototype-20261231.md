@@ -167,3 +167,13 @@ Added low-precision utility tests for FP16 and BF16 inputs. Both compare dense P
 - 9 tests passed total, including FP64 exact-gradient tests, FP16/BF16 utility-level parity, and native Transformer FP32 model-level parity with tied weights, context prefix, and masks.
 
 Scope limitation: this is CPU tensor-dtype testing, not GPU autocast, GradScaler, native training-loop integration, or proof of stable mixed-precision behavior at production scale. The native Transformer end-to-end parity test remains FP32. Before production use, test CUDA BF16/FP16, gradient scaling where relevant, optimizer updates, and multi-step loss stability.
+
+
+## Native Transformer FP16 / BF16 model-level parity
+
+Extended the native Transformer parity test to run the tied-embedding model itself in both FP16 and BF16, not just the standalone output-loss utility. It compares dense model loss and every named parameter gradient with the hidden-only + chunked-loss path.
+
+- [CI run 52947691036](https://github.com/hkm665/ADGI-1.0/actions/runs/52947691036), HEAD `d6576bfa6926de733883b7a1f038b7024bcadfa7`: success.
+- 10 tests passed, including FP64, FP32 full-model prefix/mask, FP16 and BF16 standalone, and FP16/BF16 full native Transformer parity.
+
+This closes an important CPU-side dtype/model correctness gap. It still does not validate CUDA kernels, autocast behavior, GradScaler, optimizer-state behavior, sustained multi-step training, or GPU memory/throughput. No production trainer change has been made.
