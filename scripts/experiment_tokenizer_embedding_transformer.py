@@ -178,7 +178,8 @@ def main():
     payload = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as handle:
-            handle.write(payload + "\n")
+            handle.write(payload)
+            handle.write(chr(10))
     print(payload)
     return 0
 
