@@ -534,3 +534,26 @@ The next experiment therefore separates two questions:
 2. When comparing different token granularities, what is the validation negative log-likelihood per raw UTF-8 byte (bits per byte), alongside raw target-token counts and optimizer steps?
 
 The dedicated workflow has been expanded to 20 cases: five seeds × four BAPL phrase-count caps (1, 2, 4, 8), each paired with byte-BPE at the same initial vocabulary size. The script now records train/validation token counts and byte-normalized loss. The run is pending. This remains synthetic diagnostic evidence only; no default tokenizer or production model is changed.
+
+
+### Phrase-count ablation: byte-normalized embedding learning (2026-12-31)
+
+The 20-case cloud workflow [Run 52974466075](https://github.com/hkm665/ADGI-1.0/actions/runs/52974466075) completed successfully. Artifact tokenizer-embedding-transformer-experiment (ID 18332598848) contains five seeds at each BAPL phrase-count cap.
+
+Mean validation bits-per-byte (lower is better):
+
+| BAPL phrase-count cap | BAPL train targets | Byte-BPE train targets | BAPL validation BPB before → after | Byte-BPE validation BPB before → after | BAPL improved |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 68 | 140 | 7.263 → 5.532 | 8.095 → 4.876 | 5/5 |
+| 2 | 40 | 132 | 7.274 → 6.161 | 7.863 → 4.809 | 5/5 |
+| 4 | 12 | 128 | 6.609 → 7.244 | 7.689 → 4.857 | 0/5 |
+| 8 | 12 | 128 | 6.609 → 7.244 | 7.689 → 4.857 | 0/5 |
+
+**Interpretation:**
+- The strongest BAPL setting in this fixture is phrase-count cap 1. It learns (validation BPB improves in all five seeds), but remains behind byte-BPE after training (5.532 vs 4.876 BPB).
+- Cap 2 learns more weakly and remains further behind (6.161 vs 4.809 BPB).
+- Caps 4 and 8 collapse the training corpus to only 12 next-token targets per update; training BPB falls to about 0.076 while validation BPB worsens in all seeds. This is consistent with severe memorization/over-compression, not useful compositional learning.
+- Caps 4 and 8 produce the same actual three-phrase vocabulary on this corpus, so the configured cap is not the same as the number of mined phrases.
+- This is a small synthetic fixture with four training examples and 32 updates. BPB is a more appropriate cross-tokenizer metric than raw per-token loss, but these results are not a natural-language benchmark and do not prove generalization.
+
+**Current research decision:** do not use phrase-count caps 4/8 for language-model training on this fixture. Keep cap 1 as the least-bad BAPL candidate for the next diagnostic, not as an approved default. The next required work is a more diverse but mining-budget-bounded corpus and a controlled phrase-length/granularity study; only then should we consider a larger model or OASST1. No default tokenizer, sampler, production training, or model weights were changed.
