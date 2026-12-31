@@ -142,4 +142,4 @@ epoch_ewc_penalty += penalty.item() * target_tokens
 - `fda8c4cf07fe983b6d1b7193e91b095724514e21`：CLI checkpoint 配置持久化测试。
 
 - Native trainer workflow Run `52945251287`：success（该运行覆盖 trainer 修改与测试）。
-- Pair-aware / Native CLI workflow Run `52945333770`：待最终结果确认。
+- Pair-aware / Native CLI workflow Run `52945333770`：success；compile 检查通过，`tests.test_dialogue_windows`、pair-aware、native data 与 CLI 等模块共 71 tests 全部通过（3.812 秒），包含 `--gradient-accumulation-steps=2` 的 CLI 训练及 checkpoint 配置断言。
