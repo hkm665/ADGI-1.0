@@ -329,3 +329,8 @@ The corrected implementation added a stage hook for deterministic fault injectio
 GitHub Actions run `52964015890` completed successfully on commit `6cb8c49289484f9ce4febee8f526fa2fda011025`: 8 disk-generation tests passed, along with the existing 7 shard-store tests and 6 CPUShardAdamW tests. This run included scalar-tensor round-trip and empty-tensor rejection. A subsequent manifest/shard-layout validation hardening commit (`29351f67838f1f07729c696a7e0534ab60357692`) has its own CI run pending; do not treat that latest hardening as validated until that run completes.
 
 The store remains experimental and standalone. No trainer integration, CUDA transfer test, multi-host concurrency test, filesystem crash test, or power-loss test has been performed.
+
+
+### Latest validation update
+
+The manifest/shard-layout hardening commit `29351f67838f1f07729c696a7e0534ab60357692` also passed GitHub Actions run `52964061952` (success). The disk-generation suite remained 8/8, including scalar round-trip, empty tensor rejection, invalid CURRENT digest, pre-publication failure preservation, and post-CURRENT-replacement commit visibility. Existing CPU shard store and CPUShardAdamW suites also passed in the same workflow. This validates the tested code on the pinned CPU PyTorch / Ubuntu GitHub-hosted runner only; it does not expand the filesystem or power-loss guarantees above.
