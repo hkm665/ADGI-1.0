@@ -163,6 +163,17 @@ class PromptReplayWindowTests(unittest.TestCase):
         self.assertEqual(
             summary["target_fraction_with_complete_previous_question_answer_pair"], 0.25
         )
+        self.assertEqual(summary["answer_targets_with_previous_pair"], 4)
+        self.assertEqual(
+            summary["eligible_target_fraction_with_complete_previous_user_question"], 0.25
+        )
+        self.assertEqual(
+            summary["eligible_target_fraction_with_complete_previous_assistant_answer"], 0.25
+        )
+        self.assertEqual(
+            summary["eligible_target_fraction_with_complete_user_question_and_assistant_context"],
+            0.25,
+        )
 
     def test_multiturn_history_caps_are_non_negative(self):
         with self.assertRaises(ValueError):
