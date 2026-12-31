@@ -210,3 +210,43 @@ A 100x result, if ever claimed, must specify the exact metric, baseline, corpus,
 Before implementing a new tokenizer, produce a **corpus coverage and baseline report** from the actual approved research corpus. It should identify language/script distribution, document-type distribution, byte counts, long-tail characteristics, current token counts, fallback behavior, and sample representativeness. This establishes whether the bottleneck is vocabulary capacity, sample bias, segmentation objective, or another factor.
 
 No production corpus approval is implied by this document. OASST1 remains internal-research-pilot-only unless separately approved.
+
+
+## 11. Capacity sweep findings and model-side cost calculation (2026-12-31)
+
+The third cloud capacity sweep completed on the selected OASST1 pilot. The 128K merge table was fitted on the 2,700-document training partition only; 300 documents remained held out. Results and provenance are recorded in `oasst1-bpe-capacity-benchmark-20261231.md`.
+
+Measured validation tokens/byte were 0.4261 (1K), 0.1936 (32K), 0.1758 (64K), and 0.1644 (128K). Thus 128K produced about 61.4% fewer tokens than 1K, but only about 15.1% fewer than 32K. This is tokenizer compression on a small, English-skewed internal pilot—not evidence of improved model quality.
+
+### Why vocabulary capacity cannot be chosen from compression alone
+
+For a conventional dense Transformer with model width d and vocabulary V:
+
+- Input embedding parameters are approximately V × d.
+- If the output projection is untied, it adds another V × d parameters. If tied, the embedding matrix can be shared, but the full-vocabulary logits computation still scales with V × d per predicted position.
+- Optimizer state and gradient storage add further memory costs depending on optimizer and precision.
+
+The incremental parameter cost of increasing from 32K to 128K is 98,304 × d for one vocabulary matrix:
+
+| Model width d | Additional input embedding parameters | Additional output matrix if untied |
+|---:|---:|---:|
+| 512 | 50.3M | 50.3M |
+| 768 | 75.5M | 75.5M |
+| 1,024 | 100.7M | 100.7M |
+
+These are arithmetic estimates, not measured ADGI model costs. Tied embeddings avoid duplicating the weight matrix but do not eliminate the larger output-logit calculation. For a small baseline model, this can materially change parameter allocation and training/inference throughput.
+
+### Design consequence
+
+Keep two questions separate:
+
+1. **How should the text be segmented and represented?** This is the tokenizer/encoding research question.
+2. **How should a model predict from a large, expandable set of token IDs efficiently?** This is a model architecture and output-distribution question.
+
+The second question should be investigated before assuming that a very large static softmax is the right implementation. Candidate approaches for later controlled study include tied embeddings, factorized input/output projections, adaptive or hierarchical output distributions, and append-only vocabulary growth with explicit initialization and checkpoint migration. These are hypotheses to benchmark, not decisions already made.
+
+The open encoding design must not equate "expandable IDs" with "allocate a full dense embedding and output row for every possible future ID at initialization." The ID namespace, active vocabulary, embedding storage, and output candidate computation can be separate design layers, provided decoding remains deterministic and old IDs never change meaning.
+
+### Immediate decision
+
+Do not select 32K, 64K, or 128K as the final ADGI vocabulary from this pilot. Preserve 128K as a measured upper comparison point. Next, establish a broader approved corpus and calculate the model-side cost under the intended 12–16 layer baseline width; then compare candidate output architectures under equal parameter and compute budgets. No production training is authorized by this experiment.
