@@ -124,8 +124,9 @@ I + D_m J_F D_m J_N
 ## 7. 验收与否决条件
 
 通过 G0 的必要条件：
-1. inactive 坐标严格保留；
-2. inactive 坐标的恒等梯度正确；
+1. inactive 残差坐标严格保留；
+2. 独立 FFN 输入条件下 inactive 残差坐标的恒等梯度正确；
+3. Pre-Norm 条件下单独验证 RMSNorm 跨坐标梯度耦合；
 3. active 坐标梯度通过 gradcheck/数值对照；
 4. 下一层重新激活时旧状态仍可使用；
 5. 固定掩码下 sparse 路径与数学等价的 dense masked 路径在容差内一致。
