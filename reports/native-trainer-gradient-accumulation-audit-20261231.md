@@ -109,3 +109,37 @@ GitHub Actions：
 - `TokenBlockDataset` 每个 document 先编码，再以 `max_seq_len-1` 为步长生成重叠一个 token 的固定长度 block。
 
 这进一步限定了前述梯度累积结论的实际适用范围：Trainer 通用 API 的累积归一化已验证；但默认预训练 CLI 当前是单 batch 一个 optimizer update，且使用固定步长 token blocks。
+
+
+## Epoch 辅助损失日志口径修正（2026-12-31）
+
+后续逐行检查发现，梯度本身的 token weighting 正确，但 epoch history 的两个辅助指标原先使用了不一致的聚合口径：
+- `moe_aux_loss`：原先将每个 batch 的标量直接相加后除以 batch_count。
+- `ewc_penalty`：原先也按 batch_count 做算术平均。
+- 与之相对，`train_loss` / `language_model_loss` 是按有效 target tokens 加权平均。
+
+当 batch 的有效监督 Token 数不相等时，原来的辅助指标不能与主 loss 直接比较。现已修正为：
+```python
+epoch_moe_aux_loss += moe_aux_loss.item() * target_tokens
+epoch_ewc_penalty += penalty.item() * target_tokens
+# epoch record: divide both by epoch_target_tokens
+```
+该修正只改变 epoch 指标聚合，不改变 loss、反向传播、梯度裁剪或 optimizer update。
+
+新增回归测试 `test_epoch_auxiliary_loss_metrics_use_valid_target_token_weighting`：两个 batch 分别有 1 和 9 个有效目标，MoE 辅助损失分别为 10 和 0，正确 epoch 加权值为 1.0；旧 batch 等权值为 5.0。
+
+## Native CLI 梯度累积可配置性
+
+静态检查还确认 `NativeTrainingConfig` 支持 gradient accumulation，但 `native_pretrain.py` CLI 原先没有暴露参数，因此实际 CLI 始终使用默认值 1。现已增加 `--gradient-accumulation-steps`（默认仍为 1），并传入 `NativeTrainingConfig`。pair-aware CLI 集成测试使用值 2，并从 checkpoint 的 training_config 验证该值被保存。
+
+注意：gradient accumulation 仅增加每次 optimizer update 聚合的 microbatch 数，不等价于扩大单个 microbatch 的显存占用，也不保证吞吐提升；应按硬件与有效 Token 数做实测。默认值保持 1，不改变既有训练行为。
+
+### 本轮变更提交
+
+- `d00beb1012fe79ce96b865aaf13351b465c2b340`：修正 epoch auxiliary metrics token weighting。
+- `7fa3db4d30023604d403b22a3cab16a8fbbe609a`：新增加权指标回归测试。
+- `888c3304e118090b340382f7621ecf75cd511e86`：Native CLI 暴露 gradient accumulation。
+- `fda8c4cf07fe983b6d1b7193e91b095724514e21`：CLI checkpoint 配置持久化测试。
+
+- Native trainer workflow Run `52945251287`：success（该运行覆盖 trainer 修改与测试）。
+- Pair-aware / Native CLI workflow Run `52945333770`：待最终结果确认。
