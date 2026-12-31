@@ -297,6 +297,49 @@ class TiledAdamWTests(unittest.TestCase):
 
 
 
+    def test_bf16_moment_storage_across_gradient_scales(self):
+        scales = (1.0, 1e-3, 1e-6, 1e-9)
+        for scale in scales:
+            with self.subTest(scale=scale):
+                initial = torch.linspace(-0.5, 0.5, 128, dtype=torch.float32)
+                reference_param = torch.nn.Parameter(initial.clone())
+                compressed_param = torch.nn.Parameter(initial.clone())
+                kwargs = dict(lr=3e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.0)
+                reference = torch.optim.AdamW([reference_param], **kwargs)
+                compressed = TiledAdamW(
+                    [compressed_param], tile_size=17,
+                    state_dtype=torch.bfloat16, **kwargs
+                )
+                signs = torch.where(
+                    torch.arange(128) % 2 == 0, 1.0, -1.0
+                )
+                for step in range(200):
+                    grad = signs * (scale * (1.0 + (step % 11) * 0.013))
+                    reference_param.grad = grad.clone()
+                    compressed_param.grad = grad.clone()
+                    reference.step()
+                    compressed.step()
+                    reference.zero_grad(set_to_none=True)
+                    compressed.zero_grad(set_to_none=True)
+
+                reference_m = reference.state[reference_param]["exp_avg"]
+                compressed_m = compressed.state[compressed_param]["exp_avg"].float()
+                reference_v = reference.state[reference_param]["exp_avg_sq"]
+                compressed_v = compressed.state[compressed_param]["exp_avg_sq"].float()
+                self.assertTrue(torch.isfinite(compressed_param).all())
+                self.assertTrue(torch.isfinite(compressed_m).all())
+                self.assertTrue(torch.isfinite(compressed_v).all())
+                print(
+                    f"BF16-state scale={scale:g}: "
+                    f"param_max_abs={(compressed_param-reference_param).abs().max().item():.6g}, "
+                    f"m_rel_l2={(compressed_m-reference_m).norm().item()/reference_m.norm().clamp_min(1e-30).item():.6g}, "
+                    f"v_rel_l2={(compressed_v-reference_v).norm().item()/reference_v.norm().clamp_min(1e-30).item():.6g}, "
+                    f"m_zero={int((compressed_m == 0).sum())}, "
+                    f"v_zero={int((compressed_v == 0).sum())}"
+                )
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
