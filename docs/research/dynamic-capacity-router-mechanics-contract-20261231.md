@@ -183,3 +183,22 @@ Exact-head Push run [52958792523](https://github.com/hkm665/ADGI-1.0/actions/run
 The analytical operation-count implications are frozen separately in `docs/research/dynamic-capacity-compact-backward-compute-contract-20261231.md`. At matched mean R/2 capacity, current exact-ST A2 is estimated at 7.5 HNR linear MACs versus 5.5 HNR for fixed compact A1 and 10 HNR for dense ST, before router/sort/gather/scatter costs. These are analytical counts, not profiler measurements. The exact-ST router VJP makes A2 more expensive than A1 in this accounting; no dynamic-vs-fixed efficiency advantage is established.
 
 This remains an isolated reference implementation. No target-GPU profiling, fused kernel, NativeTransformer integration, language-model training, or quality claim. PR remains Draft/unmerged.
+
+
+## 14. Router-gradient support boundary and exact cost correction (2026-12-31)
+
+The router emits three nested-prefix soft masks with capacities R/4, R/2, and 3R/4. Therefore the soft mask and its derivative are identically zero beyond coordinate 3R/4. The compact custom backward now computes the exact ST mask VJP only within this support, including inactive-but-eligible coordinates; it does not approximate away any nonzero router gradient. It also rejects router-gradient masks that activate coordinates beyond 3R/4.
+
+The tests assert that ST mask gradients beyond 3R/4 are exactly zero and that out-of-support hard masks are rejected. Exact-head Push run [52959292173](https://github.com/hkm665/ADGI-1.0/actions/runs/52959292173) passed on `ab3436bf0e7ff3341051eba6d6794653a01e028f`:
+- compile passed;
+- **76/76 focused tests passed** across ten suites;
+- compact dynamic-capacity FFN suite: **6/6**, including exact router-support boundary checks;
+- CPU benchmark completed.
+
+Corrected analytical linear-MAC count at mean active capacity R/2:
+- fixed compact A1: 5.5 HNR;
+- learned dynamic A2 with exact support-limited ST VJP: 6.75 HNR;
+- dense ST reference: 10 HNR;
+all before router projection and routing overhead. These are operation-count estimates, not measured performance. A2 remains 22.73% more linear MACs than A1 at this matched budget; no dynamic-vs-fixed compute advantage is established.
+
+No target-GPU profiler, fused kernel, NativeTransformer integration, formal training, or language-model quality result is claimed. PR remains Draft/unmerged.
