@@ -210,12 +210,6 @@ class DiskTensorGenerationStore:
             raise TypeError("stage_hook must be callable")
         if tensor_metadata is not None and (not isinstance(tensor_metadata, Mapping) or not tensor_metadata):
             raise ValueError("tensor_metadata must be a non-empty mapping or None")
-        if generation_metadata is not None:
-            try:
-                json.dumps(generation_metadata, sort_keys=True)
-            except (TypeError, ValueError) as exc:
-                raise ValueError("generation_metadata must be JSON serializable") from exc
-
         dtype_map = {"torch.float16": torch.float16, "torch.bfloat16": torch.bfloat16,
                      "torch.float32": torch.float32, "torch.float64": torch.float64}
         if generation_metadata is not None:
