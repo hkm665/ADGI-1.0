@@ -72,6 +72,67 @@ class CPUShardAdamWTests(unittest.TestCase):
         for rp, ap in zip(refs, resumed_params):
             self.assertTrue(torch.allclose(rp, ap, atol=2e-6, rtol=2e-6))
 
+
+    def test_tile_stream_checkpoint_resume_matches_uninterrupted_trajectory(self):
+        torch.manual_seed(20261231)
+        initial = [torch.randn(3, 5), torch.randn(7)]
+        ref_params = [torch.nn.Parameter(x.clone()) for x in initial]
+        train_params = [torch.nn.Parameter(x.clone()) for x in initial]
+        kwargs = dict(lr=7e-4, betas=(0.87, 0.995), eps=1e-8, weight_decay=0.021)
+        reference = torch.optim.AdamW(ref_params, **kwargs, foreach=False, fused=False)
+        uninterrupted = CPUShardAdamW(train_params, tile_size=4, **kwargs)
+        torch.manual_seed(77)
+        batches = [[torch.randn_like(p) for p in ref_params] for _ in range(7)]
+
+        for batch in batches[:3]:
+            for p, g in zip(ref_params, batch):
+                p.grad = g.clone()
+            for p, g in zip(train_params, batch):
+                p.grad = g.clone()
+            reference.step()
+            uninterrupted.step()
+
+        metadata = uninterrupted.shard_checkpoint_metadata()
+        streamed_records = list(uninterrupted.iter_shard_checkpoint_tiles())
+        self.assertLessEqual(max(r["tensor"].numel() for r in streamed_records), 4)
+
+        resumed_params = [torch.nn.Parameter(p.detach().clone()) for p in train_params]
+        resumed = CPUShardAdamW(resumed_params, tile_size=2, **kwargs)
+        resumed.restore_shard_checkpoint_tiles(metadata, iter(streamed_records))
+        self.assertEqual(resumed.store.tile_size, 4)
+
+        for batch in batches[3:]:
+            for p, g in zip(ref_params, batch):
+                p.grad = g.clone()
+            for p, g in zip(resumed_params, batch):
+                p.grad = g.clone()
+            reference.step()
+            resumed.step()
+
+        for expected, actual in zip(ref_params, resumed_params):
+            self.assertTrue(torch.allclose(expected, actual, atol=2e-6, rtol=2e-6))
+        self.assertEqual(resumed.shard_checkpoint_metadata()["steps"], [7, 7])
+
+    def test_tile_stream_restore_rejects_bad_metadata_without_live_mutation(self):
+        parameter = torch.nn.Parameter(torch.tensor([1.0, 2.0, 3.0]))
+        optimizer = CPUShardAdamW([parameter], tile_size=2, lr=4e-4)
+        parameter.grad = torch.tensor([0.2, -0.1, 0.3])
+        optimizer.step()
+        before_parameter = parameter.detach().clone()
+        before_metadata = optimizer.shard_checkpoint_metadata()
+        before_tiles = list(optimizer.iter_shard_checkpoint_tiles())
+
+        malformed = dict(before_metadata)
+        malformed["parameters"] = [{"key": "wrong", "shape": [3], "dtype": "torch.float32"}]
+        with self.assertRaisesRegex(ValueError, "identity manifest"):
+            optimizer.restore_shard_checkpoint_tiles(malformed, iter(before_tiles))
+        self.assertTrue(torch.equal(parameter, before_parameter))
+        self.assertEqual(optimizer.shard_checkpoint_metadata(), before_metadata)
+        after_tiles = list(optimizer.iter_shard_checkpoint_tiles())
+        for before, after in zip(before_tiles, after_tiles):
+            self.assertTrue(torch.equal(before["tensor"], after["tensor"]))
+            self.assertEqual(before["sha256"], after["sha256"])
+
     def test_parameters_without_grad_keep_no_shard_state(self):
         p1 = torch.nn.Parameter(torch.ones(3))
         p2 = torch.nn.Parameter(torch.ones(2))
