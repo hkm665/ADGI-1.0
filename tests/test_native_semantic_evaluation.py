@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from adgi.native_semantic_evaluation import assert_holdout_is_disjoint, score_semantic_frames
+from scripts.evaluate_native_semantic_holdout import _checkpoint_manifest_for_report
 
 
 class NativeSemanticEvaluationTests(unittest.TestCase):
@@ -15,6 +16,20 @@ class NativeSemanticEvaluationTests(unittest.TestCase):
                 "speech_act": "request",
             },
         )
+
+    def test_semantic_holdout_report_preserves_provider_checkpoint_manifest(self):
+        manifest = {
+            "schema": "adgi-native-inference-manifest-v1",
+            "checkpoint_sha256": "checkpoint-digest",
+            "model_version": "model-v1",
+            "tokenizer": "utf8-byte-v1",
+            "tokenizer_fingerprint": "a" * 64,
+            "vocab_size": 260,
+            "prompt_contract_version": "adgi-semantic-frame-v1",
+        }
+        provider = SimpleNamespace(checkpoint_manifest=manifest)
+        self.assertEqual(_checkpoint_manifest_for_report(provider), manifest)
+        self.assertIsNone(_checkpoint_manifest_for_report(SimpleNamespace()))
 
     def test_exact_frame_and_field_metrics(self):
         examples = [self.make_example(), self.make_example("test-2", "holdout-b")]
