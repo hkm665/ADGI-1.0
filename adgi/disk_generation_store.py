@@ -71,6 +71,12 @@ class DiskTensorGenerationStore:
                 stage_hook: Callable[[str], None] | None = None) -> int:
         if isinstance(step, bool) or not isinstance(step, int) or step < 0:
             raise ValueError("step must be a non-negative integer")
+        if expected_parent is not None and (
+                isinstance(expected_parent, bool) or not isinstance(expected_parent, int)
+                or expected_parent < 0):
+            raise ValueError("expected_parent must be a non-negative integer or None")
+        if stage_hook is not None and not callable(stage_hook):
+            raise TypeError("stage_hook must be callable")
         if not isinstance(tensors, Mapping) or not tensors:
             raise ValueError("tensors must be a non-empty mapping")
         normalized = {}
@@ -81,11 +87,16 @@ class DiskTensorGenerationStore:
                 raise TypeError("each key must map to one tensor")
             if tensor.device.type != "cpu" or tensor.layout != torch.strided:
                 raise ValueError("only dense CPU tensors are supported")
+            if not tensor.is_contiguous():
+                raise ValueError("tensors must be contiguous to avoid an implicit full-size copy")
             if tensor.numel() == 0:
                 raise ValueError("zero-element tensors are not supported")
             if tensor.dtype not in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
                 raise TypeError("unsupported tensor dtype")
-            normalized[key] = tensor.detach().contiguous().clone()
+            # Keep a detached view; do not clone the complete tensor before
+            # tiled serialization. Callers must keep source tensors unchanged
+            # until publish returns.
+            normalized[key] = tensor.detach()
 
         lock_path = self.root / ".publish.lock"
         with lock_path.open("a+b") as lock:
