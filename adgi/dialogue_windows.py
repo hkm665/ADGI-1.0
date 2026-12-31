@@ -74,6 +74,7 @@ def build_pair_aware_answer_windows(
     max_seq_len: int,
     history_cap: int,
     allocation: str = "balanced",
+    answer_context_cap: int | None = None,
 ) -> list[dict[str, list[int]]]:
     """Build windows; labels supervise each assistant body token and final EOS once."""
     for name, value in (("bos_token_id", bos_token_id), ("eos_token_id", eos_token_id)):
@@ -83,6 +84,12 @@ def build_pair_aware_answer_windows(
         raise ValueError("max_seq_len must be an integer >= 4")
     if isinstance(history_cap, bool) or not isinstance(history_cap, int) or history_cap < 0:
         raise ValueError("history_cap must be a non-negative integer")
+    if answer_context_cap is not None and (
+        isinstance(answer_context_cap, bool)
+        or not isinstance(answer_context_cap, int)
+        or answer_context_cap < 0
+    ):
+        raise ValueError("answer_context_cap must be a non-negative integer or None")
     user_header = _ids(user_header_ids, "user_header_ids")
     assistant_header = _ids(assistant_header_ids, "assistant_header_ids")
     if not user_header or not assistant_header:
@@ -122,13 +129,30 @@ def build_pair_aware_answer_windows(
                 f"turn {turn_index} current question and history leave no answer capacity"
             )
         answer = turn["assistant_ids"]
-        chunks = [answer[i:i + capacity] for i in range(0, len(answer), capacity)]
-        if not chunks:
-            chunks = [[]]
-        for chunk_index, chunk in enumerate(chunks):
-            final = chunk_index == len(chunks) - 1
-            input_ids = prefix + chunk + ([eos_token_id] if final else [])
-            labels = [-100] * len(prefix) + chunk + ([eos_token_id] if final else [])
+        continuation_cap = (
+            max_seq_len // 4 if answer_context_cap is None else answer_context_cap
+        )
+        continuation_cap = min(
+            continuation_cap, max(0, max_seq_len - len(prefix) - 2)
+        )
+        cursor = 0
+        chunk_index = 0
+        while cursor < len(answer) or chunk_index == 0:
+            # Later chunks see the immediately preceding answer tail as context,
+            # while those already-supervised tokens remain masked.
+            continuation = (
+                answer[max(0, cursor - continuation_cap):cursor] if cursor else []
+            )
+            chunk_prefix = prefix + continuation
+            chunk_capacity = max_seq_len - len(chunk_prefix) - 1
+            if chunk_capacity < 1:
+                raise ValueError(
+                    f"turn {turn_index} leaves no answer capacity after continuation context"
+                )
+            chunk = answer[cursor:cursor + chunk_capacity]
+            final = cursor + len(chunk) >= len(answer)
+            input_ids = chunk_prefix + chunk + ([eos_token_id] if final else [])
+            labels = [-100] * len(chunk_prefix) + chunk + ([eos_token_id] if final else [])
             if len(input_ids) > max_seq_len or len(input_ids) != len(labels):
                 raise AssertionError("window length or label alignment invariant failed")
             windows.append({
@@ -138,4 +162,8 @@ def build_pair_aware_answer_windows(
                 "turn_index": [turn_index],
                 "chunk_index": [chunk_index],
             })
+            cursor += len(chunk)
+            chunk_index += 1
+            if final:
+                break
     return windows
