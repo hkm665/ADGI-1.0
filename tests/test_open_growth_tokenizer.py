@@ -8,8 +8,6 @@ from adgi.open_growth_tokenizer import (
     _serialized_corpus_cost,
     _serialized_document_stream_size,
     _serialized_document_stream_size_with_candidate_phrase,
-    _serialized_document_stream_size_with_candidate_boundaries,
-    _token_stream_boundary_index,
     _metadata_size_after_appending_phrase,
     _token_count_with_tokenizer_bytes,
     _candidate_gain_upper_bound,
@@ -290,43 +288,6 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(stats["selected_document_retokenizations"], len(corpus))
         self.assertGreater(stats["selected_document_bytes_retokenized"], 0)
 
-    def test_boundary_index_candidate_cost_matches_full_longest_match_reencode(self):
-        tokenizer = BoundaryAwarePhraseTokenizer([
-            b"alpha beta", "模型".encode("utf-8"), b"known",
-        ])
-        documents = [
-            "alpha beta alpha beta",
-            "模型根据模型",
-            "unknown known alpha",
-            "abc abcabc",
-            "hello world, hello world!",
-            "abcx abcxyz abc",
-        ]
-        for document in documents:
-            data = document.encode("utf-8")
-            boundaries = _token_stream_boundary_index(
-                data, tokenizer, consume_work=lambda _: None
-            )
-            baseline = _serialized_document_stream_size(
-                document, tokenizer, consume_work=lambda _: None
-            )
-            candidates = {
-                b"alpha", b"abc", b"abcx", b"known", "模型".encode("utf-8"),
-                " 上下".encode("utf-8"), b"hello world",
-            }
-            for phrase in candidates:
-                optimized = _serialized_document_stream_size_with_candidate_boundaries(
-                    baseline, data, boundaries, phrase,
-                    consume_work=lambda _: None,
-                )
-                exact = _serialized_document_stream_size_with_candidate_phrase(
-                    document, tokenizer, phrase, consume_work=lambda _: None
-                )
-                self.assertEqual(
-                    optimized, exact,
-                    msg=f"document={document!r}, phrase={phrase!r}",
-                )
-
     def test_candidate_scoring_work_stats_are_deterministic(self):
         corpus = ["alpha beta gamma alpha beta gamma"] * 4
         first_stats = {}
@@ -352,10 +313,9 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             first_stats["branch_bound_pruned_candidates"],
         )
         self.assertGreaterEqual(
-            first_stats["candidate_document_boundary_scans"],
+            first_stats["candidate_document_reencodes"],
             first_stats["exact_candidate_evaluations"],
         )
-        self.assertEqual(first_stats["candidate_document_reencodes"], 0)
 
     def test_incremental_scoring_reencodes_only_documents_with_candidate_bytes(self):
         documents = ["rare shared rare shared"] * 2 + [
@@ -488,6 +448,26 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertIn(prefix.encode("utf-8"), actual)
         self.assertIn((" " + suffix).encode("utf-8"), actual)
         self.assertNotIn((prefix + " " + suffix).encode("utf-8"), actual)
+
+    def test_max_phrase_units_preserves_short_compositional_units(self):
+        corpus = [
+            "模型 根据 上下文 预测 结果",
+            "模型 根据 上下文 预测 结果",
+            "模型 根据 上下文 判断 变化",
+            "模型 根据 上下文 判断 变化",
+        ]
+        tokenizer = BoundaryAwarePhraseTokenizer.train(
+            corpus, max_mining_work=500_000, max_new_tokens=12,
+            max_phrase_units=2,
+        )
+        self.assertTrue(tokenizer.phrases)
+        for phrase in tokenizer.phrases:
+            text = phrase.decode("utf-8")
+            self.assertLessEqual(len(_lexical_spans(text)), 2, msg=f"phrase={text!r} spans={_lexical_spans(text)!r}")
+        with self.assertRaises(ValueError):
+            BoundaryAwarePhraseTokenizer.train(corpus, max_phrase_units=0)
+        with self.assertRaises(TypeError):
+            BoundaryAwarePhraseTokenizer.train(corpus, max_phrase_units=True)
 
     def test_max_phrase_units_preserves_short_compositional_units(self):
         corpus = [
