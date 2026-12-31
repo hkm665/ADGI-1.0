@@ -340,5 +340,47 @@ class ADGINativeContextEncoderTests(unittest.TestCase):
             self.model(torch.tensor([[1] * 33]))
 
 
+    def test_native_model_can_tie_all_input_code_tables_to_output_weights(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code, self.code + 1],
+            d_model=16, n_heads=4, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+            tie_embeddings=True,
+        )
+        embedding = model.encoder.code_embedding
+        objective = model.objective
+        pairs = (
+            (embedding.special_embedding.weight, objective.special.weight),
+            (embedding.dictionary_embedding.weight, objective.dictionary.weight),
+            (embedding.unicode_high_embedding.weight, objective.high.weight),
+            (embedding.unicode_mid_embedding.weight, objective.middle.weight),
+            (embedding.unicode_low_embedding.weight, objective.low.weight),
+        )
+        for input_weight, output_weight in pairs:
+            self.assertIs(input_weight, output_weight)
+            self.assertEqual(input_weight.data_ptr(), output_weight.data_ptr())
+        self.assertTrue(model.tie_embeddings)
+        unique_parameters = list(model.parameters())
+        self.assertEqual(len(unique_parameters), len({id(parameter) for parameter in unique_parameters}))
+        inputs = torch.tensor([[1, self.code, RAW_UNICODE_BASE + 0x1F642]])
+        targets = torch.tensor([[self.code, RAW_UNICODE_BASE + 0x1F642, 2]])
+        loss = model(inputs, targets)["loss"]
+        loss.backward()
+        for input_weight, _ in pairs:
+            self.assertIsNotNone(input_weight.grad)
+            self.assertTrue(torch.isfinite(input_weight.grad).all())
+
+    def test_native_model_keeps_input_output_weights_independent_by_default(self):
+        model = ADGINativeCodeLanguageModel(
+            [self.code], d_model=8, n_heads=2, n_layers=1,
+            dropout=0.0, max_sequence_length=8,
+        )
+        self.assertFalse(model.tie_embeddings)
+        self.assertIsNot(
+            model.encoder.code_embedding.dictionary_embedding.weight,
+            model.objective.dictionary.weight,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
