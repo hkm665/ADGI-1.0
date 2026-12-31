@@ -36,20 +36,35 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertEqual(actual, expected_stream + expected_metadata)
         self.assertEqual(_canonical_tokenizer_metadata_size(tokenizer), expected_metadata)
 
-    def test_candidate_stream_saving_upper_bound_is_safe_for_utf8_documents(self):
-        documents = [b"a a a", "a🙂a".encode("utf-8")]
+    def test_candidate_pruning_uses_optimistic_savings_bound(self):
+        documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
         current = BoundaryAwarePhraseTokenizer()
-        candidate = BoundaryAwarePhraseTokenizer([b"a"])
+        candidate = BoundaryAwarePhraseTokenizer([b"ab"])
         work = [0]
         cannot_pay = _candidate_cannot_pay_metadata(
-            b"a",
+            b"ab",
             documents,
             current,
             candidate,
             consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
         )
-        self.assertTrue(cannot_pay)
+        # Five occurrences could save at most 40 bytes; this candidate is
+        # therefore not safely pruned by its metadata delta.
+        self.assertFalse(cannot_pay)
         self.assertGreater(work[0], 0)
+
+    def test_candidate_pruning_rejects_expensive_extension_of_existing_phrase(self):
+        long_phrase = b"a" * 1000
+        current = BoundaryAwarePhraseTokenizer([long_phrase])
+        candidate = BoundaryAwarePhraseTokenizer([long_phrase, long_phrase + b"!"])
+        documents = [long_phrase + b"! " + long_phrase + b"!"]
+        self.assertTrue(_candidate_cannot_pay_metadata(
+            long_phrase + b"!",
+            documents,
+            current,
+            candidate,
+            consume_work=lambda amount=1: None,
+        ))
 
     def test_exact_marginal_cost_rejects_long_existing_phrase_extension(self):
         import json
