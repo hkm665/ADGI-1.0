@@ -43,6 +43,7 @@ class ChunkedOutputModelParityTests(unittest.TestCase):
             [18, 19],
             [20, 21],
         ], dtype=torch.long)
+        context_type_ids = torch.zeros_like(context_input_ids)
         context_attention_mask = torch.tensor([
             [1, 1],
             [1, 0],
@@ -53,6 +54,7 @@ class ChunkedOutputModelParityTests(unittest.TestCase):
             labels=labels,
             attention_mask=attention_mask,
             context_input_ids=context_input_ids,
+            context_type_ids=context_type_ids,
             context_attention_mask=context_attention_mask,
         )
         dense_loss = dense_output["language_model_loss"]
