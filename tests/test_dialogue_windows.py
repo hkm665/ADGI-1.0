@@ -63,14 +63,14 @@ class PairAwareDialogueWindowTests(unittest.TestCase):
             eos_token_id=2,
             user_header_ids=[60],
             assistant_header_ids=[70],
-            max_seq_len=32,
+            max_seq_len=64,
             history_cap=16,
             continuation_context_cap=4,
             min_answer_tokens_per_window=8,
         )
         self.assertEqual(len(windows), 3)
         self.assertEqual(windows[0]["user_tokens_original"], [100])
-        self.assertEqual(windows[0]["user_tokens_retained"], [20])
+        self.assertEqual(windows[0]["user_tokens_retained"], [52])
         for window in windows[:-1]:
             supervised = sum(label != -100 for label in window["labels"][1:])
             self.assertEqual(supervised, 8)
