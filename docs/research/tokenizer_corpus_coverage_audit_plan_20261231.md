@@ -1,7 +1,7 @@
 # ADGI Tokenizer Corpus Coverage Audit — Repository Inventory and Execution Plan
 
 Date: 2026-12-31  
-Status: repository inventory complete; cloud corpus audit workflow submitted; measured corpus report pending.
+Status: repository inventory and measured OASST1 corpus audit complete; corrected sampler and cloud regression workflow passed.
 
 ## 1. Purpose and boundary
 
@@ -94,8 +94,8 @@ The current BPE implementation's repeated full-sequence merge passes may make la
 
 ## 7. Next evidence gates
 
-1. Wait for the dedicated cloud audit workflow to finish and inspect its exact-HEAD logs and artifacts.
-2. Review whether the 200KB sample materially misses script, length, or document-family coverage.
+1. **Completed:** final cloud run `52934324583` passed compile, tokenizer audit contracts, tokenizer quality/sampling tests, tokenizer API tests, pretraining CLI tests, pinned OASST1 source verification, corpus preparation and audit-only reporting.
+2. **Measured:** the 200KB sample tracks major script/character proportions closely, but several very rare scripts present in the full corpus were absent from the sample. See `docs/research/oasst1_tokenizer_coverage_results_20261231.md`.
 3. Decide what additional rights-cleared corpora are needed before claiming general language coverage.
 4. Optimize the tokenizer training/encoding algorithm and verify equivalence against the frozen baseline.
 5. Run a corpus-informed capacity sweep with explicit candidates, including sizes well beyond 512; do not treat any conventional size as a predetermined ceiling.
