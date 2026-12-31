@@ -1083,3 +1083,14 @@ The trajectory-instrumented cloud run `52961982925` passed compilation and all 6
 This is evidence of progressive divergence under this synthetic schedule, rather than an error that appears only at the final measurement. It is consistent with repeated quantization of the persistent second-moment state; it does not by itself prove a particular mathematical accumulation mechanism.
 
 Next, an isolated numerical probe has been added: compare the ordinary BF16 second-moment recurrence with an error-feedback variant that stores the discarded BF16 rounding residual in FP16. The extra residual costs 2 bytes per parameter for the second moment, so the two BF16 moments plus one FP16 residual consume 6 bytes/parameter versus 8 bytes for two FP32 moments (25% total moment-state reduction, not 50%). This probe does not modify TiledAdamW's production-like update path; it measures whether this compensation idea is numerically promising before considering implementation complexity. Await cloud CI before drawing a result.
+
+
+### Error-feedback recurrence probe result
+
+Cloud run `52962231752` passed compilation and all 62 tests. In the 5,000-step synthetic second-moment recurrence:
+- plain BF16 storage: relative L2 error 80.5205%, cosine 0.99668658, max absolute error 0.665668;
+- BF16 storage plus FP16 residual error feedback: relative L2 error 0.189066%, cosine 0.99999809, max absolute error 0.00190324.
+
+For this recurrence, residual feedback reduced relative L2 error by roughly 426 times. Persistent storage for the compared second-moment state is 2 bytes/element for plain BF16 and 4 bytes/element for BF16+FP16 residual. In the full two-moment configuration, retaining BF16 first moment, BF16 second moment, and one FP16 second-moment residual costs 6 bytes/parameter versus 8 bytes for two FP32 moments: a theoretical 25% reduction in moment-state bytes.
+
+This is a promising numerical result, but it is not yet an optimizer result. The probe isolates the second-moment recurrence and does not apply parameter updates, bias correction, epsilon, weight decay, or coupled first-moment error. The next validation step is to put residual feedback into an isolated optimizer variant and compare complete parameter trajectories and both moments against FP32 AdamW under the same 5,000-step mixed-scale/sparse schedule, including checkpoint save/restore. Do not change the existing TiledAdamW default or connect this variant to the native trainer.
