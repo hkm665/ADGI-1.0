@@ -116,9 +116,16 @@ def build_pair_aware_answer_windows(
 
     windows = []
     for turn_index, turn in enumerate(normalized):
-        # Bound prior-turn history by the actual room left after the current
-        # question and role headers, while reserving one answer target and EOS.
-        fixed_prefix_tokens = 1 + len(user_header) + len(turn["user_ids"]) + len(assistant_header)
+        # If the current user message alone exceeds the context budget,
+        # retain its most recent suffix. The truncation is explicit in metadata.
+        user_ids_original = turn["user_ids"]
+        max_user_tokens = max_seq_len - 1 - len(user_header) - len(assistant_header) - 2
+        if max_user_tokens < 1:
+            raise ValueError("max_seq_len is too small for role headers and one answer target")
+        user_ids = user_ids_original[-max_user_tokens:]
+        user_truncated = len(user_ids) != len(user_ids_original)
+        # Bound prior-turn history by the room left after the retained question.
+        fixed_prefix_tokens = 1 + len(user_header) + len(user_ids) + len(assistant_header)
         available_prior_history = max(0, max_seq_len - fixed_prefix_tokens - 2)
         history = _history_pair(
             normalized[turn_index - 1] if turn_index else None,
@@ -128,7 +135,7 @@ def build_pair_aware_answer_windows(
             history_cap=min(history_cap, available_prior_history),
             allocation=allocation,
         )
-        prefix = [bos_token_id] + history + user_header + turn["user_ids"] + assistant_header
+        prefix = [bos_token_id] + history + user_header + user_ids + assistant_header
         answer = turn["assistant_ids"]
         consumed = 0
         chunk_index = 0
@@ -163,7 +170,7 @@ def build_pair_aware_answer_windows(
                 "turn_index": [turn_index],
                 "chunk_index": [chunk_index],
                 "supervised_target_tokens": [sum(label != -100 for label in labels[1:])],
-                "continuation_context_tokens": [len(continuation)],
+                "continuation_context_tokens": [len(continuation)],\n                "user_tokens_original": [len(user_ids_original)],\n                "user_tokens_retained": [len(user_ids)],\n                "user_truncated": [user_truncated],
             })
             chunk_index += 1
     return windows
