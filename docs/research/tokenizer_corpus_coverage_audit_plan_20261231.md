@@ -107,7 +107,7 @@ The prior BPE implementation repeatedly rescanned full token sequences for each 
 3. Decide what additional rights-cleared corpora are needed before claiming general language coverage.
 4. **Completed implementation and equivalence tests:** incremental BPE training/encoding has been added; the full tokenizer and pretraining regression suites passed in cloud run `52936388249`.
 5. **Not accepted; rerun required:** the first capacity sweep loaded the generated corpus-coverage Markdown report as an extra training document (3,001 instead of 3,000). The workflow now uses separate corpus/report directories and will assert the corpus directory contains only the source JSONL and manifest before running.
-6. Rerun the full 1K–32K and 32K–128K capacity comparisons with the corrected data isolation, then add richer script/genre breakdowns before selecting any tokenizer for model training.
+6. Rerun one complete 1K–128K capacity sweep with the corrected data isolation and exact 3,000-document corpus; assert that the raw corpus directory contains only `documents.jsonl` and `source-manifest.json`, then add richer script/genre breakdowns before selecting any tokenizer for model training.
 6. Only after tokenizer-only evidence is sound, select a few candidates for equal-compute model training and independent generation review.
 
 No production pretraining is authorized by this audit. OASST1 remains internal-research-pilot-only.
