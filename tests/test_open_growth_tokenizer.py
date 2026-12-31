@@ -463,7 +463,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
         self.assertTrue(tokenizer.phrases)
         for phrase in tokenizer.phrases:
             text = phrase.decode("utf-8")
-            self.assertLessEqual(len(_lexical_spans(text)), 2)
+            self.assertLessEqual(len(_lexical_spans(text)), 2, msg=f"phrase={text!r} spans={_lexical_spans(text)!r}")
         with self.assertRaises(ValueError):
             BoundaryAwarePhraseTokenizer.train(corpus, max_phrase_units=0)
         with self.assertRaises(TypeError):
