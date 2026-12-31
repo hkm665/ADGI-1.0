@@ -35,6 +35,10 @@ class ByteBPETokenizerTests(unittest.TestCase):
             first.encode("员工部门查询"),
         )
 
+    def test_vocabulary_capacity_must_be_explicit(self):
+        with self.assertRaises(TypeError):
+            ByteBPETokenizer.train(["some text"])
+
     def test_tokenizer_rejects_non_integer_and_ambiguous_inputs(self):
         tokenizer = ByteBPETokenizer.train(["short text"] * 3, vocab_size=270)
         with self.assertRaises(TypeError):
