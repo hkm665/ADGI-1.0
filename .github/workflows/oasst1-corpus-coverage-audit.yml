@@ -5,8 +5,8 @@ on:
     branches:
       - chatgpt/open-language-encoding-spec-20261231
     paths:
-      - "scripts/audit_oasst1_corpus.py"
-      - "tests/test_oasst1_corpus_audit.py"
+      - "scripts/audit_oasst1_corpus.py"\n      - "scripts/benchmark_bpe_capacity.py"
+      - "tests/test_oasst1_corpus_audit.py"\n      - "tests/test_bpe_capacity_benchmark.py"
       - ".github/workflows/oasst1-corpus-coverage-audit.yml"
   workflow_dispatch:
 
@@ -17,7 +17,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,12 +48,12 @@ jobs:
             --documents /tmp/oasst1-pilot/documents.jsonl \
             --manifest /tmp/oasst1-pilot/source-manifest.json \
             --output-dir build/oasst1-corpus-coverage
-      - name: Upload coverage report
+      - name: Run train-only BPE capacity benchmark\n        run: |\n          python scripts/benchmark_bpe_capacity.py \\\n            --documents /tmp/oasst1-pilot/documents.jsonl \\\n            --manifest /tmp/oasst1-pilot/source-manifest.json \\\n            --output-dir build/oasst1-bpe-capacity \\\n            --capacities 1024 4096 8192 16384 32768\n      - name: Upload coverage report
         uses: actions/upload-artifact@v4
         with:
           name: adgi-oasst1-corpus-coverage-${{ github.sha }}
           path: |
             build/oasst1-corpus-coverage/corpus-coverage.json
-            build/oasst1-corpus-coverage/corpus-coverage.md
+            build/oasst1-corpus-coverage/corpus-coverage.md\n            build/oasst1-bpe-capacity/bpe-capacity-benchmark.json\n            build/oasst1-bpe-capacity/bpe-capacity-benchmark.md
           if-no-files-found: error
           retention-days: 30
