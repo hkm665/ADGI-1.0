@@ -98,6 +98,41 @@ class DiskTileCacheAdapterTests(unittest.TestCase):
             expected[4:5] = torch.tensor([44.0])
             self.assertTrue(torch.equal(tensors["moment_m"], expected))
 
+    def test_post_pointer_replace_error_keeps_dirty_data_for_reconciliation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(directory, tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            cache = self._make_cache(store)
+            replacement = torch.tensor([70.0, 71.0])
+            key = cache_tile_key("moment_m", 0)
+            cache.write(key, replacement)
+
+            def fail_after_pointer_replace(stage):
+                if stage == "after_current_replace":
+                    raise OSError("injected post-publication error")
+
+            with self.assertRaisesRegex(OSError, "post-publication"):
+                publish_cached_tiles(
+                    cache, store, step=2, expected_parent=0,
+                    stage_hook=fail_after_pointer_replace,
+                )
+            # CURRENT already points at generation 1, but the cache correctly
+            # retains its dirty tile because the publisher reported an error.
+            current, manifest = store.load_current()
+            self.assertEqual(manifest["generation"], 1)
+            expected = initial.clone()
+            expected[:2] = replacement
+            self.assertTrue(torch.equal(current["moment_m"], expected))
+            self.assertTrue(torch.equal(cache.read(key), replacement))
+
+            # Reconcile against the now-visible parent and republish the same
+            # dirty value; only this successful call clears the dirty marker.
+            self.assertEqual(
+                publish_cached_tiles(cache, store, step=2, expected_parent=1), 2
+            )
+            self.assertFalse(cache.flush_transaction(lambda _: self.fail("must be clean")))
+
     def test_stale_cache_generation_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(directory, tile_numel=2)
