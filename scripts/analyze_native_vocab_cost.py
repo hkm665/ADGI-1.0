@@ -89,3 +89,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+# Cloud CI validates this analytical estimate against actual model instances.
