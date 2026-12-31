@@ -286,6 +286,21 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
         raise ValueError("checkpoint lacks tokenizer_metadata")
     tokenizer = ByteBPETokenizer.from_metadata(metadata)
     loaded = load_text_documents(documents_path)
+    span_records = {}
+    with documents_path.open("r", encoding="utf-8") as source:
+        for line_number, line in enumerate(source, 1):
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            document_id = record.get("id")
+            message_spans = record.get("message_spans")
+            if not isinstance(document_id, str) or not isinstance(message_spans, list):
+                raise ValueError(
+                    f"document record at line {line_number} lacks authoritative message_spans"
+                )
+            if document_id in span_records:
+                raise ValueError(f"duplicate document id in message span metadata: {document_id}")
+            span_records[document_id] = message_spans
     train_docs, validation_docs = split_text_documents(
         loaded, validation_fraction=validation_fraction, seed=seed
     )
@@ -302,33 +317,41 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
         ids = _encode_document_fast(tokenizer, text, offsets)
         spans = _token_byte_spans(tokenizer, ids)
         prefix = _byte_prefix(text)
-        markers = list(ROLE_RE.finditer(text))
+        message_spans = span_records.get(document.document_id)
+        if not isinstance(message_spans, list):
+            raise ValueError(f"{document.document_id}: authoritative message_spans are missing")
+        expected_assistant_turns = len(offsets)
+        assistant_spans = [item for item in message_spans
+                           if isinstance(item, dict) and item.get("role") == "Assistant"]
+        if len(assistant_spans) != expected_assistant_turns:
+            raise ValueError(f"{document.document_id}: message span / assistant EOS count mismatch")
         previous_end = 0
         last_turn_user = None
         last_turn_assistant = None
+        message_index = 0
         for turn_end in offsets:
-            candidates = [m for m in markers if previous_end <= m.start() < turn_end]
-            users = [m for m in candidates if m.group(1) == "User"]
-            assistants = [m for m in candidates if m.group(1) == "Assistant"]
-            if not users or not assistants:
-                raise ValueError(f"{document.document_id}: malformed role pair at EOS offset")
-            user = users[0]
-            assistant = next((m for m in assistants if m.start() > user.start()), None)
-            if assistant is None or assistant.start() >= turn_end:
-                raise ValueError(f"{document.document_id}: missing assistant header")
-            question_start_char = user.end()
-            question_end_char = assistant.start()
-            question_text = text[question_start_char:question_end_char]
-            leading = len(question_text) - len(question_text.lstrip())
-            trailing = len(question_text.rstrip())
-            question_start_char += leading
-            question_end_char = question_start_char + max(0, trailing - leading)
+            if message_index + 1 >= len(message_spans):
+                raise ValueError(f"{document.document_id}: incomplete authoritative message pair")
+            user = message_spans[message_index]
+            assistant = message_spans[message_index + 1]
+            for item, role in ((user, "User"), (assistant, "Assistant")):
+                if (
+                    not isinstance(item, dict) or item.get("role") != role
+                    or any(isinstance(item.get(key), bool) or not isinstance(item.get(key), int)
+                           for key in ("header_start", "body_start", "body_end", "message_end"))
+                    or not (previous_end <= item["header_start"] <= item["body_start"]
+                            <= item["body_end"] <= item["message_end"] <= len(text))
+                ):
+                    raise ValueError(f"{document.document_id}: invalid authoritative {role} span")
+            if assistant["message_end"] != turn_end:
+                raise ValueError(f"{document.document_id}: assistant span does not match EOS offset")
+            question_start_char, question_end_char = user["body_start"], user["body_end"]
             q_start = prefix[question_start_char]
             q_end = prefix[question_end_char]
-            p_start = prefix[user.start()]
-            p_end = prefix[assistant.end()]
-            a_start = prefix[assistant.end()]
-            a_end = prefix[turn_end]
+            p_start = prefix[user["header_start"]]
+            p_end = prefix[assistant["body_start"]]
+            a_start = prefix[assistant["body_start"]]
+            a_end = prefix[assistant["body_end"]]
             q_ids = _overlapping_indices(spans, q_start, q_end)
             p_ids = _overlapping_indices(spans, p_start, p_end)
             a_ids = _overlapping_indices(spans, a_start, a_end)
@@ -361,10 +384,10 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             if last_turn_user is not None and last_turn_assistant is not None:
                 ordinal = {token_id: index for index, token_id in enumerate(prior_ids)}
                 previous_user_ids = set(_overlapping_indices(
-                    spans, prefix[last_turn_user.end()], prefix[last_turn_assistant.start()]
+                    spans, prefix[last_turn_user["body_start"]], prefix[last_turn_user["body_end"]]
                 ))
                 previous_assistant_ids = set(_overlapping_indices(
-                    spans, prefix[last_turn_assistant.end()], p_start
+                    spans, prefix[last_turn_assistant["body_start"]], prefix[last_turn_assistant["body_end"]]
                 ))
                 previous_user_positions = [ordinal[i] for i in previous_user_ids if i in ordinal]
                 previous_assistant_positions = [ordinal[i] for i in previous_assistant_ids if i in ordinal]
@@ -424,6 +447,9 @@ def audit(documents_path: Path, checkpoint_path: Path, max_seq_len: int,
             last_turn_user = user
             last_turn_assistant = assistant
             previous_end = turn_end
+            message_index += 2
+        if message_index != len(message_spans):
+            raise ValueError(f"{document.document_id}: unpaired trailing message spans")
 
     def summarize(items):
         total_targets = sum(x["answer_target_tokens"] for x in items)
