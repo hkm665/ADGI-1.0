@@ -223,8 +223,11 @@ class DiskTileStagingArea(MutableMapping):
                 try:
                     _atomic_json(self.index_path, candidate)
                 except Exception:
-                    if target_created and target.exists():
-                        target.unlink()
+                    # _atomic_json can fail after os.replace (for example, if
+                    # the directory fsync fails). In that case the new index
+                    # may already reference this payload. Leave a possible
+                    # orphan for constructor reconciliation rather than risk
+                    # deleting a payload referenced by the committed index.
                     raise
                 self._index = candidate
                 if old and old["file"] != filename:
