@@ -212,6 +212,17 @@ def _canonical_tokenizer_metadata_size(tokenizer: "BoundaryAwarePhraseTokenizer"
     return len(encoded)
 
 
+def _serialized_document_stream_size(
+    document: str,
+    tokenizer: "BoundaryAwarePhraseTokenizer",
+    *,
+    consume_work,
+) -> int:
+    token_ids = tokenizer.encode(document, add_bos=False, add_eos=False)
+    consume_work(max(1, len(document.encode("utf-8")) + len(token_ids)))
+    return _fixed_width_token_id_stream_size(token_ids)
+
+
 def _serialized_corpus_cost(
     documents: Sequence[str],
     tokenizer: "BoundaryAwarePhraseTokenizer",
@@ -219,11 +230,12 @@ def _serialized_corpus_cost(
     consume_work,
 ) -> int:
     """Exact comparison cost: fixed-width uint64 token IDs plus canonical metadata bytes."""
-    stream_bytes = 0
-    for document in documents:
-        token_ids = tokenizer.encode(document, add_bos=False, add_eos=False)
-        consume_work(max(1, len(document.encode("utf-8")) + len(token_ids)))
-        stream_bytes += _fixed_width_token_id_stream_size(token_ids)
+    stream_bytes = sum(
+        _serialized_document_stream_size(
+            document, tokenizer, consume_work=consume_work
+        )
+        for document in documents
+    )
     return stream_bytes + _canonical_tokenizer_metadata_size(tokenizer)
 
 
@@ -231,18 +243,15 @@ def _candidate_gain_upper_bound(
     phrase: bytes,
     document_bytes: Sequence[bytes],
     current_tokenizer: "BoundaryAwarePhraseTokenizer",
-    candidate_tokenizer: "BoundaryAwarePhraseTokenizer",
+    metadata_delta: int,
     *,
     consume_work,
-) -> int:
-    """Return an optimistic upper bound on net serialized-cost gain.
+) -> tuple[int, tuple[int, ...]]:
+    """Return a safe net-gain upper bound and documents affected by this phrase.
 
-    Count all non-overlapping raw-byte occurrences, including occurrences
-    inside a larger lexical span. Mining-sequence occurrence counts alone can
-    undercount matches because the byte-level encoder may match inside a word.
-    Isolated encoding of the candidate is an upper bound on marginal savings
-    in context: a longer existing match crossing either boundary can only
-    reduce the benefit.
+    Count raw-byte occurrences, including those inside a larger lexical span.
+    Isolated current-tokenizer encoding upper-bounds the token savings per
+    occurrence; context and longest-match interactions can only reduce it.
     """
     candidate_text = phrase.decode("utf-8", errors="strict")
     isolated_ids = current_tokenizer.encode(
@@ -250,15 +259,15 @@ def _candidate_gain_upper_bound(
     )
     consume_work(max(1, len(phrase) + len(isolated_ids)))
     occurrences = 0
-    for document in document_bytes:
+    affected_documents = []
+    for index, document in enumerate(document_bytes):
         consume_work(max(1, len(document)))
-        occurrences += document.count(phrase)
+        count = document.count(phrase)
+        if count:
+            occurrences += count
+            affected_documents.append(index)
     max_stream_savings = max(0, len(isolated_ids) - 1) * occurrences * 8
-    metadata_delta = (
-        _canonical_tokenizer_metadata_size(candidate_tokenizer)
-        - _canonical_tokenizer_metadata_size(current_tokenizer)
-    )
-    return max_stream_savings - metadata_delta
+    return max_stream_savings - metadata_delta, tuple(affected_documents)
 
 
 def _mine_phrases(
@@ -290,12 +299,14 @@ def _mine_phrases(
             )
 
     current_tokenizer = BoundaryAwarePhraseTokenizer()
-    current_cost = _serialized_corpus_cost(
-        documents_text,
-        current_tokenizer,
-        consume_work=consume_work,
-    )
     current_metadata_size = _canonical_tokenizer_metadata_size(current_tokenizer)
+    current_document_stream_bytes = [
+        _serialized_document_stream_size(
+            document, current_tokenizer, consume_work=consume_work
+        )
+        for document in documents_text
+    ]
+    current_cost = sum(current_document_stream_bytes) + current_metadata_size
 
     while max_new_tokens is None or len(selected) < max_new_tokens:
         candidates = _suffix_automaton_candidates(
@@ -323,11 +334,12 @@ def _mine_phrases(
                 continue
             candidate_tokenizer = BoundaryAwarePhraseTokenizer((*selected, phrase))
             candidate_metadata_size = _canonical_tokenizer_metadata_size(candidate_tokenizer)
-            upper_gain = _candidate_gain_upper_bound(
+            metadata_delta = candidate_metadata_size - current_metadata_size
+            upper_gain, affected_documents = _candidate_gain_upper_bound(
                 phrase,
                 document_bytes,
                 current_tokenizer,
-                candidate_tokenizer,
+                metadata_delta,
                 consume_work=consume_work,
             )
             if enable_pruning and (
@@ -339,11 +351,19 @@ def _mine_phrases(
                 )
             ):
                 continue
-            candidate_cost = _serialized_corpus_cost(
-                documents_text,
-                candidate_tokenizer,
-                consume_work=consume_work,
+            candidate_document_stream_bytes = {
+                index: _serialized_document_stream_size(
+                    documents_text[index],
+                    candidate_tokenizer,
+                    consume_work=consume_work,
+                )
+                for index in affected_documents
+            }
+            stream_delta = sum(
+                candidate_document_stream_bytes[index] - current_document_stream_bytes[index]
+                for index in affected_documents
             )
+            candidate_cost = current_cost + stream_delta + metadata_delta
             net_gain = current_cost - candidate_cost
             if net_gain > 0:
                 rank = (-net_gain, phrase)
@@ -351,11 +371,16 @@ def _mine_phrases(
                     best = (
                         rank, phrase, candidate, by_doc, candidate_cost,
                         candidate_metadata_size, candidate_tokenizer,
+                        candidate_document_stream_bytes,
                     )
                     best_gain = net_gain
         if best is None:
             break
-        _, phrase, candidate, by_doc, current_cost, current_metadata_size, current_tokenizer = best
+        (
+            _, phrase, candidate, by_doc, current_cost, current_metadata_size,
+            current_tokenizer, selected_document_stream_bytes,
+        ) = best
+        current_document_stream_bytes.update(selected_document_stream_bytes)
         selected.append(phrase)
         selected_set.add(phrase)
 
