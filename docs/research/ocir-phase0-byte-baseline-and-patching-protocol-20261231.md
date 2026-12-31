@@ -155,6 +155,8 @@ B2 有效且没有信息损失后，再引入动态边界。
 
 1. 工程正确性门槛已通过：focused/full-suite、fresh byte training、checkpoint resume、strict raw-byte generation audit。
 2. BPE/byte 真实语料比较 runner 已实现：`scripts/run_byte_bpe_baseline.py`；手动云端 workflow 已创建：`.github/workflows/native-byte-bpe-baseline.yml`，默认对照 `bpe-4096,byte`。比较协议见 `docs/research/ocir-byte-bpe-comparison-protocol-20261231.md`。
+   - BPB 口径复核发现并修正了一个关键偏差：next-token loss 从 block[1:] 开始，旧评估分母却把 block[0] 的上下文 token bytes 也计入；现在通过 `target_content_bytes` 只统计实际计分目标的 UTF-8 内容字节，并排除 EOS 等控制 token。新增断言覆盖 byte 与 BPE 两种 tokenizer 的 target-byte 分母。
+   - 修正后的专用 correctness workflow run `52939365696`（commit `57af24c93989cf52516a3b44d9b0a2fc6099ae19`）SUCCESS：ByteTokenizer 8 项、generation audit 4 项、BPE/byte BPB 2 项、native data 22 项测试全部通过。随后仅修改 workflow 的 PR path filters；最新分支提交 `d7b7afafdc4a51762254d67cc8a6239477e8cdac` 的纯字节 correctness run `52939509360` 正在运行，完整 ADGI suite run `52939509361` 仍 pending。
 3. 真实语料 workflow 尚未 dispatch，因此目前没有 BPE vs pure-byte 的语言建模结果。下一步应先运行该 workflow，保存完整 checkpoint / BPB / bytes exposure / optimizer steps / context-byte coverage / runtime / RSS 报告。
 4. OASST1 4,047 文档 pilot 只适合第一轮内部比较，不能作为生产级通用语言能力证据；独立中文盲测、byte-matched generation budget 和人工审阅仍需保留。
 5. B2 固定 patch 只有在 B1 对照指标可复核后再启动；B3 动态 patch 继续后置。
