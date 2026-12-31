@@ -11,6 +11,8 @@ on:
       - "scripts/prepare_oasst1_causal_corpus.py"
       - "scripts/audit_native_tokenizer_corpus.py"
       - "tests/test_native_tokenizer_corpus_audit.py"
+      - "tests/test_native_pretraining_quality.py"
+      - "tests/test_native_tokenizer.py"
       - ".github/workflows/native-tokenizer-corpus-audit.yml"
   workflow_dispatch:
 
