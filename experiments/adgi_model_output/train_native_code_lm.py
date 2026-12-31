@@ -236,6 +236,14 @@ def _checkpoint_payload(
         "best_validation_nll": best_validation,
         "stale_epochs": stale_epochs,
         "model_config": config,
+        "parameter_counts": {
+            "total": sum(parameter.numel() for parameter in model.parameters()),
+            "trainable": sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad),
+            "frozen": sum(parameter.numel() for parameter in model.parameters() if not parameter.requires_grad),
+            "unicode_conditioning_embeddings": (
+                model.objective.high_context.weight.numel() + model.objective.middle_context.weight.numel()
+            ),
+        },
         "training_config": training_config,
         "scheduler_state": scheduler.state_dict(),
         "codebook_metadata": codec.to_metadata(),
@@ -544,6 +552,8 @@ def train(
     activate_dictionary_codes: Sequence[int] = (),
     conditional_unicode: bool = True,
 ) -> dict:
+    if not isinstance(conditional_unicode, bool):
+        raise TypeError("conditional_unicode must be a bool")
     for name, value in (("batch_size", batch_size), ("epochs", epochs), ("patience", patience)):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
