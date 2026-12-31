@@ -39,8 +39,7 @@ class ByteBPETokenizer:
             raise ValueError("lineage_fingerprints cannot contain duplicates")
         if lineage and parent_fingerprint != lineage[-1]:
             raise ValueError("parent_fingerprint must match the final lineage fingerprint")
-        if not lineage and parent_fingerprint is not None:
-            raise ValueError("parent_fingerprint requires a complete lineage_fingerprints chain")
+        # Legacy snapshots may have a parent fingerprint but predate full-chain metadata.
         self._parent_fingerprint = parent_fingerprint
         self._lineage_fingerprints = lineage
         merges_list: list[tuple[int, int]] = []
@@ -243,6 +242,8 @@ class ByteBPETokenizer:
 
     def verify_lineage(self, ancestors: Sequence["ByteBPETokenizer"]) -> bool:
         """Verify every recorded ancestor snapshot, oldest first, against exact objects."""
+        if self.parent_fingerprint is not None and not self.lineage_fingerprints:
+            raise ValueError("legacy tokenizer snapshot does not contain a verifiable full lineage")
         if len(ancestors) != len(self.lineage_fingerprints):
             raise ValueError("tokenizer lineage ancestor count does not match metadata")
         expected_prefix: tuple[str, ...] = ()
