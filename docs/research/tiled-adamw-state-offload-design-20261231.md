@@ -472,3 +472,19 @@ For the first correctness experiment, do not promise rollback of an interrupted 
 6. Benchmarks compare the cache against the current all-in-memory adapter at the same state size, reporting peak RSS, bytes read/written, cache hit/miss rate, and step/checkpoint latency.
 
 **Decision:** this is the next candidate architecture, not implemented code. Do not start by replacing `CPUShardAdamW.store` in place: first build and test the standalone byte-budgeted tile cache and its failure contract. Do not integrate it into the native trainer or describe it as production disk offload.
+
+
+## Standalone bounded tile-cache primitive (2026-12-31)
+
+Added `adgi/bounded_tile_cache.py` with unit tests in `tests/test_bounded_tile_cache.py`, wired into the CPU shard optimizer safety workflow. The primitive enforces a byte budget for tensors resident in its internal LRU map, returns clones from reads, marks writes dirty, writes dirty entries before eviction, and retains an entry as dirty if its writer raises.
+
+Important limits of this first primitive:
+- The budget counts only tensors retained in the cache map. Loader results, returned read clones, write inputs, writer clones, allocator reservations, and serialization buffers are outside that accounting. It is not yet a hard process-RSS bound.
+- There is no pin/lease API, so it must not yet be used while optimizer operations hold references to tiles.
+- The writer is an injected callback. The cache itself does not implement staging generations, checksums, atomic CURRENT publication, multi-tile transactions, or crash recovery.
+- A successful writer call is assumed to mean durable write; that guarantee must be provided and tested by the future disk adapter.
+- The cache is not connected to `CPUShardAdamW` or the native trainer.
+
+The CI run for commit `1285e8e40e0376f4aa61065dce3c883a17c1deb2` is [52967215407](https://github.com/hkm665/ADGI-1.0/actions/runs/52967215407). At the time of this note, its job had reached dependency installation; the cache tests had not yet been reported as completed.
+
+**Next gate:** wait for this workflow. If green, add a separate disk-writer adapter with staging-generation semantics and fault-injection tests before considering any optimizer integration. If red, fix the exact failing test first. Do not claim bounded process memory, transactional multi-tile updates, or production disk offload.
