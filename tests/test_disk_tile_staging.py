@@ -1,0 +1,120 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+
+from adgi.disk_generation_store import DiskTensorGenerationStore
+from adgi.disk_tile_cache_adapter import cache_tile_key, publish_cached_tiles
+from adgi.disk_tile_staging import DiskTileStagingArea
+
+
+class DiskTileStagingAreaTests(unittest.TestCase):
+    def test_restart_preserves_tiles_and_generation_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=7, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 4)
+            value = torch.tensor([1.5, 2.5], dtype=torch.float32)
+            area[key] = value
+            reopened = DiskTileStagingArea(directory, base_generation=7, max_bytes=100_000)
+            self.assertEqual(reopened.base_generation, 7)
+            self.assertTrue(torch.equal(reopened[key], value))
+            with self.assertRaisesRegex(RuntimeError, "different base generation"):
+                DiskTileStagingArea(directory, base_generation=8, max_bytes=100_000)
+
+    def test_quota_overflow_preserves_existing_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=0, max_bytes=100_000)
+            first_key = cache_tile_key("moment_m", 0)
+            first = torch.tensor([1.0, 2.0])
+            area[first_key] = first
+            limit = area.total_bytes + 1
+            constrained = DiskTileStagingArea(directory, base_generation=0, max_bytes=limit)
+            with self.assertRaisesRegex(OSError, "quota exceeded"):
+                constrained[cache_tile_key("moment_m", 2)] = torch.tensor([3.0, 4.0])
+            self.assertEqual(list(constrained), [first_key])
+            self.assertTrue(torch.equal(constrained[first_key], first))
+
+    def test_duplicate_replacement_is_atomic_and_quota_checked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=2, max_bytes=100_000)
+            key = cache_tile_key("moment_v", 0)
+            original = torch.tensor([1.0])
+            area[key] = original
+            limit = area.total_bytes + 1
+            constrained = DiskTileStagingArea(directory, base_generation=2, max_bytes=limit)
+            with self.assertRaisesRegex(OSError, "quota exceeded"):
+                constrained[key] = torch.ones(128)
+            self.assertTrue(torch.equal(constrained[key], original))
+            constrained[key] = torch.tensor([9.0])
+            self.assertTrue(torch.equal(constrained[key], torch.tensor([9.0])))
+
+    def test_corrupt_payload_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=1, max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            area[key] = torch.tensor([1.0, 2.0])
+            path = Path(directory) / area._index["tiles"][key]["file"]
+            path.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(RuntimeError, "size mismatch|checksum mismatch"):
+                area[key]
+
+    def test_clear_removes_staged_tiles_only_when_called(self):
+        with tempfile.TemporaryDirectory() as directory:
+            area = DiskTileStagingArea(directory, base_generation=3, max_bytes=100_000)
+            area[cache_tile_key("moment_m", 0)] = torch.tensor([4.0, 5.0])
+            area.clear()
+            self.assertEqual(len(area), 0)
+            reopened = DiskTileStagingArea(directory, base_generation=3, max_bytes=100_000)
+            self.assertEqual(len(reopened), 0)
+
+
+class DiskTileStagingAdapterTests(unittest.TestCase):
+    def test_generation_commit_streams_stage_and_clears_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            stage = DiskTileStagingArea(Path(directory) / "stage", base_generation=0,
+                                        max_bytes=100_000)
+            stage[cache_tile_key("moment_m", 2)] = torch.tensor([22.0, 23.0])
+            cache = type("CleanCache", (), {"flush_transaction": lambda self, callback: False})()
+            generation = publish_cached_tiles(cache, store, step=2, expected_parent=0,
+                                               staged_tiles=stage)
+            self.assertEqual(generation, 1)
+            self.assertEqual(len(stage), 0)
+            tensors, _ = store.load_current()
+            expected = initial.clone()
+            expected[2:4] = torch.tensor([22.0, 23.0])
+            self.assertTrue(torch.equal(tensors["moment_m"], expected))
+
+    def test_failed_generation_keeps_disk_stage_for_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+            initial = torch.arange(5, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=1, expected_parent=None)
+            stage = DiskTileStagingArea(Path(directory) / "stage", base_generation=0,
+                                        max_bytes=100_000)
+            key = cache_tile_key("moment_m", 0)
+            value = torch.tensor([40.0, 41.0])
+            stage[key] = value
+            cache = type("CleanCache", (), {"flush_transaction": lambda self, callback: False})()
+
+            def fail(stage_name):
+                if stage_name == "after_manifest":
+                    raise OSError("injected staging publish failure")
+
+            with self.assertRaisesRegex(OSError, "injected staging"):
+                publish_cached_tiles(cache, store, step=2, expected_parent=0,
+                                     staged_tiles=stage, stage_hook=fail)
+            self.assertIn(key, stage)
+            self.assertEqual(store.current_generation_metadata()[1]["generation"], 0)
+            self.assertEqual(
+                publish_cached_tiles(cache, store, step=2, expected_parent=0,
+                                     staged_tiles=stage), 1
+            )
+            self.assertEqual(len(stage), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
