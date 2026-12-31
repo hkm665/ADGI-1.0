@@ -74,3 +74,17 @@ The candidate restore result should expose the validated manifest explicitly, no
 ## 6. Scope boundary
 
 This contract covers metadata identity, history integrity, checkpoint compatibility, and recovery safety. It does not establish that dynamic capacity improves language-model quality, token efficiency, memory, throughput, or generalization. It does not authorize dynamic routing in the production Transformer forward path. The current Python sparse reference remains a correctness prototype; CPU measurements favor fixed-width compact dense execution. A fused sparse kernel and target-GPU evidence are separate gates.
+
+
+## Manifest validator prototype status (2026-12-31)
+
+Implemented the isolated pure-Python validator/builder in `adgi/experimental_capacity_manifest.py`:
+- schema v1 with fixed representation and append-only integer coordinate IDs;
+- canonical JSON serialization and SHA-256 event digests;
+- contiguous sequence/width validation and parent-event hash chain;
+- exact coordinate-range checks, fixed EWC-active rejection policy, and strictly increasing absolute capacity levels;
+- builder APIs for an empty manifest and append-only growth events.
+
+Added `tests/test_experimental_capacity_manifest.py` with eight focused cases covering empty manifest canonicalization, one and multiple growth events, coordinate tampering, digest/parent tampering, EWC policy/capacity-level rejection, width/schema mismatch, and EWC-active no-mutation rejection. The workflow now compiles and runs this suite on both push and pull-request path filters.
+
+Current cloud validation is pending on latest workflow-triggering commit `479720f5a9e6974951a0be795bee433936ae5a7a` (push run [52952701804](https://github.com/hkm665/ADGI-1.0/actions/runs/52952701804)). No pass is claimed yet. This is an isolated manifest utility only: native checkpoint payload, store metadata, restore candidate, and production training are not yet wired to it.
