@@ -30,6 +30,9 @@ from .native_training import (
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
+TOKENIZER_SAMPLING_STRATEGY = "deterministic_document_proportional_utf8_byte_budget_v1"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
@@ -267,11 +270,12 @@ def main(argv=None) -> int:
             **tokenizer.to_metadata(),
             "corpus": manifest,
             "tokenizer_sampling": {
-                "strategy": "deterministic_document_language_stratified_byte_budget_v1",
+                "strategy": TOKENIZER_SAMPLING_STRATEGY,
                 "seed": args.tokenizer_sample_seed,
                 "requested_bytes": args.tokenizer_sample_bytes,
                 "actual_bytes": sum(len(sample.encode("utf-8")) for sample in samples),
                 "sample_count": len(samples),
+                # Diagnostic accounting only; the sampler does not impose language quotas.
                 "sample_bytes_by_language": {
                     language: sum(
                         len(sample.encode("utf-8")) for sample in samples
