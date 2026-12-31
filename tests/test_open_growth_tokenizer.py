@@ -6,7 +6,7 @@ from adgi.open_growth_tokenizer import (
     _fixed_width_token_id_stream_size,
     _canonical_tokenizer_metadata_size,
     _serialized_corpus_cost,
-    _candidate_stream_saving_upper_bound,
+    _candidate_cannot_pay_metadata,
     _mine_phrases,
 )
 
@@ -38,12 +38,18 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
 
     def test_candidate_stream_saving_upper_bound_is_safe_for_utf8_documents(self):
         documents = [b"ab ab ab", "ab🙂ab".encode("utf-8")]
-        upper_bound = _candidate_stream_saving_upper_bound(
-            documents, b"ab", consume_work=lambda amount=1: None
+        current = BoundaryAwarePhraseTokenizer()
+        candidate = BoundaryAwarePhraseTokenizer([b"ab"])
+        work = [0]
+        cannot_pay = _candidate_cannot_pay_metadata(
+            b"ab",
+            documents,
+            current,
+            candidate,
+            consume_work=lambda amount=1: work.__setitem__(0, work[0] + amount),
         )
-        # Three occurrences in the first document and two in the second;
-        # each two-byte phrase can save at most one uint64 token.
-        self.assertEqual(upper_bound, 5 * 8)
+        self.assertTrue(cannot_pay)
+        self.assertGreater(work[0], 0)
 
     def test_exact_marginal_cost_rejects_long_existing_phrase_extension(self):
         import json
@@ -104,6 +110,7 @@ class BoundaryAwarePhraseTokenizerTests(unittest.TestCase):
             ["重复短语，重复短语。", "重复短语，其他内容。"] * 3,
             ["one two three one two three", "one two four one two four"] * 2,
             ["abc! abc! abc?", "abc! abc! xyz"] * 2,
+            ["cat cat", "catapult catapult"] * 2,
         ]
         for corpus in corpora:
             pruned = _mine_phrases(
