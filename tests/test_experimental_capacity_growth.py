@@ -80,9 +80,14 @@ class CapacityGrowthOptimizerMigrationTests(unittest.TestCase):
                 self.assertEqual(torch.count_nonzero(migrated[tuple(new_slices)]).item(), 0)
             self.assertEqual(state["step"].item(), old_state[name]["step"].item())
 
+        before_update = {name: getattr(model, name).detach().clone() for name in ("gate", "up", "down")}
         optimizer.zero_grad(set_to_none=True)
         model(padded_x).square().mean().backward()
+        self.assertTrue(torch.isfinite(model.down.grad).all().item())
+        self.assertGreater(torch.count_nonzero(model.down.grad[4:]).item(), 0)
         optimizer.step()
+        self.assertGreater(torch.count_nonzero(model.down.detach()[4:]).item(), 0)
+        self.assertTrue(all(not torch.equal(before_update[name], getattr(model, name).detach()) for name in ("gate", "up", "down")))
         self.assertTrue(all(torch.isfinite(p).all().item() for p in model.parameters()))
 
     def test_unknown_optimizer_state_layout_rejects_all_replacements_atomically(self):
