@@ -744,3 +744,10 @@ The paired full validation [Run 52977509078](https://github.com/hkm665/ADGI-1.0/
 A separate boundary-index candidate-cost shortcut was prototyped to avoid full candidate-document re-encoding. It was not retained: intermediate commits had stale helper references and mismatched regression expectations, so those runs failed before establishing a trustworthy performance result. The branch restored the proven exact candidate phrase re-encoding path. Current scoring keeps the O(1) total-byte optimistic upper bound and the exact candidate-document filter, but still performs exact greedy re-encoding for affected candidate documents. Do not claim a boundary-index speedup or zero candidate-document re-encoding.
 
 No OASST1 fitting, formal pretraining, sampler modification, production tokenizer replacement or production weight update occurred. Production eligibility remains `NOT_APPROVED`.
+
+
+### OASST1 pilot authorization guard (2026-12-31)
+
+A branch-push-triggered OASST1 tokenizer/embedding pilot workflow was detected. Run [52978077596](https://github.com/hkm665/ADGI-1.0/actions/runs/52978077596) stopped at the tokenizer regression step; the pinned archive download, subset preparation and model experiment steps were all skipped. No OASST1 archive was downloaded by this run and no OASST1 fitting/model update occurred.
+
+To prevent an unapproved future run, `.github/workflows/oasst1-tokenizer-embedding-pilot.yml` no longer runs on branch pushes. It is now manual-dispatch only and the job requires the explicit boolean input `run_oasst1_pilot=true`. This workflow has **not** been dispatched with that input. No OASST1 pilot is authorized until the user explicitly approves it. Production eligibility remains `NOT_APPROVED`.
