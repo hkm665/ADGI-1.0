@@ -111,3 +111,12 @@ Scope remains optional checkpoint metadata only. The dynamic router/basis is sti
 Added a durable-store corruption test that commits a valid native checkpoint payload, then advances the store head with the same payload but a deliberately corrupted outer `capacity_growth_manifest_sha256`. Candidate restore must reject the corrupted outer digest before activating or mutating the caller's live model/RNG. This complements the alternate-history mismatch test by directly testing the integrity binding between outer store metadata and the first-class payload manifest.
 
 Cloud push run [52953683249](https://github.com/hkm665/ADGI-1.0/actions/runs/52953683249) on commit `39b3c6f14caefc0bb73bf9a649a2da2ff77d1a37` completed successfully: compile passed, **58/58 focused tests passed** across eight suites, and the CPU benchmark completed. The new outer-manifest tamper rejection case passed. At 12.5% activity and one mask pattern, fixed-width compact forward was ~0.0983ms versus grouped sparse ~0.2415ms; at four patterns grouped sparse was ~0.5203ms. The current Python dynamic sparse path therefore remains slower than fixed-width compact execution on this CPU benchmark.
+
+
+## Post-growth resume equivalence and staged-commit failure isolation (CI pending)
+
+Extended the durable growth round-trip test to execute one identical deterministic optimizer update on (a) the uninterrupted grown model/optimizer and (b) the restored candidate. It compares the full model state and AdamW state tensors exactly after the update.
+
+Added a failure-injection test that deep-copies the live model/optimizer, grows only the candidate pair, and forces the durable `commit_checkpoint` call to fail. It asserts the live model, optimizer groups/moments, RNG, and store head remain unchanged. This validates the required caller-side staging discipline; it does not make the growth helper itself transactional with a store commit.
+
+Latest cloud run [52954030935](https://github.com/hkm665/ADGI-1.0/actions/runs/52954030935) on `cc14676f5b7fc313fdc21a08e4b039fa98599f27` is queued. Expected focused test count is **59**; no result claimed yet.
