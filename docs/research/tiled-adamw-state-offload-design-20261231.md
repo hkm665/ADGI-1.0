@@ -146,3 +146,17 @@ Before writing a CUDA-specific implementation or claiming accelerator results, i
 ### Current decision
 
 Do not modify `native_training.py`, do not relax its AdamW type guard, and do not integrate the CPU adapter. The CPU reference prototype has passed 55 tests in [run 52961035260](https://github.com/hkm665/ADGI-1.0/actions/runs/52961035260). The next admissible milestone is a separately gated CUDA environment and a minimal device/host transfer correctness prototype; performance claims remain blocked until real accelerator measurements exist.
+
+
+## Mid-step exception safety review
+
+A review of the CPU reference adapter found that its original update loop incremented the live step counter and wrote each tile as it went. An exception during a later tile could therefore leave a partially advanced optimizer state.
+
+The adapter now has a three-phase update path:
+1. Validate all active parameters, gradients, and mutable group hyperparameters before computation.
+2. Compute candidate parameter tensors and moment tiles without mutating live parameters, live steps, or the live shard store.
+3. Commit the staged moment tiles, parameters, and step metadata only after the computation phase completes.
+
+The implementation change passed compile and the existing focused equivalence suite in [run 52961934261](https://github.com/hkm665/ADGI-1.0/actions/runs/52961934261). A dedicated injected mid-computation read failure test is in [run 52961963189](https://github.com/hkm665/ADGI-1.0/actions/runs/52961963189); that run must complete before claiming the failure-injection gate is green.
+
+This is scoped exception safety for failures during validation and candidate computation. It is not a claim of crash consistency or a fully transactional persistent checkpoint. The commit phase still uses in-memory writes and parameter copies, and the adapter is a CPU-only correctness reference, not a production optimizer.
