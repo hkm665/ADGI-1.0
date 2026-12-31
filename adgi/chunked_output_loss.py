@@ -13,7 +13,7 @@ import torch.nn.functional as F
 
 class _ChunkedLinearCrossEntropy(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, hidden_states, weight, targets, chunk_size, ignore_index):
+    def forward(ctx, hidden_states, weight, targets, chunk_size, ignore_index, vocab_chunk_size):
         if hidden_states.ndim != 2 or weight.ndim != 2 or targets.ndim != 1:
             raise ValueError("expected hidden [N,D], weight [V,D], targets [N]")
         if hidden_states.shape[0] != targets.shape[0]:
@@ -81,6 +81,7 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
             ).to(accumulation_dtype)
         ctx.save_for_backward(hidden_states, weight, targets)
         ctx.chunk_size = chunk_size
+        ctx.vocab_chunk_size = vocab_chunk_size
         ctx.ignore_index = int(ignore_index)
         ctx.valid_count = count
         ctx.accumulation_dtype = accumulation_dtype
@@ -100,49 +101,93 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
             hidden_states.shape, device=hidden_states.device,
             dtype=accumulation_dtype,
         )
-        grad_weight_accum = torch.zeros(
-            weight.shape, device=weight.device, dtype=accumulation_dtype
-        )
         chunk_size = ctx.chunk_size
         ignore_index = ctx.ignore_index
         scale = grad_output.to(accumulation_dtype) / ctx.valid_count
-        # The forward projection uses one compute dtype for every chunk. Build
-        # its rounded FP32/FP64 backward operand once, not once per chunk.
-        # This preserves the exact accumulation path while avoiding repeated
-        # full [V,D] casts and allocator churn in the backward loop.
-        weight_compute = weight.to(ctx.compute_dtype).to(accumulation_dtype)
-        with torch.autocast(
-            device_type=ctx.autocast_device_type,
-            dtype=ctx.autocast_dtype,
-            enabled=ctx.autocast_enabled,
-        ):
-            for start in range(0, targets.numel(), chunk_size):
-                end = min(start + chunk_size, targets.numel())
-                hidden = hidden_states[start:end]
-                target = targets[start:end]
-                logits = F.linear(hidden, weight)
-                # Accumulate matrix-product gradients in FP32 (FP64 for FP64
-                # inputs). Quantize operands to the forward projection dtype
-                # first, matching autocast's rounded forward operands.
-                probabilities = torch.softmax(
-                    logits.to(accumulation_dtype), dim=-1
-                )
-                valid = target != ignore_index
-                # Advanced indexing with an empty selection is valid, so avoid
-                # a tensor-to-host boolean branch here. On CUDA, valid.any()
-                # would synchronize the device once per chunk.
-                rows = torch.arange(end - start, device=target.device)[valid]
-                probabilities[rows, target[valid]] -= 1
-                probabilities[~valid] = 0
-                probabilities.mul_(scale)
-                hidden_compute = hidden.to(logits.dtype).to(accumulation_dtype)
-                grad_hidden_accum[start:end] = probabilities @ weight_compute
-                grad_weight_accum.add_(
-                    probabilities.transpose(0, 1) @ hidden_compute
-                )
+
+        if ctx.vocab_chunk_size is None:
+            grad_weight_accum = torch.zeros(
+                weight.shape, device=weight.device, dtype=accumulation_dtype
+            )
+            # Reuse the rounded full weight for the standard dense-gradient path.
+            weight_compute = weight.to(ctx.compute_dtype).to(accumulation_dtype)
+            with torch.autocast(
+                device_type=ctx.autocast_device_type,
+                dtype=ctx.autocast_dtype,
+                enabled=ctx.autocast_enabled,
+            ):
+                for start in range(0, targets.numel(), chunk_size):
+                    end = min(start + chunk_size, targets.numel())
+                    hidden = hidden_states[start:end]
+                    target = targets[start:end]
+                    logits = F.linear(hidden, weight)
+                    probabilities = torch.softmax(
+                        logits.to(accumulation_dtype), dim=-1
+                    )
+                    valid = target != ignore_index
+                    rows = torch.arange(end - start, device=target.device)[valid]
+                    probabilities[rows, target[valid]] -= 1
+                    probabilities[~valid] = 0
+                    probabilities.mul_(scale)
+                    hidden_compute = hidden.to(logits.dtype).to(accumulation_dtype)
+                    grad_hidden_accum[start:end] = probabilities @ weight_compute
+                    grad_weight_accum.add_(
+                        probabilities.transpose(0, 1) @ hidden_compute
+                    )
+            grad_weight = grad_weight_accum.to(weight.dtype)
+        else:
+            # Research path for parameters stored directly in BF16/FP16:
+            # keep only one FP32 vocabulary-row gradient tile live, then cast
+            # that completed tile into the required full low-precision grad.
+            # The logits/softmax are recomputed for every vocabulary tile.
+            grad_weight = torch.empty_like(weight)
+            with torch.autocast(
+                device_type=ctx.autocast_device_type,
+                dtype=ctx.autocast_dtype,
+                enabled=ctx.autocast_enabled,
+            ):
+                for vocab_start in range(0, weight.shape[0], ctx.vocab_chunk_size):
+                    vocab_end = min(
+                        vocab_start + ctx.vocab_chunk_size, weight.shape[0]
+                    )
+                    weight_tile = weight[vocab_start:vocab_end]
+                    weight_compute_tile = weight_tile.to(
+                        ctx.compute_dtype
+                    ).to(accumulation_dtype)
+                    grad_weight_tile = torch.zeros(
+                        (vocab_end - vocab_start, weight.shape[1]),
+                        device=weight.device,
+                        dtype=accumulation_dtype,
+                    )
+                    for start in range(0, targets.numel(), chunk_size):
+                        end = min(start + chunk_size, targets.numel())
+                        hidden = hidden_states[start:end]
+                        target = targets[start:end]
+                        # Full-vocabulary normalization is essential. Only
+                        # the gradient products are sliced to the current tile.
+                        logits = F.linear(hidden, weight)
+                        probabilities = torch.softmax(
+                            logits.to(accumulation_dtype), dim=-1
+                        )
+                        valid = target != ignore_index
+                        rows = torch.arange(end - start, device=target.device)[valid]
+                        probabilities[rows, target[valid]] -= 1
+                        probabilities[~valid] = 0
+                        probabilities.mul_(scale)
+                        probability_tile = probabilities[:, vocab_start:vocab_end]
+                        hidden_compute = hidden.to(logits.dtype).to(accumulation_dtype)
+                        grad_hidden_accum[start:end].add_(
+                            probability_tile @ weight_compute_tile
+                        )
+                        grad_weight_tile.add_(
+                            probability_tile.transpose(0, 1) @ hidden_compute
+                        )
+                    grad_weight[vocab_start:vocab_end] = grad_weight_tile.to(
+                        weight.dtype
+                    )
+
         grad_hidden = grad_hidden_accum.to(hidden_states.dtype)
-        grad_weight = grad_weight_accum.to(weight.dtype)
-        return grad_hidden, grad_weight, None, None, None
+        return grad_hidden, grad_weight, None, None, None, None
 
 
 def chunked_linear_cross_entropy(
@@ -152,8 +197,16 @@ def chunked_linear_cross_entropy(
     *,
     chunk_size: int,
     ignore_index: int = -100,
+    vocab_chunk_size: int | None = None,
 ) -> torch.Tensor:
     """Return mean CE without retaining a full [positions, vocabulary] tensor."""
+    if vocab_chunk_size is not None:
+        if not isinstance(vocab_chunk_size, int) or vocab_chunk_size <= 0:
+            raise ValueError("vocab_chunk_size must be a positive integer")
+        if weight.dtype not in (torch.float16, torch.bfloat16):
+            raise TypeError(
+                "vocab_chunk_size is only for parameters stored in FP16/BF16"
+            )
     return _ChunkedLinearCrossEntropy.apply(
-        hidden_states, weight, targets, chunk_size, ignore_index
+        hidden_states, weight, targets, chunk_size, ignore_index, vocab_chunk_size
     )
