@@ -109,6 +109,11 @@ class ByteBPETokenizerTests(unittest.TestCase):
         metadata["merges"][0] = [4, 6]
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             ByteBPETokenizer.from_metadata(metadata)
+        extended = tokenizer.extend(["new lineage token", "new lineage token"] * 3)
+        lineage_metadata = extended.to_metadata()
+        lineage_metadata["parent_fingerprint"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            ByteBPETokenizer.from_metadata(lineage_metadata)
     def test_model_vocab_resize_preserves_tied_embedding_rows(self):
         model = build_model(NativeTransformerConfig(
             vocab_size=270, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=32,
