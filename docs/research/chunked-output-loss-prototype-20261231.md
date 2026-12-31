@@ -29,3 +29,14 @@ The dedicated GitHub Actions workflow is [ADGI Chunked Output Loss Equivalence](
 - Before production integration, verify loss/gradient parity in model-level tests, including attention masks and context prefixes, then benchmark wall-clock step time and peak accelerator memory.
 
 **Decision:** this is an isolated research prototype only. Do not change the production training path, default vocabulary size, or model configuration based on it yet.
+
+
+## First CI failure and corrective revision
+
+The initial equivalence run [52945493917](https://github.com/hkm665/ADGI-1.0/actions/runs/52945493917) failed, and was not counted as validation. It exposed two issues:
+1. The custom backward initially failed to zero the softmax-gradient rows for `ignore_index` targets. Such rows must contribute neither hidden-state nor output-weight gradients. The backward now explicitly zeros ignored rows before gradient accumulation.
+2. The tied-embedding test initially supplied six targets for five next-token hidden positions. The test fixture now aligns targets with `input_ids[:, 1:]`.
+
+Corrective code commit: `f674220d5e32611c3473c3ac6b9167d3db2241f1`.
+Corrective test commit: `75c9a39b725e050dde948b970031583b3b1eba2f`.
+The corrected CI rerun is [52945626557](https://github.com/hkm665/ADGI-1.0/actions/runs/52945626557); its result must be checked before claiming parity.
