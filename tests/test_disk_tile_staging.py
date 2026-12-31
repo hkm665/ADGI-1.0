@@ -101,7 +101,41 @@ class DiskTileStagingAdapterTests(unittest.TestCase):
             expected[2:4] = torch.tensor([22.0, 23.0])
             self.assertTrue(torch.equal(tensors["moment_m"], expected))
 
-    def test_failed_generation_keeps_disk_stage_for_retry(self):
+    def test_multiple_update_rounds_survive_eviction_staging_and_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
+            initial = torch.arange(6, dtype=torch.float32)
+            store.publish({"moment_m": initial}, step=0, expected_parent=None)
+            stage = DiskTileStagingArea(Path(directory) / "stage", base_generation=0,
+                                        max_bytes=100_000)
+
+            def load(key):
+                if key in stage:
+                    return stage[key]
+                for record in store.iter_current_tiles():
+                    if cache_tile_key(record["key"], record["start"]) == key:
+                        return record["tensor"]
+                raise KeyError(key)
+
+            cache = BoundedTileCache(max_bytes=8, loader=load, writer=lambda key, value: stage.__setitem__(key, value))
+            # Simulate two optimizer update rounds. The one-tile RAM budget
+            # forces dirty tiles to disk between accesses and across rounds.
+            for increment in (1.0, 2.0):
+                for start in (0, 2, 4):
+                    key = cache_tile_key("moment_m", start)
+                    value = cache.read(key)
+                    cache.write(key, value + increment)
+            self.assertLessEqual(cache.resident_bytes, cache.max_bytes)
+            self.assertGreater(len(stage), 0)
+            generation = publish_cached_tiles(cache, store, step=2, expected_parent=0,
+                                               staged_tiles=stage)
+            self.assertEqual(generation, 1)
+            self.assertEqual(len(stage), 0)
+            self.assertEqual(stage.base_generation, 1)
+            tensors, manifest = store.load_current()
+            self.assertEqual(manifest["parent_generation"], 0)
+            self.assertTrue(torch.equal(tensors["moment_m"], initial + 3.0))
+        def test_failed_generation_keeps_disk_stage_for_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             store = DiskTensorGenerationStore(Path(directory) / "store", tile_numel=2)
             initial = torch.arange(5, dtype=torch.float32)
