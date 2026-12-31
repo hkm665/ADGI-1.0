@@ -1,6 +1,9 @@
 name: ADGI OASST1 prompt replay window audit
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - research/oasst1-prompt-replay-windows-20261230
