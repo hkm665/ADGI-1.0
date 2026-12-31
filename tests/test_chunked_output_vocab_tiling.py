@@ -176,6 +176,32 @@ class VocabularyTiledGradientTests(unittest.TestCase):
                 ))
 
 
+    def test_large_vocabulary_loss_and_gradients_match_dense(self):
+        # Paired same-input gate for representative vocabulary sizes.
+        torch.manual_seed(424242)
+        positions, width = 32, 32
+        for vocab in (4096, 16384):
+            for dtype, tolerance in ((torch.bfloat16, 3e-2), (torch.float16, 8e-3)):
+                with self.subTest(vocab=vocab, dtype=dtype):
+                    h0 = torch.randn(positions, width, dtype=dtype)
+                    w0 = torch.randn(vocab, width, dtype=dtype)
+                    targets = torch.randint(0, vocab, (positions,), dtype=torch.long)
+                    targets[::17] = -100
+                    hd = h0.clone().requires_grad_(True)
+                    wd = w0.clone().requires_grad_(True)
+                    ht = h0.clone().requires_grad_(True)
+                    wt = w0.clone().requires_grad_(True)
+                    dense_loss = F.cross_entropy(F.linear(hd, wd), targets, ignore_index=-100)
+                    tiled_loss = chunked_linear_cross_entropy(ht, wt, targets, chunk_size=8, vocab_chunk_size=1024)
+                    dense_loss.backward()
+                    tiled_loss.backward()
+                    self.assertTrue(torch.isfinite(dense_loss))
+                    self.assertTrue(torch.isfinite(tiled_loss))
+                    self.assertTrue(torch.allclose(dense_loss.float(), tiled_loss.float(), atol=tolerance, rtol=tolerance), msg=f"loss mismatch vocab={vocab} dtype={dtype}: {dense_loss.item()} vs {tiled_loss.item()}")
+                    for expected, actual, label in ((hd.grad, ht.grad, "hidden"), (wd.grad, wt.grad, "weight")):
+                        rel = (expected.float() - actual.float()).norm() / expected.float().norm().clamp_min(1e-12)
+                        self.assertLess(float(rel), tolerance * 2, msg=f"{label} mismatch vocab={vocab} dtype={dtype}: {rel}")
+
     def test_three_step_adamw_updates_match_dense_for_bf16_weights(self):
         # Direct FP16 leaf-parameter AdamW is not representative of AMP's
         # FP32-master-weight path and can produce non-finite optimizer states.
